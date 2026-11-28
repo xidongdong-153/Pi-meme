@@ -1,4 +1,8 @@
-import { browserAgentOperations } from '@pi-meme/contracts/browser-agent'
+import {
+  browserAgentOperations,
+  browserNavigateInputSchema,
+  browserOpenInputSchema,
+} from '@pi-meme/contracts/browser-agent'
 import { computerOperations } from '@pi-meme/contracts/computer-use'
 import type { HostApi, ProjectRef, SessionRef, WorkspaceRef, MutationOptions } from '@pi-meme/contracts/app-host'
 import type { SystemOperation, SystemToolRequest, SystemOperationAvailability } from '@pi-meme/contracts/system-tools'
@@ -510,13 +514,79 @@ export function createSystemOperations(context: SystemOperationContext) {
       '[patch,revision]；patch 支持 mode:"light"|"dark"|"system"、uiSize、codeSize、reducedMotion',
       true,
     ],
-    ['browser.list', '列出当前会话的 Desktop 网页', '[]', false],
-    ['browser.screenshot', '截取网页', '[tabId]', false],
-    ['browser.open', '在所属会话打开网页', '[url]', true],
-    ['browser.navigate', '导航已有网页', '[tabId,url]', true],
-    ['browser.close', '关闭所属会话的网页', '[tabId]', true],
   ] as const)
     register(name, description, parameters, write, 'client', (args) => context.client(name, args))
+  for (const spec of [
+    {
+      name: 'browser.list',
+      description: '列出当前会话的 Desktop 网页',
+      parameters: '[]',
+      write: false,
+      inputSchema: systemReadInputSchema('browser.list'),
+      examples: ['[]'],
+    },
+    {
+      name: 'browser.screenshot',
+      description: '截取网页（严格 1:1 CSS 像素，返回图片与视口坐标元数据）',
+      parameters: '[tabId]',
+      write: false,
+      inputSchema: systemReadInputSchema('browser.screenshot'),
+      examples: ['["tab-1"]'],
+    },
+    {
+      name: 'browser.open',
+      description: '在所属会话打开网页，默认等待 domcontentloaded 并返回最新标签状态，可选 readAfter',
+      parameters: '[url,{waitUntil?:"domcontentloaded"|"load"|"commit"|"none",timeoutMs?,readAfter?}?]',
+      write: true,
+      inputSchema: browserOpenInputSchema,
+      examples: ['["https://example.com"]', '["https://example.com",{"readAfter":{"format":"tree"}}]'],
+    },
+    {
+      name: 'browser.navigate',
+      description: '导航已有网页，默认等待 domcontentloaded 并返回最新标签状态，可选 readAfter',
+      parameters: '[tabId,url,{waitUntil?:"domcontentloaded"|"load"|"commit"|"none",timeoutMs?,readAfter?}?]',
+      write: true,
+      inputSchema: browserNavigateInputSchema,
+      examples: ['["tab-1","https://example.com"]', '["tab-1","https://example.com",{"readAfter":true}]'],
+    },
+    {
+      name: 'browser.close',
+      description: '关闭所属会话的网页',
+      parameters: '[tabId]',
+      write: true,
+      inputSchema: {
+        type: 'array',
+        prefixItems: [{ type: 'string', minLength: 1, maxLength: 256 }],
+        minItems: 1,
+        maxItems: 1,
+      },
+      examples: ['["tab-1"]'],
+    },
+  ]) {
+    operations.set(spec.name, {
+      definition: {
+        name: spec.name,
+        description: spec.description,
+        parameters: spec.parameters,
+        write: spec.write,
+        scope: 'client',
+        domain: 'browser',
+        group: 'page',
+        examples: spec.examples,
+        inputSchema: spec.inputSchema,
+      },
+      run: (args) => {
+        if (spec.write) {
+          validateReadArguments(spec.inputSchema, args, {
+            operation: spec.name,
+            parameters: spec.parameters,
+            examples: spec.examples,
+          })
+        }
+        return context.client(spec.name, args)
+      },
+    })
+  }
   register('host.capabilities', '读取执行 Host 的实际业务能力与 API 版本', '[]', false, 'host', () =>
     api.capabilities(),
   )
@@ -601,7 +671,11 @@ export function createSystemOperations(context: SystemOperationContext) {
       definition,
       run: async (args) => {
         if (definition.write) {
-          validateReadArguments(definition.inputSchema, args)
+          validateReadArguments(definition.inputSchema, args, {
+            operation: definition.name,
+            parameters: definition.parameters,
+            examples: definition.examples,
+          })
           if (!context.clientAvailable(definition.name))
             throw new SystemReadError(
               context.clientUnavailableReason?.() ?? 'disconnected',
@@ -641,7 +715,11 @@ export function createSystemOperations(context: SystemOperationContext) {
       definition,
       run: (args) => {
         if (!context.canWrite) throw new SystemReadError('permission-denied', '电脑操控需要普通任务和完全权限')
-        validateReadArguments(definition.inputSchema, args)
+        validateReadArguments(definition.inputSchema, args, {
+          operation: definition.name,
+          parameters: definition.parameters,
+          examples: definition.examples,
+        })
         return context.client(definition.name, args)
       },
     })
@@ -653,7 +731,11 @@ export function createSystemOperations(context: SystemOperationContext) {
         definition,
         run: async (args) => {
           // 写操作不经过 invokeRead，同样必须严格校验元组、未知字段和格式枚举。
-          validateReadArguments(definition.inputSchema, args)
+          validateReadArguments(definition.inputSchema, args, {
+            operation: definition.name,
+            parameters: definition.parameters,
+            examples: definition.examples,
+          })
           const reference = args[0]
           try {
             validateVisualizationRef(reference)
@@ -725,17 +807,21 @@ export function createSystemOperations(context: SystemOperationContext) {
     const state = availability(entry.definition)
     if (!state.available) throw new SystemReadError(state.reason ?? 'not-supported', '此读取能力在当前上下文不可用')
     try {
-      validateReadArguments(entry.definition.inputSchema, args)
+      validateReadArguments(entry.definition.inputSchema, args, {
+        operation: name,
+        parameters: entry.definition.parameters,
+        examples: entry.definition.examples,
+      })
     } catch (cause) {
       if (name === 'capabilities')
         throw new SystemReadError(
           'invalid-input',
-          'capabilities 接受一个查询对象，例如 args: [{"domain":"computer"}]。翻页时保留原筛选，将 nextCursor 原样传到同一个对象的 cursor 字段。',
+          'capabilities 接受一个查询对象，例如 args: [{"domain":"browser","group":"page"}]。翻页时保留原筛选，将 nextCursor 原样传到同一个对象的 cursor 字段。',
         )
       if (name === 'capabilities.describe')
         throw new SystemReadError(
           'invalid-input',
-          'capabilities.describe 接受完整操作名，例如 args: ["computer.snapshot"]',
+          'capabilities.describe 接受完整操作名或操作名数组（最多 10 项），例如 args: ["browser.waitFor"] 或 args: [["browser.read","browser.click"]]',
         )
       throw cause
     }
@@ -749,57 +835,67 @@ export function createSystemOperations(context: SystemOperationContext) {
     'session',
     ([input]) => context.results.read(context.identity, input, invokeRead),
   )
+  const describeOperation = (name: string) => {
+    const entry = operations.get(name)
+    if (!entry) throw new SystemReadError('not-supported', `操作 ${name} 不存在，请先查询 capabilities`)
+    return {
+      ...entry.definition,
+      inputSchema: entry.definition.inputSchema ?? {
+        type: 'array',
+        maxItems: 8,
+        description: entry.definition.parameters,
+      },
+      outputSchema: entry.definition.outputSchema ?? {
+        description: '保留原业务公共投影；超长结果使用 results.read 返回的 JSON 分片',
+        oneOf: [
+          { type: 'object' },
+          { type: 'array' },
+          { type: 'string' },
+          { type: 'number' },
+          { type: 'boolean' },
+          { type: 'null' },
+        ],
+      },
+      ...availability(entry.definition),
+      limits: { textBytes: 48 * 1024, maxPageSize: 100, ...entry.definition.limits },
+      continuation: {
+        operation: 'results.read',
+        parameters: '[{id,revision,offset?,limit?}]',
+        retentionSeconds: 300,
+      },
+    }
+  }
   register(
     'capabilities.describe',
-    '按完整操作名读取参数、结果、范围与限制，例如 computer.snapshot',
-    '[operationName]',
+    '按完整操作名（或最多 10 个名称的数组）读取参数、示例、结果、范围与限制，例如 "browser.waitFor"',
+    '[operationName | operationNames]',
     false,
     'host',
-    ([name]) => {
-      const entry = operations.get(readString(name, '操作名称', 128))
-      if (!entry) throw new SystemReadError('not-supported', '操作不存在，请先查询 capabilities')
-      return {
-        ...entry.definition,
-        inputSchema: entry.definition.inputSchema ?? {
-          type: 'array',
-          maxItems: 8,
-          description: entry.definition.parameters,
-        },
-        outputSchema: entry.definition.outputSchema ?? {
-          description: '保留原业务公共投影；超长结果使用 results.read 返回的 JSON 分片',
-          oneOf: [
-            { type: 'object' },
-            { type: 'array' },
-            { type: 'string' },
-            { type: 'number' },
-            { type: 'boolean' },
-            { type: 'null' },
-          ],
-        },
-        ...availability(entry.definition),
-        limits: { textBytes: 48 * 1024, maxPageSize: 100, ...entry.definition.limits },
-        continuation: {
-          operation: 'results.read',
-          parameters: '[{id,revision,offset?,limit?}]',
-          retentionSeconds: 300,
-        },
+    ([targetName]) => {
+      if (Array.isArray(targetName)) {
+        return {
+          operations: targetName.map((item) => describeOperation(readString(item, '操作名称', 128))),
+        }
       }
+      return describeOperation(readString(targetName, '操作名称', 128))
     },
   )
   register(
     'capabilities',
-    '分页读取操作与可用原因。电脑操作可传 {domain:"computer"}，翻页将 nextCursor 传给 cursor，并保留原筛选',
-    '[{domain?,scope?,write?,query?,cursor?,offset?,limit?}?]',
+    '分页读取操作与可用原因。支持 domain、group（如 browser 的 page/profile）、scope、write 与 query 筛选，翻页将 nextCursor 传给 cursor 并保留原筛选',
+    '[{domain?,group?,scope?,write?,query?,cursor?,offset?,limit?}?]',
     false,
     'host',
     ([input]) => {
-      const query = readRecord(input, ['domain', 'scope', 'write', 'query', 'cursor', 'offset', 'limit'])
+      const query = readRecord(input, ['domain', 'group', 'scope', 'write', 'query', 'cursor', 'offset', 'limit'])
       if (query.write !== undefined && typeof query.write !== 'boolean')
         throw new SystemReadError('invalid-input', 'write 筛选必须是布尔值')
       if (query.scope !== undefined && !['host', 'session', 'client'].includes(query.scope as string))
         throw new SystemReadError('invalid-input', 'scope 筛选无效')
       const domain = query.domain === undefined ? undefined : readString(query.domain, '能力域', 128)
+      const group = query.group === undefined ? undefined : readString(query.group, '能力分组', 128)
       const search = query.query === undefined ? '' : readString(query.query, '能力搜索词', 500).toLocaleLowerCase()
+      const groupRank = (value?: string) => (value === 'page' ? 0 : value === 'profile' ? 2 : 1)
       const definitions = [...operations.values()]
         .map(({ definition }) => ({
           name: definition.name,
@@ -808,19 +904,24 @@ export function createSystemOperations(context: SystemOperationContext) {
           write: definition.write,
           scope: definition.scope,
           domain: definition.domain,
+          ...(definition.group ? { group: definition.group } : {}),
           ...availability(definition),
         }))
         .filter(
           (definition) =>
             (!domain || definition.domain === domain) &&
+            (!group || definition.group === group) &&
             (!query.scope || definition.scope === query.scope) &&
             (query.write === undefined || definition.write === query.write) &&
             (!search || `${definition.name} ${definition.description}`.toLocaleLowerCase().includes(search)),
         )
+        .sort((a, b) =>
+          a.domain === 'browser' && b.domain === 'browser' ? groupRank(a.group) - groupRank(b.group) : 0,
+        )
       const page = readPage(
         definitions,
         { ...query, limit: readInteger(query.limit, 50, 100, 1) },
-        JSON.stringify([session, domain, query.scope, query.write, search]),
+        JSON.stringify([session, domain, group, query.scope, query.write, search]),
       )
       return {
         session,

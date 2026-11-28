@@ -9,6 +9,8 @@ export type SystemOperation = {
   write: boolean
   scope: 'host' | 'session' | 'client'
   domain?: string
+  group?: string
+  examples?: string[]
   inputSchema?: Record<string, unknown>
   outputSchema?: Record<string, unknown>
   limits?: { textBytes?: number; maxPageSize?: number; retained?: string }

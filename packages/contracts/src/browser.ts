@@ -63,7 +63,6 @@ export type BrowserSettings = {
   restore: boolean
   downloadDirectory: string
   askDownload: boolean
-  agentScripts?: boolean
 }
 export type BrowserPermission = { origin: string; permission: string; value: 'ask' | 'allow' | 'deny' }
 export type BrowserHistory = {

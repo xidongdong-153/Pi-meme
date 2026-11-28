@@ -65,63 +65,135 @@ export function readRecord(value: unknown, keys: readonly string[], label = '读
   return value as Record<string, unknown>
 }
 
-export function validateReadArguments(schema: Record<string, unknown> | undefined, args: unknown[]): void {
-  const invalid = () => {
-    throw new SystemReadError('invalid-input', '读取参数与 capabilities.describe 中的结构或范围不匹配')
+export type ValidationContext = {
+  operation?: string
+  parameters?: string
+  examples?: readonly string[]
+}
+
+function summarizeShape(shape: Record<string, unknown>): string {
+  const props = shape.properties as Record<string, Record<string, unknown>> | undefined
+  if (props) {
+    const kindEnum = props.kind?.enum
+    if (Array.isArray(kindEnum) && kindEnum.length === 1) {
+      const extra = Object.keys(props).filter((k) => k !== 'kind')
+      return extra.length
+        ? `{kind:${JSON.stringify(kindEnum[0])},${extra.join(',')}}`
+        : `{kind:${JSON.stringify(kindEnum[0])}}`
+    }
+    const req = Array.isArray(shape.required) ? (shape.required as string[]) : Object.keys(props)
+    if (req.length) return `{${req.join(',')}}`
   }
-  const visit = (value: unknown, shape: Record<string, unknown> | undefined, depth: number): void => {
-    if (depth > 16) invalid()
-    if (shape?.enum && !(shape.enum as unknown[]).includes(value)) invalid()
+  if (Array.isArray(shape.enum)) return shape.enum.map((v) => JSON.stringify(v)).join('|')
+  if (shape.type === 'string') return 'string'
+  if (shape.type === 'number' || shape.type === 'integer') return String(shape.type)
+  if (shape.type === 'null') return 'null'
+  if (shape.type === 'array') return 'array'
+  if (shape.type === 'object') return 'object'
+  return 'value'
+}
+
+function summarizeAlternatives(alternatives: unknown[]): string {
+  const parts: string[] = []
+  for (const entry of alternatives) {
+    if (!entry || typeof entry !== 'object') continue
+    const shape = entry as Record<string, unknown>
+    const nested = shape.oneOf ?? shape.anyOf
+    if (Array.isArray(nested)) {
+      parts.push(summarizeAlternatives(nested))
+      continue
+    }
+    parts.push(summarizeShape(shape))
+  }
+  return parts.filter(Boolean).slice(0, 8).join(' | ')
+}
+
+export function validateReadArguments(
+  schema: Record<string, unknown> | undefined,
+  args: unknown[],
+  context?: ValidationContext,
+): void {
+  const fail = (path: string, reason: string): never => {
+    const hints: string[] = [`${path} ${reason}`]
+    if (context?.parameters) hints.push(`用法：${context.parameters}`)
+    if (context?.examples?.length) hints.push(`示例：${context.examples.slice(0, 2).join('；')}`)
+    const message = hints.join('。').slice(0, 900)
+    throw new SystemReadError('invalid-input', message, {
+      ...(context?.parameters ? { recovery: `用法：${context.parameters}` } : {}),
+    })
+  }
+  const visit = (value: unknown, shape: Record<string, unknown> | undefined, depth: number, path: string): void => {
+    if (depth > 16) fail(path, '嵌套层级超过限制（最多 16 层）')
+    if (shape?.enum && !(shape.enum as unknown[]).includes(value)) {
+      fail(path, `值必须是 ${(shape.enum as unknown[]).map((v) => JSON.stringify(v)).join(' / ')}`)
+    }
     const alternatives = shape?.oneOf ?? shape?.anyOf
     if (Array.isArray(alternatives)) {
       const matches = alternatives.some((entry) => {
         try {
-          visit(value, entry as Record<string, unknown>, depth + 1)
+          visit(value, entry as Record<string, unknown>, depth + 1, path)
           return true
         } catch {
           return false
         }
       })
-      if (!matches) invalid()
+      if (!matches) {
+        const summary = summarizeAlternatives(alternatives)
+        fail(path, summary ? `不匹配任一允许形态；可选形态：${summary}` : '不匹配任一允许形态')
+      }
     }
     const expected = shape?.type
     const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
     const validType = (kind: unknown) => kind === actual || (kind === 'integer' && Number.isSafeInteger(value))
-    if (expected !== undefined && !(Array.isArray(expected) ? expected.some(validType) : validType(expected))) invalid()
+    if (expected !== undefined && !(Array.isArray(expected) ? expected.some(validType) : validType(expected))) {
+      const expectedText = Array.isArray(expected) ? expected.join(' | ') : String(expected)
+      fail(path, `类型应为 ${expectedText}，实际为 ${actual}`)
+    }
     if (typeof value === 'number') {
-      if (!Number.isFinite(value)) invalid()
-      if (typeof shape?.minimum === 'number' && value < shape.minimum) invalid()
-      if (typeof shape?.maximum === 'number' && value > shape.maximum) invalid()
+      if (!Number.isFinite(value)) fail(path, '必须是有限数值')
+      if (typeof shape?.minimum === 'number' && value < shape.minimum) fail(path, `不能小于 ${shape.minimum}`)
+      if (typeof shape?.maximum === 'number' && value > shape.maximum) fail(path, `不能大于 ${shape.maximum}`)
     }
     if (typeof value === 'string') {
-      if (typeof shape?.minLength === 'number' && value.length < shape.minLength) invalid()
-      if (typeof shape?.maxLength === 'number' && value.length > shape.maxLength) invalid()
+      if (typeof shape?.minLength === 'number' && value.length < shape.minLength)
+        fail(path, `长度不能少于 ${shape.minLength}`)
+      if (typeof shape?.maxLength === 'number' && value.length > shape.maxLength)
+        fail(path, `长度不能超过 ${shape.maxLength}`)
     }
     if (Array.isArray(value)) {
-      if (typeof shape?.minItems === 'number' && value.length < shape.minItems) invalid()
-      if (typeof shape?.maxItems === 'number' && value.length > shape.maxItems) invalid()
+      if (typeof shape?.minItems === 'number' && value.length < shape.minItems)
+        fail(path, `至少需要 ${shape.minItems} 项（当前 ${value.length} 项）`)
+      if (typeof shape?.maxItems === 'number' && value.length > shape.maxItems)
+        fail(path, `最多允许 ${shape.maxItems} 项（当前 ${value.length} 项）`)
       const prefix = shape?.prefixItems
       for (let index = 0; index < value.length; index++) {
         const item = Array.isArray(prefix) ? prefix[index] : shape?.items
-        visit(value[index], item && typeof item === 'object' ? (item as Record<string, unknown>) : undefined, depth + 1)
+        visit(
+          value[index],
+          item && typeof item === 'object' ? (item as Record<string, unknown>) : undefined,
+          depth + 1,
+          `${path}[${index}]`,
+        )
       }
     } else if (value && typeof value === 'object') {
       const record = value as Record<string, unknown>
       const properties = (shape?.properties ?? {}) as Record<string, Record<string, unknown>>
-      if (![Object.prototype, null].includes(Object.getPrototypeOf(value))) invalid()
-      if (
-        Array.isArray(shape?.required) &&
-        shape.required.some((key) => typeof key !== 'string' || !Object.hasOwn(record, key))
-      )
-        invalid()
+      if (![Object.prototype, null].includes(Object.getPrototypeOf(value))) fail(path, '必须是普通对象')
+      if (Array.isArray(shape?.required)) {
+        const missing = shape.required.filter((key) => typeof key !== 'string' || !Object.hasOwn(record, key))
+        if (missing.length) fail(path, `缺少必填字段：${missing.join(', ')}`)
+      }
       for (const key of Object.keys(record)) {
-        if (['__proto__', 'prototype', 'constructor'].includes(key)) invalid()
-        if (shape?.additionalProperties === false && !Object.hasOwn(properties, key)) invalid()
-        visit(record[key], properties[key], depth + 1)
+        if (['__proto__', 'prototype', 'constructor'].includes(key)) fail(path, `不允许字段 ${key}`)
+        if (shape?.additionalProperties === false && !Object.hasOwn(properties, key)) {
+          const allowed = Object.keys(properties)
+          fail(`${path}.${key}`, allowed.length ? `未知字段；允许字段：${allowed.join(', ')}` : '不支持附加字段')
+        }
+        visit(record[key], properties[key], depth + 1, `${path}.${key}`)
       }
     }
   }
-  visit(args, schema, 0)
+  visit(args, schema, 0, 'args')
 }
 
 export function readString(value: unknown, label: string, max = 1024): string {

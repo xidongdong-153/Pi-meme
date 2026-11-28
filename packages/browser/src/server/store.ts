@@ -23,7 +23,6 @@ const defaults: BrowserSettings = {
   restore: true,
   downloadDirectory: '',
   askDownload: true,
-  agentScripts: false,
 }
 function empty(): BrowserSnapshot {
   return {
@@ -56,9 +55,15 @@ export class BrowserStore {
         !Array.isArray(saved.downloads)
       )
         throw new Error('浏览器存档结构无效')
+      const savedSettings =
+        saved.settings && typeof saved.settings === 'object' ? (saved.settings as Record<string, unknown>) : {}
+      const restoredSettings: Record<string, unknown> = { ...defaults }
+      for (const key of Object.keys(defaults)) {
+        if (Object.hasOwn(savedSettings, key)) restoredSettings[key] = savedSettings[key]
+      }
       this.state = {
         ...saved,
-        settings: { ...defaults, ...saved.settings },
+        settings: restoredSettings as BrowserSettings,
         searchQueries: Array.isArray(saved.searchQueries) ? saved.searchQueries : [],
         downloads: saved.downloads.map((item) =>
           item.state === 'progressing' ? { ...item, state: 'interrupted' } : item,

@@ -126,6 +126,7 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
     return tuple([
       record({
         domain: text(128),
+        group: text(128),
         scope: { enum: ['host', 'session', 'client'] },
         write: { type: 'boolean' },
         query: text(500),
@@ -134,7 +135,8 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
         limit: integer(100, 1),
       }),
     ])
-  if (name === 'capabilities.describe') return tuple([text(128)], 1)
+  if (name === 'capabilities.describe')
+    return tuple([{ oneOf: [text(128), { type: 'array', items: text(128), minItems: 1, maxItems: 10 }] }], 1)
   if (name === 'results.read') return tuple([record({ id: text(), ...piece }, ['id', 'revision'])], 1)
   if (name.startsWith('contextWindow.')) {
     const action = name.slice('contextWindow.'.length)

@@ -133,6 +133,7 @@ export const clientReadDefinitions: readonly SystemOperation[] = [
   write: false,
   scope: 'client',
   domain: name.split('.')[0],
+  ...(name.startsWith('browser.') ? { group: 'profile' } : {}),
   inputSchema: clientInputSchema(name, parameters),
   outputSchema: { type: ['object', 'array'] },
   limits: { textBytes: 49152, maxPageSize: 100 },

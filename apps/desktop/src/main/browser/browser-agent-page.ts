@@ -2,9 +2,12 @@ import type { WebContents } from 'electron'
 import {
   browserSnapshotLimits,
   type BrowserAgentElement,
+  type BrowserAgentOverlaySummary,
   type BrowserAgentPageSnapshot,
   type BrowserAgentSelectorTarget,
   type BrowserDomCondition,
+  type BrowserExtractAttribute,
+  type BrowserExtractFieldSpec,
   type BrowserReadOptions,
   type BrowserSelectOption,
   type BrowserSelectSingleOption,
@@ -27,14 +30,28 @@ export type BrowserPageResolvedTarget = {
 
 type BrowserPageRequest =
   | { type: 'read'; prefix: string; options?: BrowserReadOptions }
-  | { type: 'query'; prefix: string; target: BrowserAgentSelectorTarget; limit: number }
+  | { type: 'query'; prefix: string; target: BrowserAgentSelectorTarget; limit: number; interactiveOnly?: boolean }
+  | {
+      type: 'extract'
+      itemCss: string
+      fields: Record<string, BrowserExtractFieldSpec>
+      root?: BrowserAgentSelectorTarget
+      limit: number
+      offset: number
+    }
   | {
       type: 'probe'
       condition:
         | BrowserDomCondition
         | { kind: 'selector'; documentId?: number; target: BrowserAgentSelectorTarget; state: 'visible' | 'hidden' }
     }
-  | { type: 'resolve'; prefix: string; target: BrowserAgentSelectorTarget; allowHiddenFile?: boolean }
+  | {
+      type: 'resolve'
+      prefix: string
+      target: BrowserAgentSelectorTarget
+      allowHiddenFile?: boolean
+      intent?: 'click' | 'input' | 'file'
+    }
   | {
       type: 'prepareInput'
       prefix: string
@@ -48,10 +65,28 @@ type BrowserPageRequest =
   | { type: 'scrollPrep'; prefix: string; target?: BrowserAgentSelectorTarget; to?: 'top' | 'bottom' }
   | { type: 'scrollFallback'; deltaX: number; deltaY: number; target?: BrowserAgentSelectorTarget }
   | { type: 'clearFileMarker'; marker: string }
+  | { type: 'uiState' }
+
+type BrowserUiState = {
+  activeTag: string
+  activeId: string
+  activeValue: string
+  overlayCount: number
+  expandedCount: number
+  dialogOpen: boolean
+}
+
+type BrowserExtractResult = {
+  total: number
+  offset: number
+  nextOffset?: number
+  items: Array<Record<string, string | string[] | null>>
+}
 
 type BrowserPageResults = {
   read: BrowserAgentPageSnapshot
   query: BrowserAgentElement[]
+  extract: BrowserExtractResult
   probe: boolean
   resolve: BrowserPageResolvedTarget
   prepareInput: BrowserPageResolvedTarget & { fallbackApplied: boolean }
@@ -61,6 +96,7 @@ type BrowserPageResults = {
   scrollPrep: { x: number; y: number; scrollX: number; scrollY: number; applied: boolean }
   scrollFallback: { x: number; y: number }
   clearFileMarker: null
+  uiState: BrowserUiState
 }
 
 const pageErrors = {
@@ -83,7 +119,7 @@ const pageErrors = {
 } as const satisfies Record<string, readonly [ReadErrorCode, string]>
 
 type PageError = keyof typeof pageErrors
-type PageResponse<T> = { ok: true; result: T } | { ok: false; reason: PageError }
+type PageResponse<T> = { ok: true; result: T } | { ok: false; reason: PageError; detail?: string }
 
 // This function runs in the guest's isolated world and must have no external runtime references.
 function browserAgentPage(
@@ -93,10 +129,25 @@ function browserAgentPage(
   limits: typeof browserSnapshotLimits,
   request: BrowserPageRequest,
 ): PageResponse<BrowserPageResults[keyof BrowserPageResults]> {
-  const fail = (reason: PageError) => ({ ok: false as const, reason })
+  const fail = (reason: PageError, detail?: string) => ({
+    ok: false as const,
+    reason,
+    ...(detail ? { detail } : {}),
+  })
   const ok = <T>(result: T) => ({ ok: true as const, result })
+  const navigationKey = (raw: string) => {
+    try {
+      const parsed = new URL(raw)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return `${parsed.origin}${parsed.pathname}${parsed.search}`
+      }
+      return raw
+    } catch {
+      return raw
+    }
+  }
   if (Date.now() >= deadline) return fail('page-timeout')
-  if (location.href !== url) return fail('stale-document')
+  if (navigationKey(location.href) !== navigationKey(url)) return fail('stale-document')
 
   type Reference = {
     id: string
@@ -110,12 +161,29 @@ function browserAgentPage(
     piAgentPage?: { documentId: number; url: string; references: Map<string, Reference>; seq: number }
   }
   const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
-  if (!isolated.piAgentPage || isolated.piAgentPage.documentId !== documentId || isolated.piAgentPage.url !== url) {
+  if (
+    !isolated.piAgentPage ||
+    isolated.piAgentPage.documentId !== documentId ||
+    navigationKey(isolated.piAgentPage.url) !== navigationKey(url)
+  ) {
     isolated.piAgentPage = { documentId, url, references: new Map(), seq: 0 }
+  } else {
+    isolated.piAgentPage.url = url
   }
   const state = isolated.piAgentPage
   const visible = (element: Element) =>
     element.getClientRects().length > 0 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  const isClosingOverlay = (element: Element) =>
+    Boolean(
+      element.matches('[data-ending-style],[data-closed],[data-state="closed"],[data-leave]') ||
+      element.closest('[data-ending-style],[data-closed],[data-state="closed"],[data-leave]'),
+    )
+  const isOverlayVisible = (element: Element) =>
+    element.getClientRects().length > 0 &&
+    element.checkVisibility({ opacityProperty: false, visibilityProperty: true }) &&
+    !isClosingOverlay(element)
+  const isHiddenSubtree = (element: Element) =>
+    element.getAttribute('aria-hidden') === 'true' || Boolean(element.closest('[aria-hidden="true"],[inert]'))
   const disabled = (element: Element) =>
     element.matches(':disabled') || Boolean(element.closest('[inert], [aria-disabled="true"]'))
   const readOnly = (element: Element) => element.matches('[readonly], [aria-readonly="true"]')
@@ -129,7 +197,6 @@ function browserAgentPage(
     )
   }
 
-  const interactiveSelector = 'a,button,input,textarea,select,summary,[role],[tabindex],[contenteditable]'
   const interactiveRoles = new Set([
     'button',
     'checkbox',
@@ -169,6 +236,9 @@ function browserAgentPage(
     h5: 'heading',
     h6: 'heading',
   }
+  const decorativeTags = new Set(['svg', 'path', 'circle', 'rect', 'line', 'polygon', 'polyline', 'i', 'img'])
+  const stopAncestorTags = new Set(['html', 'body', 'main', 'nav', 'ul', 'ol', 'section', 'article', 'table', 'tbody'])
+  const nativeControlTags = new Set(['button', 'input', 'textarea', 'select', 'summary'])
 
   function roleFor(element: Element): string | null {
     const explicit = element.getAttribute('role')?.trim().split(/\s+/, 1)[0]
@@ -205,6 +275,72 @@ function browserAgentPage(
     if (element.matches('a[href]')) return 'link'
     if (element instanceof HTMLElement && element.isContentEditable) return 'textbox'
     return Object.hasOwn(nativeRoles, element.localName) ? nativeRoles[element.localName] : null
+  }
+
+  function isEditableElement(element: Element): boolean {
+    if (element instanceof HTMLElement && element.isContentEditable) return true
+    if (element.localName === 'textarea') return true
+    if (element.localName === 'input') {
+      const t = (element.getAttribute('type') ?? 'text').toLowerCase()
+      return !['file', 'hidden', 'button', 'submit', 'reset', 'checkbox', 'radio'].includes(t)
+    }
+    return false
+  }
+
+  function hasNonNegativeTabIndex(element: Element): boolean {
+    const raw = element.getAttribute('tabindex')
+    if (raw === null) return false
+    const parsed = Number.parseInt(raw.trim(), 10)
+    return Number.isFinite(parsed) && parsed >= 0
+  }
+
+  function isExplicitInteractive(element: Element, role: string | null): boolean {
+    if (element.localName === 'input' && (element as HTMLInputElement).type === 'hidden') return false
+    if (element.matches('a[href],button,input,textarea,select,summary')) return true
+    if (element instanceof HTMLElement && element.isContentEditable) return true
+    if (role !== null && interactiveRoles.has(role)) return true
+    return hasNonNegativeTabIndex(element)
+  }
+
+  function isNativeInteractiveControl(element: Element): boolean {
+    if (element.localName === 'input' && (element as HTMLInputElement).type === 'hidden') return false
+    return nativeControlTags.has(element.localName) || element.matches('a[href]')
+  }
+
+  function isCursorPointerBoundary(element: Element): boolean {
+    if (!visible(element)) return false
+    const style = getComputedStyle(element)
+    if (style.cursor !== 'pointer') return false
+    const parent = element.parentElement
+    if (parent && getComputedStyle(parent).cursor === 'pointer') return false
+    if (
+      decorativeTags.has(element.localName) &&
+      !element.getAttribute('aria-label') &&
+      !element.getAttribute('alt') &&
+      !element.getAttribute('title') &&
+      !normalize(element.textContent ?? '')
+    ) {
+      return false
+    }
+    const box = element.getBoundingClientRect()
+    if (box.width < 8 || box.height < 8 || box.width > 1200 || box.height > 360) return false
+    if (
+      element.querySelector(
+        'a[href],button,input:not([type="hidden"]),textarea,select,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[contenteditable]',
+      )
+    ) {
+      return false
+    }
+    return normalize(element.textContent ?? '').length <= 160
+  }
+
+  function hasInteractiveAncestor(element: Element, stopAt?: Element): boolean {
+    let cur = element.parentElement
+    while (cur && cur !== stopAt) {
+      if (isExplicitInteractive(cur, roleFor(cur)) || isCursorPointerBoundary(cur)) return true
+      cur = cur.parentElement
+    }
+    return false
   }
 
   function renderedText(element: HTMLElement) {
@@ -372,26 +508,94 @@ function browserAgentPage(
 
   function isInteractiveCandidate(element: Element, role: string | null) {
     if (element.localName === 'input' && (element as HTMLInputElement).type === 'hidden') return false
-    if (
-      element.matches(interactiveSelector) &&
-      (element.matches('a,button,input,textarea,select,summary,[tabindex]') ||
-        (element instanceof HTMLElement && element.isContentEditable) ||
-        (role !== null && interactiveRoles.has(role)))
-    ) {
+    if (isExplicitInteractive(element, role)) {
+      if (hasInteractiveAncestor(element) && !isNativeInteractiveControl(element)) return false
       return true
     }
-    if (!visible(element)) return false
-    const style = getComputedStyle(element)
-    if (style.cursor === 'pointer') {
-      const box = element.getBoundingClientRect()
-      if (box.width >= 8 && box.height >= 8 && box.width <= 1200 && box.height <= 360) {
-        if (!element.querySelector('a,button,input,textarea,select,[role="button"],[role="link"]')) {
-          const txt = normalize(element.textContent ?? '')
-          if (txt.length <= 160) return true
-        }
+    if (hasInteractiveAncestor(element)) return false
+    return isCursorPointerBoundary(element)
+  }
+
+  function stableSelectorFor(element: Element, frameId?: string): string | undefined {
+    if (frameId || element.ownerDocument !== document) return undefined
+    const escapeAttr = (val: string) => val.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    const isUnique = (selector: string) => {
+      if (selector.length > 160) return false
+      try {
+        return document.querySelectorAll(selector).length === 1
+      } catch {
+        return false
       }
     }
-    return false
+    const id = element.getAttribute('id')?.trim()
+    if (id) {
+      const sel = `#${CSS.escape(id)}`
+      if (isUnique(sel)) return sel
+    }
+    const tag = element.localName
+    for (const attr of ['data-testid', 'data-test-id', 'aria-label', 'name'] as const) {
+      const val = element.getAttribute(attr)?.trim()
+      if (val && val.length <= 120) {
+        const sel = `${tag}[${attr}="${escapeAttr(val)}"]`
+        if (isUnique(sel)) return sel
+      }
+    }
+    if (tag === 'a') {
+      const rawHref = element.getAttribute('href')?.trim()
+      if (rawHref && rawHref !== '#' && rawHref.length <= 120) {
+        const sel = `a[href="${escapeAttr(rawHref)}"]`
+        if (isUnique(sel)) return sel
+      }
+    }
+    return undefined
+  }
+
+  function promoteInteractiveAncestor(element: Element): Element {
+    if (isInteractiveCandidate(element, roleFor(element))) return element
+    let cur = element.parentElement
+    for (let depth = 0; depth < 6 && cur && !stopAncestorTags.has(cur.localName); depth++) {
+      const curRole = roleFor(cur)
+      if (cur.localName === 'label') return cur
+      if (isExplicitInteractive(cur, curRole)) {
+        if (
+          isNativeInteractiveControl(cur) ||
+          ['button', 'link', 'tab', 'menuitem', 'option', 'checkbox', 'radio', 'switch'].includes(curRole ?? '')
+        ) {
+          return cur
+        }
+        const nestedControls = cur.querySelectorAll('a[href],button,input:not([type="hidden"]),textarea,select').length
+        if (nestedControls <= 1) return cur
+      }
+      if (!hasInteractiveAncestor(cur) && isCursorPointerBoundary(cur)) return cur
+      cur = cur.parentElement
+    }
+    return element
+  }
+
+  function resolveTargetForIntent(element: Element, intent: 'click' | 'input' | 'file'): Element {
+    if (intent === 'file') {
+      if (element.localName === 'input' && (element as HTMLInputElement).type === 'file') return element
+      if (element.localName === 'label') {
+        const ctl = (element as HTMLLabelElement).control
+        if (ctl && ctl.localName === 'input' && (ctl as HTMLInputElement).type === 'file') return ctl
+      }
+      const nested = element.querySelectorAll('input[type="file"]')
+      if (nested.length === 1) return nested[0]
+      return promoteInteractiveAncestor(element)
+    }
+    if (intent === 'input') {
+      if (isEditableElement(element)) return element
+      if (element.localName === 'label') {
+        const ctl = (element as HTMLLabelElement).control
+        if (ctl && isEditableElement(ctl)) return ctl
+      }
+      const nested = Array.from(
+        element.querySelectorAll('input,textarea,[contenteditable=""],[contenteditable="true"]'),
+      ).filter((node) => isEditableElement(node) && visible(node))
+      if (nested.length === 1) return nested[0]
+      return element
+    }
+    return promoteInteractiveAncestor(element)
   }
 
   function registerReference(
@@ -426,11 +630,13 @@ function browserAgentPage(
     prefix: string,
     item: Collected,
     remainingOptions: { value: number },
+    allowNonInteractive = false,
+    allowOverlayOpacity = false,
   ): BrowserAgentElement | undefined {
     const { element, frameId, offsetX, offsetY } = item
     const role = roleFor(element)
-    if (!isInteractiveCandidate(element, role)) return undefined
-    if (!visible(element)) return undefined
+    if (!allowNonInteractive && !isInteractiveCandidate(element, role)) return undefined
+    if (!(allowOverlayOpacity ? isOverlayVisible(element) : visible(element))) return undefined
     const name = nameFor(element, role)
     const id = registerReference(prefix, element, role, name, frameId, offsetX, offsetY)
     const box = element.getBoundingClientRect()
@@ -443,30 +649,40 @@ function browserAgentPage(
     const inViewport =
       rect.y + rect.height > 0 && rect.y < innerHeight && rect.x + rect.width > 0 && rect.x < innerWidth
     const effectiveRole = role ?? (getComputedStyle(element).cursor === 'pointer' ? 'button' : null)
+    const elType = element.getAttribute('type')?.slice(0, 64) ?? null
+    const val = readValue(element, name)
+    const href = sanitizeHref(element)
+    const selector = stableSelectorFor(element, frameId)
+    const isDisabled = disabled(element)
+    const isReadOnly = readOnly(element)
+    const checked =
+      element.localName === 'input' && ['checkbox', 'radio'].includes((element as HTMLInputElement).type)
+        ? (element as HTMLInputElement).indeterminate
+          ? ('mixed' as const)
+          : (element as HTMLInputElement).checked
+        : element.getAttribute('aria-checked') === 'mixed'
+          ? ('mixed' as const)
+          : ariaState(element, 'aria-checked')
+    const selected = ariaState(element, 'aria-selected')
+    const expanded = ariaState(element, 'aria-expanded')
     const result: BrowserAgentElement = {
       id,
       tag: element.localName.slice(0, 128),
       role: effectiveRole,
       name,
-      type: element.getAttribute('type')?.slice(0, 64) ?? null,
-      value: readValue(element, name),
-      ...(sanitizeHref(element) ? { href: sanitizeHref(element) } : {}),
+      ...(elType !== null ? { type: elType } : {}),
+      ...(val !== undefined ? { value: val } : {}),
+      ...(href ? { href } : {}),
+      ...(selector ? { selector } : {}),
       rect,
       inViewport,
       ...(isScrollableElement(element) ? { scrollable: true } : {}),
       ...(frameId ? { frameId } : {}),
-      disabled: disabled(element),
-      readOnly: readOnly(element),
-      checked:
-        element.localName === 'input' && ['checkbox', 'radio'].includes((element as HTMLInputElement).type)
-          ? (element as HTMLInputElement).indeterminate
-            ? 'mixed'
-            : (element as HTMLInputElement).checked
-          : element.getAttribute('aria-checked') === 'mixed'
-            ? 'mixed'
-            : ariaState(element, 'aria-checked'),
-      selected: ariaState(element, 'aria-selected'),
-      expanded: ariaState(element, 'aria-expanded'),
+      ...(isDisabled ? { disabled: true } : {}),
+      ...(isReadOnly ? { readOnly: true } : {}),
+      ...(checked !== undefined ? { checked } : {}),
+      ...(selected !== undefined ? { selected } : {}),
+      ...(expanded !== undefined ? { expanded } : {}),
     }
     if (element.localName === 'select') {
       const sel = element as HTMLSelectElement
@@ -491,19 +707,36 @@ function browserAgentPage(
     return result
   }
 
+  function isInsideAnyRoot(el: Element, roots: readonly Element[]): boolean {
+    for (const root of roots) {
+      if (root === el || root.contains(el)) return true
+    }
+    return false
+  }
+
   function findMatches(
     target: BrowserAgentSelectorTarget,
-    options?: { allowHiddenFile?: boolean },
-  ): { items: Collected[]; error?: PageError } {
+    options?: { allowHiddenFile?: boolean; promoteInteractive?: boolean },
+  ): { items: Collected[]; error?: PageError; detail?: string } {
+    const closingOverlays = collectOverlays(document).closing
     if (typeof target === 'string' || ('elementId' in target && typeof target.elementId === 'string')) {
       const id = typeof target === 'string' ? target : target.elementId
       const ref = state.references.get(id)
       if (!ref || !ref.element.isConnected) return { items: [], error: 'stale-element' }
+      if (isInsideAnyRoot(ref.element, closingOverlays)) return { items: [], error: 'stale-element' }
       const isHiddenFile =
         options?.allowHiddenFile &&
         ref.element.localName === 'input' &&
         (ref.element as HTMLInputElement).type === 'file'
-      if (!isHiddenFile && !visible(ref.element)) return { items: [], error: 'stale-element' }
+      const isEnteringOverlayEl =
+        isOverlayVisible(ref.element) &&
+        !isHiddenSubtree(ref.element) &&
+        Boolean(
+          ref.element.closest(
+            '[data-starting-style],[data-open],[data-popup-open],dialog[open],[popover]:popover-open,[role="dialog"],[role="alertdialog"],[role="menu"]',
+          ),
+        )
+      if (!isHiddenFile && !visible(ref.element) && !isEnteringOverlayEl) return { items: [], error: 'stale-element' }
       const role = roleFor(ref.element)
       if (identityOf(ref.element, role, nameFor(ref.element, role)) !== ref.identity) {
         return { items: [], error: 'stale-element' }
@@ -511,6 +744,20 @@ function browserAgentPage(
       return {
         items: [{ element: ref.element, frameId: ref.frameId, offsetX: ref.offsetX, offsetY: ref.offsetY }],
       }
+    }
+
+    let scopeRoot: ParentNode = document
+    let scopeFrameId: string | undefined
+    let scopeOx = 0
+    let scopeOy = 0
+    if (typeof target === 'object' && target !== null && 'within' in target && target.within !== undefined) {
+      const scoped = resolveSingle(target.within)
+      if (scoped.error || !scoped.item)
+        return { items: [], error: scoped.error ?? 'target-not-found', detail: scoped.detail }
+      scopeRoot = scoped.item.element
+      scopeFrameId = scoped.item.frameId
+      scopeOx = scoped.item.offsetX
+      scopeOy = scoped.item.offsetY
     }
 
     const items: Collected[] = []
@@ -529,6 +776,7 @@ function browserAgentPage(
         for (const el of rootNode.querySelectorAll(target.css)) {
           if (seen.has(el)) continue
           seen.add(el)
+          if (isInsideAnyRoot(el, closingOverlays)) continue
           const isHiddenFile =
             options?.allowHiddenFile && el.localName === 'input' && (el as HTMLInputElement).type === 'file'
           if (isHiddenFile || visible(el)) {
@@ -572,7 +820,7 @@ function browserAgentPage(
         }
         return true
       }
-      if (!scanCss(document, undefined, 0, 0)) return { items: [], error: 'page-timeout' }
+      if (!scanCss(scopeRoot, scopeFrameId, scopeOx, scopeOy)) return { items: [], error: 'page-timeout' }
       return { items }
     }
 
@@ -580,8 +828,8 @@ function browserAgentPage(
       const targetRole = target.role.toLowerCase()
       const targetName = target.name !== undefined ? normalize(target.name) : undefined
       const exact = target.exact === true
-      const done = walkDom(document, undefined, 0, 0, (entry) => {
-        if (!visible(entry.element)) return
+      const done = walkDom(scopeRoot, scopeFrameId, scopeOx, scopeOy, (entry) => {
+        if (!visible(entry.element) || isInsideAnyRoot(entry.element, closingOverlays)) return
         const elRole = roleFor(entry.element)
         if (elRole !== targetRole) return
         if (targetName !== undefined) {
@@ -599,21 +847,37 @@ function browserAgentPage(
       if (!needle) return { items: [], error: 'text-empty' }
       const exact = target.exact === true
       const lowerNeedle = needle.toLowerCase()
+      const closingSet = closingOverlays.length ? new Set(closingOverlays) : undefined
       const allMatched: Collected[] = []
-      const done = walkDom(document, undefined, 0, 0, (entry) => {
+      const done = walkDom(scopeRoot, scopeFrameId, scopeOx, scopeOy, (entry) => {
         const el = entry.element
-        if (!visible(el)) return
-        const txt = normalize(el instanceof HTMLElement ? renderedText(el) : (el.textContent ?? ''))
+        if (!visible(el) || isInsideAnyRoot(el, closingOverlays)) return
+        const rawTxt =
+          closingSet && closingOverlays.some((ov) => el !== ov && el.contains(ov))
+            ? collectMainText(el, closingSet, 100_000)
+            : el instanceof HTMLElement
+              ? renderedText(el)
+              : (el.textContent ?? '')
+        const txt = normalize(rawTxt)
         if (!txt) return
         const matches = exact ? txt === needle : txt.toLowerCase().includes(lowerNeedle)
         if (matches) allMatched.push(entry)
       })
       if (!done) return { items: [], error: 'page-timeout' }
-      // Keep leaf-most matches (skip ancestors that contain another matched element).
+      const leafMatches: Collected[] = []
       for (let i = 0; i < allMatched.length; i++) {
         const candidate = allMatched[i]
         const hasChildMatch = allMatched.some((other, j) => j !== i && candidate.element.contains(other.element))
-        if (!hasChildMatch) items.push(candidate)
+        if (!hasChildMatch) leafMatches.push(candidate)
+      }
+      if (options?.promoteInteractive === false) return { items: leafMatches }
+      const seenElements = new Set<Element>()
+      for (const match of leafMatches) {
+        const promoted = promoteInteractiveAncestor(match.element)
+        const finalEl = scopeRoot instanceof Element && !scopeRoot.contains(promoted) ? match.element : promoted
+        if (seenElements.has(finalEl)) continue
+        seenElements.add(finalEl)
+        items.push({ ...match, element: finalEl })
       }
       return { items }
     }
@@ -623,19 +887,46 @@ function browserAgentPage(
 
   function resolveSingle(
     target: BrowserAgentSelectorTarget,
-    options?: { allowHiddenFile?: boolean },
-  ): { item?: Collected; error?: PageError } {
-    const { items, error } = findMatches(target, options)
-    if (error) return { error }
+    options?: { allowHiddenFile?: boolean; intent?: 'click' | 'input' | 'file' },
+  ): { item?: Collected; error?: PageError; detail?: string } {
+    const { items, error, detail } = findMatches(target, options)
+    if (error) return { error, detail }
     if (!items.length) return { error: 'target-not-found' }
     const nth = typeof target === 'object' && target !== null && 'nth' in target ? target.nth : undefined
+    let picked: Collected
     if (nth !== undefined) {
       const idx = nth < 0 ? items.length + nth : nth
       if (idx < 0 || idx >= items.length) return { error: 'target-not-found' }
-      return { item: items[idx] }
+      picked = items[idx]
+    } else {
+      if (items.length > 1) {
+        const preview = items
+          .slice(0, 5)
+          .map((entry, idx) => {
+            const r = roleFor(entry.element)
+            const nm = nameFor(entry.element, r).slice(0, 40)
+            const sel = stableSelectorFor(entry.element, entry.frameId)
+            const kind = r ?? entry.element.localName
+            return `[${idx}] ${kind}${nm ? ` "${nm}"` : ''}${sel ? ` (${sel})` : ''}`
+          })
+          .join('；')
+        return {
+          error: 'target-ambiguous',
+          detail: `匹配到 ${items.length} 个元素（可指定 nth 或 within 缩小范围）：${preview}`.slice(0, 480),
+        }
+      }
+      picked = items[0]
     }
-    if (items.length > 1) return { error: 'target-ambiguous' }
-    return { item: items[0] }
+    if (
+      options?.intent &&
+      !(typeof target === 'string' || ('elementId' in target && typeof target.elementId === 'string'))
+    ) {
+      const resolvedEl = resolveTargetForIntent(picked.element, options.intent)
+      if (resolvedEl !== picked.element) {
+        picked = { ...picked, element: resolvedEl }
+      }
+    }
+    return { item: picked }
   }
 
   function computeResolvedMeta(prefix: string, item: Collected, allowHiddenFile = false): BrowserPageResolvedTarget {
@@ -684,6 +975,204 @@ function browserAgentPage(
       isEditable,
       isSelect,
     }
+  }
+
+  function hasInteractiveOverlayControl(root: Element): boolean {
+    let found = false
+    walkDom(root, undefined, 0, 0, ({ element }) => {
+      if (element === root) return
+      if (isHiddenSubtree(element) || isClosingOverlay(element)) return
+      if (
+        isOverlayVisible(element) &&
+        isInteractiveCandidate(element, roleFor(element)) &&
+        getComputedStyle(element).pointerEvents !== 'none'
+      ) {
+        found = true
+        return false
+      }
+    })
+    return found
+  }
+
+  function collectOverlays(rootNode: ParentNode): {
+    active: Element[]
+    closing: Element[]
+    pointerNoneEmpty: Element[]
+  } {
+    const activeCandidates: Element[] = []
+    const closingCandidates: Element[] = []
+    const pointerNoneEmptyCandidates: Element[] = []
+    const seen = new Set<Element>()
+    const isActiveOverlayCandidate = (el: Element) => {
+      if (isHiddenSubtree(el) || isClosingOverlay(el)) return false
+      if (visible(el)) return true
+      if (!isOverlayVisible(el)) return false
+      return Boolean(
+        el.matches('dialog[open],[popover]:popover-open,[data-starting-style],[data-open],[data-popup-open]') ||
+        el.closest('[data-starting-style],[data-open],[data-popup-open]'),
+      )
+    }
+    const classifyOverlay = (el: Element) => {
+      if (seen.has(el) || isHiddenSubtree(el)) return
+      seen.add(el)
+      if (isClosingOverlay(el)) {
+        if (
+          el.getClientRects().length > 0 &&
+          el.checkVisibility({ opacityProperty: false, visibilityProperty: true })
+        ) {
+          closingCandidates.push(el)
+        }
+        return
+      }
+      if (!isActiveOverlayCandidate(el)) return
+      if (getComputedStyle(el).pointerEvents === 'none' && !hasInteractiveOverlayControl(el)) {
+        pointerNoneEmptyCandidates.push(el)
+        return
+      }
+      activeCandidates.push(el)
+    }
+    const overlaySelector =
+      'dialog[open],dialog[data-ending-style],dialog[data-closed],dialog[data-state="closed"],dialog[data-leave],[popover]:popover-open,[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[role="tooltip"],[data-ending-style],[data-leave]'
+    const fallbackSelector =
+      'dialog[open],dialog[data-ending-style],dialog[data-closed],dialog[data-state="closed"],dialog[data-leave],[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[role="tooltip"],[data-ending-style],[data-leave]'
+    const scanNode = (node: ParentNode) => {
+      if (!(node instanceof Document || node instanceof Element || node instanceof ShadowRoot)) return
+      const doc = node instanceof Document ? node : (node.ownerDocument ?? document)
+      try {
+        for (const el of node.querySelectorAll(overlaySelector)) classifyOverlay(el)
+      } catch {
+        // Fallback if :popover-open is unsupported in an older selector engine.
+        for (const el of node.querySelectorAll(fallbackSelector)) classifyOverlay(el)
+      }
+      for (const trigger of node.querySelectorAll('[aria-expanded="true"][aria-controls]')) {
+        if (!visible(trigger) || isHiddenSubtree(trigger)) continue
+        const controls = trigger.getAttribute('aria-controls')?.trim()
+        if (!controls) continue
+        for (const id of controls.split(/\s+/)) {
+          const target = doc.getElementById(id)
+          if (
+            target &&
+            !trigger.contains(target) &&
+            (node instanceof Document || (node instanceof Element && node.contains(target)))
+          ) {
+            classifyOverlay(target)
+          }
+        }
+      }
+    }
+    scanNode(rootNode)
+    walkDom(rootNode, undefined, 0, 0, ({ element }) => {
+      if (element.shadowRoot) scanNode(element.shadowRoot)
+    })
+    const dedupOuter = (list: Element[]) =>
+      list.filter((cand) => !list.some((other) => other !== cand && other.contains(cand)))
+    return {
+      active: dedupOuter(activeCandidates),
+      closing: dedupOuter(closingCandidates),
+      pointerNoneEmpty: dedupOuter(pointerNoneEmptyCandidates),
+    }
+  }
+
+  function overlayLabelFor(el: Element): string | undefined {
+    const doc = el.ownerDocument
+    const labelledBy = el.getAttribute('aria-labelledby')?.trim()
+    if (labelledBy) {
+      const text = normalize(
+        labelledBy
+          .split(/\s+/)
+          .map((id) => doc.getElementById(id)?.textContent ?? '')
+          .join(' '),
+      )
+      if (text) return text.slice(0, 120)
+    }
+    const ariaLabel = normalize(el.getAttribute('aria-label') ?? '')
+    return ariaLabel ? ariaLabel.slice(0, 120) : undefined
+  }
+
+  function collectMainText(
+    rootNode: ParentNode,
+    excludeRoots: Set<Element>,
+    maxChars = limits.text + 1024,
+    checkOpacity = true,
+  ): string {
+    const chunks: string[] = []
+    let total = 0
+    const skipTags = new Set(['script', 'style', 'noscript', 'template'])
+    const isExcluded = (el: Element) => {
+      if (isHiddenSubtree(el)) return true
+      for (const root of excludeRoots) {
+        if (root === el || root.contains(el)) return true
+      }
+      return false
+    }
+    const extractFrom = (node: ParentNode) => {
+      if (total >= maxChars) return
+      const doc = node instanceof Document ? node : (node.ownerDocument ?? document)
+      const rootEl = node instanceof Document ? (node.body ?? node.documentElement) : node
+      if (!rootEl) return
+      if (rootEl instanceof Element && isExcluded(rootEl)) return
+      const walker = doc.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+        acceptNode: (cur) => {
+          if (cur instanceof Element) {
+            if (
+              skipTags.has(cur.localName) ||
+              excludeRoots.has(cur) ||
+              cur.getAttribute('aria-hidden') === 'true' ||
+              cur.hasAttribute('inert') ||
+              !cur.checkVisibility({ opacityProperty: checkOpacity, visibilityProperty: true })
+            ) {
+              return NodeFilter.FILTER_REJECT
+            }
+            return NodeFilter.FILTER_SKIP
+          }
+          return NodeFilter.FILTER_ACCEPT
+        },
+      })
+      const range = doc.createRange()
+      let prevBlock: Element | null = null
+      let lineBuf = ''
+      const flushLine = () => {
+        const trimmed = normalize(lineBuf)
+        lineBuf = ''
+        if (!trimmed) return
+        chunks.push(trimmed)
+        total += trimmed.length + 1
+      }
+      for (let cur = walker.nextNode(); cur; cur = walker.nextNode()) {
+        if (total >= maxChars || Date.now() >= deadline) break
+        if (!(cur instanceof Text) || !cur.textContent) continue
+        let parent = cur.parentElement
+        while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement
+        if (!parent || !parent.checkVisibility({ opacityProperty: checkOpacity, visibilityProperty: true })) continue
+        range.selectNodeContents(cur)
+        if (!range.getClientRects().length) continue
+        let block: Element = parent
+        while (block.parentElement && /^(?:inline|contents)/.test(getComputedStyle(block).display)) {
+          block = block.parentElement
+        }
+        if (prevBlock && block !== prevBlock) flushLine()
+        prevBlock = block
+        lineBuf += cur.textContent
+      }
+      flushLine()
+      if (total < maxChars) {
+        walkDom(rootEl, undefined, 0, 0, ({ element }) => {
+          if (total >= maxChars) return false
+          if (isExcluded(element)) return
+          if (element.shadowRoot) extractFrom(element.shadowRoot)
+          if (element.localName === 'iframe') {
+            try {
+              const frameDoc = (element as HTMLIFrameElement).contentDocument
+              if (frameDoc?.body && visible(element)) extractFrom(frameDoc)
+            } catch {
+              // Cross-origin frame ignored.
+            }
+          }
+        })
+      }
+    }
+    extractFrom(rootNode)
+    return chunks.join('\n')
   }
 
   function collectAllText(rootNode: ParentNode): string {
@@ -758,6 +1247,29 @@ function browserAgentPage(
     return normalize(collectAllText(document)).includes(needle)
   }
 
+  if (request.type === 'uiState') {
+    const { active: overlayRoots } = collectOverlays(document)
+    const expandedCount = Array.from(document.querySelectorAll('[aria-expanded="true"]')).filter(
+      (el) => visible(el) && !isHiddenSubtree(el),
+    ).length
+    const dialogOpen = overlayRoots.some((el) => {
+      const r = roleFor(el)
+      return el.localName === 'dialog' || r === 'dialog' || r === 'alertdialog'
+    })
+    let active: Element | null = document.activeElement
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+    const activeRole = active ? roleFor(active) : null
+    const activeName = active ? nameFor(active, activeRole) : ''
+    return ok({
+      activeTag: active?.localName ?? '',
+      activeId: active?.getAttribute('id') ?? '',
+      activeValue: active ? (readValue(active, activeName) ?? '') : '',
+      overlayCount: overlayRoots.length,
+      expandedCount,
+      dialogOpen,
+    })
+  }
+
   if (request.type === 'clearFileMarker') {
     const attr = `[data-pi-file-target="${CSS.escape(request.marker)}"]`
     const clearInRoot = (rootNode: ParentNode) => {
@@ -808,16 +1320,16 @@ function browserAgentPage(
 
   if (request.type === 'read') {
     const opts = request.options ?? {}
-    const scope = opts.scope ?? 'viewport'
+    const requestedScope = opts.scope ?? 'auto'
     const maxElements = Math.min(opts.maxElements ?? limits.elements, limits.maxElements)
     const offset = opts.cursor ? Math.max(0, Number.parseInt(opts.cursor, 10) || 0) : 0
     let rootNode: ParentNode = document
     let rootOx = 0
     let rootOy = 0
     let rootFrameId: string | undefined
-    if (scope === 'subtree' && opts.root) {
-      const { item, error } = resolveSingle(opts.root)
-      if (error || !item) return fail(error ?? 'target-not-found')
+    if (requestedScope === 'subtree' && opts.root) {
+      const { item, error, detail } = resolveSingle(opts.root)
+      if (error || !item) return fail(error ?? 'target-not-found', detail)
       rootNode = item.element
       rootOx = item.offsetX
       rootOy = item.offsetY
@@ -861,23 +1373,6 @@ function browserAgentPage(
         return fail('target-not-found')
       }
     }
-    const collected: BrowserAgentElement[] = []
-    const remainingOptions = { value: limits.options }
-    const done = walkDom(rootNode, rootFrameId, rootOx, rootOy, (entry) => {
-      const projected = projectElement(request.prefix, entry, remainingOptions)
-      if (!projected) return
-      if (scope === 'viewport' && projected.rect) {
-        const top = projected.rect.y
-        const bottom = top + projected.rect.height
-        if (bottom < -120 || top > innerHeight + 120) return
-      }
-      collected.push(projected)
-    })
-    if (!done) return fail('page-timeout')
-    const pageElements = collected.slice(offset, offset + maxElements)
-    const nextOffset = offset + pageElements.length
-    const nextCursor = nextOffset < collected.length ? String(nextOffset) : undefined
-    const rawText = opts.includeText === false ? '' : collectAllText(rootNode)
     const scrollEl = document.scrollingElement ?? document.documentElement
     const viewport = {
       width: Math.round(innerWidth),
@@ -886,38 +1381,513 @@ function browserAgentPage(
       scrollY: Math.round(scrollY),
       scrollHeight: Math.round(scrollEl?.scrollHeight ?? innerHeight),
       scrollWidth: Math.round(scrollEl?.scrollWidth ?? innerWidth),
+      devicePixelRatio: Number(window.devicePixelRatio) || 1,
     }
-    return ok({
-      title: document.title.slice(0, 512),
-      text: rawText.slice(0, limits.text),
-      elements: pageElements,
-      truncated: {
-        text: rawText.length > limits.text,
-        elements: nextCursor !== undefined,
-      },
-      viewport,
-      hasMoreBelow: viewport.scrollY + viewport.height < viewport.scrollHeight - 4,
-      totalElements: collected.length,
-      ...(nextCursor ? { nextCursor } : {}),
-    })
+    const hasMoreBelow = viewport.scrollY + viewport.height < viewport.scrollHeight - 4
+
+    const buildReadSnapshot = (
+      effectiveScope: 'viewport' | 'full' | 'subtree',
+    ): PageResponse<BrowserAgentPageSnapshot> => {
+      const collectedElements = new Set<Element>()
+      const remainingOptions = { value: limits.options }
+      const { active: overlayRoots, closing: closingOverlayRoots, pointerNoneEmpty } = collectOverlays(rootNode)
+      const suppressedOverlayRoots = [...closingOverlayRoots, ...pointerNoneEmpty]
+      const suppressedOverlaySet = new Set(suppressedOverlayRoots)
+      const excludedFromMainSet = new Set([...overlayRoots, ...suppressedOverlayRoots])
+      const overlayElementIds = new Map<Element, string[]>(overlayRoots.map((root) => [root, []]))
+
+      if (opts.format === 'tree') {
+        const semanticContainerTags = new Set([
+          'header',
+          'nav',
+          'main',
+          'aside',
+          'footer',
+          'section',
+          'article',
+          'dialog',
+          'form',
+          'ul',
+          'ol',
+          'li',
+          'table',
+          'thead',
+          'tbody',
+          'tr',
+          'blockquote',
+          'fieldset',
+        ])
+        const semanticContainerRoles = new Set([
+          'banner',
+          'navigation',
+          'main',
+          'complementary',
+          'contentinfo',
+          'region',
+          'dialog',
+          'alertdialog',
+          'form',
+          'search',
+          'list',
+          'listitem',
+          'table',
+          'row',
+          'toolbar',
+          'menu',
+          'menubar',
+          'tablist',
+          'tabpanel',
+        ])
+        const headingTags = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+        const skippedTags = new Set(['script', 'style', 'noscript', 'template'])
+        type TreeLine = { depth: number; kind: 'text' | 'node'; text: string }
+        const treeLines: TreeLine[] = []
+        const textRange = document.createRange()
+        let totalElements = 0
+        let emittedElements = 0
+
+        const pushText = (depth: number, raw: string) => {
+          const last = treeLines[treeLines.length - 1]
+          if (last && last.kind === 'text' && last.depth === depth && last.text.length + raw.length + 1 <= 400) {
+            last.text = `${last.text} ${raw}`
+            return
+          }
+          treeLines.push({ depth, kind: 'text', text: raw.slice(0, 400) })
+        }
+
+        const formatElLine = (el: BrowserAgentElement) => {
+          const attrs: string[] = [`id=${el.id}`]
+          if (el.value !== undefined && el.value !== '') attrs.push(`val=${JSON.stringify(el.value.slice(0, 120))}`)
+          if (el.href) attrs.push(`href=${el.href}`)
+          if (el.selector) attrs.push(`loc=${el.selector}`)
+          if (el.disabled) attrs.push('disabled')
+          if (el.readOnly) attrs.push('readOnly')
+          if (el.checked !== undefined) attrs.push(`checked=${String(el.checked)}`)
+          if (el.selected) attrs.push('selected')
+          if (el.expanded !== undefined) attrs.push(`expanded=${String(el.expanded)}`)
+          if (el.scrollable) attrs.push('scrollable')
+          if (el.inViewport === false) attrs.push('offscreen')
+          if (el.frameId) attrs.push(`frame=${el.frameId}`)
+          const kindLabel = el.role ?? el.tag
+          return `${kindLabel}${el.name ? ` ${JSON.stringify(el.name)}` : ''} [${attrs.join(', ')}]`
+        }
+
+        const walkTree = (
+          node: Node,
+          depth: number,
+          frameId: string | undefined,
+          ox: number,
+          oy: number,
+          insideInteractive: boolean,
+          activeOverlayRoot: Element | null,
+        ): boolean => {
+          if (Date.now() >= deadline) return false
+          const padDepth = Math.min(depth, 10)
+          if (node instanceof Text) {
+            if (insideInteractive || opts.includeText === false || offset > 0) return true
+            let parent = node.parentElement
+            while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement
+            const parentVis = parent ? (activeOverlayRoot ? isOverlayVisible(parent) : visible(parent)) : false
+            if (!parent || !parentVis || isHiddenSubtree(parent) || isInsideAnyRoot(parent, suppressedOverlayRoots)) {
+              return true
+            }
+            const txt = normalize(node.textContent ?? '')
+            if (!txt) return true
+            textRange.selectNodeContents(node)
+            const rects = textRange.getClientRects()
+            if (!rects.length) return true
+            if (effectiveScope === 'viewport' && !activeOverlayRoot) {
+              const first = rects[0]
+              const last = rects[rects.length - 1]
+              const top = first.top + oy
+              const bottom = last.bottom + oy
+              if (bottom < -120 || top > innerHeight + 120) return true
+            }
+            pushText(padDepth, txt)
+            return true
+          }
+          if (node instanceof Document) {
+            const entryNode = node.body ?? node.documentElement
+            return entryNode ? walkTree(entryNode, depth, frameId, ox, oy, insideInteractive, activeOverlayRoot) : true
+          }
+          if (!(node instanceof Element)) return true
+          const nodeVis = activeOverlayRoot ? isOverlayVisible(node) : visible(node)
+          if (skippedTags.has(node.localName) || !nodeVis || isHiddenSubtree(node)) return true
+          if (isInsideAnyRoot(node, suppressedOverlayRoots)) return true
+          if (!activeOverlayRoot && excludedFromMainSet.has(node)) return true
+
+          const role = roleFor(node)
+          let hasCoveredAncestor = false
+          if (!isNativeInteractiveControl(node)) {
+            let anc = node.parentElement
+            while (anc) {
+              if (collectedElements.has(anc)) {
+                hasCoveredAncestor = true
+                break
+              }
+              anc = anc.parentElement
+            }
+          }
+          if (!hasCoveredAncestor && isInteractiveCandidate(node, role)) {
+            const projected = projectElement(
+              request.prefix,
+              { element: node, frameId, offsetX: ox, offsetY: oy },
+              remainingOptions,
+              false,
+              Boolean(activeOverlayRoot),
+            )
+            if (projected) {
+              if (effectiveScope === 'viewport' && !activeOverlayRoot && projected.rect) {
+                const top = projected.rect.y
+                const bottom = top + projected.rect.height
+                if (bottom < -120 || top > innerHeight + 120) return true
+              }
+              collectedElements.add(node)
+              if (activeOverlayRoot) overlayElementIds.get(activeOverlayRoot)?.push(projected.id)
+              const idx = totalElements++
+              if (idx >= offset && emittedElements < maxElements) {
+                emittedElements++
+                treeLines.push({ depth: padDepth, kind: 'node', text: formatElLine(projected) })
+              }
+            }
+            if (node.shadowRoot) {
+              if (!walkTree(node.shadowRoot, depth + 1, frameId, ox, oy, true, activeOverlayRoot)) return false
+            }
+            for (let child = node.firstChild; child; child = child.nextSibling) {
+              if (!walkTree(child, depth + 1, frameId, ox, oy, true, activeOverlayRoot)) return false
+            }
+            return true
+          }
+
+          if (!insideInteractive && opts.includeText !== false && offset === 0 && headingTags.has(node.localName)) {
+            if (effectiveScope === 'viewport' && !activeOverlayRoot) {
+              const hbox = node.getBoundingClientRect()
+              if (hbox.bottom + oy < -120 || hbox.top + oy > innerHeight + 120) return true
+            }
+            if (!node.querySelector('a[href],button,input:not([type="hidden"]),textarea,select,summary,[role]')) {
+              const hText = normalize(node instanceof HTMLElement ? renderedText(node) : (node.textContent ?? ''))
+              if (hText) {
+                treeLines.push({
+                  depth: padDepth,
+                  kind: 'node',
+                  text: `heading ${JSON.stringify(hText.slice(0, 300))}`,
+                })
+                return true
+              }
+            }
+          }
+
+          if (node.localName === 'iframe') {
+            const frame = node as HTMLIFrameElement
+            try {
+              const frameDoc = frame.contentDocument
+              if (frameDoc && visible(frame)) {
+                const box = frame.getBoundingClientRect()
+                const style = getComputedStyle(frame)
+                const nx =
+                  ox +
+                  box.x +
+                  (Number.parseFloat(style.borderLeftWidth) || 0) +
+                  (Number.parseFloat(style.paddingLeft) || 0)
+                const ny =
+                  oy +
+                  box.y +
+                  (Number.parseFloat(style.borderTopWidth) || 0) +
+                  (Number.parseFloat(style.paddingTop) || 0)
+                const fid = frameId
+                  ? `${frameId}/frame`
+                  : `frame:${frame.id || frame.name || `${Math.round(box.x)},${Math.round(box.y)}`}`
+                const startIdx = treeLines.length
+                if (!walkTree(frameDoc, depth + 1, fid, nx, ny, insideInteractive, activeOverlayRoot)) return false
+                if (treeLines.length > startIdx) {
+                  treeLines.splice(startIdx, 0, { depth: padDepth, kind: 'node', text: `iframe [frame=${fid}]` })
+                }
+              }
+            } catch {
+              treeLines.push({ depth: padDepth, kind: 'node', text: 'iframe [cross-origin]' })
+            }
+            return true
+          }
+
+          const explicitRole = node.getAttribute('role')?.trim().split(/\s+/, 1)[0]?.toLowerCase()
+          const ariaLabel = normalize(node.getAttribute('aria-label') ?? '')
+          const isContainer =
+            semanticContainerTags.has(node.localName) ||
+            (explicitRole !== undefined && semanticContainerRoles.has(explicitRole)) ||
+            Boolean(ariaLabel && (node.localName === 'section' || node.localName === 'div'))
+          const childDepth = isContainer && node !== activeOverlayRoot ? depth + 1 : depth
+          const startIdx = treeLines.length
+          if (node.shadowRoot) {
+            if (!walkTree(node.shadowRoot, childDepth, frameId, ox, oy, insideInteractive, activeOverlayRoot))
+              return false
+          }
+          for (let child = node.firstChild; child; child = child.nextSibling) {
+            if (!walkTree(child, childDepth, frameId, ox, oy, insideInteractive, activeOverlayRoot)) return false
+          }
+          if (isContainer && node !== activeOverlayRoot && treeLines.length > startIdx) {
+            const label = explicitRole || node.localName
+            const header = ariaLabel ? `${label} ${JSON.stringify(ariaLabel.slice(0, 120))}` : label
+            treeLines.splice(startIdx, 0, { depth: padDepth, kind: 'node', text: header })
+          }
+          return true
+        }
+
+        const startTarget: Node =
+          rootNode instanceof Document ? (rootNode.body ?? rootNode.documentElement ?? rootNode) : rootNode
+        if (!walkTree(startTarget, 0, rootFrameId, rootOx, rootOy, false, null)) return fail('page-timeout')
+
+        const overlays: BrowserAgentOverlaySummary[] = []
+        for (const overlayEl of overlayRoots) {
+          const ovRole = roleFor(overlayEl) || (overlayEl.localName === 'dialog' ? 'dialog' : 'menu')
+          const ovName = overlayLabelFor(overlayEl)
+          const startIdx = treeLines.length
+          if (!walkTree(overlayEl, 1, rootFrameId, rootOx, rootOy, false, overlayEl)) return fail('page-timeout')
+          const ovIds = overlayElementIds.get(overlayEl) ?? []
+          if (ovIds.length === 0 && getComputedStyle(overlayEl).pointerEvents === 'none') {
+            treeLines.splice(startIdx)
+            continue
+          }
+          const ovText = collectMainText(overlayEl, suppressedOverlaySet, 2000, false).slice(0, 2000)
+          if (treeLines.length > startIdx || ovText) {
+            treeLines.splice(startIdx, 0, {
+              depth: 0,
+              kind: 'node',
+              text: `overlay ${ovRole}${ovName ? ` ${JSON.stringify(ovName)}` : ''} [active]`,
+            })
+            overlays.push({
+              role: ovRole,
+              ...(ovName ? { name: ovName } : {}),
+              text: ovText,
+              elementIds: ovIds,
+            })
+          }
+        }
+
+        const nextOffset = offset + emittedElements
+        const nextCursor = nextOffset < totalElements ? String(nextOffset) : undefined
+        const renderedLines = treeLines.map(
+          (line) =>
+            `${'  '.repeat(line.depth)}${line.kind === 'text' ? `text ${JSON.stringify(line.text)}` : line.text}`,
+        )
+        if (effectiveScope === 'viewport' && hasMoreBelow && offset === 0) {
+          renderedLines.push(
+            `[more content below viewport: scrollY=${viewport.scrollY}, viewport ${viewport.height} / page ${viewport.scrollHeight} px; scroll or use scope:"full"]`,
+          )
+        }
+        const rawTree = renderedLines.join('\n')
+        const treeTruncated = rawTree.length > limits.text
+        return ok({
+          title: document.title.slice(0, 512),
+          effectiveScope,
+          tree: rawTree.slice(0, limits.text),
+          ...(overlays.length ? { overlays } : {}),
+          truncated: {
+            text: treeTruncated,
+            elements: nextCursor !== undefined,
+          },
+          viewport,
+          hasMoreBelow,
+          totalElements,
+          ...(nextCursor ? { nextCursor } : {}),
+        })
+      }
+
+      const collected: BrowserAgentElement[] = []
+      const done = walkDom(rootNode, rootFrameId, rootOx, rootOy, (entry) => {
+        if (isHiddenSubtree(entry.element) || isInsideAnyRoot(entry.element, suppressedOverlayRoots)) return
+        if (!isNativeInteractiveControl(entry.element)) {
+          let anc = entry.element.parentElement
+          while (anc) {
+            if (collectedElements.has(anc)) return
+            anc = anc.parentElement
+          }
+        }
+        const ownerOverlay = overlayRoots.find((root) => root === entry.element || root.contains(entry.element))
+        const projected = projectElement(request.prefix, entry, remainingOptions, false, Boolean(ownerOverlay))
+        if (!projected) return
+        collectedElements.add(entry.element)
+        if (effectiveScope === 'viewport' && !ownerOverlay && projected.rect) {
+          const top = projected.rect.y
+          const bottom = top + projected.rect.height
+          if (bottom < -120 || top > innerHeight + 120) return
+        }
+        if (ownerOverlay) overlayElementIds.get(ownerOverlay)?.push(projected.id)
+        collected.push(projected)
+      })
+      if (!done) return fail('page-timeout')
+      const pageElements = collected.slice(offset, offset + maxElements)
+      const nextOffset = offset + pageElements.length
+      const nextCursor = nextOffset < collected.length ? String(nextOffset) : undefined
+      const rawText = opts.includeText === false ? '' : collectMainText(rootNode, excludedFromMainSet)
+      const overlays: BrowserAgentOverlaySummary[] = overlayRoots
+        .map((overlayEl) => {
+          const ovRole = roleFor(overlayEl) || (overlayEl.localName === 'dialog' ? 'dialog' : 'menu')
+          const ovName = overlayLabelFor(overlayEl)
+          const ovIds = overlayElementIds.get(overlayEl) ?? []
+          if (ovIds.length === 0 && getComputedStyle(overlayEl).pointerEvents === 'none') return null
+          const ovText = collectMainText(overlayEl, suppressedOverlaySet, 2000, false).slice(0, 2000)
+          return {
+            role: ovRole,
+            ...(ovName ? { name: ovName } : {}),
+            text: ovText,
+            elementIds: ovIds,
+          }
+        })
+        .filter((item): item is BrowserAgentOverlaySummary =>
+          Boolean(item && (item.text || item.elementIds.length > 0)),
+        )
+      return ok({
+        title: document.title.slice(0, 512),
+        effectiveScope,
+        text: rawText.slice(0, limits.text),
+        elements: pageElements,
+        ...(overlays.length ? { overlays } : {}),
+        truncated: {
+          text: rawText.length > limits.text,
+          elements: nextCursor !== undefined,
+        },
+        viewport,
+        hasMoreBelow,
+        totalElements: collected.length,
+        ...(nextCursor ? { nextCursor } : {}),
+      })
+    }
+
+    if (requestedScope === 'auto') {
+      if (opts.root) return buildReadSnapshot('subtree')
+      const maxAutoHeight = Math.max(viewport.height, 400) * 4
+      if (viewport.scrollHeight <= maxAutoHeight && offset === 0) {
+        const fullAttempt = buildReadSnapshot('full')
+        if (!fullAttempt.ok) return fullAttempt
+        const fitsElements = (fullAttempt.result.totalElements ?? 0) <= maxElements
+        if (fitsElements && !fullAttempt.result.truncated.text) {
+          return fullAttempt
+        }
+      }
+      return buildReadSnapshot('viewport')
+    }
+
+    return buildReadSnapshot(requestedScope)
   }
 
   if (request.type === 'query') {
-    const { items, error } = findMatches(request.target)
-    if (error) return fail(error)
+    const interactiveOnly = request.interactiveOnly !== false
+    const { items, error, detail } = findMatches(request.target, { promoteInteractive: interactiveOnly })
+    if (error) return fail(error, detail)
     const remainingOptions = { value: limits.options }
     const matches: BrowserAgentElement[] = []
+    const seen = new Set<Element>()
     for (const item of items) {
       if (matches.length >= request.limit) break
-      const projected = projectElement(request.prefix, item, remainingOptions)
+      const targetItem = interactiveOnly ? { ...item, element: promoteInteractiveAncestor(item.element) } : item
+      if (seen.has(targetItem.element)) continue
+      seen.add(targetItem.element)
+      const projected = projectElement(request.prefix, targetItem, remainingOptions, !interactiveOnly)
       if (projected) matches.push(projected)
     }
     return ok(matches)
   }
 
+  if (request.type === 'extract') {
+    const validateCss = (sel: string) => {
+      try {
+        document.querySelector(sel)
+        return true
+      } catch {
+        return false
+      }
+    }
+    if (!validateCss(request.itemCss)) return fail('invalid-selector', `itemCss 语法无效：${request.itemCss}`)
+    for (const [key, spec] of Object.entries(request.fields)) {
+      const subCss = typeof spec === 'string' ? spec : spec.css
+      if (subCss && !validateCss(subCss)) {
+        return fail('invalid-selector', `字段 "${key}" 的 CSS 选择器无效：${subCss}`)
+      }
+    }
+    let rootNode: ParentNode = document
+    if (request.root) {
+      const { item, error, detail } = resolveSingle(request.root)
+      if (error || !item) return fail(error ?? 'target-not-found', detail)
+      rootNode = item.element
+    }
+    const closingOverlays = collectOverlays(document).closing
+    const matchedItems: Element[] = []
+    const seenItems = new Set<Element>()
+    const scanExtract = (node: ParentNode): boolean => {
+      if (Date.now() >= deadline) return false
+      for (const el of node.querySelectorAll(request.itemCss)) {
+        if (seenItems.has(el) || isHiddenSubtree(el) || isInsideAnyRoot(el, closingOverlays) || !visible(el)) continue
+        seenItems.add(el)
+        matchedItems.push(el)
+      }
+      const walker = (node instanceof Document ? node : (node.ownerDocument ?? document)).createTreeWalker(
+        node,
+        NodeFilter.SHOW_ELEMENT,
+      )
+      let cur = node instanceof Element ? node : walker.nextNode()
+      while (cur) {
+        if (Date.now() >= deadline) return false
+        if (cur instanceof Element && cur.shadowRoot && !isHiddenSubtree(cur)) {
+          if (!scanExtract(cur.shadowRoot)) return false
+        }
+        cur = walker.nextNode()
+      }
+      return true
+    }
+    if (!scanExtract(rootNode)) return fail('page-timeout')
+
+    const extractAttrValue = (el: Element, attr: BrowserExtractAttribute): string | null => {
+      if (attr === 'text') {
+        const text = normalize(el instanceof HTMLElement ? renderedText(el) : (el.textContent ?? '')).slice(0, 1000)
+        return text || null
+      }
+      if (attr === 'href') return sanitizeHref(el) ?? null
+      if (attr === 'value') return readValue(el, nameFor(el, roleFor(el))) ?? null
+      const attrVal = normalize(el.getAttribute(attr) ?? '').slice(0, 1000)
+      return attrVal || null
+    }
+
+    const total = matchedItems.length
+    const slice = matchedItems.slice(request.offset, request.offset + request.limit)
+    const nextOffset = request.offset + slice.length < total ? request.offset + slice.length : undefined
+    const items = slice.map((itemEl) => {
+      const row: Record<string, string | string[] | null> = {}
+      for (const [key, spec] of Object.entries(request.fields)) {
+        const css = typeof spec === 'string' ? spec : spec.css
+        const attr: BrowserExtractAttribute = typeof spec === 'string' ? 'text' : (spec.attr ?? 'text')
+        const all = typeof spec === 'object' && spec !== null && spec.all === true
+        if (all) {
+          const nodes = css ? Array.from(itemEl.querySelectorAll(css)) : [itemEl]
+          const values: string[] = []
+          for (const node of nodes) {
+            if (isHiddenSubtree(node)) continue
+            const extracted = extractAttrValue(node, attr)
+            if (extracted !== null) values.push(extracted)
+            if (values.length >= 20) break
+          }
+          row[key] = values
+        } else {
+          const targetEl = css ? itemEl.querySelector(css) : itemEl
+          row[key] = targetEl && !isHiddenSubtree(targetEl) ? extractAttrValue(targetEl, attr) : null
+        }
+      }
+      return row
+    })
+    return ok({
+      total,
+      offset: request.offset,
+      ...(nextOffset !== undefined ? { nextOffset } : {}),
+      items,
+    })
+  }
+
   if (request.type === 'resolve') {
-    const { item, error } = resolveSingle(request.target, { allowHiddenFile: request.allowHiddenFile })
-    if (error || !item) return fail(error ?? 'target-not-found')
+    const intent = request.allowHiddenFile ? 'file' : (request.intent ?? 'click')
+    const { item, error, detail } = resolveSingle(request.target, {
+      allowHiddenFile: request.allowHiddenFile,
+      intent,
+    })
+    if (error || !item) return fail(error ?? 'target-not-found', detail)
     if (disabled(item.element)) return fail('element-disabled')
     const meta = computeResolvedMeta(request.prefix, item, request.allowHiddenFile)
     if (request.allowHiddenFile && meta.isFileInput) {
@@ -929,19 +1899,19 @@ function browserAgentPage(
   }
 
   if (request.type === 'focus') {
-    const { item, error } = resolveSingle(request.target)
-    if (error || !item) return fail(error ?? 'target-not-found')
+    const { item, error, detail } = resolveSingle(request.target, { intent: 'click' })
+    if (error || !item) return fail(error ?? 'target-not-found', detail)
     const element = item.element
     if (disabled(element)) return fail('element-disabled')
     if (!(element instanceof HTMLElement || element instanceof SVGElement)) return fail('element-unfocusable')
     if (element.ownerDocument.activeElement !== element) element.focus({ preventScroll: true })
-    if (location.href !== url) return fail('stale-document')
+    if (navigationKey(location.href) !== navigationKey(url)) return fail('stale-document')
     return ok(null)
   }
 
   if (request.type === 'prepareInput') {
-    const { item, error } = resolveSingle(request.target)
-    if (error || !item) return fail(error ?? 'target-not-found')
+    const { item, error, detail } = resolveSingle(request.target, { intent: 'input' })
+    if (error || !item) return fail(error ?? 'target-not-found', detail)
     const element = item.element
     if (disabled(element)) return fail('element-disabled')
     if (readOnly(element)) return fail('not-editable')
@@ -996,8 +1966,8 @@ function browserAgentPage(
   if (request.type === 'pasteDom') {
     let targetEl: Element | null = document.activeElement
     if (request.target !== null) {
-      const { item, error } = resolveSingle(request.target)
-      if (error || !item) return fail(error ?? 'target-not-found')
+      const { item, error, detail } = resolveSingle(request.target, { intent: 'input' })
+      if (error || !item) return fail(error ?? 'target-not-found', detail)
       if (disabled(item.element)) return fail('element-disabled')
       if (readOnly(item.element)) return fail('not-editable')
       const meta = computeResolvedMeta(request.prefix, item)
@@ -1022,8 +1992,8 @@ function browserAgentPage(
   }
 
   if (request.type === 'select') {
-    const { item, error } = resolveSingle(request.target)
-    if (error || !item) return fail(error ?? 'target-not-found')
+    const { item, error, detail } = resolveSingle(request.target)
+    if (error || !item) return fail(error ?? 'target-not-found', detail)
     const element = item.element
     if (disabled(element)) return fail('element-disabled')
     if (element.localName !== 'select') return fail('not-select')
@@ -1088,8 +2058,8 @@ function browserAgentPage(
     let x = Math.round(innerWidth / 2)
     let y = Math.round(innerHeight / 2)
     if (request.target !== undefined) {
-      const { item, error } = resolveSingle(request.target)
-      if (error || !item) return fail(error ?? 'target-not-found')
+      const { item, error, detail } = resolveSingle(request.target)
+      if (error || !item) return fail(error ?? 'target-not-found', detail)
       let cur: Element | null = item.element
       while (cur && !isScrollableElement(cur)) cur = cur.parentElement
       if (cur) container = cur
@@ -1172,7 +2142,8 @@ export async function runBrowserAgentPage<T extends BrowserPageRequest>(
       }),
     ])
     if (response.ok) return response.result
-    const [errorCode, message] = pageErrors[response.reason]
+    const [errorCode, defaultMessage] = pageErrors[response.reason]
+    const message = response.detail ? response.detail.slice(0, 480) : defaultMessage
     throw new SystemReadError(errorCode, message, { reason: response.reason })
   } catch (cause) {
     if (cause instanceof SystemReadError) throw cause

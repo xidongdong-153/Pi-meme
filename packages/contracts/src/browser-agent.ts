@@ -3,7 +3,7 @@ import type { SystemOperation } from './system-tools'
 
 export const browserInteractionFeature = 'browser-interaction'
 export const browserWaitDefaultMs = 10_000
-export const browserWaitMaxMs = 30_000
+export const browserWaitMaxMs = 45_000
 export const browserBatchMaxSteps = 20
 export const browserSnapshotLimits = {
   text: 40_000,
@@ -32,23 +32,56 @@ export const browserAgentKeys = [
 ] as const
 export type BrowserAgentKey = (typeof browserAgentKeys)[number]
 
-export type BrowserAgentSelectorTarget =
+export type BrowserAgentWithinTarget =
   | string
   | { elementId: string }
   | { css: string; nth?: number }
   | { role: string; name?: string; exact?: boolean; nth?: number }
   | { text: string; exact?: boolean; nth?: number }
 
+export type BrowserAgentSelectorTarget =
+  | string
+  | { elementId: string }
+  | { css: string; nth?: number; within?: BrowserAgentWithinTarget }
+  | { role: string; name?: string; exact?: boolean; nth?: number; within?: BrowserAgentWithinTarget }
+  | { text: string; exact?: boolean; nth?: number; within?: BrowserAgentWithinTarget }
+
 export type BrowserAgentPointTarget = { x: number; y: number }
 export type BrowserAgentTarget = BrowserAgentSelectorTarget | BrowserAgentPointTarget
 
 export type BrowserReadOptions = {
-  scope?: 'viewport' | 'full' | 'subtree'
+  scope?: 'auto' | 'viewport' | 'full' | 'subtree'
+  format?: 'json' | 'tree'
   root?: BrowserAgentSelectorTarget
   frameId?: string
   cursor?: string
   maxElements?: number
   includeText?: boolean
+}
+
+export const browserExtractAttributes = ['text', 'href', 'title', 'alt', 'datetime', 'aria-label', 'value'] as const
+export type BrowserExtractAttribute = (typeof browserExtractAttributes)[number]
+export type BrowserExtractFieldSpec =
+  | string
+  | {
+      css?: string
+      attr?: BrowserExtractAttribute
+      all?: boolean
+    }
+export type BrowserExtractInput = {
+  itemCss: string
+  fields: Record<string, BrowserExtractFieldSpec>
+  root?: BrowserAgentSelectorTarget
+  limit?: number
+  offset?: number
+}
+
+export type BrowserNavigationWaitUntil = 'domcontentloaded' | 'load' | 'commit' | 'none'
+
+export type BrowserNavigationOptions = {
+  waitUntil?: BrowserNavigationWaitUntil
+  timeoutMs?: number
+  readAfter?: boolean | BrowserReadOptions
 }
 
 export type BrowserSelectSingleOption = { value: string } | { label: string } | { index: number }
@@ -82,16 +115,17 @@ export type BrowserAgentElement = {
   tag: string
   role: string | null
   name: string
-  type: string | null
+  type?: string | null
   value?: string
   href?: string
+  selector?: string
   rect?: { x: number; y: number; width: number; height: number }
   inViewport?: boolean
   scrollable?: boolean
   multiple?: boolean
   frameId?: string
-  disabled: boolean
-  readOnly: boolean
+  disabled?: boolean
+  readOnly?: boolean
   checked?: boolean | 'mixed'
   selected?: boolean
   expanded?: boolean
@@ -113,12 +147,23 @@ export type BrowserAgentViewport = {
   scrollY: number
   scrollHeight: number
   scrollWidth: number
+  devicePixelRatio?: number
+}
+
+export type BrowserAgentOverlaySummary = {
+  role: string
+  name?: string
+  text: string
+  elementIds: string[]
 }
 
 export type BrowserAgentPageSnapshot = {
   title: string
-  text: string
-  elements: BrowserAgentElement[]
+  effectiveScope?: 'viewport' | 'full' | 'subtree'
+  text?: string
+  tree?: string
+  elements?: BrowserAgentElement[]
+  overlays?: BrowserAgentOverlaySummary[]
   truncated: { text: boolean; elements: boolean }
   viewport: BrowserAgentViewport
   hasMoreBelow: boolean
@@ -133,13 +178,29 @@ export type BrowserAgentSnapshot = BrowserAgentPageSnapshot & {
   documentId: number
 }
 
+export type BrowserActionEffect = {
+  overlaysBefore?: number
+  overlaysAfter?: number
+  expandedBefore?: number
+  expandedAfter?: number
+  focusChanged?: boolean
+  valueChanged?: boolean
+}
+
 export type BrowserActionReceipt = {
   tabId: string
   documentId: number
   delivery: 'delivered_unverified' | 'not_needed' | 'delivered_verified'
+  url?: string
+  title?: string
+  loading?: boolean
+  navigated?: boolean
+  previousDocumentId?: number
   openedTabs?: Array<{ tabId: string; url: string }>
   dialog?: BrowserDialogInfo
   scroll?: { x: number; y: number }
+  effect?: BrowserActionEffect
+  snapshot?: BrowserAgentSnapshot
 }
 
 export type BrowserScrollInput =
@@ -210,7 +271,7 @@ function nullable(schema: object) {
   return { anyOf: [schema, { type: 'null' }] }
 }
 
-const selectorTarget = {
+const withinTarget = {
   oneOf: [
     elementId,
     record({ elementId }),
@@ -219,18 +280,57 @@ const selectorTarget = {
     record({ text: string(1000, 1), exact: bool, nth: int(-1000, 1000) }, ['text']),
   ],
 }
+
+const selectorTarget = {
+  oneOf: [
+    elementId,
+    record({ elementId }),
+    record({ css: string(2048, 1), nth: int(-1000, 1000), within: withinTarget }, ['css']),
+    record({ role, name, exact: bool, nth: int(-1000, 1000), within: withinTarget }, ['role']),
+    record({ text: string(1000, 1), exact: bool, nth: int(-1000, 1000), within: withinTarget }, ['text']),
+  ],
+}
 const pointTarget = record({ x: num(0, 100_000), y: num(0, 100_000) })
 const anyTarget = { oneOf: [selectorTarget, pointTarget] }
 const nullableTarget = { anyOf: [anyTarget, { type: 'null' }] }
 
 const readOptions = optionalRecord({
-  scope: { enum: ['viewport', 'full', 'subtree'] },
+  scope: { enum: ['auto', 'viewport', 'full', 'subtree'] },
+  format: { enum: ['json', 'tree'] },
   root: selectorTarget,
   frameId: string(256, 1),
   cursor: string(1024, 1),
   maxElements: int(1, browserSnapshotLimits.maxElements),
   includeText: bool,
 })
+const extractInputSchema = record(
+  {
+    itemCss: string(2048, 1),
+    fields: { type: 'object' },
+    root: selectorTarget,
+    limit: int(1, 200),
+    offset: int(0),
+  },
+  ['itemCss', 'fields'],
+)
+const readAfterSchema = { anyOf: [bool, readOptions] }
+export const browserNavigationOptionsSchema = optionalRecord({
+  waitUntil: { enum: ['domcontentloaded', 'load', 'commit', 'none'] },
+  timeoutMs: int(100, browserWaitMaxMs),
+  readAfter: readAfterSchema,
+})
+export const browserOpenInputSchema = {
+  type: 'array',
+  prefixItems: [url, browserNavigationOptionsSchema],
+  minItems: 1,
+  maxItems: 2,
+}
+export const browserNavigateInputSchema = {
+  type: 'array',
+  prefixItems: [tabId, url, browserNavigationOptionsSchema],
+  minItems: 2,
+  maxItems: 3,
+}
 
 const option = record({ label, value, selected: bool, disabled: bool }, ['label', 'selected', 'disabled'])
 const rectSchema = record({
@@ -248,6 +348,7 @@ const element = record(
     type: nullable(string(64)),
     value,
     href: string(2048),
+    selector: string(256),
     rect: rectSchema,
     inViewport: bool,
     scrollable: bool,
@@ -261,7 +362,7 @@ const element = record(
     options: { type: 'array', items: option, maxItems: browserSnapshotLimits.optionsPerElement },
     optionsTruncated: bool,
   },
-  ['id', 'tag', 'role', 'name', 'type'],
+  ['id', 'tag', 'role', 'name'],
 )
 
 const state = { enum: ['visible', 'hidden'] }
@@ -288,14 +389,79 @@ const dialogSchema = record(
   ['type', 'message'],
 )
 
+const overlaySummarySchema = record(
+  {
+    role,
+    name,
+    text: string(2000),
+    elementIds: { type: 'array', items: elementId, maxItems: browserSnapshotLimits.maxElements },
+  },
+  ['role', 'text', 'elementIds'],
+)
+
+const snapshotSchema = record(
+  {
+    tab: { type: 'object' },
+    documentId,
+    title,
+    effectiveScope: { enum: ['viewport', 'full', 'subtree'] },
+    text: string(browserSnapshotLimits.text),
+    tree: string(browserSnapshotLimits.text),
+    elements: { type: 'array', items: element, maxItems: browserSnapshotLimits.maxElements },
+    overlays: { type: 'array', items: overlaySummarySchema, maxItems: 32 },
+    truncated: record({ text: bool, elements: bool }),
+    viewport: record(
+      {
+        width: num(0, 100_000),
+        height: num(0, 100_000),
+        scrollX: num(-1_000_000, 1_000_000),
+        scrollY: num(-1_000_000, 1_000_000),
+        scrollHeight: num(0, 10_000_000),
+        scrollWidth: num(0, 10_000_000),
+        devicePixelRatio: num(0.25, 8),
+      },
+      ['width', 'height', 'scrollX', 'scrollY', 'scrollHeight', 'scrollWidth'],
+    ),
+    hasMoreBelow: bool,
+    totalElements: int(),
+    nextCursor: string(1024),
+    frames: {
+      type: 'array',
+      items: record({ id: string(256, 1), url: string(2048), title: string(512), sameOrigin: bool }, [
+        'id',
+        'url',
+        'sameOrigin',
+      ]),
+    },
+    pendingDialog: dialogSchema,
+  },
+  ['tab', 'documentId', 'title', 'truncated', 'viewport', 'hasMoreBelow'],
+)
+
+const effectSchema = optionalRecord({
+  overlaysBefore: int(),
+  overlaysAfter: int(),
+  expandedBefore: int(),
+  expandedAfter: int(),
+  focusChanged: bool,
+  valueChanged: bool,
+})
+
 const receipt = record(
   {
     tabId,
     documentId,
     delivery: { enum: ['delivered_unverified', 'not_needed', 'delivered_verified'] },
+    url: string(2048),
+    title,
+    loading: bool,
+    navigated: bool,
+    previousDocumentId: documentId,
     openedTabs: { type: 'array', items: record({ tabId, url: string(2048) }) },
     dialog: dialogSchema,
     scroll: record({ x: num(-1_000_000, 1_000_000), y: num(-1_000_000, 1_000_000) }),
+    effect: effectSchema,
+    snapshot: snapshotSchema,
   },
   ['tabId', 'documentId', 'delivery'],
 )
@@ -325,7 +491,9 @@ const clickOptions = optionalRecord({
   button: { enum: ['left', 'middle', 'right'] },
   clickCount: int(1, 3),
   modifiers: { type: 'array', items: string(32, 1), maxItems: 4 },
+  readAfter: readAfterSchema,
 })
+const readAfterOption = optionalRecord({ readAfter: readAfterSchema })
 
 const pageQuery = optionalRecord({
   cursor: string(4096, 1),
@@ -375,38 +543,6 @@ const batchStepSchema = {
   ],
 }
 
-const snapshotSchema = record(
-  {
-    tab: { type: 'object' },
-    documentId,
-    title,
-    text: string(browserSnapshotLimits.text),
-    elements: { type: 'array', items: element, maxItems: browserSnapshotLimits.maxElements },
-    truncated: record({ text: bool, elements: bool }),
-    viewport: record({
-      width: num(0, 100_000),
-      height: num(0, 100_000),
-      scrollX: num(-1_000_000, 1_000_000),
-      scrollY: num(-1_000_000, 1_000_000),
-      scrollHeight: num(0, 10_000_000),
-      scrollWidth: num(0, 10_000_000),
-    }),
-    hasMoreBelow: bool,
-    totalElements: int(),
-    nextCursor: string(1024),
-    frames: {
-      type: 'array',
-      items: record({ id: string(256, 1), url: string(2048), title: string(512), sameOrigin: bool }, [
-        'id',
-        'url',
-        'sameOrigin',
-      ]),
-    },
-    pendingDialog: dialogSchema,
-  },
-  ['tab', 'documentId', 'title', 'text', 'elements', 'truncated', 'viewport', 'hasMoreBelow'],
-)
-
 function operation(
   name: string,
   description: string,
@@ -415,6 +551,7 @@ function operation(
   prefixItems: object[],
   outputSchema: Record<string, unknown>,
   minItems = prefixItems.length,
+  examples?: string[],
 ): SystemOperation {
   return {
     name: `browser.${name}`,
@@ -423,6 +560,8 @@ function operation(
     write,
     scope: 'client',
     domain: 'browser',
+    group: 'page',
+    ...(examples?.length ? { examples } : {}),
     inputSchema: { type: 'array', prefixItems, minItems, maxItems: prefixItems.length },
     outputSchema,
   }
@@ -431,30 +570,58 @@ function operation(
 export const browserAgentOperations: SystemOperation[] = [
   operation(
     'read',
-    '读取网页正文、控件、坐标、滚动状态、同源/跨域子帧与挂起弹窗；支持按视口、全页或子树局部读取与游标续读',
-    '[tabId,{scope?:"viewport"|"full"|"subtree",root?,frameId?,cursor?,maxElements?,includeText?}?]',
+    '读取网页正文、控件（已按可交互祖先去重，含唯一 selector）、坐标、滚动状态、子帧、弹层 overlays 与挂起弹窗；默认 scope:"auto"（<=4屏自动全页读全，大页回退视口），format:"tree" 返回紧凑缩进语义树',
+    '[tabId,{scope?:"auto"|"viewport"|"full"|"subtree",format?:"json"|"tree",root?,frameId?,cursor?,maxElements?,includeText?}?]',
     false,
     [tabId, readOptions],
     snapshotSchema,
     1,
+    ['["tab-1",{"format":"tree"}]', '["tab-1",{"scope":"full","maxElements":100}]'],
   ),
   operation(
     'query',
-    '按 CSS、role 或文字条件检索匹配元素并返回可操作 elementId 与坐标，适合大页面精确定位',
-    '[tabId,target,{limit?}?]',
+    '按 CSS、role 或文字检索匹配元素（支持 within 限定作用域，text 默认提升到最近可交互祖先）并返回 elementId 与 selector',
+    '[tabId,target,{limit?,interactiveOnly?}?]',
     false,
-    [tabId, selectorTarget, optionalRecord({ limit: int(1, 50) })],
+    [tabId, selectorTarget, optionalRecord({ limit: int(1, 50), interactiveOnly: bool })],
     record({ tabId, documentId, matches: { type: 'array', items: element } }),
     2,
+    ['["tab-1",{"text":"文稿"}]', '["tab-1",{"role":"button","name":"查看","within":{"css":"#card-2"}}]'],
+  ),
+  operation(
+    'extract',
+    '按 CSS 选择器批量提取列表项的结构化字段（text/href/title/alt/datetime/aria-label/value），支持分页',
+    '[tabId,{itemCss,fields,root?,limit?,offset?}]',
+    false,
+    [tabId, extractInputSchema],
+    record(
+      {
+        tabId,
+        documentId,
+        total: int(),
+        offset: int(),
+        nextOffset: int(),
+        items: { type: 'array' },
+      },
+      ['tabId', 'documentId', 'total', 'offset', 'items'],
+    ),
+    2,
+    [
+      '["tab-1",{"itemCss":"article","fields":{"title":"h2","url":{"css":"a","attr":"href"},"time":{"css":"time","attr":"datetime"}},"limit":50}]',
+    ],
   ),
   operation(
     'waitFor',
-    '等待页面加载就绪、loadState、networkIdle、网址变化、下载完成，或元素/文字/选择器可见状态；上限 30000 毫秒',
-    '[tabId,condition,{timeoutMs}?]',
+    '等待页面加载就绪、loadState、networkIdle（自动忽略 WebSocket/SSE 等长连接）、网址变化、下载完成，或元素/文字/选择器可见状态；上限 45000 毫秒。condition 支持 ready/url/loadState/networkIdle/download/selector/element/text',
+    '[tabId,condition,{timeoutMs?}?]',
     false,
     [tabId, condition, optionalRecord({ timeoutMs: int(1, browserWaitMaxMs) })],
     waitResult,
     2,
+    [
+      '["tab-1",{"kind":"url","url":"https://example.com/posts"},{"timeoutMs":10000}]',
+      '["tab-1",{"kind":"selector","target":{"css":"#app"},"state":"visible"}]',
+    ],
   ),
   operation(
     'console.list',
@@ -509,9 +676,34 @@ export const browserAgentOperations: SystemOperation[] = [
     ),
     1,
   ),
-  operation('back', '在网页历史中后退一页', '[tabId]', true, [tabId], { type: 'object' }),
-  operation('forward', '在网页历史中前进一页', '[tabId]', true, [tabId], { type: 'object' }),
-  operation('reload', '重新加载当前网页', '[tabId]', true, [tabId], { type: 'object' }),
+  operation(
+    'back',
+    '在网页历史中后退一页；默认等待新页面 domcontentloaded 并返回最新标签状态，可选 readAfter',
+    '[tabId,{waitUntil?,timeoutMs?,readAfter?}?]',
+    true,
+    [tabId, browserNavigationOptionsSchema],
+    { type: 'object' },
+    1,
+    ['["tab-1"]', '["tab-1",{"readAfter":{"format":"tree"}}]'],
+  ),
+  operation(
+    'forward',
+    '在网页历史中前进一页；默认等待新页面 domcontentloaded 并返回最新标签状态，可选 readAfter',
+    '[tabId,{waitUntil?,timeoutMs?,readAfter?}?]',
+    true,
+    [tabId, browserNavigationOptionsSchema],
+    { type: 'object' },
+    1,
+  ),
+  operation(
+    'reload',
+    '重新加载当前网页；默认等待 domcontentloaded 并返回最新标签状态，可选 readAfter',
+    '[tabId,{waitUntil?,timeoutMs?,readAfter?}?]',
+    true,
+    [tabId, browserNavigationOptionsSchema],
+    { type: 'object' },
+    1,
+  ),
   operation('activate', '将指定网页标签切换到前台可见', '[tabId]', true, [tabId], record({ activated: bool, tabId })),
   operation(
     'keepAlive',
@@ -523,20 +715,22 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'click',
-    '自动滚入视口并发送真实鼠标点击；支持 elementId、CSS/role/text 选择器或坐标 {x,y}，支持左/中/右键、连击与修饰键',
-    '[tabId,documentId,target,{button?,clickCount?,modifiers?}?]',
+    '自动滚入视口并发送真实鼠标点击；支持 elementId、{css}/{role}/{text} 或 CSS 像素坐标 {x,y}，回执附带最新 url/title/navigated 与可选 readAfter',
+    '[tabId,documentId,target,{button?,clickCount?,modifiers?,readAfter?}?]',
     true,
     [tabId, documentId, anyTarget, clickOptions],
     receipt,
     3,
+    ['["tab-1",123,"el-1",{"readAfter":{"format":"tree"}}]', '["tab-1",123,{"text":"文稿"}]'],
   ),
   operation(
     'dblclick',
-    '自动滚入视口并发送真实鼠标双击；支持选择器或坐标',
-    '[tabId,documentId,target]',
+    '自动滚入视口并发送真实鼠标双击；支持选择器或坐标，可选 readAfter',
+    '[tabId,documentId,target,{readAfter?}?]',
     true,
-    [tabId, documentId, anyTarget],
+    [tabId, documentId, anyTarget, readAfterOption],
     receipt,
+    3,
   ),
   operation(
     'hover',
@@ -557,11 +751,18 @@ export const browserAgentOperations: SystemOperation[] = [
   operation(
     'input',
     '聚焦输入控件或富文本编辑器并通过真实输入通道写入文本，兼容 React 受控组件与富文本；mode 可选 replace/append/type',
-    '[tabId,documentId,target,text,{mode?:"replace"|"append"|"type"}?]',
+    '[tabId,documentId,target,text,{mode?:"replace"|"append"|"type",readAfter?}?]',
     true,
-    [tabId, documentId, anyTarget, string(100_000), optionalRecord({ mode: { enum: ['replace', 'append', 'type'] } })],
+    [
+      tabId,
+      documentId,
+      anyTarget,
+      string(100_000),
+      optionalRecord({ mode: { enum: ['replace', 'append', 'type'] }, readAfter: readAfterSchema }),
+    ],
     receipt,
     4,
+    ['["tab-1",123,{"css":"input[name=q]"},"关键词",{"mode":"replace"}]'],
   ),
   operation(
     'paste',
@@ -573,19 +774,23 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'press',
-    '向指定控件或当前页面发送键盘按键及组合键（如 Enter、Backspace、ControlOrMeta+k、Shift+Tab），后台标签也可用且不抢前台焦点',
-    '[tabId,documentId,targetOrNull,key]',
+    '向指定控件或当前页面发送键盘按键及组合键（如 Enter、Backspace、ControlOrMeta+k、Shift+Tab），可选 readAfter',
+    '[tabId,documentId,targetOrNull,key,{readAfter?}?]',
     true,
-    [tabId, documentId, nullableTarget, string(64, 1)],
+    [tabId, documentId, nullableTarget, string(64, 1), readAfterOption],
     receipt,
+    4,
+    ['["tab-1",123,null,"Enter",{"readAfter":true}]'],
   ),
   operation(
     'select',
-    '选择原生单选或多选下拉项，支持 {value}/{label}/{index} 或多选数组（[] 清空）',
-    '[tabId,documentId,target,selection]',
+    '选择原生单选或多选下拉项，支持 {value}/{label}/{index} 或多选数组（[] 清空），可选 readAfter',
+    '[tabId,documentId,target,selection,{readAfter?}?]',
     true,
-    [tabId, documentId, selectorTarget, selectOptionSchema],
+    [tabId, documentId, selectorTarget, selectOptionSchema, readAfterOption],
     receipt,
+    4,
+    ['["tab-1",123,{"css":"select[name=sort]"},{"label":"最新"}]'],
   ),
   operation(
     'scroll',
@@ -594,6 +799,8 @@ export const browserAgentOperations: SystemOperation[] = [
     true,
     [tabId, documentId, scrollInputSchema],
     receipt,
+    3,
+    ['["tab-1",123,600]', '["tab-1",123,{"to":"bottom"}]'],
   ),
   operation(
     'dialog',
@@ -628,7 +835,7 @@ export const browserAgentOperations: SystemOperation[] = [
     [
       tabId,
       { type: 'array', items: batchStepSchema, minItems: 1, maxItems: browserBatchMaxSteps },
-      optionalRecord({ stopOnError: bool, readAfter: { anyOf: [bool, readOptions] } }),
+      optionalRecord({ stopOnError: bool, readAfter: readAfterSchema }),
     ],
     record(
       {
@@ -642,10 +849,13 @@ export const browserAgentOperations: SystemOperation[] = [
       ['tabId', 'completedSteps', 'totalSteps', 'results'],
     ),
     2,
+    [
+      '["tab-1",[{"op":"input","target":{"css":"input"},"text":"hi"},{"op":"press","key":"Enter"}],{"readAfter":{"format":"tree"}}]',
+    ],
   ),
   operation(
     'evaluate',
-    '在页面主世界执行有界 JS 表达式并返回纯 JSON（需在「设置 → 浏览器」开启“允许 Agent 执行页面脚本”）',
+    '在页面主世界执行有界 JS 表达式并返回纯 JSON（完全权限下默认可用）',
     '[tabId,documentId,expression,arg?]',
     true,
     [tabId, documentId, string(32_000, 1), {}],
@@ -654,7 +864,7 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'fetch',
-    '复用页面登录态发起 HTTP(S)/相对路径 fetch 请求（需在「设置 → 浏览器」开启“允许 Agent 执行页面脚本”）',
+    '复用页面登录态发起 HTTP(S)/相对路径 fetch 请求（完全权限下默认可用）',
     '[tabId,documentId,url,{method?,headers?,body?,timeoutMs?}?]',
     true,
     [

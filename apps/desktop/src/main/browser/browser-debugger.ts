@@ -34,6 +34,8 @@ export type CdpSend = (method: string, params?: Record<string, unknown>) => Prom
 
 const maxBufferEntries = 200
 const idleDetachMs = 60_000
+const nonBlockingResourceTypes = new Set(['websocket', 'eventsource', 'ping', 'media'])
+const staleInflightMs = 15_000
 
 const namedKeyMap: Record<string, { key: string; code: string; keyCode: number; text?: string }> = {
   enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
@@ -171,7 +173,7 @@ export class BrowserCdpController {
   private networkLogs: BrowserNetworkEntry[] = []
   private inflight = new Map<
     string,
-    { url: string; method: string; resourceType: string; startedAt: number; status?: number }
+    { url: string; method: string; resourceType: string; blocking: boolean; startedAt: number; status?: number }
   >()
   private lastNetworkQuietAt = Date.now()
   private logSeq = 0
@@ -238,10 +240,12 @@ export class BrowserCdpController {
       const rawUrl = String(request?.url ?? '')
       const safeUrl = rawUrl.startsWith('data:') ? 'data:...' : systemMetadataUrl(rawUrl)
       if (!requestId || !safeUrl) return
+      const resourceType = String(params.type ?? 'Other').slice(0, 64)
       this.inflight.set(requestId, {
         url: safeUrl,
         method: String(request?.method ?? 'GET').slice(0, 16),
-        resourceType: String(params.type ?? 'Other').slice(0, 64),
+        resourceType,
+        blocking: !nonBlockingResourceTypes.has(resourceType.toLowerCase()),
         startedAt: Date.now(),
       })
       return
@@ -258,7 +262,7 @@ export class BrowserCdpController {
       const entry = this.inflight.get(requestId)
       if (!entry) return
       this.inflight.delete(requestId)
-      if (this.inflight.size === 0) this.lastNetworkQuietAt = Date.now()
+      if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
       this.pushNetwork({
         id: requestId,
         url: entry.url,
@@ -276,7 +280,7 @@ export class BrowserCdpController {
       const entry = this.inflight.get(requestId)
       if (!entry) return
       this.inflight.delete(requestId)
-      if (this.inflight.size === 0) this.lastNetworkQuietAt = Date.now()
+      if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
       this.pushNetwork({
         id: requestId,
         url: entry.url,
@@ -347,7 +351,12 @@ export class BrowserCdpController {
 
   isNetworkIdle(idleMs: number): boolean {
     if (!this.attached) return false
-    return this.inflight.size === 0 && Date.now() - this.lastNetworkQuietAt >= idleMs
+    const now = Date.now()
+    for (const [id, item] of this.inflight) {
+      if (now - item.startedAt > staleInflightMs) this.inflight.delete(id)
+    }
+    const hasBlocking = [...this.inflight.values()].some((item) => item.blocking)
+    return !hasBlocking && now - this.lastNetworkQuietAt >= idleMs
   }
 
   resetNavigationState() {
@@ -802,12 +811,11 @@ export class BrowserCdpController {
           tag: role,
           role,
           name,
-          type: null,
           ...(typeof node.value?.value === 'string' ? { value: node.value.value.slice(0, 1024) } : {}),
           ...(rect ? { rect, inViewport: true } : {}),
           frameId,
-          disabled,
-          readOnly,
+          ...(disabled ? { disabled: true } : {}),
+          ...(readOnly ? { readOnly: true } : {}),
           ...(checked !== undefined ? { checked } : {}),
         })
         if (elements.length >= 150) break
