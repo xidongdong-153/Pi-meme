@@ -22,8 +22,9 @@ export function createSystemTools(
           promptGuidelines: [
             '任务需要操作本机应用时，先调用 system_read({"operation":"capabilities","args":[{"domain":"computer"}]}) 获取电脑操作。普通任务完全权限可用。目录中 write: true 的操作用 system_write，write: false 的操作用 system_read。',
             '任务需要操作内置网页时，先调用 system_read({"operation":"capabilities","args":[{"domain":"browser","group":"page"}]}) 获取网页交互能力（档案/历史/下载/批注在 group:"profile"）。',
-            '读取网页优先用 browser.read 的 {"format":"tree"}。默认 scope:"auto" 在输出预算内优先读取当前已挂载内容，长页回退视口。定位用 elementId、{role}、{css} 或 {text}，歧义目标可用 within 限定作用域。快照的 overlays 提供可见弹层信息。批量提取用只读 browser.extract，探查非交互 DOM 可用 browser.query(...,{interactiveOnly:false})。多标签可通过显式 tabId 交替或并行操作。Canvas 等视觉界面可用 browser.screenshot 获取 1:1 CSS 像素图像和可见坐标。',
-            'browser.open / navigate / back 等默认等待主文档，readAfter 可在同轮返回快照。点击或悬停后可用 waitFor 确认预期跳转或目标控件。独立等待用 [tabId,{condition,timeoutMs?}]，操作选项用 {waitFor:{condition,timeoutMs?}}，批处理等待步骤用 {op:"waitFor",condition,timeoutMs?}。',
+            '网页交互用 browser.read 的 {"format":"tree"}，阅读正文用 {"mode":"article"}。定位用 elementId、{role}、{css} 或 {text}，歧义目标可用 within。批量提取用 browser.extract，探查非交互 DOM 可用 browser.query(...,{interactiveOnly:false})。browser.list 的 active 表示当前前台标签。',
+            '操作请求 readAfter 时会短暂等待内容稳定。独立等待用 [tabId,{kind,...,timeoutMs?}]，操作选项用 {waitFor:{kind,...,timeoutMs?}}，批处理用 {op:"waitFor",condition,timeoutMs?}。visible 允许首屏外已渲染的目标，inViewport 等待进入视口，selector 的 attached 等待挂载。',
+            '网页控件被挡住时查看 error.details.blocker。可用 browser.scrollIntoView 居中目标，或用 browser.closeOverlay 关闭 overlays 中的指定弹层并核对状态。browser.screenshot 支持 fullPage 和 fullElement，长截图的 rect 为文档坐标。',
             '批处理步骤和切页后继续执行的条件可用 system_read({"operation":"capabilities.describe","args":["browser.batch",{"format":"summary"}]}) 速查。网址条件 match 默认为 path（比较 origin 和路径），exact 比较含查询参数和片段的完整 URL。',
             '遇登录、验证码、2FA 或网站权限确认时，调用 browser.handOff 切出标签并提示用户接管，不要猜测凭据或重复尝试。',
             '打开应用设置时，用 system_read 调用 computer.snapshot 的 {surface:"menubar"}。目标应用已有明确匹配且 available_actions 包含 Click 的设置项时，用当前的 ref_id 调用 system_write({"operation":"computer.click","args":[app,ref_id]})。缺少可用项时才用 system_write 点击所属菜单，再用 system_read 读 {surface:"menu"}。若返回 reason:surface_absent，重读一次 menubar 查找新的设置项引用。',

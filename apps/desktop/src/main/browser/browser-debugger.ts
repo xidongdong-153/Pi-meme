@@ -199,6 +199,7 @@ const interactiveAxRoles = new Set([
 ])
 
 export class BrowserCdpController {
+  private lastDataActivityAt = 0
   private attached = false
   private ownDetach = false
   private domainsEnabled = false
@@ -322,6 +323,7 @@ export class BrowserCdpController {
       const entry = this.inflight.get(requestId)
       if (!entry) return
       this.inflight.delete(requestId)
+      if (/^(?:fetch|xhr)$/i.test(entry.resourceType)) this.lastDataActivityAt = Date.now()
       if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
       this.pushNetwork({
         id: requestId,
@@ -340,6 +342,7 @@ export class BrowserCdpController {
       const entry = this.inflight.get(requestId)
       if (!entry) return
       this.inflight.delete(requestId)
+      if (/^(?:fetch|xhr)$/i.test(entry.resourceType)) this.lastDataActivityAt = Date.now()
       if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
       const canceled = params.canceled === true || params.errorText === 'net::ERR_ABORTED'
       this.pushNetwork({
@@ -422,11 +425,26 @@ export class BrowserCdpController {
     return !hasBlocking && now - this.lastNetworkQuietAt >= idleMs
   }
 
+  hasPendingDataRequests(): boolean {
+    const cutoff = Date.now() - staleInflightMs
+    return (
+      this.attached &&
+      [...this.inflight.values()].some(
+        (entry) => entry.startedAt >= cutoff && /^(?:fetch|xhr)$/i.test(entry.resourceType),
+      )
+    )
+  }
+
+  isDataQuiet(quietMs: number): boolean {
+    return !this.hasPendingDataRequests() && (!this.attached || Date.now() - this.lastDataActivityAt >= quietMs)
+  }
+
   resetNavigationState() {
     this.crossOriginRefs.clear()
     this.pendingDialog = undefined
     this.inflight.clear()
     this.lastNetworkQuietAt = Date.now()
+    this.lastDataActivityAt = 0
   }
 
   private viewportOverridden = false
@@ -512,7 +530,6 @@ export class BrowserCdpController {
         clearTimeout(this.idleTimer)
         this.idleTimer = undefined
       }
-      await this.ensureAttached()
       let timer: ReturnType<typeof setTimeout> | undefined
       const send: CdpSend = async (method, params, sessionId) => {
         if (Date.now() >= deadline) throw new SystemReadError('timeout', '网页操作已过期')
@@ -523,7 +540,11 @@ export class BrowserCdpController {
       }
       try {
         return await Promise.race([
-          run(send),
+          (async () => {
+            await this.ensureAttached()
+            if (Date.now() >= deadline) throw new SystemReadError('timeout', '网页操作已过期')
+            return run(send)
+          })(),
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new SystemReadError('timeout', '网页调试操作超时')), remaining)
           }),
@@ -626,13 +647,19 @@ export class BrowserCdpController {
     deadline: number,
     x: number,
     y: number,
-    options?: { button?: 'left' | 'middle' | 'right'; clickCount?: number; modifiers?: string[] },
+    options?: {
+      button?: 'left' | 'middle' | 'right'
+      clickCount?: number
+      modifiers?: string[]
+      verifyTarget?: (send: CdpSend) => Promise<void>
+    },
   ) {
     const button = options?.button ?? 'left'
     const clickCount = options?.clickCount ?? 1
     const modifiers = parseModifiers(options?.modifiers)
     await this.withEmulatedFocus(deadline, async (send) => {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers })
+      await options?.verifyTarget?.(send)
       for (let count = 1; count <= clickCount; count++) {
         await send('Input.dispatchMouseEvent', {
           type: 'mousePressed',
@@ -696,10 +723,10 @@ export class BrowserCdpController {
     })
   }
 
-  async dispatchKeyChord(deadline: number, chord: string, beforeKey?: (send: CdpSend) => Promise<void>) {
+  async dispatchKeyChord(deadline: number, chord: string, beforeKey?: (send: CdpSend) => Promise<boolean | void>) {
     const parsed = parseKeyChord(chord)
-    await this.withEmulatedFocus(deadline, async (send) => {
-      if (beforeKey) await beforeKey(send)
+    return this.withEmulatedFocus(deadline, async (send) => {
+      if ((await beforeKey?.(send)) === false) return false
       const base = {
         key: parsed.key,
         code: parsed.code,
@@ -712,11 +739,12 @@ export class BrowserCdpController {
           : { type: 'rawKeyDown' }
       await send('Input.dispatchKeyEvent', { ...base, ...down })
       await send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' })
+      return true
     })
   }
 
-  async clickWithSend(send: CdpSend, x: number, y: number) {
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers: 0 })
+  async clickWithSend(send: CdpSend, x: number, y: number, move = true) {
+    if (move) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers: 0 })
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1, modifiers: 0 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, modifiers: 0 })
   }
@@ -1067,6 +1095,7 @@ export class BrowserCdpController {
       x: rect.x + rect.width / 2,
       y: rect.y + rect.height / 2,
       rect,
+      fullRect: box.rect,
       backendDOMNodeId: ref.backendDOMNodeId,
       sessionId: route.sessionId,
     }

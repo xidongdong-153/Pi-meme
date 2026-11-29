@@ -3,6 +3,7 @@ import {
   browserNavigateInputSchema,
   browserOpenInputSchema,
   browserScreenshotInputSchema,
+  browserScreenshotParameters,
   browserWaitInputSchemaForArgs,
   normalizeBrowserWaitOptions,
 } from '@pi-meme/contracts/browser-agent'
@@ -40,16 +41,24 @@ type CapabilityDescriptionFormat = 'summary' | 'schema'
 
 const browserWaitUsage = {
   forms: {
-    standalone: '[tabId,{condition,timeoutMs?}]',
-    actionOptions: '{waitFor:{condition,timeoutMs?},readAfter?}',
+    standalone: '[tabId,{kind,...,timeoutMs?}]',
+    actionOptions: '{waitFor:{kind,...,timeoutMs?},readAfter?}',
     batchStep: '{op:"waitFor",condition,timeoutMs?}',
-    standaloneLegacy: '[tabId,condition,{timeoutMs?}?]',
+    wrapped: '{condition,timeoutMs?} 也可用于独立等待和操作选项',
   },
   examples: {
-    standalone: ['tab-1', { condition: { kind: 'text', text: '文稿详情', state: 'visible' }, timeoutMs: 5000 }],
-    actionOptions: {
-      waitFor: { condition: { kind: 'text', text: '文稿详情', state: 'visible' }, timeoutMs: 5000 },
-      readAfter: { format: 'tree' },
+    standalone: ['tab-1', { kind: 'text', text: '文稿详情', state: 'visible', timeoutMs: 5000 }],
+    action: {
+      operation: 'browser.click',
+      args: [
+        'tab-1',
+        123,
+        { role: 'link', name: '文稿' },
+        {
+          waitFor: { kind: 'selector', target: { css: 'main article' }, state: 'attached', timeoutMs: 5000 },
+          readAfter: { format: 'tree' },
+        },
+      ],
     },
     batchStep: { op: 'waitFor', condition: { kind: 'text', text: '文稿详情', state: 'visible' }, timeoutMs: 5000 },
   },
@@ -59,9 +68,9 @@ const browserWaitUsage = {
   },
   conditions: [
     '{kind:"url",url,match?:"path"|"exact"}',
-    '{kind:"selector",target,state:"visible"|"hidden",documentId?}',
-    '{kind:"element",role,name,state:"visible"|"hidden",documentId?}',
-    '{kind:"text",text,state:"visible"|"hidden",documentId?}',
+    '{kind:"selector",target,state:"visible"|"hidden"|"inViewport"|"attached"|"detached",documentId?}',
+    '{kind:"element",role,name,state:"visible"|"hidden"|"inViewport",documentId?}',
+    '{kind:"text",text,state:"visible"|"hidden"|"inViewport",documentId?}',
     '{kind:"ready"}',
     '{kind:"loadState",state:"domcontentloaded"|"load"}',
     '{kind:"domStable",quietMs?}',
@@ -70,7 +79,8 @@ const browserWaitUsage = {
   ],
   guidance: [
     '等待新页面的目标时，可省略 documentId 并使用 CSS、角色或文字。',
-    '异步正文优先用 selector、element 或 text 确认。ready 观察主文档的加载状态。',
+    'visible 允许首屏外已渲染的目标，inViewport 检查目标是否进入视口，attached 检查 DOM 是否挂载。ready 观察主文档加载。',
+    'readAfter 默认短暂等待页面稳定，可传 {settle:false} 略过。异步结果优先等待明确的元素、文字或网址。',
     '查看独立等待的 status 或操作回执的 wait.status。matched 表示条件已满足。操作内等待超时后先阅读当前页面，再判断下一步。',
   ],
 }
@@ -86,6 +96,8 @@ const browserBatchUsage = {
     '{op:"press",target?,key}',
     '{op:"select",target,selection}',
     '{op:"scroll",delta?,deltaX?,deltaY?,target?,to?}',
+    '{op:"scrollIntoView",target,options?}',
+    '{op:"closeOverlay",overlayId,options?}',
     browserWaitUsage.forms.batchStep,
     '{op:"navigate",url}',
     '{op:"back"|"forward"|"reload"}',
@@ -597,7 +609,7 @@ export function createSystemOperations(context: SystemOperationContext) {
   for (const spec of [
     {
       name: 'browser.list',
-      description: '列出当前会话的 Desktop 网页及已加载标签的文档进度',
+      description: '列出当前会话的 Desktop 网页，active 标记当前显示的标签，同时返回已加载标签的文档进度',
       parameters: '[]',
       write: false,
       inputSchema: systemReadInputSchema('browser.list'),
@@ -606,11 +618,15 @@ export function createSystemOperations(context: SystemOperationContext) {
     {
       name: 'browser.screenshot',
       description:
-        '截取可见视口或指定元素的可见部分，输出 1:1 CSS 像素。截图、读取和坐标输入共享可见坐标。可指定 documentId 绑定当前文档。',
-      parameters: '[tabId,{documentId,target?}?]',
+        '输出 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。fullPage 截取整页，target 与 fullElement 截取完整元素矩形；两者返回文档坐标。documentId 可选。',
+      parameters: browserScreenshotParameters,
       write: false,
       inputSchema: browserScreenshotInputSchema,
-      examples: ['["tab-1"]', '["tab-1",{"documentId":123}]', '["tab-1",{"documentId":123,"target":{"css":"h1"}}]'],
+      examples: [
+        '["tab-1"]',
+        '["tab-1",{"fullPage":true}]',
+        '["tab-1",{"target":{"css":"article"},"fullElement":true}]',
+      ],
     },
     {
       name: 'browser.open',

@@ -1,6 +1,19 @@
-import { ipcRenderer } from 'electron'
+import { ipcRenderer, webFrame } from 'electron'
 import type { BrowserAnnotation, BrowserRect } from '@pi-meme/contracts/browser'
 import type { ThemeColors } from '@pi-meme/contracts/settings'
+
+ipcRenderer.on('browser:agent-page', async ({ ports }, code: unknown) => {
+  const [port] = ports
+  if (!port || typeof code !== 'string') return
+  try {
+    // Run against the committed frame even while its subresources are loading.
+    port.postMessage(await webFrame.executeJavaScriptInIsolatedWorld(998, [{ code }]))
+  } catch {
+    port.postMessage(undefined)
+  } finally {
+    port.close()
+  }
+})
 
 type PickerAnnotation = BrowserAnnotation & { markerNumber?: number }
 type PickerState = {

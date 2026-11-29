@@ -40,6 +40,20 @@ export type ViewportMeasurement = {
   scale: number
 }
 
+type BrowserBlockingElement = {
+  tag: string
+  elementId?: string
+  role?: string
+  name?: string
+  selector?: string
+  position?: string
+}
+
+export type BrowserPointerBlocker = BrowserBlockingElement & {
+  positionedAncestor?: BrowserBlockingElement & { position: 'fixed' | 'sticky' }
+  overlayId?: string
+}
+
 export type SystemReadErrorDetails = {
   nativeCode?: string
   phase?: string
@@ -49,6 +63,7 @@ export type SystemReadErrorDetails = {
   recovery?: string
   elapsedMs?: number
   viewportChange?: { before: ViewportMeasurement; after: ViewportMeasurement }
+  blocker?: BrowserPointerBlocker
 }
 
 export class SystemReadError extends Error {

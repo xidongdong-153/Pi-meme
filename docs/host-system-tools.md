@@ -155,31 +155,34 @@ Agent 不通过此目录修改主开关、每日预算或清空整个 Host。管
 
 网页属于发起对话的 Desktop 和明确会话。读取、等待、控制台与网络观测复用已加载的标签，默认静默保留前台焦点。能力目录按客户端实际支持报告 `available`，Web 入口的 Desktop 网页操作不可用。新增操作由 Desktop 与所连 Host 协商注册。写入（含 `browser.evaluate` 与 `browser.fetch`）需要普通任务和完全权限，默认开启，无需额外浏览器开关。
 
-| 操作                                               | 参数                                                      | 返回与行为                                                                                                                                                                                                                                       |
-| -------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `browser.read`                                     | `[tabId,options?]`                                        | `auto` 优先读取当前已挂载的全页 DOM，超预算时读取视口。支持 `full`、`viewport`、`subtree` 和 `tree`、`json`；可指定 `root`、`frameId`、`cursor`、`maxElements` 和 `includeText`。`coverage.next` 提示继续滚动、扩大读取范围或使用 `nextCursor`。 |
-| `browser.query`                                    | `[tabId, target, {limit?,interactiveOnly?}?]`             | 按 `css`、`role`、`text` 检索匹配元素（支持 `within` 限定作用域，`text` 默认提升到最近可交互祖先并去重）并返回 `elementId`、`selector` 与坐标（默认最多 20 条，上限 50）。                                                                       |
-| `browser.extract`                                  | `[tabId,{itemCss,fields,root?,limit?,offset?}]`           | 字段可用子 CSS 选择器字符串，或 `{css?,attr?,all?}`。`{attr:"text"}` 读取当前项文本。结果的 `fieldDiagnostics` 按当前页统计 `unmatched` 和 `empty`。                                                                                             |
-| `browser.waitFor`                                  | `[tabId,{condition,timeoutMs?}]`                          | 同时接受旧参数 `[tabId,condition,{timeoutMs?}?]`。默认等待 10 秒，上限 45 秒。返回条件状态、等待耗时、标签与文档 ID、脱敏 URL 和文档进度。                                                                                                       |
-| `browser.screenshot`                               | `[tabId,{documentId,target?}?]`                           | 截取 1:1 CSS 像素的可见画面或元素可见区域，保持滚动位置。`meta.rect` 为 PNG 的 CSS 坐标，`meta.visibleRect` 为同一坐标空间内的可见视口。可仅传 `documentId` 绑定全幅截图。                                                                       |
-| `browser.console.list` / `network.list`            | `[tabId,query?]`                                          | 分页读取已捕获的控制台或脱敏网络日志。主动中止带 canceled: true。failedOnly 保留请求错误和 HTTP 4xx/5xx。                                                                                                                                        |
-| `browser.open` / `navigate`                        | `[url,opts?]` / `[tabId,url,opts?]`                       | 打开或导航网页，默认等 domcontentloaded。支持 {waitUntil,timeoutMs,waitFor,readAfter}。                                                                                                                                                          |
-| `browser.back` / `forward` / `reload` / `activate` | `[tabId,opts?]` / `[tabId]`                               | 历史导航或刷新返回 `navigated`、`previousDocumentId`，支持 `waitFor` 和 `readAfter`。`activate` 将标签切到前台。                                                                                                                                 |
-| `browser.keepAlive`                                | `[tabId, enabled]`                                        | 开启或关闭标签的持久后台常驻。常驻标签关闭后台节流并保留离屏视图，前台保持当前网页与焦点。                                                                                                                                                       |
-| `browser.click` / `dblclick` / `hover` / `drag`    | `[tabId,documentId,target,...]`                           | 支持元素 ID、CSS、角色、文本及可见视口内的 CSS 坐标。悬停会在短预算内观察新出现的菜单和控件。点击、双击和悬停可传 `waitFor`、`readAfter`。                                                                                                       |
-| `browser.input` / `paste`                          | `[tabId,documentId,target,...]`                           | 输入模式接受 replace / append / type，粘贴可携带 HTML。支持 waitFor 和 readAfter，保留系统剪贴板。                                                                                                                                               |
-| `browser.press`                                    | `[tabId,documentId,targetOrNull,key,opts?]`               | 发送按键或组合键，可在后台标签使用。回执可报告焦点、活动选项、弹层、页面变化与目标等待结果。                                                                                                                                                     |
-| `browser.select`                                   | `[tabId,documentId,target,selection,opts?]`               | 接受 {value}、{label}、{index} 或选项数组（[] 清空多选）。支持 waitFor 和 readAfter。                                                                                                                                                            |
-| `browser.scroll`                                   | `[tabId,documentId,deltaOrOptions]`                       | 支持数字 `deltaY` 或 `{deltaX?,deltaY?,target?,to?}`。默认滚动主文档，选择器可定位内部容器，返回实际滚动偏移。坐标目标发送一次真实滚轮事件。                                                                                                     |
-| `browser.dialog`                                   | `[tabId, "accept"\|"dismiss", promptText?]`               | 处理当前网页挂起的 `alert`/`confirm`/`prompt`/`beforeunload` 原生弹窗。                                                                                                                                                                          |
-| `browser.upload`                                   | `[tabId, documentId, target, paths]`                      | 将工作区内合法相对路径文件（单文件 <= 16 MiB，总计 <= 32 MiB，最多 10 个）注入 `<input type="file">` 或触发的文件选择器。                                                                                                                        |
-| `browser.downloads.saveToWorkspace`                | `[downloadId, relativePath]`                              | 将已完成的下载产物（<= 16 MiB）安全保存到当前工作区相对路径，不暴露宿主机下载目录。                                                                                                                                                              |
-| `browser.batch`                                    | `[tabId,steps,{stopOnError?,readAfter?}?]`                | 顺序执行最多 20 步。用匹配成功的 `{op:"waitFor",condition,timeoutMs?}` 或显式导航步骤确认新文档后继续操作。默认在失败时停止。用 `capabilities.describe` 的 `summary` 查看常用步骤。                                                              |
-| `browser.setViewport`                              | `[tabId,{width,height,deviceScaleFactor?,mobile?}\|null]` | 对单个标签临时指定 240 至 2560 的视口宽高和 1 至 3 的像素比（默认 1）。mobile:true 启用移动页面布局；null 恢复跟随面板。                                                                                                                         |
-| `browser.find`                                     | `[tabId,documentId,text,{next?,forward?}?]`               | 原生页内查找，返回 matches 和 active。next:true 继续查找，forward:false 向前查找。空字符串清除高亮。                                                                                                                                             |
-| `browser.selectText`                               | `[tabId,documentId,target]`                               | 选中主文档或同源帧内的页面文字并返回最多 4000 字符，保留系统剪贴板。                                                                                                                                                                             |
-| `browser.evaluate` / `fetch`                       | `[tabId, documentId, ...]`                                | `evaluate` 限 5 秒且返回纯 JSON <= 32 KiB，`fetch` 过滤 `set-cookie` 并截断正文至 32K 字符。                                                                                                                                                     |
-| `browser.handOff`                                  | `[tabId, {reason, actionHint?}]`                          | 遇到登录、验证码、2FA 或网站权限确认时显式切出标签并在面板提示用户接管。                                                                                                                                                                         |
+| 操作                                               | 参数                                                      | 返回与行为                                                                                                                                                                          |
+| -------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser.list`                                     | `[]`                                                      | 列出会话的标签。当前显示的标签带 `active: true`。                                                                                                                                   |
+| `browser.read`                                     | `[tabId,options?]`                                        | `auto` 优先读取当前已挂载的 DOM，超预算时读取视口。支持 `full`、`viewport`、`subtree`、`tree`、`json`，以及输出 Markdown 的 `mode: 'article'`。                                     |
+| `browser.query`                                    | `[tabId, target, {limit?,interactiveOnly?}?]`             | 按 `css`、`role`、`text` 检索匹配元素（支持 `within` 限定作用域，`text` 默认提升到最近可交互祖先并去重）并返回 `elementId`、`selector` 与坐标（默认最多 20 条，上限 50）。          |
+| `browser.extract`                                  | `[tabId,{itemCss,fields,root?,limit?,offset?}]`           | 字段可用子 CSS 选择器字符串，或 `{css?,attr?,all?}`。`{attr:"text"}` 读取当前项文本。结果的 `fieldDiagnostics` 按当前页统计 `unmatched` 和 `empty`。                                |
+| `browser.waitFor`                                  | `[tabId,{kind,...,timeoutMs?}]`                           | 默认等待 10 秒，上限 45 秒。旧的对象包裹和三项写法仍可使用。                                                                                                                        |
+| `browser.screenshot`                               | `[tabId,{documentId?,target?,fullPage?,fullElement?}?]`   | 返回 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。可截取整页或完整元素矩形。                                                                                                     |
+| `browser.console.list` / `network.list`            | `[tabId,query?]`                                          | 分页读取已捕获的控制台或脱敏网络日志。主动中止带 canceled: true。failedOnly 保留请求错误和 HTTP 4xx/5xx。                                                                           |
+| `browser.open` / `navigate`                        | `[url,opts?]` / `[tabId,url,opts?]`                       | 打开或导航网页，默认等 domcontentloaded。支持 {waitUntil,timeoutMs,waitFor,readAfter}。                                                                                             |
+| `browser.back` / `forward` / `reload` / `activate` | `[tabId,opts?]` / `[tabId]`                               | 历史导航或刷新返回 `navigated`、`previousDocumentId`，支持 `waitFor` 和 `readAfter`。`activate` 将标签切到前台。                                                                    |
+| `browser.keepAlive`                                | `[tabId, enabled]`                                        | 开启或关闭标签的持久后台常驻。常驻标签关闭后台节流并保留离屏视图，前台保持当前网页与焦点。                                                                                          |
+| `browser.click` / `dblclick` / `hover` / `drag`    | `[tabId,documentId,target,...]`                           | 支持元素 ID、CSS、角色、文本及可见视口内的 CSS 坐标。悬停会在短预算内观察新出现的菜单和控件。点击、双击和悬停可传 `waitFor`、`readAfter`。                                          |
+| `browser.input` / `paste`                          | `[tabId,documentId,target,...]`                           | 输入模式接受 replace / append / type，粘贴可携带 HTML。支持 waitFor 和 readAfter，保留系统剪贴板。                                                                                  |
+| `browser.press`                                    | `[tabId,documentId,targetOrNull,key,opts?]`               | 发送按键或组合键，可在后台标签使用。回执可报告焦点、活动选项、弹层、页面变化与目标等待结果。                                                                                        |
+| `browser.select`                                   | `[tabId,documentId,target,selection,opts?]`               | 接受 {value}、{label}、{index} 或选项数组（[] 清空多选）。支持 waitFor 和 readAfter。                                                                                               |
+| `browser.scroll`                                   | `[tabId,documentId,deltaOrOptions]`                       | 支持数字 `deltaY` 或 `{deltaX?,deltaY?,target?,to?}`。默认滚动主文档，选择器可定位内部容器，返回实际滚动偏移。坐标目标发送一次真实滚轮事件。                                        |
+| `browser.scrollIntoView`                           | `[tabId,documentId,target,{block?,inline?}?]`             | 将主文档或同源子帧内的元素滚到视口。默认纵向居中，返回目标矩形、视口相交状态和主文档滚动偏移。                                                                                      |
+| `browser.closeOverlay`                             | `[tabId,documentId,overlayId,{timeoutMs?,readAfter?}?]`   | 用 `overlays[].id` 指定弹层。尝试关闭并报告 `closed`、`already-closed` 或 `still-open`，同时返回 `attempts`。                                                                       |
+| `browser.dialog`                                   | `[tabId, "accept"\|"dismiss", promptText?]`               | 处理当前网页挂起的 `alert`/`confirm`/`prompt`/`beforeunload` 原生弹窗。                                                                                                             |
+| `browser.upload`                                   | `[tabId, documentId, target, paths]`                      | 将工作区内合法相对路径文件（单文件 <= 16 MiB，总计 <= 32 MiB，最多 10 个）注入 `<input type="file">` 或触发的文件选择器。                                                           |
+| `browser.downloads.saveToWorkspace`                | `[downloadId, relativePath]`                              | 将已完成的下载产物（<= 16 MiB）安全保存到当前工作区相对路径，不暴露宿主机下载目录。                                                                                                 |
+| `browser.batch`                                    | `[tabId,steps,{stopOnError?,readAfter?}?]`                | 顺序执行最多 20 步。用匹配成功的 `{op:"waitFor",condition,timeoutMs?}` 或显式导航步骤确认新文档后继续操作。默认在失败时停止。用 `capabilities.describe` 的 `summary` 查看常用步骤。 |
+| `browser.setViewport`                              | `[tabId,{width,height,deviceScaleFactor?,mobile?}\|null]` | 对单个标签临时指定 240 至 2560 的视口宽高和 1 至 3 的像素比（默认 1）。mobile:true 启用移动页面布局；null 恢复跟随面板。                                                            |
+| `browser.find`                                     | `[tabId,documentId,text,{next?,forward?}?]`               | 原生页内查找，返回 matches 和 active。next:true 继续查找，forward:false 向前查找。空字符串清除高亮。                                                                                |
+| `browser.selectText`                               | `[tabId,documentId,target]`                               | 选中主文档或同源帧内的页面文字并返回最多 4000 字符，保留系统剪贴板。                                                                                                                |
+| `browser.evaluate` / `fetch`                       | `[tabId, documentId, ...]`                                | `evaluate` 限 5 秒且返回纯 JSON <= 32 KiB，`fetch` 过滤 `set-cookie` 并截断正文至 32K 字符。                                                                                        |
+| `browser.handOff`                                  | `[tabId, {reason, actionHint?}]`                          | 遇到登录、验证码、2FA 或网站权限确认时显式切出标签并在面板提示用户接管。                                                                                                            |
 
 使用 `capabilities.describe(["browser.batch", {format: "summary"}])` 读取常用步骤、等待写法和示例。完整 schema 可用 `format: "schema"`，超长输出按回执的 `continuation` 续读。
 
@@ -187,32 +190,53 @@ Agent 不通过此目录修改主开关、每日预算或清空整个 Host。管
 
 ```js
 // 单独等待
-[tabId, { condition, timeoutMs }]
+[tabId, { ...condition, timeoutMs }]
 // click、hover、press 等操作的最后一个参数
-{ waitFor: { condition, timeoutMs }, readAfter: { format: 'tree' } }
+{ waitFor: { ...condition, timeoutMs }, readAfter: { format: 'tree' } }
 // browser.batch 的一步
 { op: 'waitFor', condition, timeoutMs }
 ```
 
+`system_write` 中点击链接后等待正文挂载的完整调用如下。
+
+```json
+{
+  "operation": "browser.click",
+  "args": [
+    "tab-1",
+    123,
+    { "role": "link", "name": "文稿" },
+    {
+      "waitFor": { "kind": "selector", "target": { "css": "main article" }, "state": "attached", "timeoutMs": 5000 },
+      "readAfter": { "format": "tree" }
+    }
+  ]
+}
+```
+
 独立调用使用 `status`，操作内使用 `wait.status`。`matched` 表示指定条件已满足，`timed-out` 或 `interrupted` 附当前文档和等待预算的结果。操作回执同时报告 `delivery`、`effect`、`navigated` 和 `wait`。`delivered_verified` 表示观察到焦点、选项、弹层等变化或导航。普通链接点击会在可用预算内观察导航，最多约 3 秒。对链接、活动选项或含可操作链接的阻塞弹层输入框按 Enter 时，使用同一导航观察预算。确认异步跳转可显式传入目标 URL 等待。需要确认其他业务结果时，请等待对应的控件或文字。等待超时后先读取当前网页。
 
-请求 `readAfter` 时，`readAfter.status` 说明是否取得 `snapshot`。文档换代、加载未提交、原生弹窗和读取超时有不同的原因。`documentProgress` 提供实际导航阶段与耗时。`contentSignals` 为 `contentState` 提供观察依据，`ready` 表示当前未发现加载信号。对异步正文，优先等待页面中可观察的目标。
+请求 `readAfter` 时，默认在最多约 950 毫秒内观察 220 毫秒的 DOM 安静间隔、可见有限动画和已捕获的 Fetch/XHR。捕获后的 `readAfter.settle` 报告 `settled`、`timed-out` 或 `skipped`，即时读取可传 `{settle: false}`。达到稳定预算时仍尽力返回快照。`documentProgress` 描述主文档导航阶段，`contentState` 和 `contentSignals` 描述采样时的加载、DOM 变化、动画及数据请求。观察不足时可以返回 `unknown`。需要确认特定异步结果时，等待对应的元素、文字或网址。
 
-搜索结果导航后可同时返回新 URL、当前焦点和仍显示的 `overlays`。`blocksPage` 表示弹层遮挡正文。可用 `closeTargets` 定位关闭控件，或在返回 `backdropPoint` 时点击已通过命中检查的遮罩位置，再等待弹层隐藏并读取正文。弹层能否关闭以网站的实际响应为准。
+搜索结果导航后可同时返回新 URL、当前焦点和仍显示的 `overlays`。`blocksPage` 表示弹层遮挡正文。用 `browser.closeOverlay` 传入当前弹层 ID，按返回状态确认是否关闭。工具会根据弹层尝试关闭控件、Escape、可命中的遮罩或关联触发器，并报告尝试顺序。`backdropPoint` 只在识别到关联遮罩且命中后返回。
+
+点击遇到遮挡时，`error.details.blocker` 给出实际命中元素的 ID、标签和可用的定位信息。如果命中的是固定栏内的子元素，`positionedAncestor` 会单独给出最近的固定或粘性祖先。可用 `browser.scrollIntoView` 将目标滚入视口，再重试点击。网站在滚动时主动隐藏顶部导航的场景，可用 `browser.scroll` 的 `{to: "top"}` 恢复导航后重新定位。
 
 - `{kind: 'url', url, match?}` 等提交后的网址。默认匹配来源和路径，`match: 'exact'` 同时匹配查询串和片段。接受 HTTP(S) 地址或 `about:blank`。
-- `{kind: 'domStable', quietMs?}` 等主文档的 DOM 变更平息，且当前视口未观察到加载标记。间隔 100 至 5000 毫秒，默认 400。尚未开始的异步工作仍需用具体的元素或网址条件确认。
+- `{kind: 'domStable', quietMs?}` 等主文档的 DOM 变更和可见有限动画平息。间隔 100 至 5000 毫秒，默认 400。
 - `{kind: 'selector', documentId?, target, state}` 按选择器观察可见状态。
 - `{kind: 'element', documentId?, role, name, state}` 按角色和规范化名称精确匹配。
-- `{kind: 'text', documentId?, text, state}` 按规范化后的子串匹配可见文字。
+- `{kind: 'text', documentId?, text, state}` 匹配已渲染文字和当前显示的输入框占位符。搜索输入后占位符可能消失，判断弹层是否关闭时可按弹层选择器等待或读取 `closeOverlay` 的状态。
 - `{kind: 'ready'}` 等主文档停止加载。
 - `{kind: 'loadState', state}` 等 `domcontentloaded` 或 `load`。
 - `{kind: 'networkIdle', idleMs?}` 等网络静止（100 至 5000 毫秒，默认 500），忽略 WebSocket、SSE 等长连接。
 - `{kind: 'download', since?}` 等浏览器下载完成。
 
-DOM 条件的 `state` 可选 `visible` 或 `hidden`。等待新页面时可省略 `documentId` 并使用 CSS、角色或文本；显式指定 `documentId` 时限制在该文档内，单独调用 `browser.waitFor` 遇到文档变化会返回 `stale-cursor`。操作内等待则在回执中报告中断原因。用户在工具条点击「接管」时会中止当前写操作并返回 `cancelled`。输入控件的密码、隐藏项、文件路径和明确标记的验证码值从投影中排除。
+DOM 条件的 `visible` 接受位于首屏以外的已渲染目标，`inViewport` 要求与当前视口相交，`hidden` 表示当前没有已渲染的匹配项。选择器还可用 `attached` 和 `detached` 观察挂载与移除。等待新页面时可省略 `documentId` 并使用 CSS、角色或文本。显式指定 `documentId` 时限制在该文档内，换页后单独调用返回 `stale-cursor`，操作内等待报告中断原因。用户点击工具条「接管」会中止当前写操作并返回 `cancelled`。输入控件的密码、隐藏项、文件路径和明确标记的验证码值从投影中排除。
 
-使用 `browser.read` 返回的 `frames[].id` 可单独读取子帧，再用控件 ID 截图。子帧快照的 `viewport` 和元素 `rect` 都以当前标签的主视口为基准。元素裁图会裁掉超出子帧及主视口的部分。
+同一文档中，节点及其操作身份未变时复用元素 ID。换文档、控件被替换或引用失效后重新读取。阅读模式在 `markdown` 返回正文，可用 `root` 指定范围。
+
+截图可省略 `documentId`，由工具绑定调用时的文档。默认使用视口坐标，可从 `frames[].id` 读取子帧，再用控件 ID 截取可见部分。`fullPage: true` 或 `{target, fullElement: true}` 使用文档坐标并保留当前滚动位置。长截图采集已布局的网页画面，内部滚动容器与子帧仍按网页布局裁切。长截图限制为单边 32768 像素、面积 2400 万像素和 PNG 8 MiB。浏览器生成的原始尺寸记录在 `meta.imageSize`，进入对话的图像可能按当前模型的输入限制缩小。需要检查细节时可用 `fullElement` 截取单个区块。
 
 ## 本机电脑操控
 

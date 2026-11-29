@@ -33,6 +33,7 @@ const readErrorCodes = new Set<ReadErrorCode>([
 ])
 
 const viewportMeasurementKeys = ['x', 'y', 'scrollX', 'scrollY', 'width', 'height', 'scale']
+const blockingElementKeys = ['tag', 'elementId', 'role', 'name', 'selector', 'position']
 
 function isViewportMeasurement(value: unknown) {
   const fields = readRecord(value, viewportMeasurementKeys, '视口测量')
@@ -135,16 +136,29 @@ export class SystemClientBridge {
     if (reply.errorDetails !== undefined) {
       const details = readRecord(
         reply.errorDetails,
-        ['nativeCode', 'phase', 'reason', 'delivery', 'retry', 'recovery', 'elapsedMs', 'viewportChange'],
+        ['nativeCode', 'phase', 'reason', 'delivery', 'retry', 'recovery', 'elapsedMs', 'viewportChange', 'blocker'],
         '客户端错误详情',
       )
-      const { elapsedMs, viewportChange, ...text } = details
+      const { elapsedMs, viewportChange, blocker, ...text } = details
       const measured = readRecord(viewportChange, ['before', 'after'], '视口变化')
+      const { positionedAncestor, ...blockedBy } = readRecord(
+        blocker,
+        [...blockingElementKeys, 'positionedAncestor', 'overlayId'],
+        '遮挡元素',
+      )
+      const ancestor = readRecord(positionedAncestor, blockingElementKeys, '固定或粘性祖先')
       if (
         !code ||
         !reply.error ||
         Object.values(text).some((value) => typeof value !== 'string' || value.length > 500) ||
         (elapsedMs !== undefined && (!Number.isSafeInteger(elapsedMs) || Number(elapsedMs) < 0)) ||
+        (blocker !== undefined &&
+          (!blockedBy.tag ||
+            (positionedAncestor !== undefined &&
+              (!ancestor.tag || (ancestor.position !== 'fixed' && ancestor.position !== 'sticky'))) ||
+            [...Object.values(blockedBy), ...Object.values(ancestor)].some(
+              (value) => typeof value !== 'string' || value.length > 300,
+            ))) ||
         (viewportChange !== undefined &&
           (!isViewportMeasurement(measured.before) || !isViewportMeasurement(measured.after)))
       )

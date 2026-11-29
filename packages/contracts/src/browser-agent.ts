@@ -50,6 +50,7 @@ export type BrowserAgentPointTarget = { x: number; y: number }
 export type BrowserAgentTarget = BrowserAgentSelectorTarget | BrowserAgentPointTarget
 
 export type BrowserReadOptions = {
+  mode?: 'article'
   scope?: 'auto' | 'viewport' | 'full' | 'subtree'
   format?: 'json' | 'tree'
   root?: BrowserAgentSelectorTarget
@@ -78,9 +79,11 @@ export type BrowserExtractInput = {
 
 export type BrowserNavigationWaitUntil = 'domcontentloaded' | 'load' | 'commit' | 'none'
 
+export type BrowserReadAfterRequest = boolean | (BrowserReadOptions & { settle?: boolean })
+
 export type BrowserActionOptions = {
-  waitFor?: BrowserWaitOptions
-  readAfter?: boolean | BrowserReadOptions
+  waitFor?: BrowserWaitRequest
+  readAfter?: BrowserReadAfterRequest
 }
 
 export type BrowserClickOptions = BrowserActionOptions & {
@@ -95,7 +98,16 @@ export type BrowserNavigationOptions = BrowserActionOptions & {
 }
 
 export type BrowserViewportOverride = { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean }
-export type BrowserScreenshotOptions = { documentId: number; target?: BrowserAgentSelectorTarget }
+export type BrowserScreenshotOptions = {
+  documentId?: number
+  target?: BrowserAgentSelectorTarget
+  fullPage?: boolean
+  fullElement?: boolean
+}
+
+type BrowserScrollAlignment = 'start' | 'center' | 'end' | 'nearest'
+export type BrowserScrollIntoViewOptions = { block?: BrowserScrollAlignment; inline?: BrowserScrollAlignment }
+export type BrowserCloseOverlayOptions = { timeoutMs?: number; readAfter?: BrowserReadAfterRequest }
 
 export type BrowserSelectSingleOption = { value: string } | { label: string } | { index: number }
 export type BrowserSelectOption = BrowserSelectSingleOption | BrowserSelectSingleOption[]
@@ -107,9 +119,17 @@ export type BrowserDialogInfo = {
   url?: string
 }
 
-export type BrowserDomCondition = { documentId?: number; state: 'visible' | 'hidden' } & (
+type BrowserVisibilityState = 'visible' | 'hidden' | 'inViewport'
+export type BrowserDomCondition = { documentId?: number; state: BrowserVisibilityState } & (
   { kind: 'element'; role: string; name: string } | { kind: 'text'; text: string }
 )
+
+export type BrowserSelectorCondition = {
+  kind: 'selector'
+  documentId?: number
+  target: BrowserAgentSelectorTarget
+  state: BrowserVisibilityState | 'attached' | 'detached'
+}
 
 export type BrowserWaitCondition =
   | { kind: 'ready' }
@@ -118,23 +138,29 @@ export type BrowserWaitCondition =
   | { kind: 'loadState'; state: 'domcontentloaded' | 'load' }
   | { kind: 'networkIdle'; idleMs?: number }
   | { kind: 'download'; since?: string }
-  | { kind: 'selector'; documentId?: number; target: BrowserAgentSelectorTarget; state: 'visible' | 'hidden' }
+  | BrowserSelectorCondition
   | BrowserDomCondition
 
 export type BrowserWaitOptions = { condition: BrowserWaitCondition; timeoutMs?: number }
+type BrowserWaitRequest = BrowserWaitOptions | (BrowserWaitCondition & { timeoutMs?: number })
 
-function isLegacyWaitCondition(value: unknown): value is BrowserWaitCondition {
+function isDirectWaitCondition(value: unknown): value is BrowserWaitCondition & { timeoutMs?: number } {
   return (
     typeof value === 'object' && value !== null && Object.hasOwn(value, 'kind') && !Object.hasOwn(value, 'condition')
   )
 }
 
+export function normalizeBrowserWaitRequest(wait: BrowserWaitRequest): BrowserWaitOptions {
+  if ('condition' in wait) return wait
+  const { timeoutMs, ...condition } = wait
+  return { condition, timeoutMs }
+}
+
 /** Extracts the wait options after the independent wait arguments have been validated. */
 export function normalizeBrowserWaitOptions(args: readonly unknown[]): BrowserWaitOptions {
   const [, options, legacyTimeout] = args
-  return isLegacyWaitCondition(options)
-    ? { condition: options, timeoutMs: (legacyTimeout as Pick<BrowserWaitOptions, 'timeoutMs'> | undefined)?.timeoutMs }
-    : (options as BrowserWaitOptions)
+  const wait = normalizeBrowserWaitRequest(options as BrowserWaitRequest)
+  return args.length === 3 ? { ...wait, timeoutMs: (legacyTimeout as { timeoutMs?: number }).timeoutMs } : wait
 }
 
 export type BrowserDocumentProgress = {
@@ -155,12 +181,19 @@ export type BrowserWaitResult = Omit<BrowserWaitObservation, 'matched'> & { elap
   )
 
 export type BrowserContentState = 'loading' | 'ready' | 'unknown'
-const browserContentSignals = ['document-loading', 'visible-loading-indicator', 'visible-loading-text'] as const
+const browserContentSignals = [
+  'document-loading',
+  'visible-loading-indicator',
+  'visible-loading-text',
+  'dom-changing',
+  'active-animation',
+  'pending-data-request',
+] as const
 export type BrowserContentSignal = (typeof browserContentSignals)[number]
 export type BrowserContentObservation = { state: BrowserContentState; signals: BrowserContentSignal[] }
 
 export type BrowserReadAfterResult =
-  | { status: 'captured' }
+  | { status: 'captured'; settle?: 'settled' | 'timed-out' | 'skipped' }
   | {
       status: 'unavailable'
       reason:
@@ -245,6 +278,7 @@ export type BrowserAgentPageSnapshot = {
   coverage?: { source: 'mounted-dom' | 'accessibility-tree'; next?: 'scroll' | 'read-full' | 'next-cursor' }
   text?: string
   tree?: string
+  markdown?: string
   elements?: BrowserAgentElement[]
   overlays?: BrowserAgentOverlaySummary[]
   truncated: { text: boolean; elements: boolean }
@@ -301,6 +335,19 @@ export type BrowserActionReceipt = {
   snapshot?: BrowserAgentSnapshot
 }
 
+const overlayCloseMethods = ['control', 'escape', 'backdrop', 'trigger'] as const
+export type BrowserOverlayCloseMethod = (typeof overlayCloseMethods)[number]
+export type BrowserCloseOverlayResult = {
+  tabId: string
+  documentId: number
+  overlayId: string
+  status: 'closed' | 'already-closed' | 'still-open'
+  attempts: BrowserOverlayCloseMethod[]
+  overlay?: BrowserAgentOverlayState
+  readAfter?: BrowserReadAfterResult
+  snapshot?: BrowserAgentSnapshot
+}
+
 export type BrowserScrollInput =
   | number
   | {
@@ -337,6 +384,8 @@ export type BrowserBatchStep =
       target?: BrowserAgentTarget
       to?: 'top' | 'bottom'
     }
+  | { op: 'scrollIntoView'; target: BrowserAgentSelectorTarget; options?: BrowserScrollIntoViewOptions }
+  | { op: 'closeOverlay'; overlayId: string; options?: BrowserCloseOverlayOptions }
   | ({ op: 'waitFor' } & BrowserWaitOptions)
   | { op: 'dialog'; action: 'accept' | 'dismiss'; promptText?: string }
   | { op: 'navigate'; url: string }
@@ -396,7 +445,8 @@ const pointTarget = record({ x: num(0, 100_000), y: num(0, 100_000) })
 const anyTarget = { oneOf: [selectorTarget, pointTarget] }
 const nullableTarget = { anyOf: [anyTarget, { type: 'null' }] }
 
-const readOptions = optionalRecord({
+const readProperties = {
+  mode: { enum: ['article'] },
   scope: { enum: ['auto', 'viewport', 'full', 'subtree'] },
   format: { enum: ['json', 'tree'] },
   root: selectorTarget,
@@ -404,7 +454,8 @@ const readOptions = optionalRecord({
   cursor: string(1024, 1),
   maxElements: int(1, browserSnapshotLimits.maxElements),
   includeText: bool,
-})
+}
+const readOptions = optionalRecord(readProperties)
 const extractInputSchema = record(
   {
     itemCss: string(2048, 1),
@@ -424,7 +475,7 @@ const extractInputSchema = record(
   },
   ['itemCss', 'fields'],
 )
-const readAfterSchema = { anyOf: [bool, readOptions] }
+const readAfterSchema = { anyOf: [bool, optionalRecord({ ...readProperties, settle: bool })] }
 
 const option = record({ label, value, selected: bool, disabled: bool }, ['label', 'selected', 'disabled'])
 const rectSchema = record({
@@ -459,32 +510,45 @@ const element = record(
   ['id', 'tag', 'role', 'name'],
 )
 
-const state = { enum: ['visible', 'hidden'] }
-const condition = {
-  oneOf: [
-    record({ kind: { enum: ['ready'] } }),
-    record({ kind: { enum: ['url'] }, url, match: { enum: ['path', 'exact'] } }, ['kind', 'url']),
-    record({ kind: { enum: ['domStable'] }, quietMs: int(100, 5000) }, ['kind']),
-    record({ kind: { enum: ['loadState'] }, state: { enum: ['domcontentloaded', 'load'] } }),
-    record({ kind: { enum: ['networkIdle'] }, idleMs: int(100, 5000) }, ['kind']),
-    record({ kind: { enum: ['download'] }, since: string(128, 1) }, ['kind']),
-    record({ kind: { enum: ['selector'] }, documentId, target: selectorTarget, state }, ['kind', 'target', 'state']),
-    record({ kind: { enum: ['element'] }, documentId, role, name, state }, ['kind', 'role', 'name', 'state']),
-    record({ kind: { enum: ['text'] }, documentId, text: nonblank(500), state }, ['kind', 'text', 'state']),
-  ],
+const state = { enum: ['visible', 'hidden', 'inViewport'] }
+const conditionShapes = [
+  record({ kind: { enum: ['ready'] } }),
+  record({ kind: { enum: ['url'] }, url, match: { enum: ['path', 'exact'] } }, ['kind', 'url']),
+  record({ kind: { enum: ['domStable'] }, quietMs: int(100, 5000) }, ['kind']),
+  record({ kind: { enum: ['loadState'] }, state: { enum: ['domcontentloaded', 'load'] } }),
+  record({ kind: { enum: ['networkIdle'] }, idleMs: int(100, 5000) }, ['kind']),
+  record({ kind: { enum: ['download'] }, since: string(128, 1) }, ['kind']),
+  record(
+    {
+      kind: { enum: ['selector'] },
+      documentId,
+      target: selectorTarget,
+      state: { enum: [...state.enum, 'attached', 'detached'] },
+    },
+    ['kind', 'target', 'state'],
+  ),
+  record({ kind: { enum: ['element'] }, documentId, role, name, state }, ['kind', 'role', 'name', 'state']),
+  record({ kind: { enum: ['text'] }, documentId, text: nonblank(500), state }, ['kind', 'text', 'state']),
+]
+const condition = { oneOf: conditionShapes }
+const timeoutMs = int(1, browserWaitMaxMs)
+const directWaitSchema = {
+  oneOf: conditionShapes.map(({ properties, required }) => record({ ...properties, timeoutMs }, required)),
 }
-const waitProperties = { condition, timeoutMs: int(1, browserWaitMaxMs) }
+const waitProperties = { condition, timeoutMs }
 const waitOptionsSchema = record(waitProperties, ['condition'])
-const waitInputSchema = tuple([tabId, waitOptionsSchema])
-const legacyWaitInputSchema = tuple([tabId, condition, optionalRecord({ timeoutMs: waitProperties.timeoutMs })], 2)
+const directWaitInputSchema = tuple([tabId, directWaitSchema])
+const wrappedWaitInputSchema = tuple([tabId, waitOptionsSchema])
+const legacyWaitInputSchema = tuple([tabId, condition, optionalRecord({ timeoutMs })])
 
 /** Selects the accepted tuple shape so validation reports the path of a malformed wait field. */
 export function browserWaitInputSchemaForArgs(args: readonly unknown[]): Record<string, unknown> {
-  return isLegacyWaitCondition(args[1]) ? legacyWaitInputSchema : waitInputSchema
+  if (!isDirectWaitCondition(args[1])) return wrappedWaitInputSchema
+  return args.length === 3 ? legacyWaitInputSchema : directWaitInputSchema
 }
 
 const actionOptions = {
-  waitFor: waitOptionsSchema,
+  waitFor: { oneOf: [directWaitSchema, waitOptionsSchema] },
   readAfter: readAfterSchema,
 }
 const actionOptionsSchema = optionalRecord(actionOptions)
@@ -505,12 +569,11 @@ export const browserNavigateInputSchema = {
   minItems: 2,
   maxItems: 3,
 }
-export const browserScreenshotInputSchema = {
-  type: 'array',
-  prefixItems: [tabId, record({ documentId, target: selectorTarget }, ['documentId'])],
-  minItems: 1,
-  maxItems: 2,
-}
+export const browserScreenshotInputSchema = tuple(
+  [tabId, optionalRecord({ documentId, target: selectorTarget, fullPage: bool, fullElement: bool })],
+  1,
+)
+export const browserScreenshotParameters = '[tabId,{documentId?,target?,fullPage?,fullElement?}?]'
 
 const dialogSchema = record(
   {
@@ -549,6 +612,7 @@ const documentProgress = record({
 const readAfterResult = record(
   {
     status: { enum: ['captured', 'unavailable'] },
+    settle: { enum: ['settled', 'timed-out', 'skipped'] },
     reason: {
       enum: [
         'tab-closed',
@@ -583,6 +647,7 @@ const snapshotSchema = record(
     ),
     text: string(browserSnapshotLimits.text),
     tree: string(browserSnapshotLimits.text),
+    markdown: string(browserSnapshotLimits.text),
     elements: { type: 'array', items: element, maxItems: browserSnapshotLimits.maxElements },
     overlays: { type: 'array', items: overlaySummarySchema, maxItems: 32 },
     truncated: record({ text: bool, elements: bool }),
@@ -642,33 +707,33 @@ const waitResult = record(
   ['tabId', 'documentId', 'url', 'status'],
 )
 
-const receipt = record(
-  {
-    tabId,
-    documentId,
-    delivery: { enum: ['delivered_unverified', 'not_needed', 'delivered_verified'] },
-    url: string(2048),
-    title,
-    loading: bool,
-    documentProgress,
-    contentState,
-    contentSignals,
-    wait: waitResult,
-    navigated: bool,
-    previousDocumentId: documentId,
-    openedTabs: { type: 'array', items: record({ tabId, url: string(2048) }) },
-    dialog: dialogSchema,
-    scroll: record({ x: num(-1_000_000, 1_000_000), y: num(-1_000_000, 1_000_000) }),
-    effect: effectSchema,
-    focus: targetSummarySchema,
-    activeDescendant: name,
-    overlays: { type: 'array', items: record(overlayState, ['role']) },
-    hint: string(400),
-    readAfter: readAfterResult,
-    snapshot: snapshotSchema,
-  },
-  ['tabId', 'documentId', 'delivery'],
-)
+const receiptProperties = {
+  tabId,
+  documentId,
+  delivery: { enum: ['delivered_unverified', 'not_needed', 'delivered_verified'] },
+  url: string(2048),
+  title,
+  loading: bool,
+  documentProgress,
+  contentState,
+  contentSignals,
+  wait: waitResult,
+  navigated: bool,
+  previousDocumentId: documentId,
+  openedTabs: { type: 'array', items: record({ tabId, url: string(2048) }) },
+  dialog: dialogSchema,
+  scroll: record({ x: num(-1_000_000, 1_000_000), y: num(-1_000_000, 1_000_000) }),
+  rect: rectSchema,
+  inViewport: bool,
+  effect: effectSchema,
+  focus: targetSummarySchema,
+  activeDescendant: name,
+  overlays: { type: 'array', items: record(overlayState, ['role']) },
+  hint: string(400),
+  readAfter: readAfterResult,
+  snapshot: snapshotSchema,
+}
+const receipt = record(receiptProperties, ['tabId', 'documentId', 'delivery'])
 
 const singleSelectOption = {
   oneOf: [record({ value }), record({ label }), record({ index: int(0, 10_000) })],
@@ -688,6 +753,9 @@ const scrollInputSchema = {
     }),
   ],
 }
+const scrollAlignment = { enum: ['start', 'center', 'end', 'nearest'] }
+const scrollIntoViewOptions = optionalRecord({ block: scrollAlignment, inline: scrollAlignment })
+const closeOverlayOptions = optionalRecord({ timeoutMs: int(100, 10_000), readAfter: readAfterSchema })
 
 const clickOptions = optionalRecord({
   button: { enum: ['left', 'middle', 'right'] },
@@ -734,6 +802,11 @@ const batchStepSchema = {
       },
       ['op'],
     ),
+    record({ op: { enum: ['scrollIntoView'] }, target: selectorTarget, options: scrollIntoViewOptions }, [
+      'op',
+      'target',
+    ]),
+    record({ op: { enum: ['closeOverlay'] }, overlayId: elementId, options: closeOverlayOptions }, ['op', 'overlayId']),
     record({ op: { enum: ['waitFor'] }, ...waitProperties }, ['op', 'condition']),
     record({ op: { enum: ['dialog'] }, action: { enum: ['accept', 'dismiss'] }, promptText: string(2000) }, [
       'op',
@@ -771,13 +844,17 @@ function operation(
 export const browserAgentOperations: SystemOperation[] = [
   operation(
     'read',
-    '读取当前已挂载的网页正文、控件、可见 CSS 视口、子帧和弹层。scope:"full" 读取当前挂载范围；coverage.next 提示滚动、全页读取或翻页。contentState 确认观察到的加载信号，异步结果可等待目标文字或控件',
-    '[tabId,{scope?:"auto"|"viewport"|"full"|"subtree",format?:"json"|"tree",root?,frameId?,cursor?,maxElements?,includeText?}?]',
+    '读取当前已挂载的网页正文、控件、可见 CSS 视口、子帧和弹层。mode:"article" 返回正文 Markdown，可指定 root。scope:"full" 读取当前挂载范围；coverage.next 提示后续读取入口。',
+    '[tabId,{mode?:"article",scope?:"auto"|"viewport"|"full"|"subtree",format?:"json"|"tree",root?,frameId?,cursor?,maxElements?,includeText?}?]',
     false,
     [tabId, readOptions],
     snapshotSchema,
     1,
-    ['["tab-1",{"format":"tree"}]', '["tab-1",{"scope":"full","maxElements":100}]'],
+    [
+      '["tab-1",{"format":"tree"}]',
+      '["tab-1",{"scope":"full","maxElements":100}]',
+      '["tab-1",{"mode":"article","root":{"css":"main article"}}]',
+    ],
   ),
   operation(
     'query',
@@ -818,15 +895,15 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'waitFor',
-    `只读等待网页条件。默认 ${browserWaitDefaultMs} 毫秒，上限 ${browserWaitMaxMs} 毫秒。异步内容可等待明确的文字或控件。网址默认按 path 比较 origin 与路径，exact 比较完整 URL。兼容旧的 [tabId,condition,{timeoutMs?}?]。`,
-    '[tabId,{condition,timeoutMs?}]',
+    `只读等待网页条件。默认 ${browserWaitDefaultMs} 毫秒，上限 ${browserWaitMaxMs} 毫秒。visible 允许首屏外已渲染的目标，inViewport 要求进入可见视口，selector 的 attached 只检查挂载。也接受 {condition,timeoutMs?} 和旧三项写法。`,
+    '[tabId,{kind,...,timeoutMs?}]',
     false,
-    { oneOf: [waitInputSchema, legacyWaitInputSchema] },
+    { oneOf: [directWaitInputSchema, wrappedWaitInputSchema, legacyWaitInputSchema] },
     waitResult,
     undefined,
     [
-      '["tab-1",{"condition":{"kind":"url","url":"https://example.com/posts","match":"path"},"timeoutMs":10000}]',
-      '["tab-1",{"condition":{"kind":"selector","target":{"css":"main h1"},"state":"visible"}}]',
+      '["tab-1",{"kind":"url","url":"https://example.com/posts","match":"path","timeoutMs":10000}]',
+      '["tab-1",{"kind":"selector","target":{"css":"main h1"},"state":"attached"}]',
       '["tab-1",{"kind":"url","url":"https://example.com/posts?sort=new#list","match":"exact"},{"timeoutMs":10000}]',
     ],
   ),
@@ -922,15 +999,15 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'click',
-    '点击元素或可见视口内的 CSS 坐标。回执报告输入送达和观察到的变化。可在选项里传 waitFor:{condition,timeoutMs?} 确认预期跳转或异步结果，并用 readAfter 取得当前快照。',
+    '点击元素或可见视口内的 CSS 坐标。回执报告输入送达和观察到的变化。waitFor:{kind,...,timeoutMs?} 确认预期结果，readAfter 默认短暂等待页面稳定后取快照。',
     '[tabId,documentId,target,{button?,clickCount?,modifiers?,waitFor?,readAfter?}?]',
     true,
     [tabId, documentId, anyTarget, clickOptions],
     receipt,
     3,
     [
-      '["tab-1",123,"el-1",{"readAfter":{"format":"tree"}}]',
-      '["tab-1",123,{"text":"文稿"},{"waitFor":{"condition":{"kind":"url","url":"https://innei.in/posts","match":"path"},"timeoutMs":10000},"readAfter":{"format":"tree"}}]',
+      '["tab-1",123,"el:example:5",{"readAfter":{"format":"tree"}}]',
+      '["tab-1",123,{"text":"文稿"},{"waitFor":{"kind":"url","url":"https://innei.in/posts","match":"path","timeoutMs":10000},"readAfter":{"format":"tree"}}]',
     ],
   ),
   operation(
@@ -944,7 +1021,7 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'hover',
-    '自动滚入视口并发送鼠标悬停。readAfter 在同一轮观察短时出现的菜单和控件。异步或延迟较长的菜单可用 waitFor:{condition,timeoutMs?} 等待目标可见。',
+    '自动滚入视口并发送鼠标悬停。readAfter 在同一轮观察短时出现的菜单和控件。延迟较长的菜单可用 waitFor:{kind,...,timeoutMs?} 等待目标可见。',
     '[tabId,documentId,target,{waitFor?,readAfter?}?]',
     true,
     [tabId, documentId, anyTarget, actionOptionsSchema],
@@ -952,7 +1029,7 @@ export const browserAgentOperations: SystemOperation[] = [
     3,
     [
       '["tab-1",123,{"role":"button","name":"更多","exact":true},{"readAfter":{"format":"tree"}}]',
-      '["tab-1",123,{"role":"button","name":"更多","exact":true},{"waitFor":{"condition":{"kind":"selector","target":{"role":"link","name":"友链"},"state":"visible"},"timeoutMs":4000},"readAfter":{"format":"tree"}}]',
+      '["tab-1",123,{"role":"button","name":"更多","exact":true},{"waitFor":{"kind":"selector","target":{"role":"link","name":"友链"},"state":"visible","timeoutMs":4000},"readAfter":{"format":"tree"}}]',
     ],
   ),
   operation(
@@ -1023,6 +1100,38 @@ export const browserAgentOperations: SystemOperation[] = [
     receipt,
     3,
     ['["tab-1",123,600]', '["tab-1",123,{"to":"bottom"}]'],
+  ),
+  operation(
+    'scrollIntoView',
+    '将主文档或同源帧内的元素滚入视口，默认纵向居中。返回目标矩形、视口相交状态与主文档滚动偏移。可用于绕开固定栏遮挡。',
+    '[tabId,documentId,target,{block?,inline?}?]',
+    true,
+    [tabId, documentId, selectorTarget, scrollIntoViewOptions],
+    receipt,
+    3,
+    ['["tab-1",123,{"css":"main h2"},{"block":"center"}]'],
+  ),
+  operation(
+    'closeOverlay',
+    '关闭 overlays 中指定的网页弹层，尝试可用的关闭控件、Escape、遮罩或关联触发器，确认关闭并报告尝试结果。原生弹窗用 browser.dialog。',
+    '[tabId,documentId,overlayId,{timeoutMs?,readAfter?}?]',
+    true,
+    [tabId, documentId, elementId, closeOverlayOptions],
+    record(
+      {
+        tabId,
+        documentId,
+        overlayId: elementId,
+        status: { enum: ['closed', 'already-closed', 'still-open'] },
+        attempts: { type: 'array', items: { enum: overlayCloseMethods } },
+        overlay: record(overlayState, ['role']),
+        readAfter: readAfterResult,
+        snapshot: snapshotSchema,
+      },
+      ['tabId', 'documentId', 'overlayId', 'status', 'attempts'],
+    ),
+    3,
+    ['["tab-1",123,"el:example:5",{"readAfter":{"format":"tree"}}]'],
   ),
   operation(
     'dialog',
