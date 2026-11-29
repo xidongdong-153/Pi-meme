@@ -5,6 +5,7 @@ import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import {
   browserAgentOperations,
   browserWaitDefaultMs,
+  normalizeBrowserWaitOptions,
   type BrowserWaitObservation,
   type BrowserWaitResult,
 } from '@pi-meme/contracts/browser-agent'
@@ -57,8 +58,9 @@ async function waitForBrowser(
   request: SystemClientRequest,
   context: SystemClientExecutionContext,
 ): Promise<BrowserWaitResult> {
-  const timeoutMs = (request.args[2] as { timeoutMs?: number } | undefined)?.timeoutMs ?? browserWaitDefaultMs
-  const deadline = Math.min(Date.now() + timeoutMs, request.deadline - 1_500)
+  const startedAt = Date.now()
+  const { timeoutMs = browserWaitDefaultMs } = normalizeBrowserWaitOptions(request.args)
+  const deadline = Math.min(startedAt + timeoutMs, request.deadline - 1_500)
   const probeDeadline = deadline + 500
   let latest: BrowserWaitObservation | undefined
   for (;;) {
@@ -70,10 +72,15 @@ async function waitForBrowser(
         throw cause
     }
     context.assertActive()
-    const remaining = deadline - Date.now()
+    const observedAt = Date.now()
+    const remaining = deadline - observedAt
     if (latest.matched || remaining <= 0) {
       const { matched, ...observation } = latest
-      return { ...observation, status: matched ? 'matched' : 'timed-out' }
+      return {
+        ...observation,
+        status: matched ? 'matched' : 'timed-out',
+        elapsedMs: Math.max(0, observedAt - startedAt),
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)))
   }

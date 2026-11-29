@@ -1,4 +1,4 @@
-import type { BrowserTab } from './browser'
+import type { BrowserRect, BrowserTab } from './browser'
 import type { SystemOperation } from './system-tools'
 
 export const browserInteractionFeature = 'browser-interaction'
@@ -79,7 +79,7 @@ export type BrowserExtractInput = {
 export type BrowserNavigationWaitUntil = 'domcontentloaded' | 'load' | 'commit' | 'none'
 
 export type BrowserActionOptions = {
-  waitFor?: { condition: BrowserWaitCondition; timeoutMs?: number }
+  waitFor?: BrowserWaitOptions
   readAfter?: boolean | BrowserReadOptions
 }
 
@@ -95,7 +95,7 @@ export type BrowserNavigationOptions = BrowserActionOptions & {
 }
 
 export type BrowserViewportOverride = { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean }
-export type BrowserScreenshotOptions = { documentId: number; target: BrowserAgentSelectorTarget }
+export type BrowserScreenshotOptions = { documentId: number; target?: BrowserAgentSelectorTarget }
 
 export type BrowserSelectSingleOption = { value: string } | { label: string } | { index: number }
 export type BrowserSelectOption = BrowserSelectSingleOption | BrowserSelectSingleOption[]
@@ -121,14 +121,67 @@ export type BrowserWaitCondition =
   | { kind: 'selector'; documentId?: number; target: BrowserAgentSelectorTarget; state: 'visible' | 'hidden' }
   | BrowserDomCondition
 
-export type BrowserWaitObservation = { tabId: string; documentId: number; url: string; matched: boolean }
-export type BrowserWaitResult = Omit<BrowserWaitObservation, 'matched'> &
-  (
+export type BrowserWaitOptions = { condition: BrowserWaitCondition; timeoutMs?: number }
+
+function isLegacyWaitCondition(value: unknown): value is BrowserWaitCondition {
+  return (
+    typeof value === 'object' && value !== null && Object.hasOwn(value, 'kind') && !Object.hasOwn(value, 'condition')
+  )
+}
+
+/** Extracts the wait options after the independent wait arguments have been validated. */
+export function normalizeBrowserWaitOptions(args: readonly unknown[]): BrowserWaitOptions {
+  const [, options, legacyTimeout] = args
+  return isLegacyWaitCondition(options)
+    ? { condition: options, timeoutMs: (legacyTimeout as Pick<BrowserWaitOptions, 'timeoutMs'> | undefined)?.timeoutMs }
+    : (options as BrowserWaitOptions)
+}
+
+export type BrowserDocumentProgress = {
+  phase: 'opening' | 'committed' | 'dom-ready' | 'complete' | 'stopped' | 'failed'
+  elapsedMs: number
+}
+
+export type BrowserWaitObservation = {
+  tabId: string
+  documentId: number
+  url: string
+  matched: boolean
+  documentProgress?: BrowserDocumentProgress
+}
+export type BrowserWaitResult = Omit<BrowserWaitObservation, 'matched'> & { elapsedMs?: number } & (
     | { status: 'matched' | 'timed-out' }
     | { status: 'interrupted'; reason: 'pending-dialog' | 'navigation-error' | 'document-changed' | 'tab-closed' }
   )
 
 export type BrowserContentState = 'loading' | 'ready' | 'unknown'
+const browserContentSignals = ['document-loading', 'visible-loading-indicator', 'visible-loading-text'] as const
+export type BrowserContentSignal = (typeof browserContentSignals)[number]
+export type BrowserContentObservation = { state: BrowserContentState; signals: BrowserContentSignal[] }
+
+export type BrowserReadAfterResult =
+  | { status: 'captured' }
+  | {
+      status: 'unavailable'
+      reason:
+        | 'tab-closed'
+        | 'navigation-error'
+        | 'pending-dialog'
+        | 'document-loading'
+        | 'document-changed'
+        | 'cancelled'
+        | 'timeout'
+        | 'read-error'
+      detail?: string
+    }
+
+export type BrowserExtractResult = {
+  total: number
+  offset: number
+  nextOffset?: number
+  items: Array<Record<string, string | string[] | null>>
+  fieldDiagnostics?: Record<string, { unmatched?: number; empty?: number }>
+}
 
 export type BrowserAgentElement = {
   id: string
@@ -168,19 +221,28 @@ export type BrowserAgentViewport = {
   scrollHeight: number
   scrollWidth: number
   devicePixelRatio?: number
+  visibleRect?: BrowserRect
 }
 
-export type BrowserAgentOverlaySummary = {
+export type BrowserAgentTargetSummary = { elementId?: string; role?: string; name?: string; selector?: string }
+
+export type BrowserAgentOverlayState = {
+  id?: string
   role: string
   name?: string
-  text: string
-  elementIds: string[]
+  blocksPage?: boolean
+  closeTargets?: BrowserAgentTargetSummary[]
+  backdropPoint?: BrowserAgentPointTarget
 }
+
+export type BrowserAgentOverlaySummary = BrowserAgentOverlayState & { text?: string; elementIds: string[] }
 
 export type BrowserAgentPageSnapshot = {
   title: string
   contentState: BrowserContentState
+  contentSignals?: BrowserContentSignal[]
   effectiveScope?: 'viewport' | 'full' | 'subtree'
+  coverage?: { source: 'mounted-dom' | 'accessibility-tree'; next?: 'scroll' | 'read-full' | 'next-cursor' }
   text?: string
   tree?: string
   elements?: BrowserAgentElement[]
@@ -197,6 +259,7 @@ export type BrowserAgentPageSnapshot = {
 export type BrowserAgentSnapshot = BrowserAgentPageSnapshot & {
   tab: Omit<BrowserTab, 'favicon'>
   documentId: number
+  documentProgress?: BrowserDocumentProgress
 }
 
 export type BrowserActionEffect = {
@@ -206,6 +269,11 @@ export type BrowserActionEffect = {
   expandedAfter?: number
   focusChanged?: boolean
   valueChanged?: boolean
+  activeDescendantChanged?: boolean
+  overlaysChanged?: boolean
+  targetChanged?: boolean
+  revealedControls?: string[]
+  hiddenControls?: string[]
 }
 
 export type BrowserActionReceipt = {
@@ -215,7 +283,9 @@ export type BrowserActionReceipt = {
   url?: string
   title?: string
   loading?: boolean
+  documentProgress?: BrowserDocumentProgress
   contentState?: BrowserContentState
+  contentSignals?: BrowserContentSignal[]
   wait?: BrowserWaitResult
   navigated?: boolean
   previousDocumentId?: number
@@ -223,7 +293,11 @@ export type BrowserActionReceipt = {
   dialog?: BrowserDialogInfo
   scroll?: { x: number; y: number }
   effect?: BrowserActionEffect
+  focus?: BrowserAgentTargetSummary
+  activeDescendant?: string
+  overlays?: BrowserAgentOverlayState[]
   hint?: string
+  readAfter?: BrowserReadAfterResult
   snapshot?: BrowserAgentSnapshot
 }
 
@@ -263,7 +337,7 @@ export type BrowserBatchStep =
       target?: BrowserAgentTarget
       to?: 'top' | 'bottom'
     }
-  | { op: 'waitFor'; condition: BrowserWaitCondition; timeoutMs?: number }
+  | ({ op: 'waitFor' } & BrowserWaitOptions)
   | { op: 'dialog'; action: 'accept' | 'dismiss'; promptText?: string }
   | { op: 'navigate'; url: string }
   | { op: 'back' }
@@ -281,6 +355,9 @@ function record(properties: Record<string, unknown>, required = Object.keys(prop
 }
 function optionalRecord(properties: Record<string, unknown>) {
   return record(properties, [])
+}
+function tuple(prefixItems: object[], minItems = prefixItems.length) {
+  return { type: 'array', prefixItems, minItems, maxItems: prefixItems.length }
 }
 const nonblank = (maxLength: number) => ({ ...string(maxLength, 1), pattern: '\\S' })
 const tabId = nonblank(256)
@@ -331,7 +408,16 @@ const readOptions = optionalRecord({
 const extractInputSchema = record(
   {
     itemCss: string(2048, 1),
-    fields: { type: 'object' },
+    fields: {
+      type: 'object',
+      description: '每个键映射到子 CSS 选择器字符串，或 {css?,attr?,all?}；省略 css 读取当前项。',
+      additionalProperties: {
+        oneOf: [
+          nonblank(2048),
+          optionalRecord({ css: nonblank(2048), attr: { enum: browserExtractAttributes }, all: bool }),
+        ],
+      },
+    },
     root: selectorTarget,
     limit: int(1, 200),
     offset: int(0),
@@ -387,8 +473,18 @@ const condition = {
     record({ kind: { enum: ['text'] }, documentId, text: nonblank(500), state }, ['kind', 'text', 'state']),
   ],
 }
+const waitProperties = { condition, timeoutMs: int(1, browserWaitMaxMs) }
+const waitOptionsSchema = record(waitProperties, ['condition'])
+const waitInputSchema = tuple([tabId, waitOptionsSchema])
+const legacyWaitInputSchema = tuple([tabId, condition, optionalRecord({ timeoutMs: waitProperties.timeoutMs })], 2)
+
+/** Selects the accepted tuple shape so validation reports the path of a malformed wait field. */
+export function browserWaitInputSchemaForArgs(args: readonly unknown[]): Record<string, unknown> {
+  return isLegacyWaitCondition(args[1]) ? legacyWaitInputSchema : waitInputSchema
+}
+
 const actionOptions = {
-  waitFor: record({ condition, timeoutMs: int(1, browserWaitMaxMs) }, ['condition']),
+  waitFor: waitOptionsSchema,
   readAfter: readAfterSchema,
 }
 const actionOptionsSchema = optionalRecord(actionOptions)
@@ -411,7 +507,7 @@ export const browserNavigateInputSchema = {
 }
 export const browserScreenshotInputSchema = {
   type: 'array',
-  prefixItems: [tabId, record({ documentId, target: selectorTarget })],
+  prefixItems: [tabId, record({ documentId, target: selectorTarget }, ['documentId'])],
   minItems: 1,
   maxItems: 2,
 }
@@ -426,24 +522,65 @@ const dialogSchema = record(
   ['type', 'message'],
 )
 
+const targetSummarySchema = optionalRecord({ elementId, role, name, selector: string(256) })
+const overlayState = {
+  id: elementId,
+  role,
+  name,
+  blocksPage: bool,
+  closeTargets: { type: 'array', items: targetSummarySchema },
+  backdropPoint: pointTarget,
+}
 const overlaySummarySchema = record(
   {
-    role,
-    name,
+    ...overlayState,
     text: string(2000),
     elementIds: { type: 'array', items: elementId, maxItems: browserSnapshotLimits.maxElements },
   },
-  ['role', 'text', 'elementIds'],
+  ['role', 'elementIds'],
 )
 
 const contentState = { enum: ['loading', 'ready', 'unknown'] }
+const contentSignals = { type: 'array', items: { enum: browserContentSignals } }
+const documentProgress = record({
+  phase: { enum: ['opening', 'committed', 'dom-ready', 'complete', 'stopped', 'failed'] },
+  elapsedMs: int(),
+})
+const readAfterResult = record(
+  {
+    status: { enum: ['captured', 'unavailable'] },
+    reason: {
+      enum: [
+        'tab-closed',
+        'navigation-error',
+        'pending-dialog',
+        'document-loading',
+        'document-changed',
+        'cancelled',
+        'timeout',
+        'read-error',
+      ],
+    },
+    detail: string(400),
+  },
+  ['status'],
+)
 const snapshotSchema = record(
   {
     tab: { type: 'object' },
     documentId,
     title,
     contentState,
+    contentSignals,
+    documentProgress,
     effectiveScope: { enum: ['viewport', 'full', 'subtree'] },
+    coverage: record(
+      {
+        source: { enum: ['mounted-dom', 'accessibility-tree'] },
+        next: { enum: ['scroll', 'read-full', 'next-cursor'] },
+      },
+      ['source'],
+    ),
     text: string(browserSnapshotLimits.text),
     tree: string(browserSnapshotLimits.text),
     elements: { type: 'array', items: element, maxItems: browserSnapshotLimits.maxElements },
@@ -458,6 +595,7 @@ const snapshotSchema = record(
         scrollHeight: num(0, 10_000_000),
         scrollWidth: num(0, 10_000_000),
         devicePixelRatio: num(0.25, 8),
+        visibleRect: rectSchema,
       },
       ['width', 'height', 'scrollX', 'scrollY', 'scrollHeight', 'scrollWidth'],
     ),
@@ -484,6 +622,11 @@ const effectSchema = optionalRecord({
   expandedAfter: int(),
   focusChanged: bool,
   valueChanged: bool,
+  activeDescendantChanged: bool,
+  overlaysChanged: bool,
+  targetChanged: bool,
+  revealedControls: { type: 'array', items: elementId },
+  hiddenControls: { type: 'array', items: elementId },
 })
 
 const waitResult = record(
@@ -493,6 +636,8 @@ const waitResult = record(
     url: { type: 'string' },
     status: { enum: ['matched', 'timed-out', 'interrupted'] },
     reason: { enum: ['pending-dialog', 'navigation-error', 'document-changed', 'tab-closed'] },
+    documentProgress,
+    elapsedMs: int(),
   },
   ['tabId', 'documentId', 'url', 'status'],
 )
@@ -505,7 +650,9 @@ const receipt = record(
     url: string(2048),
     title,
     loading: bool,
+    documentProgress,
     contentState,
+    contentSignals,
     wait: waitResult,
     navigated: bool,
     previousDocumentId: documentId,
@@ -513,7 +660,11 @@ const receipt = record(
     dialog: dialogSchema,
     scroll: record({ x: num(-1_000_000, 1_000_000), y: num(-1_000_000, 1_000_000) }),
     effect: effectSchema,
+    focus: targetSummarySchema,
+    activeDescendant: name,
+    overlays: { type: 'array', items: record(overlayState, ['role']) },
     hint: string(400),
+    readAfter: readAfterResult,
     snapshot: snapshotSchema,
   },
   ['tabId', 'documentId', 'delivery'],
@@ -583,7 +734,7 @@ const batchStepSchema = {
       },
       ['op'],
     ),
-    record({ op: { enum: ['waitFor'] }, condition, timeoutMs: int(1, browserWaitMaxMs) }, ['op', 'condition']),
+    record({ op: { enum: ['waitFor'] }, ...waitProperties }, ['op', 'condition']),
     record({ op: { enum: ['dialog'] }, action: { enum: ['accept', 'dismiss'] }, promptText: string(2000) }, [
       'op',
       'action',
@@ -598,9 +749,9 @@ function operation(
   description: string,
   parameters: string,
   write: boolean,
-  prefixItems: object[],
+  args: object[] | Record<string, unknown>,
   outputSchema: Record<string, unknown>,
-  minItems = prefixItems.length,
+  minItems?: number,
   examples?: string[],
 ): SystemOperation {
   return {
@@ -612,7 +763,7 @@ function operation(
     domain: 'browser',
     group: 'page',
     ...(examples?.length ? { examples } : {}),
-    inputSchema: { type: 'array', prefixItems, minItems, maxItems: prefixItems.length },
+    inputSchema: Array.isArray(args) ? tuple(args, minItems) : args,
     outputSchema,
   }
 }
@@ -620,7 +771,7 @@ function operation(
 export const browserAgentOperations: SystemOperation[] = [
   operation(
     'read',
-    '读取网页正文、控件、CSS 坐标、滚动状态、子帧、弹层与 contentState；默认 scope:"auto"（<=4 屏自动全页读全），format:"tree" 返回紧凑语义树。contentState 基于可观察的加载信号，异步结果优先等待目标文字或控件',
+    '读取当前已挂载的网页正文、控件、可见 CSS 视口、子帧和弹层。scope:"full" 读取当前挂载范围；coverage.next 提示滚动、全页读取或翻页。contentState 确认观察到的加载信号，异步结果可等待目标文字或控件',
     '[tabId,{scope?:"auto"|"viewport"|"full"|"subtree",format?:"json"|"tree",root?,frameId?,cursor?,maxElements?,includeText?}?]',
     false,
     [tabId, readOptions],
@@ -640,7 +791,7 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'extract',
-    '按 CSS 选择器批量提取列表项的结构化字段（text/href/title/alt/datetime/aria-label/value），支持分页',
+    '按 CSS 批量提取列表项。fields 的字符串是子选择器，{attr:"text"} 读取列表项自身。{css,attr,all:true} 可读多个子节点。fieldDiagnostics 按当前页统计未匹配项和空值。',
     '[tabId,{itemCss,fields,root?,limit?,offset?}]',
     false,
     [tabId, extractInputSchema],
@@ -652,25 +803,31 @@ export const browserAgentOperations: SystemOperation[] = [
         offset: int(),
         nextOffset: int(),
         items: { type: 'array' },
+        fieldDiagnostics: {
+          type: 'object',
+          additionalProperties: optionalRecord({ unmatched: int(), empty: int() }),
+        },
       },
       ['tabId', 'documentId', 'total', 'offset', 'items'],
     ),
     2,
     [
-      '["tab-1",{"itemCss":"article","fields":{"title":"h2","url":{"css":"a","attr":"href"},"time":{"css":"time","attr":"datetime"}},"limit":50}]',
+      '["tab-1",{"itemCss":"main h1","fields":{"heading":{"attr":"text"}}}]',
+      '["tab-1",{"itemCss":"article","fields":{"title":"h2","url":{"css":"a","attr":"href"},"tags":{"css":".tag","attr":"text","all":true}},"limit":50}]',
     ],
   ),
   operation(
     'waitFor',
-    '等待网址、DOM 变更平息、元素/文字可见、文档加载、网络静止或下载；上限 45000 毫秒。condition 支持 url/domStable/selector/element/text/ready/loadState/networkIdle/download',
-    '[tabId,condition,{timeoutMs?}?]',
+    `只读等待网页条件。默认 ${browserWaitDefaultMs} 毫秒，上限 ${browserWaitMaxMs} 毫秒。异步内容可等待明确的文字或控件。网址默认按 path 比较 origin 与路径，exact 比较完整 URL。兼容旧的 [tabId,condition,{timeoutMs?}?]。`,
+    '[tabId,{condition,timeoutMs?}]',
     false,
-    [tabId, condition, optionalRecord({ timeoutMs: int(1, browserWaitMaxMs) })],
+    { oneOf: [waitInputSchema, legacyWaitInputSchema] },
     waitResult,
-    2,
+    undefined,
     [
-      '["tab-1",{"kind":"url","url":"https://example.com/posts"},{"timeoutMs":10000}]',
-      '["tab-1",{"kind":"selector","target":{"css":"#app"},"state":"visible"}]',
+      '["tab-1",{"condition":{"kind":"url","url":"https://example.com/posts","match":"path"},"timeoutMs":10000}]',
+      '["tab-1",{"condition":{"kind":"selector","target":{"css":"main h1"},"state":"visible"}}]',
+      '["tab-1",{"kind":"url","url":"https://example.com/posts?sort=new#list","match":"exact"},{"timeoutMs":10000}]',
     ],
   ),
   operation(
@@ -765,7 +922,7 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'click',
-    '点击明确元素或视口内 CSS 坐标；可用 waitFor 等待延迟跳转或异步内容，再用 readAfter 读取最终状态',
+    '点击元素或可见视口内的 CSS 坐标。回执报告输入送达和观察到的变化。可在选项里传 waitFor:{condition,timeoutMs?} 确认预期跳转或异步结果，并用 readAfter 取得当前快照。',
     '[tabId,documentId,target,{button?,clickCount?,modifiers?,waitFor?,readAfter?}?]',
     true,
     [tabId, documentId, anyTarget, clickOptions],
@@ -773,7 +930,7 @@ export const browserAgentOperations: SystemOperation[] = [
     3,
     [
       '["tab-1",123,"el-1",{"readAfter":{"format":"tree"}}]',
-      '["tab-1",123,{"text":"文稿"},{"waitFor":{"condition":{"kind":"url","url":"https://example.com/posts"}}}]',
+      '["tab-1",123,{"text":"文稿"},{"waitFor":{"condition":{"kind":"url","url":"https://innei.in/posts","match":"path"},"timeoutMs":10000},"readAfter":{"format":"tree"}}]',
     ],
   ),
   operation(
@@ -787,12 +944,16 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'hover',
-    '自动滚入视口并移动鼠标悬停到目标元素或坐标（触发悬停菜单/Tooltip）',
+    '自动滚入视口并发送鼠标悬停。readAfter 在同一轮观察短时出现的菜单和控件。异步或延迟较长的菜单可用 waitFor:{condition,timeoutMs?} 等待目标可见。',
     '[tabId,documentId,target,{waitFor?,readAfter?}?]',
     true,
     [tabId, documentId, anyTarget, actionOptionsSchema],
     receipt,
     3,
+    [
+      '["tab-1",123,{"role":"button","name":"更多","exact":true},{"readAfter":{"format":"tree"}}]',
+      '["tab-1",123,{"role":"button","name":"更多","exact":true},{"waitFor":{"condition":{"kind":"selector","target":{"role":"link","name":"友链"},"state":"visible"},"timeoutMs":4000},"readAfter":{"format":"tree"}}]',
+    ],
   ),
   operation(
     'drag',
@@ -890,7 +1051,7 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'batch',
-    '顺序执行最多 20 步，支持 {op:"waitFor",condition,timeoutMs?}。页面变化后，由显式等待或导航步骤确认新文档，再继续执行输入操作',
+    `顺序执行最多 ${browserBatchMaxSteps} 步。用 {op:"waitFor",condition,timeoutMs?} 确认新文档或异步内容。等待匹配后或导航步骤完成后，可继续操作新文档。默认遇错停止。`,
     '[tabId,steps,{stopOnError?,readAfter?}?]',
     true,
     [
@@ -905,13 +1066,16 @@ export const browserAgentOperations: SystemOperation[] = [
         totalSteps: int(),
         results: { type: 'array' },
         stoppedReason: string(512),
+        readAfter: readAfterResult,
         snapshot: snapshotSchema,
       },
       ['tabId', 'completedSteps', 'totalSteps', 'results'],
     ),
     2,
     [
-      '["tab-1",[{"op":"click","target":{"text":"文稿"}},{"op":"waitFor","condition":{"kind":"url","url":"https://example.com/posts"},"timeoutMs":12000}],{"readAfter":{"format":"tree"}}]',
+      '["tab-1",[{"op":"click","target":{"text":"文稿"}},{"op":"waitFor","condition":{"kind":"url","url":"https://innei.in/posts","match":"path"},"timeoutMs":12000},{"op":"waitFor","condition":{"kind":"selector","target":{"css":"main article a"},"state":"visible"}}],{"readAfter":{"format":"tree"}}]',
+      '["tab-1",[{"op":"hover","target":{"role":"button","name":"更多","exact":true}},{"op":"waitFor","condition":{"kind":"text","text":"友链","state":"visible"}},{"op":"click","target":{"text":"友链"}},{"op":"waitFor","condition":{"kind":"url","url":"https://innei.in/friends","match":"path"}}],{"readAfter":{"format":"tree"}}]',
+      '["tab-1",[{"op":"input","target":{"css":"input[name=q]"},"text":"关键词"},{"op":"press","key":"Enter"},{"op":"waitFor","condition":{"kind":"selector","target":{"css":"main .result"},"state":"visible"}},{"op":"scroll","deltaY":600}],{"readAfter":{"format":"tree","scope":"viewport"}}]',
     ],
   ),
   operation(

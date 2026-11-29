@@ -66,6 +66,7 @@ function activityAction(item: ActivityItem): string {
     if (item.name === 'request_user_input') return '向你提问'
     if (item.name === 'codemode') return '执行脚本'
   }
+  if (meta.systemOperation) return meta.summary
   if (meta.kind === 'computer') {
     return parseComputerTool(item)?.isWrite ? '操作电脑' : '查看电脑'
   }
@@ -146,7 +147,7 @@ export function summarizeActivities(
       status: failed ? 'error' : 'complete',
     }
   }
-  const target = ['文件', '图片', '电脑'].find((value) => parts.every((part) => part.endsWith(value)))
+  const target = ['文件', '图片', '电脑', '网页'].find((value) => parts.every((part) => part.endsWith(value)))
   const phrases = target ? parts.map((part) => part.slice(0, -target.length)) : parts
   const summary =
     parts.length > 3
@@ -167,6 +168,7 @@ export function runningActivityLabel(items: ActivityItem[]): string {
       if (item.type === 'thinking') return getThinkingLabel(item.id)
       if (item.name === 'request_user_input') return '等待你的回答…'
       const meta = parseToolMeta(item)
+      if (meta.systemOperation) return `正在${meta.summary}…`
       if (meta.kind === 'image-generation') return meta.summary === '已编辑图片' ? '正在编辑图片…' : '正在生成图片…'
       if (meta.kind === 'command')
         return meta.summary.startsWith('已运行 ') ? `${meta.summary.replace(/^已运行/u, '正在运行')}…` : '正在运行命令…'

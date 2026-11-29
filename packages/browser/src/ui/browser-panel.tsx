@@ -735,7 +735,8 @@ export function BrowserPanel({
 
         {tab.loading ? (
           <div
-            aria-hidden="true"
+            role="progressbar"
+            aria-label="网页正在加载"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-primary/15"
           >
             <div className="h-full w-2/5 animate-pulse rounded-full bg-primary motion-reduce:w-full motion-reduce:animate-none" />

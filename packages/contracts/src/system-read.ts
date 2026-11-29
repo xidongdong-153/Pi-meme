@@ -30,6 +30,16 @@ export type ReadErrorCode =
   | 'timeout'
   | 'internal-error'
 
+export type ViewportMeasurement = {
+  x: number
+  y: number
+  scrollX: number
+  scrollY: number
+  width: number
+  height: number
+  scale: number
+}
+
 export type SystemReadErrorDetails = {
   nativeCode?: string
   phase?: string
@@ -37,6 +47,8 @@ export type SystemReadErrorDetails = {
   delivery?: 'not_delivered' | 'delivered_unverified' | 'delivered_verified' | 'delivery_uncertain'
   retry?: 'safe' | 'unsafe'
   recovery?: string
+  elapsedMs?: number
+  viewportChange?: { before: ViewportMeasurement; after: ViewportMeasurement }
 }
 
 export class SystemReadError extends Error {
@@ -141,6 +153,10 @@ export function validateReadArguments(
         discriminator && object
           ? alternatives.filter((entry) => entry.properties[discriminator].enum.includes(object[discriminator]))
           : alternatives
+      if (discriminator && candidates.length === 0) {
+        const allowed = alternatives.flatMap((entry) => entry.properties[discriminator].enum as string[])
+        fail(`${path}.${discriminator}`, `值必须是 ${allowed.map((item) => JSON.stringify(item)).join(' / ')}`)
+      }
       if (discriminator && candidates.length === 1) {
         visit(value, candidates[0], depth + 1, path)
       } else {
@@ -207,7 +223,14 @@ export function validateReadArguments(
           const allowed = Object.keys(properties)
           fail(`${path}.${key}`, allowed.length ? `未知字段；允许字段：${allowed.join(', ')}` : '不支持附加字段')
         }
-        visit(record[key], properties[key], depth + 1, `${path}.${key}`)
+        const additional = shape?.additionalProperties
+        const field = Object.hasOwn(properties, key) ? properties[key] : additional
+        visit(
+          record[key],
+          field && typeof field === 'object' ? (field as Record<string, unknown>) : undefined,
+          depth + 1,
+          `${path}.${key}`,
+        )
       }
     }
   }

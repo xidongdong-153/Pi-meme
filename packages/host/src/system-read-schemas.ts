@@ -135,8 +135,16 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
         limit: integer(100, 1),
       }),
     ])
-  if (name === 'capabilities.describe')
-    return tuple([{ oneOf: [text(128), { type: 'array', items: text(128), minItems: 1, maxItems: 10 }] }], 1)
+  if (name === 'capabilities.describe') {
+    const operationName = { ...text(128), pattern: '\\S' }
+    return tuple(
+      [
+        { ...operationName, type: ['string', 'array'], items: operationName, minItems: 1, maxItems: 10 },
+        record({ format: { enum: ['summary', 'schema'] } }, ['format']),
+      ],
+      1,
+    )
+  }
   if (name === 'results.read') return tuple([record({ id: text(), ...piece }, ['id', 'revision'])], 1)
   if (name.startsWith('contextWindow.')) {
     const action = name.slice('contextWindow.'.length)

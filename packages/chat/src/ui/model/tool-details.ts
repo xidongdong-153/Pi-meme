@@ -263,10 +263,37 @@ function computerSummary(info: ComputerToolInfo, result: unknown): string {
   }
 }
 
+const systemOperationLabels: Record<string, string> = {
+  capabilities: '查看工具目录',
+  'capabilities.describe': '查看工具用法',
+  'results.read': '继续读取工具结果',
+  'browser.list': '查看网页标签',
+  'browser.open': '打开网页',
+  'browser.navigate': '导航到网页',
+  'browser.back': '返回上一页',
+  'browser.forward': '前进到下一页',
+  'browser.reload': '重新加载网页',
+  'browser.close': '关闭网页',
+  'browser.read': '读取网页',
+  'browser.query': '查找网页控件',
+  'browser.extract': '提取网页数据',
+  'browser.waitFor': '等待网页条件',
+  'browser.screenshot': '截取网页',
+  'browser.hover': '悬停网页控件',
+  'browser.click': '点击网页控件',
+  'browser.dblclick': '双击网页控件',
+  'browser.scroll': '滚动网页',
+  'browser.input': '填写网页内容',
+  'browser.press': '向网页发送按键',
+  'browser.batch': '批量操作网页',
+  'browser.setViewport': '调整网页视口',
+}
+
 export function parseToolMeta(item: ActivityItem): {
   kind: ToolKind | 'thinking'
   summary: string
   fullPath?: string
+  systemOperation?: string
 } {
   if (item.type === 'thinking') {
     return {
@@ -291,6 +318,17 @@ export function parseToolMeta(item: ActivityItem): {
     return {
       kind: 'computer',
       summary: computerSummary(computer, item.result),
+    }
+  }
+  if ((name === 'system_read' || name === 'system_write') && typeof args?.operation === 'string') {
+    const operation = args.operation
+    const summary = Object.hasOwn(systemOperationLabels, operation)
+      ? systemOperationLabels[operation]
+      : operation.startsWith('browser.')
+        ? `使用 ${operation}`
+        : undefined
+    if (summary) {
+      return { kind: extractImages(item.result).length ? 'image' : 'generic', summary, systemOperation: operation }
     }
   }
   if (name === 'image_gen') {

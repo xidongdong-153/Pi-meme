@@ -32,6 +32,13 @@ const readErrorCodes = new Set<ReadErrorCode>([
   'internal-error',
 ])
 
+const viewportMeasurementKeys = ['x', 'y', 'scrollX', 'scrollY', 'width', 'height', 'scale']
+
+function isViewportMeasurement(value: unknown) {
+  const fields = readRecord(value, viewportMeasurementKeys, '视口测量')
+  return viewportMeasurementKeys.every((key) => Number.isFinite(fields[key]))
+}
+
 const allowed = new Set([
   ...browserAgentOperations.map((op) => op.name),
   ...computerOperations.map((op) => op.name),
@@ -128,13 +135,18 @@ export class SystemClientBridge {
     if (reply.errorDetails !== undefined) {
       const details = readRecord(
         reply.errorDetails,
-        ['nativeCode', 'phase', 'reason', 'delivery', 'retry', 'recovery'],
+        ['nativeCode', 'phase', 'reason', 'delivery', 'retry', 'recovery', 'elapsedMs', 'viewportChange'],
         '客户端错误详情',
       )
+      const { elapsedMs, viewportChange, ...text } = details
+      const measured = readRecord(viewportChange, ['before', 'after'], '视口变化')
       if (
         !code ||
         !reply.error ||
-        Object.values(details).some((value) => typeof value !== 'string' || value.length > 500)
+        Object.values(text).some((value) => typeof value !== 'string' || value.length > 500) ||
+        (elapsedMs !== undefined && (!Number.isSafeInteger(elapsedMs) || Number(elapsedMs) < 0)) ||
+        (viewportChange !== undefined &&
+          (!isViewportMeasurement(measured.before) || !isViewportMeasurement(measured.after)))
       )
         throw new Error('客户端错误详情无效')
     }

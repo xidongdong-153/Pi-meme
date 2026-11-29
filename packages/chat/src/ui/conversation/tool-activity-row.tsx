@@ -104,7 +104,28 @@ function ToolActivityRowContent({
           : '')
   const isExecution = meta.kind === 'command' || script !== undefined
   const detailValue = isExecution || isImage || isError ? item.result : (item.result ?? item.args)
-  const rawText = React.useMemo(() => item.output ?? formatDetailValue(detailValue), [item.output, detailValue])
+  const { rawText, waitStatus } = React.useMemo(() => {
+    const output = item.output ?? formatDetailValue(detailValue)
+    const isBrowserWait = meta.systemOperation === 'browser.waitFor'
+    if (!meta.systemOperation || !(isError || hasImages || isBrowserWait)) return { rawText: output }
+    try {
+      const value = JSON.parse(output) as { status?: string } | null
+      const status = isBrowserWait ? value?.status : undefined
+      return {
+        rawText: JSON.stringify(value, null, 2),
+        waitStatus:
+          status === 'matched'
+            ? '已满足'
+            : status === 'timed-out'
+              ? '超时'
+              : status === 'interrupted'
+                ? '中断'
+                : undefined,
+      }
+    } catch {
+      return { rawText: output }
+    }
+  }, [item.output, detailValue, meta.systemOperation, isError, hasImages])
   const actionAnchor = React.useMemo(() => toolMessageActionAnchor(item, rawText), [item, rawText])
   const diffContent = React.useMemo(
     () => (!isExecution && diff ? <ToolDiff diff={diff} /> : undefined),
@@ -118,7 +139,16 @@ function ToolActivityRowContent({
       ? Boolean(filePatch)
       : meta.kind !== 'read' && Boolean(isExecution || diff || rawText || item.children?.length || item.source))
   const detailsId = React.useId()
-  const imageOnly = isImage && hasImages && !isExecution && !diff && !item.children?.length && !item.source
+  const imageOnly =
+    isImage &&
+    hasImages &&
+    (!meta.systemOperation || !rawText) &&
+    !isExecution &&
+    !diff &&
+    !item.children?.length &&
+    !item.source
+  const detailLabel = meta.systemOperation ? meta.summary : (item.name ?? '未知工具')
+  const outcomeLabel = isError ? '失败' : waitStatus
 
   const imagePreviews = hasImages && (
     <div className="flex flex-wrap">
@@ -140,7 +170,7 @@ function ToolActivityRowContent({
         <TooltipHint content={meta.fullPath}>
           <div
             role={hasDetail ? 'button' : undefined}
-            aria-label={hasDetail ? `工具详情：${item.name ?? '未知工具'}${isError ? '，失败' : ''}` : undefined}
+            aria-label={hasDetail ? `工具详情：${detailLabel}${outcomeLabel ? `，${outcomeLabel}` : ''}` : undefined}
             aria-expanded={hasDetail ? open : undefined}
             aria-controls={hasDetail ? detailsId : undefined}
             tabIndex={hasDetail ? 0 : undefined}
@@ -166,7 +196,7 @@ function ToolActivityRowContent({
 
             <span className="min-w-0 truncate">
               {isError ? summary.replace(/^已/u, '') : summary}
-              {isError ? ' · 失败' : ''}
+              {outcomeLabel ? ` · ${outcomeLabel}` : ''}
             </span>
 
             {fileChange && (

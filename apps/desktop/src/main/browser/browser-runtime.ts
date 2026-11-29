@@ -55,21 +55,26 @@ import {
   browserScreenshotInputSchema,
   browserSnapshotLimits,
   browserWaitDefaultMs,
+  browserWaitInputSchemaForArgs,
   browserWaitMaxMs,
+  normalizeBrowserWaitOptions,
   type BrowserActionEffect,
   type BrowserActionOptions,
   type BrowserActionReceipt,
+  type BrowserAgentPointTarget,
   type BrowserAgentSelectorTarget,
   type BrowserAgentSnapshot,
   type BrowserAgentTarget,
   type BrowserBatchStep,
   type BrowserClickOptions,
-  type BrowserContentState,
+  type BrowserContentObservation,
+  type BrowserDocumentProgress,
   type BrowserExtractAttribute,
   type BrowserExtractFieldSpec,
   type BrowserExtractInput,
   type BrowserNavigationOptions,
   type BrowserPreparedUploadFile,
+  type BrowserReadAfterResult,
   type BrowserReadOptions,
   type BrowserScreenshotOptions,
   type BrowserScrollInput,
@@ -85,8 +90,11 @@ import {
   readRecord,
   SystemReadError,
   validateReadArguments,
+  type ReadErrorCode,
+  type SystemReadErrorDetails,
+  type ViewportMeasurement,
 } from '@pi-meme/contracts/system-read'
-import { runBrowserAgentPage } from './browser-agent-page'
+import { runBrowserAgentPage, type BrowserUiState } from './browser-agent-page'
 import { BrowserCdpController, type CdpSend } from './browser-debugger'
 
 const agentDefinitions = new Map(browserAgentOperations.map((operation) => [operation.name, operation]))
@@ -115,7 +123,7 @@ function waitUrl(input: string, match: 'path' | 'exact' = 'path') {
   return match === 'exact' ? url.href : url.origin + url.pathname
 }
 
-async function readVisualViewport(send: CdpSend) {
+async function readVisualViewport(send: CdpSend): Promise<ViewportMeasurement> {
   const { cssVisualViewport: viewport } = (await send('Page.getLayoutMetrics')) as {
     cssVisualViewport?: {
       pageX: number
@@ -124,11 +132,94 @@ async function readVisualViewport(send: CdpSend) {
       offsetY: number
       clientWidth: number
       clientHeight: number
+      scale: number
     }
   }
   if (!viewport || viewport.clientWidth <= 0 || viewport.clientHeight <= 0)
-    throw new SystemReadError('not-loaded', '网页尚未完成布局，请等待页面加载')
-  return viewport
+    throw new SystemReadError('not-loaded', '网页尚未完成布局，请等待页面加载', { phase: 'viewport-measurement' })
+  return {
+    x: viewport.offsetX,
+    y: viewport.offsetY,
+    width: viewport.clientWidth,
+    height: viewport.clientHeight,
+    scrollX: viewport.pageX - viewport.offsetX,
+    scrollY: viewport.pageY - viewport.offsetY,
+    scale: viewport.scale,
+  }
+}
+
+function visibleRect({ x, y, width, height }: ViewportMeasurement): BrowserRect {
+  return { x, y, width, height }
+}
+
+type BrowserViewportTransform = Pick<ViewportMeasurement, 'x' | 'y' | 'scale'>
+
+function layoutRectInView(rect: BrowserRect, zoom: number, viewport?: BrowserViewportTransform): BrowserRect {
+  const scale = zoom * (viewport?.scale ?? 1)
+  return {
+    x: (rect.x - (viewport?.x ?? 0)) * scale,
+    y: (rect.y - (viewport?.y ?? 0)) * scale,
+    width: rect.width * scale,
+    height: rect.height * scale,
+  }
+}
+
+function viewportTransform(value?: BrowserViewportTransform) {
+  return value &&
+    Number.isFinite(value.x) &&
+    Number.isFinite(value.y) &&
+    Number.isFinite(value.scale) &&
+    value.scale > 0
+    ? value
+    : undefined
+}
+
+function samePixelGeometry(before: BrowserRect, after: BrowserRect) {
+  const keys = ['x', 'y', 'width', 'height'] as const
+  return keys.every((key) => Math.abs(before[key] - after[key]) <= 0.25)
+}
+
+function screenshotCrop(viewport: BrowserRect, target?: BrowserRect): BrowserRect {
+  const left = target ? Math.max(0, target.x - viewport.x) : 0
+  const top = target ? Math.max(0, target.y - viewport.y) : 0
+  const right = target ? Math.min(viewport.width, target.x + target.width - viewport.x) : viewport.width
+  const bottom = target ? Math.min(viewport.height, target.y + target.height - viewport.y) : viewport.height
+  if (right <= left || bottom <= top)
+    throw new SystemReadError('not-loaded', '目标不在可见视口内，请先滚动到目标', {
+      phase: 'viewport-measurement',
+      reason: 'target-outside-viewport',
+      recovery: '滚动至目标后重新读取或截图',
+    })
+  const x = Math.floor(left)
+  const y = Math.floor(top)
+  return {
+    x,
+    y,
+    width: Math.max(1, Math.min(Math.round(viewport.width), Math.ceil(right)) - x),
+    height: Math.max(1, Math.min(Math.round(viewport.height), Math.ceil(bottom)) - y),
+  }
+}
+
+function cropScreenshot(
+  image: Electron.NativeImage,
+  crop: BrowserRect,
+  device: { width: number; height: number },
+  cssToDip: number,
+) {
+  const size = image.getSize()
+  // Screencast metadata describes the whole surface, including classic scrollbar gutters.
+  const scale = Math.min(size.width / device.width, size.height / device.height) * cssToDip
+  const x = Math.min(Math.round(crop.x * scale), size.width - 1)
+  const y = Math.min(Math.round(crop.y * scale), size.height - 1)
+  const right = Math.min(size.width, Math.round((crop.x + crop.width) * scale))
+  const bottom = Math.min(size.height, Math.round((crop.y + crop.height) * scale))
+  const width = Math.max(1, right - x)
+  const height = Math.max(1, bottom - y)
+  const region =
+    x === 0 && y === 0 && width === size.width && height === size.height ? image : image.crop({ x, y, width, height })
+  return width === crop.width && height === crop.height
+    ? region
+    : region.resize({ width: crop.width, height: crop.height, quality: 'good' })
 }
 
 function navigationKey(raw: string) {
@@ -155,6 +246,7 @@ type Tab = {
   editorVisible: boolean
   editor?: BrowserAnnotation
   editorPosition?: BrowserRect
+  editorViewport?: BrowserViewportTransform
   editorOriginal?: BrowserAnnotation
   editorScreenshotInitial?: BrowserSnapshot['settings']['screenshots']
   editorError?: string
@@ -169,6 +261,7 @@ type Tab = {
   find?: { requestId: number; text: string }
   cdp: BrowserCdpController
   domReady: boolean
+  navigation: { phase: BrowserDocumentProgress['phase']; committed: boolean; startedAt: number; finishedAt?: number }
   inPageNavigatedAt: number
   agentAbort?: AbortController
   agentActivity?: { active: boolean; label?: string }
@@ -180,6 +273,83 @@ type Tab = {
   popupCollector?: Array<{ tabId: string; url: string }>
 }
 type Overlay = { view: WebContentsView; kind: 'editor' | 'toolbar'; tab: Tab }
+
+type BrowserReadAfter = { readAfter?: BrowserReadAfterResult; snapshot?: BrowserAgentSnapshot }
+type BrowserBatchResult = {
+  index: number
+  op: string
+  ok: boolean
+  result?: unknown
+  error?: string
+  errorCode?: ReadErrorCode
+  errorDetails?: SystemReadErrorDetails
+}
+type BrowserUiProbe = { subject?: BrowserAgentTarget; hoverPoint?: BrowserAgentPointTarget; observeEnter?: boolean }
+
+function documentProgress(tab: Tab): BrowserDocumentProgress {
+  const { phase, startedAt, finishedAt } = tab.navigation
+  return { phase, elapsedMs: Math.max(0, (finishedAt ?? Date.now()) - startedAt) }
+}
+
+function readLoadingError(tab: Tab) {
+  const progress = documentProgress(tab)
+  return new SystemReadError('not-loaded', '主文档尚未就绪，当前页面内容尚不可用', {
+    ...progress,
+    reason: 'document-loading',
+    recovery:
+      progress.phase === 'stopped'
+        ? '导航已停止，可调用 browser.reload 重新加载'
+        : '可用 browser.waitFor 等待 domcontentloaded 或目标文字，再读取当前文档',
+  })
+}
+
+function overlayChanged(before: BrowserUiState, after: BrowserUiState) {
+  return (
+    before.overlays.length !== after.overlays.length ||
+    before.overlays.some((overlay, index) => {
+      const observed = after.overlays[index]
+      return overlay.id !== observed.id || overlay.blocksPage !== observed.blocksPage
+    })
+  )
+}
+
+function uiEffect(before: BrowserUiState, after: BrowserUiState): BrowserActionEffect | undefined {
+  const revealedControls = after.hoverControls?.filter((id) => !before.hoverControls?.includes(id))
+  const hiddenControls = before.hoverControls?.filter((id) => !after.hoverControls?.includes(id))
+  const effect: BrowserActionEffect = {
+    ...(overlayChanged(before, after) ? { overlaysChanged: true } : {}),
+    ...(before.overlayCount !== after.overlayCount
+      ? { overlaysBefore: before.overlayCount, overlaysAfter: after.overlayCount }
+      : {}),
+    ...(before.expandedCount !== after.expandedCount
+      ? { expandedBefore: before.expandedCount, expandedAfter: after.expandedCount }
+      : {}),
+    ...(before.focus?.elementId !== after.focus?.elementId ||
+    before.activeTag !== after.activeTag ||
+    before.activeId !== after.activeId
+      ? { focusChanged: true }
+      : {}),
+    ...(before.activeValue !== after.activeValue ? { valueChanged: true } : {}),
+    ...(before.activeDescendant !== after.activeDescendant ? { activeDescendantChanged: true } : {}),
+    ...(before.subjectState !== undefined &&
+    after.subjectState !== undefined &&
+    before.subjectState !== after.subjectState
+      ? { targetChanged: true }
+      : {}),
+    ...(revealedControls?.length ? { revealedControls } : {}),
+    ...(hiddenControls?.length ? { hiddenControls } : {}),
+  }
+  return Object.keys(effect).length ? effect : undefined
+}
+
+function hasHoverReveal(before: BrowserUiState, after: BrowserUiState) {
+  return (
+    after.hoverOverlayControls?.some((id) => !before.hoverOverlayControls?.includes(id)) ||
+    after.overlays.some(
+      (overlay) => overlay.role === 'tooltip' && !before.overlays.some((item) => item.id === overlay.id),
+    )
+  )
+}
 
 export function registerBrowserRuntime(options: {
   getWindow: () => BrowserWindow | null
@@ -240,14 +410,12 @@ export function registerBrowserRuntime(options: {
       !attachedWindow.isDestroyed()
     ) {
       web.setBackgroundThrottling(false)
-      tab.view.setBounds({
-        x: -20_000,
-        y: -20_000,
-        width: tab.lastViewport.width,
-        height: tab.lastViewport.height,
-      })
+      const { width, height } = tab.lastViewport
+      const bounds = tab.view.getBounds()
+      if (bounds.x !== -20_000 || bounds.y !== -20_000 || bounds.width !== width || bounds.height !== height)
+        tab.view.setBounds({ x: -20_000, y: -20_000, width, height })
       if (!attachedWindow.contentView.children.includes(tab.view)) attachedWindow.contentView.addChildView(tab.view)
-      tab.view.setVisible(true)
+      if (!tab.view.getVisible()) tab.view.setVisible(true)
       return
     }
     web.setBackgroundThrottling(true)
@@ -269,6 +437,9 @@ export function registerBrowserRuntime(options: {
       syncTabHosting(tab)
     }, delay)
     syncTabHosting(tab)
+  }
+  const advanceBackgroundRendering = async (tab: Tab, deadline: number) => {
+    if (visible !== tab || !attachedWindow?.isVisible()) await tab.cdp.advanceRendering(deadline)
   }
   const publish = (tab: Tab) => emit({ type: 'tab', tab: { ...tab.state } })
   const preview = (tab: Tab) =>
@@ -372,14 +543,7 @@ export function registerBrowserRuntime(options: {
         } else {
           const sourceBox = tab.editorPosition ?? tab.editor?.rect
           const zoom = tab.view.webContents.getZoomFactor()
-          const box = sourceBox
-            ? {
-                x: sourceBox.x * zoom,
-                y: sourceBox.y * zoom,
-                width: sourceBox.width * zoom,
-                height: sourceBox.height * zoom,
-              }
-            : undefined
+          const box = sourceBox ? layoutRectInView(sourceBox, zoom, tab.editorViewport) : undefined
           if (!box) continue
           const width = Math.min(tab.expanded ? 372 : 356, Math.max(240, bounds.width - 16))
           const height = Math.min(Math.max(112, tab.editorHeight ?? 148), Math.max(112, bounds.height - 76))
@@ -461,12 +625,7 @@ export function registerBrowserRuntime(options: {
       const box =
         mode === 'viewport'
           ? { x: 0, y: 0, width: bounds.width, height: bounds.height }
-          : {
-              x: annotation.rect.x * zoom,
-              y: annotation.rect.y * zoom,
-              width: annotation.rect.width * zoom,
-              height: annotation.rect.height * zoom,
-            }
+          : layoutRectInView(annotation.rect, zoom, tab.editorViewport)
       const x = Math.max(0, Math.floor(box.x))
       const y = Math.max(0, Math.floor(box.y))
       const width = Math.min(Math.ceil(box.width + Math.min(0, box.x)), bounds.width - x)
@@ -736,6 +895,7 @@ export function registerBrowserRuntime(options: {
       screenshot: config.settings.screenshots,
       cdp: new BrowserCdpController(view),
       domReady: false,
+      navigation: { phase: 'opening', committed: false, startedAt: Date.now() },
       inPageNavigatedAt: 0,
       lastViewport: initialViewport,
       agentKeepAliveUntil: 0,
@@ -848,21 +1008,30 @@ export function registerBrowserRuntime(options: {
         .then(changed)
         .catch(console.error)
     }
+    const setNavigationPhase = (phase: BrowserDocumentProgress['phase'], finished = false) => {
+      tab.navigation.phase = phase
+      if (finished) tab.navigation.finishedAt = Date.now()
+    }
     web.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
       if (isMainFrame && !inPlace) {
         tab.find = undefined
         tab.domReady = false
+        tab.navigation = { phase: 'opening', committed: false, startedAt: Date.now() }
         tab.cdp.resetNavigationState()
         tab.state.documentId++
         tab.state.error = undefined
         tab.state.favicon = undefined
         lastHistoryVisit = undefined
         tab.editorVisible = false
+        tab.editorViewport = undefined
         if (visible === tab) closeOverlays('editor')
       }
     })
     web.on('did-start-loading', sync)
-    web.on('did-stop-loading', sync)
+    web.on('did-stop-loading', () => {
+      if (tab.navigation.finishedAt === undefined && !web.isLoadingMainFrame()) setNavigationPhase('stopped', true)
+      sync()
+    })
     web.on('page-title-updated', sync)
     web.on('update-target-url', (_event, url) => emit({ type: 'target-url', tabId: tab.state.id, url }))
     web.on('page-favicon-updated', (_event, favicons) => {
@@ -893,6 +1062,9 @@ export function registerBrowserRuntime(options: {
     let committedRoute = navigationKey(tab.state.url)
     web.on('did-navigate', (_event, targetUrl) => {
       committedRoute = navigationKey(targetUrl)
+      tab.navigation.committed = true
+      if (tab.navigation.phase === 'opening') setNavigationPhase('committed')
+      sync()
     })
     web.on('did-navigate-in-page', (_event, targetUrl, isMainFrame) => {
       if (!isMainFrame) return
@@ -903,6 +1075,14 @@ export function registerBrowserRuntime(options: {
       }
       committedRoute = route
       tab.inPageNavigatedAt = Date.now()
+      if (!web.isLoadingMainFrame() && tab.domReady) {
+        tab.navigation = {
+          phase: 'complete',
+          committed: true,
+          startedAt: tab.inPageNavigatedAt,
+          finishedAt: tab.inPageNavigatedAt,
+        }
+      }
       tab.state.documentId++
       if (tab.find) findInTab(tab, '')
       tab.editorVisible = false
@@ -913,7 +1093,10 @@ export function registerBrowserRuntime(options: {
       picker(tab, { enabled: tab.enabled, documentId: tab.state.documentId, annotations: [], reset: true })
     })
     web.on('dom-ready', () => {
+      if (process.platform === 'darwin') void web.setVisualZoomLevelLimits(1, 3).catch(() => {})
       tab.domReady = true
+      tab.navigation.committed = true
+      if (tab.navigation.finishedAt === undefined) setNavigationPhase('dom-ready')
       picker(tab, {
         enabled: tab.enabled,
         region: tab.mode === 'region',
@@ -927,12 +1110,14 @@ export function registerBrowserRuntime(options: {
       if (tab.enabled && visible === tab) void showOverlay(tab, 'toolbar').catch(console.error)
     })
     web.on('did-finish-load', () => {
+      setNavigationPhase('complete', true)
       sync()
       recordHistory(false)
       if (visible !== tab) syncTabHosting(tab)
     })
     web.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
       if (isMainFrame && code !== -3) {
+        setNavigationPhase('failed', true)
         clearAgentKeepAlive(tab)
         web.setBackgroundThrottling(true)
         tab.state.error = `网页加载失败：${description}（${code}）`
@@ -942,6 +1127,7 @@ export function registerBrowserRuntime(options: {
       }
     })
     web.on('render-process-gone', (_event, details) => {
+      setNavigationPhase('failed', true)
       clearAgentKeepAlive(tab)
       web.setBackgroundThrottling(true)
       tab.state.documentId++
@@ -1014,6 +1200,7 @@ export function registerBrowserRuntime(options: {
   const clearEditorState = (tab: Tab) => {
     tab.editor = undefined
     tab.editorPosition = undefined
+    tab.editorViewport = undefined
     tab.editorOriginal = undefined
     tab.editorScreenshotInitial = undefined
     tab.editorError = undefined
@@ -1091,7 +1278,7 @@ export function registerBrowserRuntime(options: {
     await showOverlay(tab, 'editor')
     positionOverlays(tab)
   }
-  ipcMain.on('browser:selected', (event, value: unknown) => {
+  ipcMain.on('browser:selected', (event, value: unknown, viewport?: BrowserViewportTransform) => {
     const tab = guestHandler(event)
     if (
       !tab ||
@@ -1133,6 +1320,7 @@ export function registerBrowserRuntime(options: {
       if (!tab.enabled || tab !== visible || tab.state.documentId !== annotation.documentId) return
       tab.editor = annotation
       tab.editorPosition = annotation.rect
+      tab.editorViewport = viewportTransform(viewport)
       tab.editorOriginal = undefined
       tab.editorScreenshotInitial = tab.screenshot
       tab.editorError = undefined
@@ -1157,10 +1345,11 @@ export function registerBrowserRuntime(options: {
       }
     })()
   })
-  ipcMain.on('browser:selection-position', (event, box: BrowserRect) => {
+  ipcMain.on('browser:selection-position', (event, box: BrowserRect, viewport?: BrowserViewportTransform) => {
     const tab = guestHandler(event)
     if (tab?.editor && tab.editorVisible && box && [box.x, box.y, box.width, box.height].every(Number.isFinite)) {
       tab.editorPosition = box
+      tab.editorViewport = viewportTransform(viewport)
       positionOverlays(tab)
     }
   })
@@ -1655,17 +1844,13 @@ export function registerBrowserRuntime(options: {
       signal?: AbortSignal
       unchangedMs?: number
     },
-  ): Promise<{ navigated: boolean; previousDocumentId: number }> => {
+  ) => {
     const web = liveWeb(tab.view)
     const waitUntil = opts.waitUntil ?? 'domcontentloaded'
     if (!web || waitUntil === 'none') {
       syncTabLiveState(tab)
       publish(tab)
-      return {
-        navigated:
-          tab.state.documentId !== opts.prevDocId || navigationKey(tab.state.url) !== navigationKey(opts.prevUrl),
-        previousDocumentId: opts.prevDocId,
-      }
+      return
     }
     const maxWait = Math.min(browserWaitMaxMs, Math.max(100, opts.timeoutMs ?? 10_000))
     const limit = Math.min(opts.deadline, Date.now() + maxWait)
@@ -1703,20 +1888,15 @@ export function registerBrowserRuntime(options: {
           const changed =
             tab.state.documentId !== opts.prevDocId || navigationKey(curUrl) !== navigationKey(opts.prevUrl)
           const inPage = tab.inPageNavigatedAt > opts.prevInPageAt
-          if (waitUntil === 'commit') {
-            if (changed || inPage) finish()
+          const { phase, committed } = tab.navigation
+          if (
+            (changed && committed && (waitUntil === 'commit' || (waitUntil === 'domcontentloaded' && tab.domReady))) ||
+            ((changed || inPage) && waitUntil === 'load' && phase === 'complete') ||
+            (inPage && waitUntil !== 'load' && tab.domReady) ||
+            (changed && phase === 'stopped')
+          ) {
+            finish()
             return
-          }
-          if (waitUntil === 'domcontentloaded') {
-            if ((changed && tab.domReady) || inPage) {
-              finish()
-              return
-            }
-          } else if (waitUntil === 'load') {
-            if ((changed || inPage) && !web.isLoadingMainFrame()) {
-              finish()
-              return
-            }
           }
           if (
             opts.unchangedMs !== undefined &&
@@ -1764,11 +1944,6 @@ export function registerBrowserRuntime(options: {
     }
     syncTabLiveState(tab)
     publish(tab)
-    return {
-      navigated:
-        tab.state.documentId !== opts.prevDocId || navigationKey(tab.state.url) !== navigationKey(opts.prevUrl),
-      previousDocumentId: opts.prevDocId,
-    }
   }
 
   const validateWaitCondition = (condition: BrowserWaitCondition | undefined) => {
@@ -1792,73 +1967,120 @@ export function registerBrowserRuntime(options: {
         documentId !== tab.state.documentId ||
         navigationKey(url) !== navigationKey(web.getURL() || tab.state.url)
       )
-        throw new SystemReadError('stale-cursor', '截图期间网页文档已变化，请重新读取')
+        throw new SystemReadError('stale-cursor', '截图期间网页文档已变化，请重新读取', {
+          phase: 'screenshot',
+          reason: 'stale-document',
+          recovery: '重新调用 browser.read 获取当前文档 ID',
+        })
       if (tab.state.error) throw new SystemReadError('not-loaded', '网页加载失败，请重新加载后截图')
+      if (!tab.navigation.committed) throw readLoadingError(tab)
     }
     assertCaptureDocument()
     touchAgentKeepAlive(tab)
     const captureDeadline = Math.min(deadline, Date.now() + 20_000)
     const axId = getCrossOriginId(screenshot?.target)
+    await advanceBackgroundRendering(tab, captureDeadline)
     return tab.cdp.withSession(captureDeadline, async (send) => {
-      assertCaptureDocument()
-      const viewport = await readVisualViewport(send)
-      const target = axId
-        ? (await tab.cdp.resolveCrossOriginBoxWithSend(send, axId))?.rect
-        : screenshot &&
-          (await runBrowserAgentPage(web, documentId, url, captureDeadline, {
+      const readTarget = async () => {
+        if (!screenshot?.target) return undefined
+        if (!axId)
+          return runBrowserAgentPage(web, documentId, url, captureDeadline, {
             type: 'elementRect',
             target: screenshot.target,
-          }))
-      if (axId && !target) throw new SystemReadError('stale-cursor', '子帧控件已失效，请重新读取')
-      if (target && (target.width <= 0 || target.height <= 0))
-        throw new SystemReadError('not-loaded', '目标不在可见视口内，请先滚动到目标')
-      const viewportWidth = Math.round(viewport.clientWidth)
-      const viewportHeight = Math.round(viewport.clientHeight)
-      const left = target ? Math.max(0, Math.floor(target.x - viewport.offsetX)) : 0
-      const top = target ? Math.max(0, Math.floor(target.y - viewport.offsetY)) : 0
-      const right = target
-        ? Math.min(viewportWidth, Math.ceil(target.x + target.width - viewport.offsetX))
-        : viewportWidth
-      const bottom = target
-        ? Math.min(viewportHeight, Math.ceil(target.y + target.height - viewport.offsetY))
-        : viewportHeight
-      const width = right - left
-      const height = bottom - top
-      if (width <= 0 || height <= 0) throw new SystemReadError('not-loaded', '目标不在可见视口内，请先滚动到目标')
-      assertCaptureDocument()
-      const result = (await send('Page.captureScreenshot', {
-        format: 'png',
-        fromSurface: true,
-        captureBeyondViewport: true,
-        clip: { x: viewport.pageX + left, y: viewport.pageY + top, width, height, scale: 1 },
-      })) as { data?: unknown }
-      const after = await readVisualViewport(send)
-      assertCaptureDocument()
-      const keys = ['pageX', 'pageY', 'offsetX', 'offsetY', 'clientWidth', 'clientHeight'] as const
-      if (keys.some((key) => viewport[key] !== after[key]))
-        throw new SystemReadError('stale-cursor', '截图期间网页视口已变化，请重试')
-      if (typeof result.data !== 'string' || !result.data.startsWith('iVBORw0KGgo'))
-        throw new SystemReadError('not-loaded', '网页未返回有效的 PNG 截图')
-      const image = nativeImage.createFromBuffer(Buffer.from(result.data, 'base64'))
-      const size = image.getSize()
-      const data =
-        size.width === width && size.height === height
-          ? result.data
-          : image.resize({ width, height, quality: 'good' }).toPNG().toString('base64')
-      const origin = { x: viewport.offsetX + left, y: viewport.offsetY + top }
-      return {
-        type: 'image',
-        mimeType: 'image/png',
-        data,
-        meta: {
-          tabId,
-          documentId,
-          url: systemMetadataUrl(web.getURL() || url),
-          viewport: { width: viewportWidth, height: viewportHeight },
-          imageSize: { width, height },
-          rect: { ...origin, width, height },
-          coordinateSpace: 'css-pixels',
-        },
+          })
+        const box = await tab.cdp.resolveCrossOriginBoxWithSend(send, axId)
+        if (!box)
+          throw new SystemReadError('stale-cursor', '子帧控件已失效，请重新读取', {
+            phase: 'screenshot',
+            reason: 'stale-element',
+          })
+        return box.rect
+      }
+
+      for (let attempt = 0; ; attempt++) {
+        assertCaptureDocument()
+        const target = await readTarget()
+        const before = await readVisualViewport(send)
+        const clip = screenshotCrop(before, target)
+        assertCaptureDocument()
+        const zoom = web.getZoomFactor()
+        const cssToDip = zoom * before.scale
+        // Screencast scroll offsets include panning within the layout viewport after a pinch.
+        const pageX = before.scrollX + before.x
+        const pageY = before.scrollY + before.y
+        const sampledAt = (Date.now() - 32) / 1000
+        const frame = await tab.cdp.captureCompositorFrame(
+          send,
+          {
+            width: Math.min(4096, Math.ceil(before.width * Math.max(1, cssToDip) + 32)),
+            height: Math.min(4096, Math.ceil(before.height * Math.max(1, cssToDip) + 32)),
+          },
+          Math.min(captureDeadline - 120, Date.now() + 1500),
+          (sample) =>
+            sample.timestamp >= sampledAt &&
+            Math.abs(sample.scrollOffsetX / zoom - pageX) <= 1 &&
+            Math.abs(sample.scrollOffsetY / zoom - pageY) <= 1 &&
+            Math.abs(sample.pageScaleFactor - before.scale) <= 0.001 &&
+            sample.deviceWidth + 1 >= before.width * cssToDip &&
+            sample.deviceHeight + 1 >= before.height * cssToDip,
+        )
+        assertCaptureDocument()
+        const after = await readVisualViewport(send)
+        assertCaptureDocument()
+        const afterTarget = target ? await readTarget() : undefined
+        assertCaptureDocument()
+        const viewportChanged =
+          !samePixelGeometry(before, after) ||
+          Math.abs(before.scrollX - after.scrollX) > 0.25 ||
+          Math.abs(before.scrollY - after.scrollY) > 0.25 ||
+          Math.abs(before.scale - after.scale) > 0.001
+        const targetMoved = target && afterTarget && !samePixelGeometry(target, afterTarget)
+        if (viewportChanged || targetMoved) {
+          if (attempt === 0 && Date.now() + 150 < captureDeadline) continue
+          const reason = viewportChanged ? 'viewport-changed' : 'target-moved'
+          throw new SystemReadError(
+            'stale-cursor',
+            viewportChanged
+              ? '截图期间可见视口发生变化'
+              : `截图期间目标矩形由 ${JSON.stringify(target)} 变为 ${JSON.stringify(afterTarget)}`,
+            {
+              phase: 'screenshot',
+              reason,
+              ...(viewportChanged ? { viewportChange: { before, after } } : {}),
+              retry: 'safe',
+              recovery: '等待滚动或布局变化停止，读取当前区域后重新截图',
+            },
+          )
+        }
+        if (!frame) {
+          if (attempt === 0 && Date.now() + 200 < captureDeadline) continue
+          throw new SystemReadError('timeout', '未取得与当前滚动位置一致的新画面', {
+            phase: 'screenshot',
+            reason: 'frame-not-current',
+            retry: 'safe',
+            recovery: '等待页面停止滚动，再重试当前截图',
+          })
+        }
+        const image = nativeImage.createFromBuffer(Buffer.from(frame.data, 'base64'))
+        if (image.isEmpty()) throw new SystemReadError('not-loaded', '网页截图为空', { phase: 'screenshot' })
+        const cropped = cropScreenshot(image, clip, { width: frame.deviceWidth, height: frame.deviceHeight }, cssToDip)
+        const { width, height } = clip
+        return {
+          type: 'image',
+          mimeType: 'image/png',
+          data: cropped.toPNG().toString('base64'),
+          meta: {
+            tabId,
+            documentId,
+            url: systemMetadataUrl(web.getURL() || url),
+            viewport: { width: Math.round(before.width), height: Math.round(before.height) },
+            visibleRect: visibleRect(before),
+            scroll: { x: before.scrollX, y: before.scrollY },
+            imageSize: { width, height },
+            rect: { x: before.x + clip.x, y: before.y + clip.y, width, height },
+            coordinateSpace: 'css-pixels',
+          },
+        }
       }
     })
   }
@@ -1872,17 +2094,18 @@ export function registerBrowserRuntime(options: {
     const web = tab.view.webContents
     const { id: tabId, documentId } = tab.state
     const url = web.getURL()
+    const { committed } = tab.navigation
     let matched = false
     if (condition.kind === 'url') {
       validateWaitCondition(condition)
-      matched = waitUrl(url, condition.match) === waitUrl(condition.url, condition.match)
-    } else if (condition.kind === 'ready' || (condition.kind === 'loadState' && condition.state === 'load')) {
-      matched = Boolean(url) && !web.isLoadingMainFrame()
+      matched = committed && waitUrl(url, condition.match) === waitUrl(condition.url, condition.match)
+    } else if (condition.kind === 'ready') {
+      matched = committed && Boolean(url) && !web.isLoadingMainFrame()
     } else if (condition.kind === 'loadState') {
-      matched = Boolean(url) && tab.domReady
+      matched = Boolean(url) && (condition.state === 'load' ? tab.navigation.phase === 'complete' : tab.domReady)
     } else if (condition.kind === 'networkIdle') {
       await tab.cdp.ensureObserving(deadline)
-      matched = !web.isLoadingMainFrame() && tab.cdp.isNetworkIdle(condition.idleMs ?? 500)
+      matched = committed && !web.isLoadingMainFrame() && tab.cdp.isNetworkIdle(condition.idleMs ?? 500)
     } else if (condition.kind === 'download') {
       const profile = await refresh()
       matched = profile.downloads.some(
@@ -1893,7 +2116,7 @@ export function registerBrowserRuntime(options: {
       const staleDocument = () =>
         new SystemReadError('stale-cursor', '网页文档已变化，请重新调用 browser.read', { reason: 'stale-document' })
       if (pinnedDocument !== undefined && pinnedDocument !== documentId) throw staleDocument()
-      if (url && (tab.domReady || !web.isLoadingMainFrame())) {
+      if (committed && url && (tab.domReady || !web.isLoadingMainFrame())) {
         try {
           matched =
             condition.kind === 'domStable'
@@ -1912,13 +2135,20 @@ export function registerBrowserRuntime(options: {
             throw cause
         }
       }
+      if (!matched && committed) await advanceBackgroundRendering(tab, deadline)
       if (web.isDestroyed()) throw new SystemReadError('not-found', '网页已关闭')
       if (documentId !== tab.state.documentId || navigationKey(url) !== navigationKey(web.getURL())) {
         if (pinnedDocument !== undefined) throw staleDocument()
-        return { matched: false, tabId, documentId: tab.state.documentId, url: systemMetadataUrl(web.getURL()) }
+        return {
+          matched: false,
+          tabId,
+          documentId: tab.state.documentId,
+          url: systemMetadataUrl(web.getURL()),
+          documentProgress: documentProgress(tab),
+        }
       }
     }
-    return { matched, tabId, documentId, url: systemMetadataUrl(url) }
+    return { matched, tabId, documentId, url: systemMetadataUrl(url), documentProgress: documentProgress(tab) }
   }
 
   const waitInTab = async (
@@ -1934,6 +2164,8 @@ export function registerBrowserRuntime(options: {
       tabId: tab.state.id,
       documentId: tab.state.documentId,
       url: systemMetadataUrl(liveWeb(tab.view)?.getURL() || tab.state.url),
+      documentProgress: documentProgress(tab),
+      elapsedMs: Date.now() - since,
     })
     for (;;) {
       if (signal.aborted) throw new SystemReadError('cancelled', '用户已接管当前网页操作')
@@ -1956,7 +2188,7 @@ export function registerBrowserRuntime(options: {
           !tab.state.error &&
           !tab.cdp.getPendingDialog()
         )
-          return { ...observation, status: 'matched' }
+          return { ...observation, status: 'matched', elapsedMs: Date.now() - since }
       } catch (cause) {
         if (!(cause instanceof SystemReadError)) throw cause
         if (cause.details?.reason === 'stale-document')
@@ -1970,17 +2202,20 @@ export function registerBrowserRuntime(options: {
     }
   }
 
-  const observedContentState = async (tab: Tab, deadline: number): Promise<BrowserContentState> => {
+  const observedContent = async (tab: Tab, deadline: number): Promise<BrowserContentObservation> => {
+    const unknown: BrowserContentObservation = { state: 'unknown', signals: [] }
     const web = liveWeb(tab.view)
-    if (!web || tab.state.error || tab.cdp.getPendingDialog()) return 'unknown'
-    if (!tab.domReady && web.isLoadingMainFrame()) return 'loading'
+    if (!web || tab.state.error || tab.cdp.getPendingDialog()) return unknown
+    if (!tab.domReady && (tab.navigation.finishedAt === undefined || web.isLoadingMainFrame()))
+      return { state: 'loading', signals: ['document-loading'] }
+    if (!tab.navigation.committed) return unknown
     const documentId = tab.state.documentId
     const url = web.getURL()
-    if (!url) return 'unknown'
+    if (!url) return unknown
     const state = await runBrowserAgentPage(web, documentId, url, Math.min(deadline, Date.now() + 500), {
       type: 'contentState',
-    }).catch(() => 'unknown' as const)
-    return tab.state.documentId === documentId ? state : 'unknown'
+    }).catch(() => unknown)
+    return tab.state.documentId === documentId ? state : unknown
   }
 
   const readTabWithAutoRetry = async (
@@ -1991,11 +2226,20 @@ export function registerBrowserRuntime(options: {
     signal: AbortSignal,
   ): Promise<BrowserAgentSnapshot> => {
     const web = tab.view.webContents
+    const startedAt = Date.now()
     const assertSignal = () => {
       if (signal.aborted) throw new SystemReadError('cancelled', '用户已接管当前网页操作')
     }
     const executeReadOnce = async (readOpts: BrowserReadOptions, opDeadline: number): Promise<BrowserAgentSnapshot> => {
       assertSignal()
+      if (!liveWeb(tab.view) || tab.state.owner !== owner) throw new SystemReadError('not-found', '网页已关闭')
+      if (tab.state.error)
+        throw new SystemReadError('not-loaded', '网页加载失败或进程已退出，请查看标签错误', {
+          reason: 'navigation-error',
+          ...documentProgress(tab),
+          recovery: '检查浏览器标签错误，或调用 browser.reload 重试加载',
+        })
+      if (!tab.navigation.committed) throw readLoadingError(tab)
       const curDocId = tab.state.documentId
       const curUrl = web.getURL() || tab.state.url
       const pendingDialog = tab.cdp.getPendingDialog()
@@ -2022,16 +2266,21 @@ export function registerBrowserRuntime(options: {
           documentId: curDocId,
           title: tab.state.title.slice(0, 512),
           contentState: 'unknown',
+          contentSignals: [],
+          documentProgress: documentProgress(tab),
+          coverage: { source: 'accessibility-tree' },
           text: '',
           elements,
           truncated: { text: false, elements: elements.length >= 150 },
           viewport,
-          hasMoreBelow: viewport.scrollY + viewport.height < viewport.scrollHeight - 4,
+          hasMoreBelow:
+            viewport.scrollY + (viewport.visibleRect?.height ?? viewport.height) < viewport.scrollHeight - 4,
           totalElements: elements.length,
           ...(pendingDialog ? { pendingDialog } : {}),
         } satisfies BrowserAgentSnapshot
       }
-      const result = await runBrowserAgentPage(web, curDocId, curUrl, opDeadline, {
+      const pageDeadline = web.isLoadingMainFrame() ? Math.min(opDeadline, Date.now() + 1500) : opDeadline
+      const result = await runBrowserAgentPage(web, curDocId, curUrl, pageDeadline, {
         type: 'read',
         prefix: randomUUID(),
         options: readOpts,
@@ -2070,7 +2319,10 @@ export function registerBrowserRuntime(options: {
         tab: agentTabMetadata(tab.state),
         documentId: curDocId,
         ...nextResult,
-        ...(!tab.domReady && web.isLoadingMainFrame() ? { contentState: 'loading' as const } : {}),
+        documentProgress: documentProgress(tab),
+        ...(!tab.domReady && web.isLoadingMainFrame()
+          ? { contentState: 'loading', contentSignals: ['document-loading'] }
+          : {}),
         ...(frames ? { frames } : {}),
         ...(pendingDialog ? { pendingDialog } : {}),
       } satisfies BrowserAgentSnapshot
@@ -2085,6 +2337,15 @@ export function registerBrowserRuntime(options: {
       try {
         return await executeReadOnce(readOpts, opDeadline)
       } catch (cause) {
+        if (cause instanceof SystemReadError && cause.code === 'timeout') {
+          if (!web.isDestroyed() && web.isLoadingMainFrame()) throw readLoadingError(tab)
+          throw new SystemReadError('timeout', '当前文档未在读取预算内生成快照', {
+            phase: 'snapshot',
+            reason: 'snapshot-timeout',
+            elapsedMs: Date.now() - startedAt,
+            recovery: '尝试读取 scope:"viewport" 或明确的 subtree',
+          })
+        }
         const isStaleDoc =
           cause instanceof SystemReadError &&
           cause.code === 'stale-cursor' &&
@@ -2101,6 +2362,45 @@ export function registerBrowserRuntime(options: {
     })
   }
 
+  const snapshotUnavailable = (
+    reason: Extract<BrowserReadAfterResult, { status: 'unavailable' }>['reason'],
+    detail?: string,
+  ): BrowserReadAfter => ({ readAfter: { status: 'unavailable', reason, ...(detail ? { detail } : {}) } })
+
+  const readAfterOperation = async (
+    tab: Tab,
+    owner: string,
+    requested: BrowserActionOptions['readAfter'],
+    deadline: number,
+    signal: AbortSignal,
+    pinnedDocumentId?: number,
+  ): Promise<BrowserReadAfter> => {
+    if (!requested) return {}
+    if (signal.aborted) return snapshotUnavailable('cancelled')
+    if (!liveWeb(tab.view) || tab.state.owner !== owner) return snapshotUnavailable('tab-closed')
+    if (tab.state.error) return snapshotUnavailable('navigation-error')
+    if (tab.cdp.getPendingDialog()) return snapshotUnavailable('pending-dialog')
+    if (pinnedDocumentId !== undefined && pinnedDocumentId !== tab.state.documentId)
+      return snapshotUnavailable('document-changed')
+    try {
+      const opts = typeof requested === 'object' ? requested : {}
+      const snapshot = await readTabWithAutoRetry(tab, owner, opts, deadline, signal)
+      if (pinnedDocumentId !== undefined && snapshot.documentId !== pinnedDocumentId)
+        return snapshotUnavailable('document-changed')
+      return { snapshot, readAfter: { status: 'captured' } }
+    } catch (cause) {
+      if (signal.aborted) return snapshotUnavailable('cancelled')
+      if (!liveWeb(tab.view) || tab.state.owner !== owner) return snapshotUnavailable('tab-closed')
+      if (tab.state.error) return snapshotUnavailable('navigation-error')
+      if (tab.cdp.getPendingDialog()) return snapshotUnavailable('pending-dialog')
+      if (!(cause instanceof SystemReadError)) return snapshotUnavailable('read-error')
+      const detail = cause.message.slice(0, 400)
+      if (cause.details?.reason === 'document-loading') return snapshotUnavailable('document-loading', detail)
+      if (cause.details?.reason === 'stale-document') return snapshotUnavailable('document-changed', detail)
+      return snapshotUnavailable(cause.code === 'timeout' ? 'timeout' : 'read-error', detail)
+    }
+  }
+
   const finishNavigation = async (
     tab: Tab,
     owner: string,
@@ -2109,25 +2409,30 @@ export function registerBrowserRuntime(options: {
     signal: AbortSignal,
   ) => {
     const wait = opts.waitFor ? await waitInTab(tab, owner, opts.waitFor, deadline, signal) : undefined
-    const readOpts = typeof opts.readAfter === 'object' ? opts.readAfter : {}
-    const snapshot =
-      opts.readAfter &&
-      !tab.state.error &&
-      !tab.cdp.getPendingDialog() &&
-      liveWeb(tab.view) &&
-      tab.state.owner === owner
-        ? await readTabWithAutoRetry(tab, owner, readOpts, Math.min(deadline, Date.now() + 15_000), signal).catch(
-            () => undefined,
-          )
-        : undefined
+    let read = await readAfterOperation(
+      tab,
+      owner,
+      opts.readAfter,
+      Math.min(deadline, Date.now() + 15_000),
+      signal,
+      wait?.status === 'matched' ? wait.documentId : undefined,
+    )
+    const contentDocument = read.snapshot?.documentId ?? tab.state.documentId
+    const content = read.snapshot
+      ? { state: read.snapshot.contentState, signals: read.snapshot.contentSignals ?? [] }
+      : await observedContent(tab, deadline)
+    if (read.snapshot && read.snapshot.documentId !== tab.state.documentId)
+      read = snapshotUnavailable('document-changed')
     if (signal.aborted) throw new SystemReadError('cancelled', '用户已接管当前网页操作')
-    const contentState = snapshot?.contentState ?? (await observedContentState(tab, deadline))
     syncTabLiveState(tab)
+    const stale = contentDocument !== tab.state.documentId
     return {
       ...agentTabMetadata(tab.state),
-      contentState,
+      documentProgress: documentProgress(tab),
+      contentState: stale ? 'unknown' : content.state,
+      contentSignals: stale ? [] : content.signals,
       ...(wait ? { wait } : {}),
-      ...(snapshot ? { snapshot } : {}),
+      ...read,
     }
   }
 
@@ -2155,7 +2460,9 @@ export function registerBrowserRuntime(options: {
       if (web.isDestroyed()) throw new SystemReadError('not-found', '网页已关闭')
       if (expected !== documentId || !sameDocument())
         throw new SystemReadError('stale-cursor', '网页文档已变化，请重新调用 browser.read', {
+          phase: 'target-resolution',
           reason: 'stale-document',
+          recovery: '重新读取当前文档和控件 ID',
         })
     }
 
@@ -2198,7 +2505,10 @@ export function registerBrowserRuntime(options: {
       const result = await finishNavigation(tab, owner, navOpts, deadline, signal)
       return {
         ...result,
-        navigated: tab.state.documentId !== documentId || navigationKey(tab.state.url) !== navigationKey(url),
+        navigated:
+          tab.navigation.committed &&
+          !tab.state.error &&
+          (tab.state.documentId !== documentId || navigationKey(tab.state.url) !== navigationKey(url)),
         previousDocumentId: documentId,
       }
     }
@@ -2222,7 +2532,8 @@ export function registerBrowserRuntime(options: {
       return { handedOff: true, tabId }
     }
 
-    if (tab.state.error) throw new SystemReadError('not-loaded', '网页加载失败或进程已退出，请先检查标签状态')
+    if (tab.state.error && operation !== 'read')
+      throw new SystemReadError('not-loaded', '网页加载失败或进程已退出，请先检查标签状态')
     const pageDeadline = Math.min(deadline, Date.now() + 15_000)
 
     if (operation === 'dialog') {
@@ -2405,7 +2716,7 @@ export function registerBrowserRuntime(options: {
       }
     }
 
-    if (operation === 'waitFor') return observeWait(tab, input[1] as BrowserWaitCondition, pageDeadline)
+    if (operation === 'waitFor') return observeWait(tab, normalizeBrowserWaitOptions(input).condition, pageDeadline)
 
     assertDocument(input[1])
 
@@ -2466,16 +2777,17 @@ export function registerBrowserRuntime(options: {
       return { tabId, documentId, ...selected }
     }
 
-    const assertViewportPoint = async ({ x, y }: { x: number; y: number }) => {
+    const pointForInput = async ({ x, y }: BrowserAgentPointTarget): Promise<BrowserAgentPointTarget> => {
       const viewport = await tab.cdp.withSession(pageDeadline, readVisualViewport)
       assertDocument(documentId)
-      if (
-        x < viewport.offsetX ||
-        y < viewport.offsetY ||
-        x >= viewport.offsetX + viewport.clientWidth ||
-        y >= viewport.offsetY + viewport.clientHeight
-      )
-        throw new SystemReadError('invalid-input', '点击坐标超出当前网页视口，请重新截图或读取页面')
+      if (x < viewport.x || y < viewport.y || x >= viewport.x + viewport.width || y >= viewport.y + viewport.height)
+        throw new SystemReadError('invalid-input', '操作坐标超出当前可见区域', {
+          phase: 'target-resolution',
+          reason: 'target-outside-viewport',
+          recovery: '重新读取 viewport.visibleRect，或用截图 rect 原点加上图内像素坐标',
+        })
+      // CDP input starts at the visual viewport origin. DOM and screenshot coordinates use the layout viewport.
+      return { x: x - viewport.x, y: y - viewport.y }
     }
 
     const resolvePoint = async (
@@ -2483,18 +2795,20 @@ export function registerBrowserRuntime(options: {
       allowHiddenFile = false,
       intent: 'click' | 'input' | 'file' = allowHiddenFile ? 'file' : 'click',
     ) => {
-      if (isPointTarget(target)) {
-        await assertViewportPoint(target)
-        return { x: target.x, y: target.y }
-      }
+      if (isPointTarget(target)) return { point: target, input: await pointForInput(target) }
       const axId = getCrossOriginId(target)
       if (axId) {
         const box = await tab.cdp.resolveCrossOriginBox(pageDeadline, axId)
         if (!box) throw new SystemReadError('stale-cursor', '子帧控件已失效，请重新读取')
         if (box.rect.width <= 0 || box.rect.height <= 0)
           throw new SystemReadError('not-loaded', '子帧控件在可见区域外，请先滚动到目标')
-        await assertViewportPoint(box)
-        return { x: box.x, y: box.y, backendDOMNodeId: box.backendDOMNodeId, sessionId: box.sessionId }
+        const point = { x: box.x, y: box.y }
+        return {
+          point,
+          input: await pointForInput(point),
+          backendDOMNodeId: box.backendDOMNodeId,
+          sessionId: box.sessionId,
+        }
       }
       const meta = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
         type: 'resolve',
@@ -2503,122 +2817,144 @@ export function registerBrowserRuntime(options: {
         allowHiddenFile,
         intent,
       })
-      return { x: meta.x, y: meta.y, meta }
+      const point = { x: meta.x, y: meta.y }
+      return { point, input: await pointForInput(point), meta }
+    }
+
+    const sampleUi = async (probe?: BrowserUiProbe, limit = deadline) => {
+      const curDocument = tab.state.documentId
+      if (
+        signal.aborted ||
+        Date.now() >= limit ||
+        !liveWeb(tab.view) ||
+        tab.state.owner !== owner ||
+        tab.state.error ||
+        !tab.navigation.committed ||
+        tab.cdp.getPendingDialog()
+      )
+        return undefined
+      const state = await runBrowserAgentPage(
+        web,
+        curDocument,
+        web.getURL() || tab.state.url,
+        Math.min(limit, Date.now() + 350),
+        { type: 'uiState', ...(curDocument === documentId ? probe : {}) },
+      ).catch(() => undefined)
+      return state && tab.state.documentId === curDocument ? { state, documentId: curDocument } : undefined
     }
 
     const withPopupTracking = async (
-      run: () => Promise<(Partial<BrowserActionReceipt> & { routeObservationMs?: number }) | void>,
-      opts?: BrowserActionOptions & { settleNavigation?: boolean; verifyUiDelta?: boolean },
+      run: (before?: BrowserUiState) => Promise<
+        | (Pick<BrowserActionReceipt, 'scroll'> & {
+            delivery?: BrowserActionReceipt['delivery']
+            mayNavigate?: boolean
+            enter?: boolean
+          })
+        | void
+      >,
+      opts?: BrowserActionOptions & { settleNavigation?: boolean; observeHover?: boolean; probe?: BrowserUiProbe },
     ): Promise<BrowserActionReceipt> => {
       validateWaitCondition(opts?.waitFor?.condition)
       if (opts?.waitFor) touchAgentKeepAlive(tab, Math.max(30_000, deadline - Date.now()))
       const collector: Array<{ tabId: string; url: string }> = []
-      const beforeDocId = tab.state.documentId
-      const beforeUrl = web.getURL() || tab.state.url
       const beforeInPageAt = tab.inPageNavigatedAt
-      const beforeUi = opts?.verifyUiDelta
-        ? await runBrowserAgentPage(web, documentId, url, pageDeadline, { type: 'uiState' }).catch(() => undefined)
-        : undefined
+      const hadDialog = Boolean(tab.cdp.getPendingDialog())
+      const beforeUi = await sampleUi(opts?.probe, pageDeadline)
+      assertSignal()
+      assertDocument(documentId)
       tab.popupCollector = collector
       try {
-        const extra = (await run()) ?? {}
+        const extra = (await run(beforeUi?.state)) ?? {}
+        if (opts?.observeHover && sameDocument()) await advanceBackgroundRendering(tab, pageDeadline)
         const wait = opts?.waitFor ? await waitInTab(tab, owner, opts.waitFor, deadline, signal) : undefined
         if (!wait && opts?.settleNavigation && !collector.length && !tab.cdp.getPendingDialog() && !web.isDestroyed()) {
+          const observationMs = extra.mayNavigate ? 3000 : extra.enter ? 700 : 80
           await waitForNavigationSettle(tab, {
-            prevDocId: beforeDocId,
-            prevUrl: beforeUrl,
+            prevDocId: documentId,
+            prevUrl: url,
             prevInPageAt: beforeInPageAt,
             waitUntil: 'domcontentloaded',
-            timeoutMs: 2500,
+            timeoutMs: Math.max(2500, observationMs),
             deadline: pageDeadline,
             signal,
-            unchangedMs: extra.routeObservationMs ?? 80,
+            unchangedMs: observationMs,
           })
         }
-        let afterSnapshot: BrowserAgentSnapshot | undefined
-        if (
-          opts?.readAfter &&
-          !tab.cdp.getPendingDialog() &&
-          !tab.state.error &&
-          !web.isDestroyed() &&
-          tab.state.owner === owner
-        ) {
-          const readOpts = typeof opts.readAfter === 'object' ? opts.readAfter : {}
-          afterSnapshot = await readTabWithAutoRetry(
-            tab,
-            owner,
-            readOpts,
-            Math.min(deadline, Date.now() + 10_000),
-            signal,
-          ).catch(() => undefined)
-        }
-        const contentState = afterSnapshot?.contentState ?? (await observedContentState(tab, deadline))
-        assertSignal()
-        syncTabLiveState(tab)
-        publish(tab)
-        const dialogInfo = tab.cdp.getPendingDialog()
-        const navigated =
-          tab.state.documentId !== beforeDocId || navigationKey(tab.state.url) !== navigationKey(beforeUrl)
-        let delivery = extra.delivery ?? 'delivered_verified'
-        let effect: BrowserActionEffect | undefined
-        if (opts?.verifyUiDelta) {
-          if (navigated || dialogInfo || collector.length > 0) {
-            delivery = 'delivered_verified'
-          } else if (beforeUi && !tab.state.error && !web.isDestroyed()) {
-            const curDocId = tab.state.documentId
-            const curUrl = web.getURL() || tab.state.url
-            const afterUi = await runBrowserAgentPage(web, curDocId, curUrl, Math.min(deadline, Date.now() + 500), {
-              type: 'uiState',
-            }).catch(() => undefined)
-            if (afterUi) {
-              const overlayChanged =
-                beforeUi.overlayCount !== afterUi.overlayCount ||
-                beforeUi.expandedCount !== afterUi.expandedCount ||
-                beforeUi.dialogOpen !== afterUi.dialogOpen
-              const focusChanged = beforeUi.activeTag !== afterUi.activeTag || beforeUi.activeId !== afterUi.activeId
-              const valueChanged = beforeUi.activeValue !== afterUi.activeValue
-              if (overlayChanged || focusChanged || valueChanged) {
-                delivery = 'delivered_verified'
-                effect = {
-                  ...(beforeUi.overlayCount !== afterUi.overlayCount
-                    ? { overlaysBefore: beforeUi.overlayCount, overlaysAfter: afterUi.overlayCount }
-                    : {}),
-                  ...(beforeUi.expandedCount !== afterUi.expandedCount
-                    ? { expandedBefore: beforeUi.expandedCount, expandedAfter: afterUi.expandedCount }
-                    : {}),
-                  ...(focusChanged ? { focusChanged: true } : {}),
-                  ...(valueChanged ? { valueChanged: true } : {}),
-                }
-              }
-            }
+        if (!wait && opts?.observeHover && beforeUi) {
+          const hoverDeadline = Math.min(pageDeadline, Date.now() + 700)
+          while (!signal.aborted && sameDocument() && !tab.cdp.getPendingDialog() && Date.now() < hoverDeadline) {
+            const sample = await sampleUi(opts.probe, hoverDeadline)
+            if (sample && hasHoverReveal(beforeUi.state, sample.state)) break
+            if (sample && sample.state.expandedCount > beforeUi.state.expandedCount)
+              await advanceBackgroundRendering(tab, hoverDeadline)
+            const remaining = hoverDeadline - Date.now()
+            if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(40, remaining)))
           }
         }
+        let read = await readAfterOperation(
+          tab,
+          owner,
+          opts?.readAfter,
+          Math.min(deadline, Date.now() + 10_000),
+          signal,
+          wait?.status === 'matched' ? wait.documentId : undefined,
+        )
+        const contentDocument = read.snapshot?.documentId ?? tab.state.documentId
+        const content = read.snapshot
+          ? { state: read.snapshot.contentState, signals: read.snapshot.contentSignals ?? [] }
+          : await observedContent(tab, deadline)
+        const finalUi = await sampleUi(opts?.probe)
         assertSignal()
-        const finalDialog = tab.cdp.getPendingDialog()
         syncTabLiveState(tab)
-        const finalNavigated =
-          tab.state.documentId !== beforeDocId || navigationKey(tab.state.url) !== navigationKey(beforeUrl)
-        if (afterSnapshot?.documentId !== tab.state.documentId) afterSnapshot = undefined
-        if (opts?.verifyUiDelta && (finalNavigated || finalDialog || collector.length)) delivery = 'delivered_verified'
+        const afterDocument = tab.state.documentId
+        const navigated =
+          tab.navigation.committed &&
+          !tab.state.error &&
+          (afterDocument !== documentId || navigationKey(tab.state.url) !== navigationKey(url))
+        const dialog = tab.cdp.getPendingDialog()
+        const ui = finalUi?.documentId === afterDocument && !dialog ? finalUi.state : undefined
+        if (read.snapshot && read.snapshot.documentId !== afterDocument) read = snapshotUnavailable('document-changed')
+        const effect = ui && beforeUi?.documentId === afterDocument ? uiEffect(beforeUi.state, ui) : undefined
+        const observed = effect || navigated || Boolean(dialog) !== hadDialog || collector.length
+        const delivery = extra.delivery ?? (observed ? 'delivered_verified' : 'delivered_unverified')
+        const overlays =
+          ui?.overlays ?? read.snapshot?.overlays?.map(({ text: _text, elementIds: _ids, ...summary }) => summary)
+        let hint: string | undefined
+        const blockingOverlay = overlays?.find((overlay) => overlay.blocksPage)
+        if (navigated && blockingOverlay) {
+          hint = '页面已跳转，网页弹层仍遮挡正文。'
+          if (blockingOverlay.closeTargets?.length) hint += '可用 closeTargets 中的网页控件尝试关闭。'
+          else if (blockingOverlay.backdropPoint) hint += '可点击已命中的 backdropPoint，再确认弹层隐藏。'
+        } else if (wait?.status === 'timed-out') {
+          hint = '等待预算已用完。请先读取当前网页或调整条件，再决定是否继续操作。'
+        } else if (extra.mayNavigate && !navigated && !wait && !collector.length && !dialog && !tab.state.error) {
+          hint = '操作已发送，尚未观察到导航。可用 browser.waitFor 的 url 条件确认目标网址。'
+        } else if (delivery === 'delivered_unverified') {
+          hint = '操作已发送。可用 waitFor 验证预期变化，或读取当前网页。'
+        }
+        publish(tab)
         return {
           tabId,
-          documentId: tab.state.documentId,
+          documentId: afterDocument,
           delivery,
           url: systemMetadataUrl(tab.state.url),
           title: tab.state.title.slice(0, 512),
           loading: tab.state.loading,
-          contentState: finalDialog || finalNavigated !== navigated ? 'unknown' : contentState,
-          navigated: finalNavigated,
+          documentProgress: documentProgress(tab),
+          contentState: dialog || contentDocument !== afterDocument ? 'unknown' : content.state,
+          contentSignals: dialog || contentDocument !== afterDocument ? [] : content.signals,
+          navigated,
           ...(wait ? { wait } : {}),
-          ...(tab.state.documentId !== beforeDocId ? { previousDocumentId: beforeDocId } : {}),
+          ...(afterDocument !== documentId ? { previousDocumentId: documentId } : {}),
           ...(collector.length ? { openedTabs: collector } : {}),
-          ...(finalDialog ? { dialog: finalDialog } : {}),
+          ...(dialog ? { dialog } : {}),
           ...(extra.scroll ? { scroll: extra.scroll } : {}),
           ...(effect ? { effect } : {}),
-          ...(delivery === 'delivered_unverified' && opts?.verifyUiDelta
-            ? { hint: '按键已发送。可先读取弹层和焦点，或用 waitFor 等待预期变化。' }
-            : {}),
-          ...(afterSnapshot ? { snapshot: afterSnapshot } : {}),
+          ...(ui?.focus ? { focus: ui.focus } : {}),
+          ...(ui?.activeDescendant ? { activeDescendant: ui.activeDescendant } : {}),
+          ...(overlays?.length ? { overlays } : {}),
+          ...(hint ? { hint } : {}),
+          ...read,
         }
       } finally {
         if (tab.popupCollector === collector) tab.popupCollector = undefined
@@ -2628,26 +2964,33 @@ export function registerBrowserRuntime(options: {
     if (operation === 'click' || operation === 'dblclick' || operation === 'hover') {
       const target = input[2] as BrowserAgentTarget
       const opts = (input[3] as BrowserClickOptions | undefined) ?? {}
+      const hover = operation === 'hover'
+      validateWaitCondition(opts.waitFor?.condition)
+      const resolved = await resolvePoint(target, false, 'click')
       return withPopupTracking(
         async () => {
-          const resolved = await resolvePoint(target, false, 'click')
-          assertSignal()
-          assertDocument(documentId)
-          if (operation === 'hover') {
-            await tab.cdp.dispatchHover(pageDeadline, resolved.x, resolved.y)
+          if (hover) {
+            await tab.cdp.dispatchHover(pageDeadline, resolved.input.x, resolved.input.y)
           } else {
-            await tab.cdp.dispatchClick(pageDeadline, resolved.x, resolved.y, {
+            await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y, {
               button: opts.button,
               clickCount: operation === 'dblclick' ? 2 : opts.clickCount,
               modifiers: opts.modifiers,
             })
             return {
-              routeObservationMs:
-                resolved.meta?.mayNavigate && !opts.modifiers?.length && (opts.button ?? 'left') === 'left' ? 1200 : 80,
+              mayNavigate: resolved.meta?.mayNavigate && !opts.modifiers?.length && (opts.button ?? 'left') === 'left',
             }
           }
         },
-        { ...opts, settleNavigation: operation !== 'hover' },
+        {
+          ...opts,
+          settleNavigation: !hover,
+          observeHover: hover,
+          probe: {
+            subject: resolved.meta?.elementId ?? target,
+            ...(hover ? { hoverPoint: resolved.point } : {}),
+          },
+        },
       )
     }
 
@@ -2658,7 +3001,7 @@ export function registerBrowserRuntime(options: {
         const from = await resolvePoint(fromTarget)
         const to = await resolvePoint(toTarget)
         assertSignal()
-        await tab.cdp.dispatchDrag(pageDeadline, from.x, from.y, to.x, to.y)
+        await tab.cdp.dispatchDrag(pageDeadline, from.input.x, from.input.y, to.input.x, to.input.y)
       })
     }
 
@@ -2673,7 +3016,7 @@ export function registerBrowserRuntime(options: {
           const resolved = await resolvePoint(target, false, 'input')
           if (resolved.backendDOMNodeId)
             await tab.cdp.focusBackendNode(pageDeadline, resolved.backendDOMNodeId, resolved.sessionId)
-          else await tab.cdp.dispatchClick(pageDeadline, resolved.x, resolved.y)
+          else await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y)
           await tab.cdp.insertText(pageDeadline, text, mode)
           return
         }
@@ -2700,7 +3043,7 @@ export function registerBrowserRuntime(options: {
           const resolved = await resolvePoint(target, false, 'input')
           if (resolved.backendDOMNodeId)
             await tab.cdp.focusBackendNode(pageDeadline, resolved.backendDOMNodeId, resolved.sessionId)
-          else await tab.cdp.dispatchClick(pageDeadline, resolved.x, resolved.y)
+          else await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y)
           await tab.cdp.insertText(pageDeadline, payload.text, 'replace')
           return
         }
@@ -2721,8 +3064,9 @@ export function registerBrowserRuntime(options: {
       const target = input[2] as BrowserAgentTarget | null
       const key = input[3] as string
       const opts = input[4] as BrowserActionOptions | undefined
+      const enter = /^(?:enter|return)$/i.test(key)
       return withPopupTracking(
-        async () => {
+        async (before) => {
           let beforeKey: ((send: CdpSend) => Promise<void>) | undefined
           if (target !== null) {
             const axId = getCrossOriginId(target)
@@ -2731,7 +3075,7 @@ export function registerBrowserRuntime(options: {
               beforeKey = async (send) => {
                 if (resolved.backendDOMNodeId)
                   await tab.cdp.focusBackendNodeWithSend(send, resolved.backendDOMNodeId, resolved.sessionId)
-                else await tab.cdp.clickWithSend(send, resolved.x, resolved.y)
+                else await tab.cdp.clickWithSend(send, resolved.input.x, resolved.input.y)
               }
             } else {
               beforeKey = async () => {
@@ -2744,9 +3088,13 @@ export function registerBrowserRuntime(options: {
             }
           }
           await tab.cdp.dispatchKeyChord(pageDeadline, key, beforeKey)
-          return { delivery: 'delivered_unverified', routeObservationMs: /^(?:enter|return)$/i.test(key) ? 700 : 80 }
+          return { enter, mayNavigate: before?.mayNavigateWithEnter }
         },
-        { ...opts, settleNavigation: true, verifyUiDelta: true },
+        {
+          ...opts,
+          settleNavigation: true,
+          probe: { ...(target !== null ? { subject: target } : {}), observeEnter: enter && !opts?.waitFor },
+        },
       )
     }
 
@@ -2777,38 +3125,36 @@ export function registerBrowserRuntime(options: {
       const deltaX = opts.deltaX ?? 0
       const deltaY = opts.deltaY ?? 0
       if (isPointTarget(opts.target)) {
-        await assertViewportPoint(opts.target)
+        const point = await pointForInput(opts.target)
         assertSignal()
-        await tab.cdp.dispatchWheel(pageDeadline, opts.target.x, opts.target.y, deltaX, deltaY)
+        await tab.cdp.dispatchWheel(pageDeadline, point.x, point.y, deltaX, deltaY)
         return { tabId, documentId, delivery: 'delivered_unverified' } satisfies BrowserActionReceipt
       }
-      const selectorTarget = opts.target as BrowserAgentSelectorTarget | undefined
-      const prep = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
-        type: 'scrollPrep',
-        prefix: randomUUID(),
-        target: selectorTarget,
+      await advanceBackgroundRendering(tab, pageDeadline)
+      assertSignal()
+      assertDocument(documentId)
+      const { changed, ...scroll } = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
+        type: 'scroll',
+        deltaX,
+        deltaY,
         to: opts.to,
+        target: opts.target,
       })
-      if (prep.applied) {
-        return { tabId, documentId, delivery: 'delivered_verified', scroll: { x: prep.scrollX, y: prep.scrollY } }
+      if (!changed || !sameDocument())
+        return { tabId, documentId, delivery: changed ? 'delivered_verified' : 'not_needed', scroll }
+      await advanceBackgroundRendering(tab, pageDeadline)
+      const settled = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
+        type: 'scroll',
+        deltaX: 0,
+        deltaY: 0,
+        target: opts.target,
+      }).catch(() => undefined)
+      return {
+        tabId,
+        documentId,
+        delivery: 'delivered_verified',
+        scroll: settled ? { x: settled.x, y: settled.y } : scroll,
       }
-      await tab.cdp.dispatchWheel(pageDeadline, prep.x, prep.y, deltaX, deltaY)
-      await new Promise((resolve) => setTimeout(resolve, 40))
-      const after = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
-        type: 'scrollPrep',
-        prefix: randomUUID(),
-        target: selectorTarget,
-      })
-      if ((deltaX !== 0 || deltaY !== 0) && after.scrollX === prep.scrollX && after.scrollY === prep.scrollY) {
-        const finalPos = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
-          type: 'scrollFallback',
-          deltaX,
-          deltaY,
-          target: selectorTarget,
-        })
-        return { tabId, documentId, delivery: 'delivered_verified', scroll: finalPos }
-      }
-      return { tabId, documentId, delivery: 'delivered_verified', scroll: { x: after.scrollX, y: after.scrollY } }
     }
 
     if (operation === 'upload') {
@@ -2844,7 +3190,7 @@ export function registerBrowserRuntime(options: {
           return
         }
         await tab.cdp.withInterceptedFileChooser(pageDeadline, tempPaths, () =>
-          tab.cdp.dispatchClick(pageDeadline, resolved.x, resolved.y),
+          tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y),
         )
       })
     }
@@ -2978,7 +3324,8 @@ export function registerBrowserRuntime(options: {
           }
           assertDeadline()
           if (definition && operation !== 'upload' && operation !== 'downloads.saveToWorkspace') {
-            validateReadArguments(definition.inputSchema, input, {
+            const inputSchema = operation === 'waitFor' ? browserWaitInputSchemaForArgs(input) : definition.inputSchema
+            validateReadArguments(inputSchema, input, {
               operation: name,
               parameters: definition.parameters,
               examples: definition.examples,
@@ -3088,8 +3435,10 @@ export function registerBrowserRuntime(options: {
           if (['list', 'workspace', 'annotations.list', 'annotations.get'].includes(operation)) {
             const workspace = await options.rpc<BrowserWorkspaceMetadata>('browser:peek-workspace', [owner])
             const tabMetadata = (item: BrowserTab) => {
-              const live = tabs.get(item.id)?.state
-              return agentTabMetadata(live?.owner === owner ? live : item)
+              const live = tabs.get(item.id)
+              return live?.state.owner === owner
+                ? { ...agentTabMetadata(live.state), documentProgress: documentProgress(live) }
+                : agentTabMetadata(item)
             }
             if (operation === 'list') return workspace.tabs.map(tabMetadata)
             if (operation === 'workspace')
@@ -3189,7 +3538,7 @@ export function registerBrowserRuntime(options: {
             return { closed: true }
           }
           if (operation === 'screenshot') {
-            validateReadArguments(browserScreenshotInputSchema, input, { parameters: '[tabId,{documentId,target}?]' })
+            validateReadArguments(browserScreenshotInputSchema, input, { parameters: '[tabId,{documentId,target?}?]' })
             return await captureAgentScreenshot(tab, owner, input[1] as BrowserScreenshotOptions | undefined, deadline)
           }
 
@@ -3215,7 +3564,7 @@ export function registerBrowserRuntime(options: {
               const opts =
                 (input[2] as { stopOnError?: boolean; readAfter?: boolean | BrowserReadOptions } | undefined) ?? {}
               const stopOnError = opts.stopOnError !== false
-              const results: Array<{ index: number; op: string; ok: boolean; result?: unknown; error?: string }> = []
+              const results: BrowserBatchResult[] = []
               let stoppedReason: string | undefined
               let expectedDoc = tab.state.documentId
               for (const step of steps) {
@@ -3373,7 +3722,13 @@ export function registerBrowserRuntime(options: {
                   results.push({ index, op: step.op, ok: true, result: stepResult })
                 } catch (cause) {
                   const message = cause instanceof Error ? cause.message : String(cause)
-                  results.push({ index, op: step.op, ok: false, error: message })
+                  results.push({
+                    index,
+                    op: step.op,
+                    ok: false,
+                    error: message,
+                    ...(cause instanceof SystemReadError ? { errorCode: cause.code, errorDetails: cause.details } : {}),
+                  })
                   if (controller.signal.aborted || (cause instanceof SystemReadError && cause.code === 'cancelled')) {
                     stoppedReason = 'user-aborted'
                     break
@@ -3385,25 +3740,20 @@ export function registerBrowserRuntime(options: {
                 }
               }
 
-              let readSnapshot: BrowserAgentSnapshot | undefined
-              if (opts.readAfter) {
-                const readOpts = typeof opts.readAfter === 'object' ? opts.readAfter : undefined
-                readSnapshot = (await executeTabOperation(
-                  tab,
-                  owner,
-                  'read',
-                  [tab.state.id, readOpts],
-                  deadline,
-                  controller.signal,
-                ).catch(() => undefined)) as BrowserAgentSnapshot | undefined
-              }
+              const read = await readAfterOperation(
+                tab,
+                owner,
+                opts.readAfter,
+                Math.min(deadline, Date.now() + 15_000),
+                controller.signal,
+              )
               return {
                 tabId: tab.state.id,
                 completedSteps: results.length,
                 totalSteps: steps.length,
                 results,
                 ...(stoppedReason ? { stoppedReason } : {}),
-                ...(readSnapshot ? { snapshot: readSnapshot } : {}),
+                ...read,
               }
             }
             return await executeTabOperation(tab, owner, operation, input, deadline, controller.signal)

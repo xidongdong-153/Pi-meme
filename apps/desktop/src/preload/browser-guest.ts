@@ -72,6 +72,19 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const rect = (box: DOMRect): BrowserRect => ({ x: box.x, y: box.y, width: box.width, height: box.height })
   const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+  const visualBounds = () => {
+    const viewport = window.visualViewport
+    const x = viewport?.offsetLeft ?? 0
+    const y = viewport?.offsetTop ?? 0
+    return {
+      x,
+      y,
+      right: x + (viewport?.width ?? innerWidth),
+      bottom: y + (viewport?.height ?? innerHeight),
+      scale: viewport?.scale ?? 1,
+    }
+  }
+  const reportSelection = (box: BrowserRect) => ipcRenderer.send('browser:selection-position', box, visualBounds())
 
   const applyPalette = () => {
     tagPill.style.background = palette.surface
@@ -99,17 +112,12 @@ window.addEventListener('DOMContentLoaded', () => {
     tagPill.style.display = 'block'
     const width = tagPill.offsetWidth || 120
     const height = tagPill.offsetHeight || 20
-    if (position === 'bottom-right') {
-      const x = clamp(box.x + box.width - width, 6, Math.max(6, innerWidth - width - 6))
-      const y = clamp(box.y + box.height + 6, 6, Math.max(6, innerHeight - height - 6))
-      tagPill.style.left = `${x}px`
-      tagPill.style.top = `${y}px`
-      return
-    }
-    const x = clamp(box.x, 6, Math.max(6, innerWidth - width - 6))
-    const y = box.y >= height + 8 ? box.y - height - 6 : clamp(box.y + 6, 6, Math.max(6, innerHeight - height - 6))
-    tagPill.style.left = `${x}px`
-    tagPill.style.top = `${y}px`
+    const { x, y, right, bottom } = visualBounds()
+    const left = position === 'bottom-right' ? box.x + box.width - width : box.x
+    const top =
+      position === 'bottom-right' ? box.y + box.height + 6 : box.y >= y + height + 8 ? box.y - height - 6 : box.y + 6
+    tagPill.style.left = `${clamp(left, x + 6, right - width - 6)}px`
+    tagPill.style.top = `${clamp(top, y + 6, bottom - height - 6)}px`
   }
 
   const showPreview = (anchorX: number, anchorY: number, label: string) => {
@@ -121,11 +129,10 @@ window.addEventListener('DOMContentLoaded', () => {
     previewPill.style.display = 'block'
     const width = previewPill.offsetWidth || 160
     const height = previewPill.offsetHeight || 26
-    const x = clamp(anchorX, 8, Math.max(8, innerWidth - width - 8))
-    const y =
-      anchorY >= height + 10 ? anchorY - height - 8 : clamp(anchorY + 30, 8, Math.max(8, innerHeight - height - 8))
-    previewPill.style.left = `${x}px`
-    previewPill.style.top = `${y}px`
+    const { x, y, right, bottom } = visualBounds()
+    const top = anchorY >= y + height + 10 ? anchorY - height - 8 : anchorY + 30
+    previewPill.style.left = `${clamp(anchorX, x + 8, right - width - 8)}px`
+    previewPill.style.top = `${clamp(top, y + 8, bottom - height - 8)}px`
   }
 
   const draw = (box?: BrowserRect, radius?: string, dashed = false) => {
@@ -328,19 +335,24 @@ window.addEventListener('DOMContentLoaded', () => {
     return { box, element, fallback }
   }
 
-  const inViewport = (box: BrowserRect) =>
-    box.x + box.width > 0 && box.x < innerWidth && box.y + box.height > 0 && box.y < innerHeight
+  const inViewport = (box: BrowserRect) => {
+    const { x, y, right, bottom } = visualBounds()
+    return box.x + box.width > x && box.x < right && box.y + box.height > y && box.y < bottom
+  }
 
   const placeAnchor = (box: BrowserRect, placed: Array<{ x: number; y: number }>) => {
-    let x = clamp(box.x, 6, Math.max(6, innerWidth - 32))
-    let y = box.y >= 30 ? box.y - 26 : clamp(box.y + 4, 6, Math.max(6, innerHeight - 30))
+    const viewport = visualBounds()
+    const minX = viewport.x + 6
+    const minY = viewport.y + 6
+    let x = clamp(box.x, minX, viewport.right - 32)
+    let y = clamp(box.y >= viewport.y + 30 ? box.y - 26 : box.y + 4, minY, viewport.bottom - 30)
     for (let attempt = 0; attempt < 24; attempt++) {
       const collides = placed.some((point) => Math.hypot(point.x - x, point.y - y) < 20)
       if (!collides) break
-      if (x + 26 <= innerWidth - 30) x += 26
+      if (x + 26 <= viewport.right - 30) x += 26
       else {
-        x = clamp(box.x, 6, Math.max(6, innerWidth - 32))
-        y = clamp(y + 26, 6, Math.max(6, innerHeight - 30))
+        x = clamp(box.x, minX, viewport.right - 32)
+        y = clamp(y + 26, minY, viewport.bottom - 30)
       }
     }
     placed.push({ x, y })
@@ -353,7 +365,7 @@ window.addEventListener('DOMContentLoaded', () => {
         const box = topRect(selected)
         draw(box, getComputedStyle(selected).borderRadius, true)
         hideTag()
-        ipcRenderer.send('browser:selection-position', box)
+        reportSelection(box)
       }
     } else if (selectedRegion) {
       const box = {
@@ -363,7 +375,7 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       draw(box, '4px', true)
       hideTag()
-      ipcRenderer.send('browser:selection-position', box)
+      reportSelection(box)
     }
     highlightedBox = undefined
     highlightedRadius = undefined
@@ -378,7 +390,7 @@ window.addEventListener('DOMContentLoaded', () => {
         highlightedBox = box
         highlightedRadius = item.styles?.['border-radius']
         draw(box, highlightedRadius, false)
-        ipcRenderer.send('browser:selection-position', box)
+        reportSelection(box)
       }
       if (!inViewport(box)) return
       const number = item.markerNumber ?? index + 1
@@ -537,7 +549,7 @@ window.addEventListener('DOMContentLoaded', () => {
       selectedRegion = undefined
       highlightedId = undefined
       editing = true
-      ipcRenderer.send('browser:selected', describe(element, box, kind))
+      ipcRenderer.send('browser:selected', describe(element, box, kind), visualBounds())
       update()
     }
   })
@@ -556,7 +568,7 @@ window.addEventListener('DOMContentLoaded', () => {
       selectedRegion = { box, scrollX, scrollY }
       highlightedId = undefined
       editing = true
-      ipcRenderer.send('browser:selected', describe(undefined, box, 'region'))
+      ipcRenderer.send('browser:selected', describe(undefined, box, 'region'), visualBounds())
       update()
     } else {
       draw()
@@ -567,7 +579,7 @@ window.addEventListener('DOMContentLoaded', () => {
   selection.addEventListener(
     'wheel',
     (event) => {
-      if (enabled && !original) {
+      if (enabled && !original && !(process.platform === 'darwin' && event.ctrlKey)) {
         event.preventDefault()
         window.scrollBy({ left: event.deltaX, top: event.deltaY, behavior: 'instant' })
       }
@@ -577,6 +589,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
   window.addEventListener('scroll', update, { passive: true, capture: true })
   window.addEventListener('resize', update)
+  window.visualViewport?.addEventListener('scroll', update)
+  window.visualViewport?.addEventListener('resize', update)
   window.addEventListener('blur', releaseSpace)
   window.addEventListener('keydown', (event) => {
     if (!enabled) return

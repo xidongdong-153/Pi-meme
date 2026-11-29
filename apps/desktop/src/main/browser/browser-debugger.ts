@@ -41,6 +41,16 @@ export type CdpSend = (
   sessionId?: string,
 ) => Promise<Record<string, unknown>>
 
+type BrowserCompositorFrame = {
+  data: string
+  deviceWidth: number
+  deviceHeight: number
+  pageScaleFactor: number
+  scrollOffsetX: number
+  scrollOffsetY: number
+  timestamp: number
+}
+
 function quadBounds(quad?: number[]): BrowserRect | undefined {
   if (quad?.length !== 8 || !quad.every(Number.isFinite)) return undefined
   const xs = [quad[0], quad[2], quad[4], quad[6]]
@@ -529,6 +539,51 @@ export class BrowserCdpController {
 
   async ensureObserving(deadline: number) {
     await this.withSession(deadline, async () => undefined)
+  }
+
+  async captureCompositorFrame(
+    send: CdpSend,
+    maxSize: { width: number; height: number },
+    deadline: number,
+    matches: (frame: BrowserCompositorFrame) => boolean,
+  ) {
+    const web = this.getWeb()
+    if (!web) throw new SystemReadError('not-found', '网页已关闭')
+    const result = Promise.withResolvers<BrowserCompositorFrame | undefined>()
+    const onFrame = (_event: Electron.Event, method: string, params: Record<string, unknown>, sessionId: string) => {
+      if (sessionId || method !== 'Page.screencastFrame' || typeof params.sessionId !== 'number') return
+      void send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {})
+      if (typeof params.data !== 'string' || !params.data.startsWith('iVBORw0KGgo') || !params.metadata) return
+      const frame = { ...(params.metadata as Omit<BrowserCompositorFrame, 'data'>), data: params.data }
+      if (frame.deviceWidth > 0 && frame.deviceHeight > 0 && matches(frame)) result.resolve(frame)
+    }
+    const onClosed = () => result.resolve(undefined)
+    const timer = setTimeout(onClosed, Math.max(0, deadline - Date.now()))
+    web.debugger.on('message', onFrame)
+    web.once('destroyed', onClosed)
+    try {
+      await send('Page.startScreencast', { format: 'png', maxWidth: maxSize.width, maxHeight: maxSize.height })
+      return await result.promise
+    } finally {
+      clearTimeout(timer)
+      web.debugger.removeListener('message', onFrame)
+      web.removeListener('destroyed', onClosed)
+      await send('Page.stopScreencast').catch(() => {})
+    }
+  }
+
+  async advanceRendering(deadline: number, durationMs = 180) {
+    const now = Date.now()
+    if (deadline - now < 100) return
+    // Capture asks Chromium to keep producing frames for a parked native view. No image leaves this client.
+    await this.withSession(Math.min(deadline, now + durationMs + 150), async (send) => {
+      await this.captureCompositorFrame(
+        send,
+        { width: 32, height: 32 },
+        Math.min(deadline - 70, Date.now() + durationMs),
+        () => false,
+      )
+    }).catch(() => {})
   }
 
   async setViewport(deadline: number, override: BrowserViewportOverride | null) {
