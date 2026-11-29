@@ -305,6 +305,10 @@ function registerEvents(app: Hono<TransportEnv>, { host, remotes }: TransportSer
               if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event))
             },
             url.searchParams.get('connectionId') ?? undefined,
+            () => {
+              if (ws.raw instanceof WebSocket) ws.raw.terminate()
+              else ws.close(1008, '事件连接已更新')
+            },
           )
           .then((unsubscribe) => {
             if (ws.readyState === WebSocket.OPEN) dispose = unsubscribe

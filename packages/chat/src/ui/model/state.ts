@@ -57,7 +57,7 @@ export function fromSnapshot(snapshot: Snapshot): ChatState {
     messagePage: snapshot.messagePage,
     goal: snapshot.goal,
     goalsSupported: snapshot.goalsSupported,
-    planDocuments: snapshot.planDocuments ?? [],
+    legacyPlanDocument: snapshot.planState ? undefined : snapshot.planDocuments?.at(-1),
     planState: snapshot.planState,
     planCheckpoints: snapshot.planCheckpoints ?? [],
     agents: snapshot.agents ?? [],
@@ -251,7 +251,7 @@ export function applyEvent(
       return {
         ...state,
         planState: event.state,
-        planDocuments: event.state.document ? [event.state.document] : [],
+        legacyPlanDocument: undefined,
         planCheckpoints:
           event.state.document && event.state.sourceEntryId
             ? [
@@ -267,12 +267,9 @@ export function applyEvent(
     }
     case 'plan_saved': {
       if (state.planState) return state
-      const current = state.planDocuments?.find((document) => document.id === event.document.id)
-      if (current && current.revision >= event.document.revision) return state
-      return {
-        ...state,
-        planDocuments: [event.document],
-      }
+      const current = state.legacyPlanDocument
+      if (current?.id === event.document.id && current.revision >= event.document.revision) return state
+      return { ...state, legacyPlanDocument: event.document }
     }
     case 'recovery_start': {
       const removed = new Set(event.removedMessageTimestamps)

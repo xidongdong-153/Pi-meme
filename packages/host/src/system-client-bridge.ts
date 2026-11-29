@@ -110,11 +110,31 @@ export class SystemClientBridge {
       registration.operations.some((name) => typeof name !== 'string' || !allowed.has(name))
     )
       throw new Error('客户端能力目录无效')
+    const proof = registration.reconnect
+    if (
+      proof !== undefined &&
+      (!proof ||
+        typeof proof.key !== 'string' ||
+        !/^[a-f0-9-]{36}$/.test(proof.key) ||
+        !Number.isSafeInteger(proof.sequence) ||
+        proof.sequence < 1)
+    )
+      throw new Error('客户端重连凭据无效')
     const previous = this.clients.get(clientId)
-    if (previous && previous.connectionId !== registration.connectionId)
+    const replacing = previous && previous.connectionId !== registration.connectionId
+    if (
+      previous &&
+      (replacing || previous.reconnect) &&
+      (!previous.reconnect ||
+        !proof ||
+        proof.key !== previous.reconnect.key ||
+        registration.documentGeneration !== previous.documentGeneration ||
+        (replacing ? proof.sequence <= previous.reconnect.sequence : proof.sequence !== previous.reconnect.sequence))
+    )
       throw new Error('此客户端已有其他连接注册，不能接管其操作')
     if (previous && !same(previous, registration)) this.disconnect(clientId, previous.connectionId)
     this.clients.set(clientId, { ...registration, operations: [...new Set(registration.operations)] })
+    return replacing ? previous.connectionId : undefined
   }
   unregister(clientId: string, identity: unknown) {
     if (!validIdentity(identity)) throw new Error('客户端注销身份无效')

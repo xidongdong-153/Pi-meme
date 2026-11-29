@@ -26,6 +26,8 @@ export type MessageOptions = MessageConfiguration & {
   /** 仅由 Host 从已认证的提交上下文写入。 */
   sourceClientId?: string
   visualization?: import('./visualize').VisualizationMessageContext
+  /** 发送方确认过的会话权限和任务模式修订。 */
+  accessRevision?: number
   mode?: TaskMode
   plan?: PlanAction
   clientProcessingAudit?: readonly ClientProcessingAudit[]

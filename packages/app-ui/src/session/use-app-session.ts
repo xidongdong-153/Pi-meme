@@ -1,5 +1,5 @@
-import type { MessageConfiguration, PlanDocument, PlanState, TaskMode } from '@pi-meme/contracts/plan'
-import { activePathIds } from '@pi-meme/contracts/session-tree'
+import type { MessageConfiguration, PlanDocument, TaskMode } from '@pi-meme/contracts/plan'
+import { projectVisiblePlan } from '@pi-meme/chat/ui/model/plan-view'
 import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
 import { transferDraft } from '@pi-meme/chat/ui/composer/transfer-draft'
@@ -37,17 +37,28 @@ import { SnapshotSync } from './snapshot-sync'
 import { PluginSnapshotSync } from './plugin-snapshot-sync'
 import { ComposerDrafts, newChatDraftKey } from './composer-drafts'
 
-function projectAccess(connection: Connection, event: AgentAccessEvent): Connection {
-  if (connection.accessRevision !== undefined && (event.revision ?? -1) < connection.accessRevision) return connection
-  return { ...connection, accessMode: event.mode, accessRevision: event.revision }
+type ExecutionPolicyProjection = Pick<Connection, 'accessMode' | 'taskMode' | 'accessRevision'>
+
+function eventPolicy(event: AgentAccessEvent): ExecutionPolicyProjection {
+  return { accessMode: event.mode, taskMode: event.taskMode, accessRevision: event.revision }
 }
 
-function retainNewerAccess(next: Connection, current: Connection): Connection {
-  if (next.sessionKey !== current.sessionKey || next.generation !== current.generation || !current.accessMode)
-    return next
-  return (current.accessRevision ?? -1) > (next.accessRevision ?? -1)
-    ? { ...next, accessMode: current.accessMode, accessRevision: current.accessRevision }
-    : next
+function projectPolicy(connection: Connection, policy: ExecutionPolicyProjection): Connection {
+  const { accessMode, accessRevision } = policy
+  const taskMode = policy.taskMode ?? connection.taskMode
+  if ((accessRevision ?? -1) < (connection.accessRevision ?? -1)) return connection
+  if (
+    accessRevision === connection.accessRevision &&
+    accessMode === connection.accessMode &&
+    taskMode === connection.taskMode
+  )
+    return connection
+  return { ...connection, accessMode, taskMode, accessRevision }
+}
+
+function retainNewerPolicy(next: Connection, current?: Connection): Connection {
+  if (!next.sessionKey || next.sessionKey !== current?.sessionKey) return next
+  return (current.accessRevision ?? -1) > (next.accessRevision ?? -1) ? projectPolicy(next, current) : next
 }
 
 function modelIsAvailable(models: PiModel[], model?: PiModel) {
@@ -117,8 +128,6 @@ export function useAppSession(
   const syncAgentTree = useCallback((agents: AgentSummary[]) => {
     currentAgentTree.current = agents
   }, [])
-  const [planState, setPlanState] = useState<PlanState>()
-  const [planDocuments, setPlanDocuments] = useState<PlanDocument[]>([])
   const current = useRef(connection)
   const displayed = useRef(connection)
   const mounted = useRef(false)
@@ -176,6 +185,27 @@ export function useAppSession(
     hostId,
   )
   const [readVisible, setReadVisible] = useState(false)
+  const receivePolicy = useCallback((key: string, policy: ExecutionPolicyProjection) => {
+    const cached = views.current.get(key)
+    if (cached) {
+      const connection = projectPolicy(cached.snapshot.connection, policy)
+      if (connection !== cached.snapshot.connection) {
+        const state = cached.snapshot.state
+        cached.snapshot = {
+          ...cached.snapshot,
+          connection,
+          state: { ...state, mode: connection.taskMode ?? state.mode },
+        }
+      }
+    }
+    if (!mounted.current || current.current.sessionKey !== key) return
+    current.current = projectPolicy(current.current, policy)
+    if (selection.current.current || preview.current || displayed.current.sessionKey !== key) return
+    const next = projectPolicy(displayed.current, policy)
+    if (next === displayed.current) return
+    displayed.current = next
+    setConnection((previous) => (previous.sessionKey === key ? projectPolicy(previous, policy) : previous))
+  }, [])
   const snapshotWindow = useCallback((key?: string) => {
     const messages = key ? views.current.get(key)?.chat.messages : undefined
     return { limit: 60, from: messages?.[0]?.sourceEntry?.id, details: 'deferred' as const }
@@ -193,14 +223,21 @@ export function useAppSession(
             record.sequence > snapshot.eventSequence)
         ) {
           if (record.event.type === 'access_mode_changed')
-            snapshot = { ...snapshot, connection: projectAccess(snapshot.connection, record.event) }
+            snapshot = { ...snapshot, connection: projectPolicy(snapshot.connection, eventPolicy(record.event)) }
           if (record.event.type === 'session_info_changed')
             snapshot = { ...snapshot, state: { ...snapshot.state, sessionName: record.event.name } }
         }
       }
-      const confirmedConnection = retainNewerAccess(snapshot.connection, current.current)
-      if (confirmedConnection !== snapshot.connection) snapshot = { ...snapshot, connection: confirmedConnection }
-      const retained = snapshot.connection.sessionKey && views.current.get(snapshot.connection.sessionKey)
+      const retained = snapshot.connection.sessionKey ? views.current.get(snapshot.connection.sessionKey) : undefined
+      const confirmedConnection = retainNewerPolicy(
+        retainNewerPolicy(snapshot.connection, current.current),
+        retained?.snapshot.connection,
+      )
+      snapshot = {
+        ...snapshot,
+        connection: confirmedConnection,
+        state: { ...snapshot.state, mode: confirmedConnection.taskMode ?? snapshot.state.mode },
+      }
       if (
         retained &&
         snapshot.historyDetails === 'deferred' &&
@@ -227,10 +264,6 @@ export function useAppSession(
       }
       currentRootAgentId.current = snapshot.agent?.rootAgentId ?? snapshot.agent?.agentId
       syncAgentTree(snapshot.agents ?? [])
-      setPlanDocuments(
-        snapshot.planState?.document ? [snapshot.planState.document] : (snapshot.planDocuments ?? []).slice(-1),
-      )
-      setPlanState(snapshot.planState)
       displayed.current = snapshot.connection
       current.current = snapshot.connection
       setConnection(snapshot.connection)
@@ -255,13 +288,6 @@ export function useAppSession(
       )
         setExtensionError(diagnostic)
       const next = chatRef.current?.loadSnapshot(snapshot, events, modeRevision)
-      const confirmedMode = chatRef.current?.captureMode()
-      if (confirmedMode && confirmedMode !== snapshot.state.mode)
-        snapshot = { ...snapshot, state: { ...snapshot.state, mode: confirmedMode } }
-      if (next?.planState) {
-        setPlanState(next.planState)
-        setPlanDocuments(next.planState.document ? [next.planState.document] : [])
-      }
       // 权威快照空闲时清除发送挂起标记，避免下一条消息被当成插话/排队。
       if (next && !next.running) chatRef.current?.clearIdlePrompt()
       const key = snapshot.connection.sessionKey
@@ -524,18 +550,18 @@ export function useAppSession(
     currentGeneration: () => current.current.generation,
     sessionId: appSession?.sessionId,
     currentSessionKey: () => (selection.current.current || preview.current ? undefined : current.current.sessionKey),
-    onModeConfirmed: (key, generation, mode) => {
+    taskMode: connection.taskMode,
+    currentExecutionPolicy: () => {
+      const { taskMode, accessRevision } = current.current
+      return taskMode === undefined || accessRevision === undefined ? undefined : { taskMode, accessRevision }
+    },
+    onPolicyConfirmed: receivePolicy,
+    onLegacyModeConfirmed: (key, generation, mode) => {
       const cached = views.current.get(key)
-      if (cached?.snapshot.connection.generation === generation)
-        cached.snapshot = { ...cached.snapshot, state: { ...cached.snapshot.state, mode } }
-      if (
-        mounted.current &&
-        !selection.current.current &&
-        !preview.current &&
-        key === current.current.sessionKey &&
-        generation === current.current.generation
-      )
-        setState((state) => state && { ...state, mode })
+      if (cached?.snapshot.connection.generation === generation) {
+        const state = cached.snapshot.state
+        cached.snapshot = { ...cached.snapshot, state: { ...state, mode } }
+      }
     },
     onError: setError,
     onBackgroundEdit: (key, composer) => {
@@ -696,7 +722,7 @@ export function useAppSession(
     const updateConnection = (next: Connection) => {
       if (!mounted.current || next.generation < current.current.generation) return
       const previous = current.current
-      next = retainNewerAccess(next, previous)
+      next = retainNewerPolicy(next, previous)
       current.current = next
       if (selection.current.current || preview.current) return
       setConnection(next)
@@ -719,8 +745,6 @@ export function useAppSession(
           }
           currentRootAgentId.current = undefined
           syncAgentTree([])
-          setPlanDocuments([])
-          setPlanState(undefined)
           setForkNotice(null)
           const cached = next.sessionKey && views.current.get(next.sessionKey)
           if (cached) chatRef.current?.restoreChat(cached.chat)
@@ -768,8 +792,11 @@ export function useAppSession(
         event.type === 'extension_ui_closed'
       const cached = record.sessionKey && views.current.get(record.sessionKey)
       if (cached && record.sequence !== undefined && record.sequence <= cached.sequence) return
-      if (event.type === 'access_mode_changed' && cached && cached.snapshot.connection.generation === record.generation)
-        cached.snapshot = { ...cached.snapshot, connection: projectAccess(cached.snapshot.connection, event) }
+      if (event.type === 'access_mode_changed') {
+        if (record.sessionKey) receivePolicy(record.sessionKey, eventPolicy(event))
+        if (cached) cached.sequence = record.sequence ?? cached.sequence
+        return
+      }
       const visible =
         record.sessionKey === current.current.sessionKey &&
         record.generation === current.current.generation &&
@@ -804,15 +831,6 @@ export function useAppSession(
       if (cached) cached.sequence = record.sequence ?? cached.sequence
       if (!visible) chatRef.current?.observePrompt(record.sessionKey, event)
       if (selection.current.current || preview.current) return
-      if (event.type === 'access_mode_changed') {
-        if (record.sessionKey === current.current.sessionKey && record.generation === current.current.generation) {
-          current.current = projectAccess(current.current, event)
-          if (displayed.current.sessionKey === record.sessionKey && displayed.current.generation === record.generation)
-            displayed.current = projectAccess(displayed.current, event)
-          setConnection(current.current)
-        }
-        return
-      }
       if (extension) {
         const source = record.agentId && currentAgentTree.current.find((agent) => agent.agentId === record.agentId)
         const dialogEvent =
@@ -851,43 +869,22 @@ export function useAppSession(
           applyCurrent(event)
         return
       }
-      if (event.type === 'plan_state_changed') {
-        if (
-          selection.current.current ||
-          record.generation !== current.current.generation ||
-          record.sessionKey !== current.current.sessionKey
-        )
-          return
-        const known = chatRef.current?.captureChat().planState
-        if (known && known.revision >= event.state.revision) return
-        setPlanState(event.state)
-        setPlanDocuments(event.state.document ? [event.state.document] : [])
+      if (!visible) return
+      if (event.type === 'plan_state_changed' || event.type === 'plan_saved') {
+        const before = chatRef.current?.captureChat()
         applyCurrent(event)
-        if (event.reason === 'saved' && event.state.document)
-          onPlanSavedRef.current?.(event.state.document, record.sessionKey)
+        const after = chatRef.current?.captureChat()
+        const document =
+          event.type === 'plan_saved'
+            ? after?.legacyPlanDocument !== before?.legacyPlanDocument
+              ? after?.legacyPlanDocument
+              : undefined
+            : event.reason === 'saved' && after?.planState !== before?.planState
+              ? after?.planState?.document
+              : undefined
+        if (document) onPlanSavedRef.current?.(document, record.sessionKey)
         return
       }
-      if (event.type === 'plan_saved') {
-        if (
-          selection.current.current ||
-          record.generation !== current.current.generation ||
-          record.sessionKey !== current.current.sessionKey
-        )
-          return
-        if (chatRef.current?.captureChat().planState) return
-        const known = chatRef.current?.captureChat().planDocuments?.find((doc) => doc.id === event.document.id)
-        if (known && known.revision >= event.document.revision) return
-        setPlanDocuments([event.document])
-        applyCurrent(event)
-        onPlanSavedRef.current?.(event.document, record.sessionKey)
-        return
-      }
-      if (
-        selection.current.current ||
-        record.generation !== current.current.generation ||
-        record.sessionKey !== current.current.sessionKey
-      )
-        return
       if (event.type === 'agent_settled') chatRef.current?.clearPromptPending()
       applyCurrent(event)
       chatRef.current?.observePrompt(record.sessionKey, event)
@@ -928,7 +925,7 @@ export function useAppSession(
       queue.dispose()
       if (streamEvents.current === queue) streamEvents.current = null
     }
-  }, [bridge, drafts, refresh, setActiveSession])
+  }, [bridge, drafts, receivePolicy, refresh, setActiveSession])
 
   useEffect(() => {
     if (!sessions) return
@@ -1112,6 +1109,8 @@ export function useAppSession(
           sessionKey: undefined,
           sessionFile: undefined,
           sourceProjectCwd: undefined,
+          taskMode: undefined,
+          accessRevision: undefined,
           cwd: previewInput?.kind === 'project' ? previewInput.cwd : '',
           workspaceKind: previewInput?.kind,
           status: 'idle',
@@ -1126,8 +1125,6 @@ export function useAppSession(
       setAppSession(next.appSession)
       setState(nextState)
       setSessionStats(next.stats ?? null)
-      setPlanState(cached?.chat.planState)
-      setPlanDocuments(cached?.chat.planDocuments ?? [])
       setUiPlugins(next.uiPlugins)
       setCommands([])
       extensionsRef.current?.reset()
@@ -1492,26 +1489,8 @@ export function useAppSession(
     [commands, chat.chat.goalsSupported],
   )
 
-  let visiblePlanState = planState
-  if (chat.editingEntryId) {
-    const entries = chat.chat.sessionEntries?.entries ?? []
-    const target = entries.find((entry) => entry.id === chat.editingEntryId)
-    const retained = activePathIds(entries, target?.parentId ?? null)
-    const checkpoints = new Map(chat.chat.planCheckpoints?.map((item) => [item.sourceEntryId, item]))
-    const checkpoint = [...retained].map((id) => checkpoints.get(id)).find((item) => item !== undefined)
-    visiblePlanState = planState
-      ? {
-          ...planState,
-          document: checkpoint
-            ? { ...checkpoint.document, id: planState.document?.id ?? checkpoint.document.id }
-            : undefined,
-          sourceEntryId: checkpoint?.sourceEntryId,
-          rootToolCallId: checkpoint?.rootToolCallId,
-        }
-      : undefined
-  }
-  const visiblePlanDocuments =
-    chat.editingEntryId || planState ? (visiblePlanState?.document ? [visiblePlanState.document] : []) : planDocuments
+  const { document: visiblePlan } = projectVisiblePlan(chat.chat, chat.editingEntryId)
+  const visiblePlanDocuments = visiblePlan ? [visiblePlan] : []
   const draftSettings = Boolean(
     chat.editing || chat.editingQueue || chat.chat.running || chat.chat.paused || chat.chat.queuePaused,
   )
@@ -1604,7 +1583,6 @@ export function useAppSession(
         true,
       ),
     planDocuments: visiblePlanDocuments,
-    planState: visiblePlanState,
     planDraft: chat.planDraft,
     setPlanDraft: (text: string) => {
       if (connection.sessionKey === current.current.sessionKey) chat.setPlanDraft(text)
@@ -1724,7 +1702,8 @@ export function useAppSession(
     setAccessMode: (mode: AgentAccessMode) =>
       action(async (key, owns) => {
         try {
-          await bridge.setAccessMode(key, mode, connection.accessRevision)
+          const policy = await bridge.setAccessMode(key, mode, connection.accessRevision)
+          if (policy) receivePolicy(key, policy)
         } finally {
           if (owns()) await refresh()
         }

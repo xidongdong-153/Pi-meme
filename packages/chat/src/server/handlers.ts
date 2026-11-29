@@ -1,3 +1,4 @@
+import { isAccessRevision } from '@pi-meme/contracts/agent-access'
 import { isTaskMode } from '@pi-meme/contracts/plan'
 import { ProjectFileSearch } from './project-file-search'
 import type { PiRuntime } from '@pi-meme/pi-runtime/runtime'
@@ -18,10 +19,11 @@ export function createChatHandlers({ pi, getCwd }: ChatHandlerContext) {
     'pi:prompt': send(pi.prompt.bind(pi)),
     'pi:steer': send(pi.steer.bind(pi)),
     'pi:follow-up': send(pi.followUp.bind(pi)),
-    'pi:session-mode': (sessionKey: unknown, mode: unknown) => {
+    'pi:session-mode': (sessionKey: unknown, mode: unknown, expectedRevision?: unknown) => {
       text(sessionKey)
       if (!isTaskMode(mode)) throw new Error('会话模式无效')
-      return pi.setSessionMode(sessionKey, mode)
+      if (expectedRevision !== undefined && !isAccessRevision(expectedRevision)) throw new Error('会话权限修订无效')
+      return pi.setSessionMode(sessionKey, mode, expectedRevision)
     },
     'pi:pause': (key: unknown) => {
       text(key)

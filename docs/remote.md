@@ -174,7 +174,7 @@ sequenceDiagram
   Local-->>UI: 更新所属服务快照
 ```
 
-服务断线后保留 `cache/remote-services.json` 中的项目与会话摘要，可在远程页重试。移除服务只删除本机登记、凭据和摘要，不删除远程数据。Remote 目录选择查询远程 Host；上传读取当前电脑文件，插件目录安装则填写远程 Host 路径。实现见 [remote-services.ts](../packages/host/src/remote-services.ts)。
+服务断线后保留 `cache/remote-services.json` 中的项目与会话摘要，可在远程页重试。HTTPS 的较新连接结果生效后，先前请求的迟到结果无法改写 Host 的连接状态。每个窗口的断线提示来自自身的事件连接。移除服务只删除本机登记、凭据和摘要，不删除远程数据。Remote 目录选择查询远程 Host；上传读取当前电脑文件，插件目录安装则填写远程 Host 路径。实现见 [remote-services.ts](../packages/host/src/remote-services.ts)。
 
 ## 会话来源、暂停与移除
 

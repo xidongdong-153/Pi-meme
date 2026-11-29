@@ -19,7 +19,7 @@ import {
 } from '@pi-meme/contracts/goal'
 import type { AgentConversationOrigin, AgentMailboxMessage } from '@pi-meme/contracts/collaboration'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
@@ -1025,6 +1025,14 @@ export class SdkSession {
       })
     const publishedEntries = new Set(session.sessionManager.getEntries().map((entry) => entry.id))
     const customEntries = new WeakMap<object, string>()
+    let savedFile: string | undefined
+    const publishSavedFile = () => {
+      const sessionFile = session.sessionManager.getSessionFile()
+      // SDK 在第一条真实消息落盘前就分配路径，也会在此期间追加内存条目。
+      if (!sessionFile || (sessionFile !== savedFile && !existsSync(sessionFile))) return
+      savedFile = sessionFile
+      this.notify.event({ generation, event: { type: 'session_saved', sessionFile } })
+    }
     const syncCommittedPlan = (entry: SessionEntry) => {
       if (readPlanCheckpoint(entry))
         void this.syncPlan()?.catch((cause: unknown) => this.report(`无法确认已提交的计划：${String(cause)}`))
@@ -1049,8 +1057,7 @@ export class SdkSession {
       ).find((item) => item.sourceEntry?.id === entryId)
       if (!message) return
       publishedEntries.add(entryId)
-      const sessionFile = manager.getSessionFile()
-      if (sessionFile) this.notify.event({ generation, event: { type: 'session_saved', sessionFile } })
+      publishSavedFile()
       const committed: PiEvent = { type: 'message_end', message }
       const interval = this.runIntervals.at(-1)
       if (interval && interval.endedAt === undefined) {
@@ -1100,11 +1107,9 @@ export class SdkSession {
       if (event.type === 'entry_appended') {
         // 嵌套保存可在外层脚本返回前确认，后续保存才能继续取得新修订。
         if (event.entry.type === 'custom') syncCommittedPlan(event.entry)
-        const sessionFile = session.sessionManager.getSessionFile()
-        if (sessionFile)
-          queueMicrotask(() => {
-            if (current()) this.notify.event({ generation, event: { type: 'session_saved', sessionFile } })
-          })
+        queueMicrotask(() => {
+          if (current()) publishSavedFile()
+        })
       }
       if (event.type === 'entry_appended' && this.goalRun)
         void this.accountGoalUsage().catch((cause: unknown) => this.report(String(cause)))
@@ -1992,6 +1997,7 @@ export class SdkSession {
       this.preparationMode = undefined
       this.changing = false
     }
+    const dispatchActivity = this.activityRevision
     const receipt: (PromptReceipt & { requestId: string }) | undefined =
       options?.promptRequestId && !continuation && !edit && !command && !options.plan
         ? { requestId: options.promptRequestId, entryId: null }
@@ -2031,6 +2037,7 @@ export class SdkSession {
       if (receipt) return { entryId: receipt.entryId }
     } catch (cause) {
       if (revision !== this.promptRevision) throw cause
+      const failedBeforeStart = !command && this.activityRevision === dispatchActivity && this.runtime?.session.isIdle
       if (edit || recovery) this.changing = true
       try {
         if (edit) {
@@ -2040,10 +2047,15 @@ export class SdkSession {
         }
         recovery?.restore()
       } finally {
-        if (edit || recovery) {
+        if (edit || recovery || failedBeforeStart) {
           this.running = false
           this.activeMode = undefined
           this.changing = false
+          this.activityRevision += 1
+          if (stoppedBeforePrompt) {
+            this.stopped = true
+            this.notify.event({ generation: this.generation, event: { type: 'stop_update', stopped: true } })
+          }
         }
         this.pendingSend = false
       }

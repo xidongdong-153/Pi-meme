@@ -24,7 +24,7 @@ import type {
   EditMessageResult,
 } from './plan'
 import type { UsageStatsSnapshot } from './usage'
-import type { AgentAccessEvent, AgentAccessMode } from './agent-access'
+import type { AgentAccessEvent, AgentAccessMode, SessionExecutionPolicy } from './agent-access'
 import type {
   DiscoverModels,
   ConfiguredModel,
@@ -93,7 +93,8 @@ export type Connection = {
   status: 'idle' | 'connecting' | 'ready' | 'disconnected'
   error?: string
   accessMode?: AgentAccessMode
-  /** 当前 sessionKey 下 Host 已确认的权限与任务模式修订。 */
+  /** 有此字段的 Host 会在同一修订下发布权限和任务模式。 */
+  taskMode?: TaskMode
   accessRevision?: number
   accessChanging?: boolean
   editPhase?: 'stopping' | 'sending'
@@ -311,7 +312,11 @@ export interface ChatBridge {
     skills?: SkillReference[],
     options?: MessageOptions,
   ) => Promise<void>
-  setSessionMode: (sessionKey: string, mode: TaskMode) => Promise<void>
+  setSessionMode: (
+    sessionKey: string,
+    mode: TaskMode,
+    expectedRevision?: number,
+  ) => Promise<SessionExecutionPolicy | void>
   pause: (sessionKey: string) => Promise<void>
   resume: (sessionKey: string) => Promise<void>
   stopTask: (sessionKey: string) => Promise<void>
@@ -332,7 +337,11 @@ export interface ChatBridge {
   clearQueue: (sessionKey: string) => Promise<PiQueuedMessages>
   setSteeringMode: (sessionKey: string, mode: PiState['steeringMode']) => Promise<PiState>
   setFollowUpMode: (sessionKey: string, mode: PiState['followUpMode']) => Promise<PiState>
-  setAccessMode: (sessionKey: string, mode: AgentAccessMode, expectedRevision?: number) => Promise<void>
+  setAccessMode: (
+    sessionKey: string,
+    mode: AgentAccessMode,
+    expectedRevision?: number,
+  ) => Promise<SessionExecutionPolicy | void>
   getProjectFiles: (cwd: string, query: string) => Promise<ProjectFile[]>
   getCommands: () => Promise<PiSlashCommand[]>
   abort: (sessionKey: string) => Promise<void>

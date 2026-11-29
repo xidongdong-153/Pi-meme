@@ -1,3 +1,4 @@
+import type { SessionExecutionPolicy } from '@pi-meme/contracts/agent-access'
 import type { VisualizationMessageContext } from '@pi-meme/contracts/visualize'
 import { restoreAnnotationAttachments } from './composer/image-attachment'
 import { parseGoalCommand, validateGoalInput, type GoalEdit } from '@pi-meme/contracts/goal'
@@ -117,7 +118,10 @@ export type ChatSessionOptions = {
   currentGeneration: () => number
   sessionId?: string
   currentSessionKey: () => string | undefined
-  onModeConfirmed?: (sessionKey: string, generation: number, mode: TaskMode) => void
+  taskMode?: TaskMode
+  currentExecutionPolicy: () => Pick<SessionExecutionPolicy, 'taskMode' | 'accessRevision'> | undefined
+  onPolicyConfirmed: (sessionKey: string, policy: SessionExecutionPolicy) => void
+  onLegacyModeConfirmed: (sessionKey: string, generation: number, mode: TaskMode) => void
   onError: (message: string) => void
   /** 编辑期间切换会话时，将结果保存回原会话的窗口草稿。 */
   onBackgroundEdit?: (sessionKey: string, composer: ComposerSnapshot) => void
@@ -179,7 +183,7 @@ export function useChatSession(options: ChatSessionOptions) {
   const [dismissedHint, setDismissedHint] = useState<string | undefined>(undefined)
   const hintSession = useRef<string | undefined>(undefined)
   const composerHintRef = useRef<string | undefined>(undefined)
-  const [mode, setMode] = useState<TaskMode>('default')
+  const [legacyMode, setLegacyMode] = useState<TaskMode>('default')
   const modeWrites = useRef<Promise<unknown>>(Promise.resolve())
   const pendingMode = useRef<{
     key: string
@@ -188,7 +192,7 @@ export function useChatSession(options: ChatSessionOptions) {
     promise: Promise<boolean>
   } | null>(null)
   const [modeChange, setModeChange] = useState<{ key: string; generation: number } | null>(null)
-  const modeRef = useRef<TaskMode>('default')
+  const legacyModeRef = useRef<TaskMode>('default')
   const modes = useRef(new SessionMode())
   const [recoveredInputs, setRecoveredInputs] = useState<QueuedInput[]>([])
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null)
@@ -219,6 +223,7 @@ export function useChatSession(options: ChatSessionOptions) {
   const [recoveryRequest, setRecoveryRequest] = useState<{ key: string; generation: number } | null>(null)
   const optionsRef = useRef(options)
   optionsRef.current = options
+  const readMode = useCallback(() => optionsRef.current.currentExecutionPolicy()?.taskMode ?? legacyModeRef.current, [])
   composerHintRef.current = chat.composerHint
   const selectedConfiguration = editConfiguration ?? pendingConfiguration ?? options.configuration?.() ?? {}
   configurationRef.current = selectedConfiguration
@@ -275,14 +280,16 @@ export function useChatSession(options: ChatSessionOptions) {
       const merged = kept ? { ...next, composerHint: kept } : next
       setChat(merged)
       outgoing.observe(key, merged.messages, snapshot.appSession?.sessionId)
-      const nextMode = modes.current.snapshot(
-        key,
-        snapshot.connection.generation,
-        snapshot.state.mode,
-        readModeRevision,
-      )
-      modeRef.current = nextMode
-      setMode(nextMode)
+      if (snapshot.connection.taskMode === undefined) {
+        const nextMode = modes.current.snapshot(
+          key,
+          snapshot.connection.generation,
+          snapshot.state.mode,
+          readModeRevision,
+        )
+        legacyModeRef.current = nextMode
+        setLegacyMode(nextMode)
+      }
       return merged
     },
     [chatStream, setChat, outgoing],
@@ -350,9 +357,17 @@ export function useChatSession(options: ChatSessionOptions) {
 
   const changeMode = useCallback(
     (next: TaskMode) => {
-      const { bridge, currentSessionKey, currentGeneration, onModeConfirmed } = optionsRef.current
+      const {
+        bridge,
+        currentSessionKey,
+        currentGeneration,
+        currentExecutionPolicy,
+        onPolicyConfirmed,
+        onLegacyModeConfirmed,
+      } = optionsRef.current
       const key = currentSessionKey()
       const generation = currentGeneration()
+      const expectedRevision = currentExecutionPolicy()?.accessRevision
       if (!key) return Promise.resolve(false)
       const previous = pendingMode.current
       if (previous?.key === key && previous.generation === generation && previous.mode === next) return previous.promise
@@ -367,14 +382,19 @@ export function useChatSession(options: ChatSessionOptions) {
         .catch(() => {})
         .then(async () => {
           if (!owns()) return false
-          await bridge.setSessionMode(key, next)
+          const policy = await bridge.setSessionMode(key, next, expectedRevision)
           if (mounted.current && optionsRef.current.bridge === bridge) {
-            modes.current.confirm(key, generation, next)
-            onModeConfirmed?.(key, generation, next)
+            if (policy) onPolicyConfirmed(key, policy)
+            else {
+              modes.current.confirm(key, generation, next)
+              onLegacyModeConfirmed(key, generation, next)
+            }
           }
           if (!owns()) return false
-          modeRef.current = next
-          setMode(next)
+          if (!policy) {
+            legacyModeRef.current = next
+            setLegacyMode(next)
+          }
           if (next === 'plan' && pendingMode.current?.promise === pending) setGoalDraft(undefined)
           if (pausesGoal) {
             const cleared = await bridge.clearQueue(key)
@@ -492,12 +512,12 @@ export function useChatSession(options: ChatSessionOptions) {
           key === optionsRef.current.currentSessionKey() &&
           generation === optionsRef.current.currentGeneration() &&
           revision === composerStore.getSnapshot().revision &&
-          modeRef.current === 'plan'
+          readMode() === 'plan'
         )
           setDraft(normalizePlanMessage(value, 'plan').text)
       })
     },
-    [changeMode, composerStore],
+    [changeMode, composerStore, readMode],
   )
 
   const compactNow = useCallback(async () => {
@@ -542,7 +562,10 @@ export function useChatSession(options: ChatSessionOptions) {
     sendingPrompt.current = request
     promptPending.current = true
     try {
-      await bridge.prompt(sessionKey, '/compact', [], [], { mode: modeRef.current })
+      await bridge.prompt(sessionKey, '/compact', [], [], {
+        mode: readMode(),
+        accessRevision: optionsRef.current.currentExecutionPolicy()?.accessRevision,
+      })
     } catch (cause) {
       const sameSession =
         sessionKey === optionsRef.current.currentSessionKey() && generation === optionsRef.current.currentGeneration()
@@ -553,7 +576,7 @@ export function useChatSession(options: ChatSessionOptions) {
     } finally {
       if (sendingPrompt.current === request) sendingPrompt.current = null
     }
-  }, [chatStream, editingEntryId])
+  }, [chatStream, editingEntryId, readMode])
 
   const dispatchComposer = useCallback(
     async (
@@ -567,8 +590,16 @@ export function useChatSession(options: ChatSessionOptions) {
       const planAction = prepared?.plan
       const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } =
         prepared ?? composerStore.getSnapshot()
-      const { bridge, canSend, isSwitching, awaitPendingSwitch, currentGeneration, onError, onSendFailed } =
-        optionsRef.current
+      const {
+        bridge,
+        canSend,
+        isSwitching,
+        awaitPendingSwitch,
+        currentGeneration,
+        currentExecutionPolicy,
+        onError,
+        onSendFailed,
+      } = optionsRef.current
       const selectedGeneration = currentGeneration()
       const selectedKey = optionsRef.current.currentSessionKey()
       const modePending = () =>
@@ -578,14 +609,16 @@ export function useChatSession(options: ChatSessionOptions) {
         savedMode = await pendingMode.current!.promise
       }
       if (!savedMode) return false
-      const selectedMode = modeRef.current
+      const selectedMode = readMode()
+      let accessRevision = currentExecutionPolicy()?.accessRevision
       await awaitPendingSwitch()
       const goalCommand = !planAction && chatStream.getSnapshot().goalsSupported ? parseGoalCommand(draft) : undefined
       const controlOnly = goalCommand && goalCommand.action !== 'start'
       if (
         isSwitching() ||
         modePending() ||
-        selectedMode !== modeRef.current ||
+        selectedMode !== readMode() ||
+        accessRevision !== currentExecutionPolicy()?.accessRevision ||
         selectedKey !== optionsRef.current.currentSessionKey() ||
         (!controlOnly && submissionIntegration.current?.isPreparedCurrent?.() === false) ||
         sourceRevision !== composerStore.getSnapshot().revision ||
@@ -619,10 +652,10 @@ export function useChatSession(options: ChatSessionOptions) {
           }
         : prepareComposerMessage(
             goalCommand?.action === 'start' ? goalCommand.objective : draft,
-            startingGoal ? 'default' : modeRef.current,
+            startingGoal ? 'default' : selectedMode,
           )
       const messageMode = normalized.mode
-      if (!planAction && messageMode !== modeRef.current) {
+      if (!planAction && messageMode !== selectedMode) {
         if (!(await changeMode(messageMode))) return false
         if (
           isSwitching() ||
@@ -630,9 +663,10 @@ export function useChatSession(options: ChatSessionOptions) {
           selectedKey !== optionsRef.current.currentSessionKey() ||
           selectedGeneration !== currentGeneration() ||
           sourceRevision !== composerStore.getSnapshot().revision ||
-          modeRef.current !== messageMode
+          readMode() !== messageMode
         )
           return false
+        accessRevision = currentExecutionPolicy()?.accessRevision
       }
       if (normalized.commandOnly) {
         setDraft(normalized.text)
@@ -657,7 +691,9 @@ export function useChatSession(options: ChatSessionOptions) {
           return false
         }
       }
-      const audit = {
+      const messageOptions = {
+        mode: messageMode,
+        ...(accessRevision === undefined ? {} : { accessRevision }),
         ...(records.length ? { clientProcessingAudit: records } : {}),
         ...(planAction ? { plan: planAction } : {}),
       }
@@ -707,8 +743,7 @@ export function useChatSession(options: ChatSessionOptions) {
         onError('')
         try {
           await bridge.updateQueueInput(sessionKey, queuedEdit.id, message, images, skills, {
-            mode: messageMode,
-            ...audit,
+            ...messageOptions,
             ...submittedConfiguration,
             ...(visualization ? { visualization } : {}),
           })
@@ -770,8 +805,7 @@ export function useChatSession(options: ChatSessionOptions) {
         dismissComposerHint()
         try {
           const result = await bridge.editAndPrompt(sessionKey, target, message, images, skills, {
-            mode: messageMode,
-            ...audit,
+            ...messageOptions,
             ...configuration,
           })
           if (owns()) setRecoveredInputs((values) => [...values, ...result.recoveredInputs])
@@ -850,6 +884,7 @@ export function useChatSession(options: ChatSessionOptions) {
           const fingerprint = JSON.stringify([
             message,
             planAction,
+            accessRevision,
             submittedConfiguration.model?.provider,
             submittedConfiguration.model?.id,
             submittedConfiguration.thinkingLevel,
@@ -860,7 +895,7 @@ export function useChatSession(options: ChatSessionOptions) {
             attempt = {
               fingerprint,
               id: crypto.randomUUID(),
-              options: { mode: messageMode, ...audit, ...submittedConfiguration },
+              options: { ...messageOptions, ...submittedConfiguration },
             }
             planSubmissions.current.set(key, attempt)
           }
@@ -880,8 +915,7 @@ export function useChatSession(options: ChatSessionOptions) {
           }
         } else if (sendMode === 'followUp')
           await bridge.followUp(sessionKey, message, images, skills, {
-            mode: messageMode,
-            ...audit,
+            ...messageOptions,
             ...submittedConfiguration,
             ...(visualization ? { visualization } : {}),
           })
@@ -892,8 +926,7 @@ export function useChatSession(options: ChatSessionOptions) {
             images,
             skills,
             {
-              mode: messageMode,
-              ...audit,
+              ...messageOptions,
               ...submittedConfiguration,
               ...(pending ? { promptRequestId: pending.requestId } : {}),
               ...(visualization ? { visualization } : {}),
@@ -915,7 +948,12 @@ export function useChatSession(options: ChatSessionOptions) {
           setPendingConfiguration((value) =>
             value && sameMessageConfiguration(value, submittedConfiguration) ? undefined : value,
           )
-        if (planAction && sessionKey === optionsRef.current.currentSessionKey() && generation === currentGeneration())
+        if (
+          planAction &&
+          accessRevision === undefined &&
+          sessionKey === optionsRef.current.currentSessionKey() &&
+          generation === currentGeneration()
+        )
           changeMode(messageMode)
         return true
       } catch (cause) {
@@ -971,6 +1009,7 @@ export function useChatSession(options: ChatSessionOptions) {
       changeMode,
       dismissComposerHint,
       loadSnapshot,
+      readMode,
     ],
   )
 
@@ -993,6 +1032,7 @@ export function useChatSession(options: ChatSessionOptions) {
           : original
       if (plan && (chatStream.getSnapshot().running || editingEntryId !== null || queueEdit.current)) return false
       const submittedConfiguration = { ...configurationRef.current }
+      const initialPolicyRevision = optionsRef.current.currentExecutionPolicy()?.accessRevision
       const integration = submissionIntegration.current
       if (source.composing || composerFiles.isUploading() || integration?.blocked()) return false
       const controller = new AbortController()
@@ -1038,6 +1078,10 @@ export function useChatSession(options: ChatSessionOptions) {
             return false
           }
           if (!isCurrent()) return false
+        }
+        if (initialPolicyRevision !== optionsRef.current.currentExecutionPolicy()?.accessRevision) {
+          optionsRef.current.onError('会话权限或模式已变化，请重新确认后发送')
+          return false
         }
         unsubscribe()
         preparingSubmission.current = false
@@ -1299,7 +1343,7 @@ export function useChatSession(options: ChatSessionOptions) {
           await bridge.cancelQueueEdit(key, id)
           return
         }
-        const previousMode = modeRef.current
+        const previousMode = readMode()
         const restored = queuedDraft(input, optionsRef.current.commands)
         queueEdit.current = { id, key, restore: latestComposer.current, mode: previousMode }
         setEditingQueue(id)
@@ -1318,7 +1362,7 @@ export function useChatSession(options: ChatSessionOptions) {
         queueEditPending.current = false
       }
     },
-    [draft, selectedSkills, attachments, queueMode, editingEntryId, changeMode],
+    [draft, selectedSkills, attachments, queueMode, editingEntryId, changeMode, readMode],
   )
 
   const clearQueue = useCallback(async () => {
@@ -1413,8 +1457,7 @@ export function useChatSession(options: ChatSessionOptions) {
       setFailedDrafts((values) => values.filter((item) => item !== failed))
     },
     captureChat: chatStream.getSnapshot,
-    captureMode: () => modeRef.current,
-    mode,
+    mode: options.taskMode ?? legacyMode,
     modeChanging:
       modeChange?.key === options.currentSessionKey() && modeChange?.generation === options.currentGeneration(),
     changeMode,

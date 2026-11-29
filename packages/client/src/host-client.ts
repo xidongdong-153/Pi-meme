@@ -39,7 +39,11 @@ import type {
   Theme,
 } from '@pi-meme/contracts/settings'
 import { browserInteractionFeature, browserInteractionOperations } from '@pi-meme/contracts/browser-agent'
-import type { SystemClientIdentity, SystemClientRegistration } from '@pi-meme/contracts/system-tools'
+import type {
+  SystemClientIdentity,
+  SystemClientRegistration,
+  SystemClientRegistrationPending,
+} from '@pi-meme/contracts/system-tools'
 import { visualizationClientOperationDefinitions } from '@pi-meme/contracts/visualize'
 import { SystemReadError } from '@pi-meme/contracts/system-read'
 import type { PluginClient } from './plugin-client'
@@ -56,6 +60,7 @@ type SystemClient = {
 type SystemRegistration = {
   identity: SystemClientIdentity
   controller: AbortController
+  reconnecting: boolean
   features?: AppHostCapabilities['features']
   confirmedOperations?: string[]
   pending?: Promise<void>
@@ -177,7 +182,10 @@ export class HostClient {
   private readonly appearanceListeners = new Set<() => void>()
   private systemClient?: SystemClient
   private systemRegistration?: SystemRegistration
+  private systemRegistrationAttempted = false
   private connectionId = crypto.randomUUID()
+  private connectionSequence = 0
+  private readonly systemReconnectKey = crypto.randomUUID()
   private readonly documentGeneration = crypto.getRandomValues(new Uint32Array(1))[0] + 1
   private socket?: WebSocket
   private reconnectTimer?: ReturnType<typeof setTimeout>
@@ -1028,6 +1036,7 @@ export class HostClient {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     url.searchParams.set('clientId', this.clientId)
     this.connectionId = crypto.randomUUID()
+    this.connectionSequence++
     this.resetSystemIdentity()
     url.searchParams.set('connectionId', this.connectionId)
     const socket = (this.options.createSocket ?? ((address) => new WebSocket(address)))(url.href)
@@ -1037,8 +1046,14 @@ export class HostClient {
     socket.addEventListener('open', () => {
       if (!isCurrent()) return
       this.reconnectAttempts = 0
-      this.publishTransportConnection()
-      this.syncSystemCapabilities()
+      const sync = this.syncSystemCapabilities()
+      if (sync?.registration.reconnecting) {
+        void sync.pending
+          .catch(() => {})
+          .then(() => {
+            if (isCurrent()) this.publishTransportConnection()
+          })
+      } else this.publishTransportConnection()
       void this.resynchronize()
     })
     socket.addEventListener('message', (message) => {
@@ -1098,6 +1113,11 @@ export class HostClient {
     let recovered = false
     const pending = (async () => {
       try {
+        const registration = this.systemRegistration
+        if (registration?.reconnecting && registration.pending) {
+          await registration.pending.catch(() => {})
+          if (!isCurrent()) return
+        }
         const scoped = Boolean(sessionId && this.scopedConnectionListeners.has(sessionId))
         let snapshot: Snapshot
         try {
@@ -1369,7 +1389,11 @@ export class HostClient {
   }
 
   private syncSystemCapabilities() {
-    if (!this.transportConnected || (!this.systemClient && !this.systemRegistration)) return
+    if (
+      !this.transportConnected ||
+      (!this.systemClient && !this.systemRegistration && !this.systemRegistrationAttempted)
+    )
+      return
     const registration = (this.systemRegistration ??= {
       identity: {
         connectionId: this.connectionId,
@@ -1377,12 +1401,35 @@ export class HostClient {
         documentGeneration: this.documentGeneration,
       },
       controller: new AbortController(),
+      reconnecting: this.systemRegistrationAttempted,
     })
     if (registration.pending) return { registration, pending: registration.pending }
     const current = () => this.systemRegistration === registration && this.transportConnected
+    const sequence = this.connectionSequence
+    const register = async (operations: string[]) => {
+      const signal = AbortSignal.any([registration.controller.signal, AbortSignal.timeout(15000)])
+      const update: SystemClientRegistration = {
+        ...registration.identity,
+        operations,
+        reconnect: { key: this.systemReconnectKey, sequence },
+      }
+      this.systemRegistrationAttempted = true
+      for (let wait = 100; ; wait = Math.min(wait * 2, 1000)) {
+        const result = await this.rpc<SystemClientRegistrationPending | void>('system:register', [update], null, signal)
+        if (result?.status !== 'event-channel-pending') break
+        // 代理的前端 WebSocket 可以先打开，等上游登记后再接回客户端身份。
+        const wake = AbortSignal.any([signal, AbortSignal.timeout(wait)])
+        if (!wake.aborted)
+          await new Promise<void>((resolve) => wake.addEventListener('abort', () => resolve(), { once: true }))
+      }
+      registration.confirmedOperations = operations
+    }
     // 同一连接串行提交完整目录，更新操作时沿用既有身份和在途请求。
     const pending = Promise.resolve().then(async () => {
       try {
+        if (!current()) return
+        // Host 可能还持有旧通道的注册。先更新绑定，随后才能读取能力和会话。
+        if (registration.reconnecting && !registration.confirmedOperations) await register([])
         if (!current()) return
         const features = (registration.features ??= (await this.host.capabilities()).features)
         if (!features.includes('system-tools')) return
@@ -1396,9 +1443,7 @@ export class HostClient {
           const confirmed = registration.confirmedOperations
           if (confirmed?.length === operations.length && operations.every((name, index) => name === confirmed[index]))
             return
-          const update: SystemClientRegistration = { ...registration.identity, operations }
-          await this.rpc('system:register', [update], null, registration.controller.signal)
-          registration.confirmedOperations = operations
+          await register(operations)
         }
       } catch (cause) {
         registration.confirmedOperations = undefined
@@ -1659,7 +1704,8 @@ export class HostClient {
       getAgents: async (key) => this.registerAgents(await rpc<AgentSummary[]>('pi:agents', [key], key)),
       getAgentSnapshot: (id) => this.agentSnapshot(id),
       interruptAgent: (id) => this.rpc('pi:interrupt-agent', [id], null),
-      setSessionMode: (key, mode) => rpc('pi:session-mode', [key, mode], key),
+      setSessionMode: (key, mode, revision) =>
+        rpc('pi:session-mode', revision === undefined ? [key, mode] : [key, mode, revision], key),
       pause: (key) => rpc('pi:pause', [key], key),
       resume: (key) => rpc('pi:resume', [key], key),
       stopTask: (key) => rpc('pi:stop-task', [key], key),

@@ -7,7 +7,7 @@ import type {
   EditMessageOptions,
   EditMessageResult,
 } from '@pi-meme/contracts/plan'
-import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { AgentAccessMode, SessionExecutionPolicy } from '@pi-meme/contracts/agent-access'
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
 import type { Connection, SessionSelectionResult, Snapshot } from '@pi-meme/contracts/desktop'
 import type {
@@ -82,7 +82,7 @@ export interface PiRuntime {
     skills?: SkillReference[],
     options?: MessageOptions,
   ) => Promise<void>
-  setSessionMode: (sessionKey: string, mode: TaskMode) => Promise<void>
+  setSessionMode: (sessionKey: string, mode: TaskMode, expectedRevision?: number) => Promise<SessionExecutionPolicy>
   abort: (sessionKey: string) => Promise<void>
   stopTask: (sessionKey: string) => Promise<void>
   continueStopped: (
@@ -107,7 +107,11 @@ export interface PiRuntime {
   clearQueue: (sessionKey: string) => Promise<PiQueuedMessages>
   setSteeringMode: (sessionKey: string, mode: 'all' | 'one-at-a-time') => Promise<PiState>
   setFollowUpMode: (sessionKey: string, mode: 'all' | 'one-at-a-time') => Promise<PiState>
-  setAccessMode: (sessionKey: string, mode: AgentAccessMode, expectedRevision?: number) => Promise<void>
+  setAccessMode: (
+    sessionKey: string,
+    mode: AgentAccessMode,
+    expectedRevision?: number,
+  ) => Promise<SessionExecutionPolicy>
   getCommands: () => Promise<PiSlashCommand[]>
   setModel: (sessionKey: string, model: PiModel) => Promise<PiModel>
   setServiceTier: (sessionKey: string, model: PiModel, tier: ServiceTier) => Promise<void>

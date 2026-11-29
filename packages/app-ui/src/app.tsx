@@ -1954,7 +1954,6 @@ function AppContent({
             onUndoChanges: turnChanges.undo,
             changesDisabled:
               chat.busy || chat.navigationBusy || remoteOffline || chat.connection.accessMode === 'read-only',
-            planState: chat.planState ?? (chat.editing ? null : undefined),
             renderPlan: (document) => (
               <PlanCard
                 document={document}

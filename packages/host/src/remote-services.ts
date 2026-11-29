@@ -143,6 +143,8 @@ export class RemoteServices {
     this.ssh.dispose()
   }
   private readonly lifetimes = new Map<string, AbortController>()
+  private statusObservation = 0
+  private readonly statusObservations = new WeakMap<HostService, number>()
   private readonly summaryReads = new WeakMap<HostService, Map<string, symbol>>()
   private readonly cookies = new Map<string, string>()
   private readonly authenticating = new Map<string, Promise<void>>()
@@ -331,7 +333,8 @@ export class RemoteServices {
     let pending = this.authenticating.get(id)
     if (!pending) {
       const signal = this.lifetime(id)
-      this.httpsStatus(state, 'connecting')
+      const observation = ++this.statusObservation
+      this.httpsStatus(state, observation, 'connecting')
       pending = (async () => {
         const token =
           state.transport === 'ssh' ? this.connections.readSsh(id) : this.connections.read(state.address)?.token
@@ -340,10 +343,10 @@ export class RemoteServices {
         signal.throwIfAborted()
         this.assertCurrent(state)
         this.cookies.set(id, result.cookie)
-        this.httpsStatus(state, 'connected')
+        this.httpsStatus(state, observation, 'connected')
       })()
         .catch((cause) => {
-          if (!signal.aborted) this.failed(id, cause, state)
+          if (!signal.aborted) this.failed(state, observation, cause)
           throw cause
         })
         .finally(() => {
@@ -383,21 +386,24 @@ export class RemoteServices {
     this.changed()
     await this.save()
   }
-  private httpsStatus(state: HostService, status: HostService['status'], error?: string) {
-    if (state.transport === 'ssh' || this.states.get(state.id) !== state) return
+  private currentObservation(state: HostService, observation: number) {
+    return this.states.get(state.id) === state && observation >= (this.statusObservations.get(state) ?? 0)
+  }
+  private httpsStatus(state: HostService, observation: number, status: HostService['status'], error?: string) {
+    if (state.transport === 'ssh' || !this.currentObservation(state, observation)) return
+    // 相同状态的较新回执也会使旧请求的结果过期。
+    this.statusObservations.set(state, observation)
     if (state.status === status && state.error === error) return
     state.status = status
     state.error = error
     this.changed()
   }
-  private failed(id: string, cause: unknown, expected?: HostService) {
-    const state = this.states.get(id)
-    if (state && (!expected || state === expected)) {
-      const error = cause instanceof Error ? cause.message : String(cause)
-      if (error.includes('身份已变化')) this.disconnect(id)
-      if (state.transport === 'ssh') this.ssh.connectionFailed(id, cause)
-      else this.httpsStatus(state, 'disconnected', error)
-    }
+  private failed(state: HostService, observation: number, cause: unknown, disconnect = false) {
+    if (!this.currentObservation(state, observation)) return
+    const error = cause instanceof Error ? cause.message : String(cause)
+    if (disconnect || error.includes('身份已变化')) this.disconnect(state.id)
+    if (state.transport === 'ssh') this.ssh.connectionFailed(state.id, cause)
+    else this.httpsStatus(state, observation, 'disconnected', error)
   }
   uploadAttachment(
     id: string,
@@ -422,6 +428,7 @@ export class RemoteServices {
       if (metadata.get('hostId') !== state.hostId) throw new Error('服务身份不匹配')
       const lifetime = this.lifetime(id)
       const active = signal ? AbortSignal.any([lifetime, signal]) : lifetime
+      let observation: number | undefined
       try {
         active.throwIfAborted()
         await this.authenticate(id)
@@ -439,6 +446,7 @@ export class RemoteServices {
           duplex: 'half',
           signal: active,
         }
+        observation = ++this.statusObservation
         const response = await fetch(url, init)
         this.assertCurrent(state)
         if (response.status === 401) {
@@ -454,7 +462,7 @@ export class RemoteServices {
         if (response.ok) {
           if (JSON.parse(data.toString()).hostId !== state.hostId)
             throw new SshError('host-identity', '远程服务身份已变化')
-          this.httpsStatus(state, 'connected')
+          this.httpsStatus(state, observation, 'connected')
         }
         return {
           status: response.status,
@@ -462,7 +470,7 @@ export class RemoteServices {
           data,
         }
       } catch (cause) {
-        if (!active.aborted) this.failed(id, cause, state)
+        if (!active.aborted && observation !== undefined) this.failed(state, observation, cause)
         throw cause
       }
     })
@@ -497,20 +505,23 @@ export class RemoteServices {
       reads.set(summary, generation)
       this.summaryReads.set(state, reads)
     }
+    let observation = 0
     try {
       active.throwIfAborted()
       await this.authenticate(id)
       active.throwIfAborted()
       this.assertCurrent(state)
       const endpoint = this.endpoint(state)
-      const send = (cookie: string) =>
-        fetch(new URL(pathname, endpoint), {
+      const send = (cookie: string) => {
+        observation = ++this.statusObservation
+        return fetch(new URL(pathname, endpoint), {
           signal: AbortSignal.any([active, AbortSignal.timeout(30000)]),
           method,
           redirect: 'error',
           headers: { Cookie: cookie, Origin: endpoint, 'Content-Type': 'application/json' },
           body,
         })
+      }
       if (pathname === '/api/auth')
         return {
           status: 200,
@@ -538,7 +549,7 @@ export class RemoteServices {
         if (!record(envelope) || envelope.hostId !== state.hostId)
           throw new SshError('host-identity', '远程服务身份已变化')
         if (update) {
-          this.httpsStatus(state, 'connected')
+          this.httpsStatus(state, observation, 'connected')
           return { status: response.status, contentType: 'application/json', data }
         }
         if (!isHostRpcResponse(envelope) || !rpc || envelope.requestId !== rpc.requestId)
@@ -589,14 +600,14 @@ export class RemoteServices {
         if (!envelope.error && currentSummary) await this.save()
       }
       active.throwIfAborted()
-      if (response.ok) this.httpsStatus(state, 'connected')
+      if (response.ok) this.httpsStatus(state, observation, 'connected')
       return {
         status: response.status === 401 ? 403 : response.status,
         contentType: response.headers.get('content-type') ?? 'application/octet-stream',
         data,
       }
     } catch (cause) {
-      if (!active.aborted) this.failed(id, cause, state)
+      if (!active.aborted && observation > 0) this.failed(state, observation, cause)
       throw cause
     }
   }
@@ -614,6 +625,7 @@ export class RemoteServices {
       this.assertCurrent(state)
       if (downstream.readyState !== WebSocket.OPEN) return
       const cookie = this.cookies.get(id)!
+      const observation = ++this.statusObservation
       const upstream = new WebSocket(url, {
         headers: { Cookie: cookie, Origin: endpoint },
         followRedirects: false,
@@ -625,7 +637,7 @@ export class RemoteServices {
       this.sockets.set(id, active)
       let renewing = false
       const close = () => upstream.close()
-      upstream.once('open', () => this.httpsStatus(state, 'connected'))
+      upstream.once('open', () => this.httpsStatus(state, observation, 'connected'))
       downstream.once('close', close)
       upstream.on('unexpected-response', (_request, response) => {
         response.resume()
@@ -640,10 +652,7 @@ export class RemoteServices {
           upstream.terminate()
           void this.authenticate(id)
             .then(() => connect(true))
-            .catch((cause) => {
-              this.failed(id, cause, state)
-              downstream.close(1011, '远程服务认证失败')
-            })
+            .catch(() => downstream.close(1011, '远程服务认证失败'))
         } else {
           upstream.terminate()
           downstream.close(1011, '远程服务订阅失败')
@@ -651,7 +660,7 @@ export class RemoteServices {
       })
       upstream.on('error', (cause) => {
         if (!renewing && downstream.readyState === WebSocket.OPEN) {
-          this.failed(id, cause, state)
+          this.failed(state, observation, cause)
           downstream.close(1011, '远程服务连接失败')
         }
       })
@@ -668,10 +677,8 @@ export class RemoteServices {
           if (event.hostId !== state.hostId) throw new SshError('host-identity', '远程服务身份已变化')
           if (downstream.readyState === WebSocket.OPEN) downstream.send(text)
         } catch (cause) {
-          if (this.states.get(id) === state) {
-            this.failed(id, cause, state)
-            this.disconnect(id)
-          } else upstream.terminate()
+          this.failed(state, observation, cause, true)
+          upstream.terminate()
           downstream.close(1011, '远程事件身份无效')
         }
       })

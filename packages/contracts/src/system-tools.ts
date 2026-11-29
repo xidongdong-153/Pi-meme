@@ -25,7 +25,12 @@ export type SystemClientIdentity = {
   registrationId: string
   documentGeneration: number
 }
-export type SystemClientRegistration = SystemClientIdentity & { operations: string[] }
+export type SystemClientRegistration = SystemClientIdentity & {
+  operations: string[]
+  /** 仅在注册请求中传递的当前文档重连凭据。 */
+  reconnect?: { key: string; sequence: number }
+}
+export type SystemClientRegistrationPending = { status: 'event-channel-pending' }
 /** 只由发起客户端创建，不进入 Host 协议；异步操作执行副作用前再次确认注册仍有效。 */
 export type SystemClientExecutionContext = { assertActive: () => void; confirmPending: () => Promise<void> }
 export type SystemClientRequest = SystemClientIdentity & {

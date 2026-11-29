@@ -4,7 +4,11 @@ import { createSettingsReads, systemSettingsReadDefinitions } from './system-set
 import { createResourceReads, systemResourceReadDefinitions } from './system-resource-reads'
 import { systemSessionReadDefinitions } from './session-read-operations'
 import { readInteger, readRecord, readString, SystemReadError } from '@pi-meme/contracts/system-read'
-import type { SystemClientIdentity, SystemClientRegistration } from '@pi-meme/contracts/system-tools'
+import type {
+  SystemClientIdentity,
+  SystemClientRegistration,
+  SystemClientRegistrationPending,
+} from '@pi-meme/contracts/system-tools'
 import { MemoryCoordinator, memoryModelCompletion } from './memory-coordinator'
 import { memorySystem } from './memory-system'
 import type { MemoryService } from '@pi-meme/memory/server/service'
@@ -288,7 +292,7 @@ export async function createHost(options: HostOptions = {}) {
       }
     }
     const listeners = new Map<string, Set<(event: HostEvent) => void>>()
-    const listenerConnections = new Map<(event: HostEvent) => void, string>()
+    const listenerConnections = new Map<(event: HostEvent) => void, { id: string; retire?: () => void }>()
     settings.setAppearanceObserver((revision) => {
       const event: HostEvent = { hostId, type: 'appearance-changed', value: { revision } }
       for (const subscribers of listeners.values())
@@ -387,7 +391,7 @@ export async function createHost(options: HostOptions = {}) {
     const systemClients = new SystemClientBridge((clientId, value) => {
       const subscribers = listeners.get(clientId)
       if (!subscribers?.size) return false
-      const subscriber = [...subscribers].find((entry) => listenerConnections.get(entry) === value.connectionId)
+      const subscriber = [...subscribers].find((entry) => listenerConnections.get(entry)?.id === value.connectionId)
       if (!subscriber) return false
       subscriber({ hostId, type: 'system-request', value })
       return true
@@ -1897,7 +1901,7 @@ export async function createHost(options: HostOptions = {}) {
         goal: appSession ? goals.get(appSession) : undefined,
         connection: {
           ...value.connection,
-          ...(policy ? { accessMode: policy.accessMode, accessRevision: policy.modeRevision } : {}),
+          ...policy?.executionPolicy,
           sourceProjectCwd: projects.sourceProjectCwd(value.connection.cwd),
           restrictedPluginRuntimeSupported: pluginSandboxCapability.supported,
           restrictedPluginRuntimeReason: pluginSandboxCapability.reason,
@@ -2347,10 +2351,6 @@ export async function createHost(options: HostOptions = {}) {
           },
         ]),
       ),
-      'pi:session-mode': async (key, mode) => {
-        if (typeof key !== 'string' || (mode !== 'default' && mode !== 'plan')) throw new Error('会话模式参数无效')
-        await pi.setSessionMode(key, mode)
-      },
       'temporary-session:open': async (input) => {
         const clientId = pluginClient.getStore()!
         const existing = temporarySessions.get(clientId)
@@ -3166,12 +3166,29 @@ export async function createHost(options: HostOptions = {}) {
             if (transportAction) return transportAction()
             if (request.method === 'system:register') {
               const registration = request.args[0] as SystemClientRegistration | undefined
-              const connected = [...(listeners.get(request.clientId) ?? [])].some(
-                (entry) => listenerConnections.get(entry) === registration?.connectionId,
-              )
-              if (!registration || request.connectionId !== registration.connectionId || !connected)
+              if (!registration?.connectionId || request.connectionId !== registration.connectionId)
                 throw new Error('客户端注册必须绑定当前已连接的事件通道')
-              return systemClients.register(request.clientId, registration)
+              const subscribers = listeners.get(request.clientId)
+              const connected = [...(subscribers ?? [])].some(
+                (entry) => listenerConnections.get(entry)?.id === registration.connectionId,
+              )
+              if (!connected) {
+                if (registration.reconnect)
+                  return { status: 'event-channel-pending' } satisfies SystemClientRegistrationPending
+                throw new Error('客户端注册必须绑定当前已连接的事件通道')
+              }
+              const previous = systemClients.register(request.clientId, registration)
+              if (previous && subscribers) {
+                for (const entry of subscribers) {
+                  const connection = listenerConnections.get(entry)
+                  if (connection?.id !== previous) continue
+                  subscribers.delete(entry)
+                  listenerConnections.delete(entry)
+                  connection.retire?.()
+                  break
+                }
+              }
+              return
             }
             if (request.method === 'system:unregister') {
               const identity = request.args[0] as SystemClientIdentity | undefined
@@ -3255,10 +3272,20 @@ export async function createHost(options: HostOptions = {}) {
                 if (epoch !== undefined) await pi.releaseQueueEdits(request.clientId)
                 const key = selected.sessionKey
                 const sends = ['pi:prompt', 'pi:steer', 'pi:follow-up']
+                const sendsMessage = sends.includes(request.method)
                 const command =
-                  sends.includes(request.method) && typeof request.args[1] === 'string'
-                    ? parseGoalCommand(request.args[1])
+                  sendsMessage && typeof request.args[1] === 'string' ? parseGoalCommand(request.args[1]) : undefined
+                const messageOptions = sendsMessage
+                  ? request.args[4]
+                  : request.method === 'pi:edit-and-prompt'
+                    ? request.args[5]
                     : undefined
+                const accessRevision =
+                  messageOptions && typeof messageOptions === 'object' && 'accessRevision' in messageOptions
+                    ? messageOptions.accessRevision
+                    : undefined
+                if (key && (command || request.method === 'pi:edit-and-prompt'))
+                  pi.assertExecutionPolicyRevision(key, accessRevision)
                 let result: unknown
                 if (request.method.startsWith('goal:') && key) {
                   const ref = await appControl!.sessionForRuntime(key)
@@ -3271,6 +3298,7 @@ export async function createHost(options: HostOptions = {}) {
                   result = await operation(ref, request.args[1], { idempotencyKey: request.requestId })
                 } else if (command && key) {
                   const ref = await appControl!.sessionForRuntime(key)
+                  pi.assertExecutionPolicyRevision(key, accessRevision)
                   if (command.action === 'start')
                     result = await appControl!.apiFor(request.clientId).goals.start(
                       ref,
@@ -3292,6 +3320,7 @@ export async function createHost(options: HostOptions = {}) {
                 } else {
                   if (key && ['pi:edit-and-prompt', 'pi:fork-reply'].includes(request.method)) {
                     const ref = await appControl!.sessionForRuntime(key)
+                    pi.assertExecutionPolicyRevision(key, accessRevision)
                     const goal = goals.get(ref)
                     if (goal?.status === 'active') {
                       const clientApi = appControl!.apiFor(request.clientId)
@@ -3417,22 +3446,27 @@ export async function createHost(options: HostOptions = {}) {
         }
       },
       plugins,
-      async subscribe(clientId: string, callback: (event: HostEvent) => void, connectionId?: string) {
+      async subscribe(
+        clientId: string,
+        callback: (event: HostEvent) => void,
+        connectionId?: string,
+        retire?: () => void,
+      ) {
         if (connectionId !== undefined && !/^[a-zA-Z0-9-]{1,128}$/.test(connectionId))
           throw new Error('客户端连接标识无效')
         await client(clientId)
         const values = listeners.get(clientId) ?? new Set()
-        if (connectionId && [...values].some((entry) => listenerConnections.get(entry) === connectionId))
+        if (connectionId && [...values].some((entry) => listenerConnections.get(entry)?.id === connectionId))
           throw new Error('事件连接标识已经使用')
         listeners.set(clientId, values)
         values.add(callback)
-        if (connectionId) listenerConnections.set(callback, connectionId)
+        if (connectionId) listenerConnections.set(callback, { id: connectionId, retire })
         scheduleClientRelease(clientId)
         return () => {
           values.delete(callback)
           listenerConnections.delete(callback)
           if (connectionId) systemClients.disconnect(clientId, connectionId)
-          if (!values.size) {
+          if (!values.size && listeners.get(clientId) === values) {
             listeners.delete(clientId)
             if (!connectionId) systemClients.disconnect(clientId)
             scheduleClientRelease(clientId)

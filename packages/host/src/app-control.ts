@@ -481,6 +481,7 @@ export async function createAppControl(options: Options) {
     }
     const previousConfiguration = { ...session.configuration }
     let restoredRevision: number | undefined
+    let committedRevision: number | undefined
     let previousPolicy = { accessMode: previous.accessMode, mode: previous.state.mode }
     try {
       if (restore) {
@@ -493,8 +494,14 @@ export async function createAppControl(options: Options) {
         previousPolicy = restored.previous
       }
       if (active.has(session.sessionId) || busy(key)) throw new Error('会话正在运行，不能修改配置')
-      if (!restore && (config.mode !== undefined || config.accessMode !== undefined))
-        await pi.setExecutionPolicy(key, { mode: config.mode, accessMode: config.accessMode })
+      if (!restore && (config.mode !== undefined || config.accessMode !== undefined)) {
+        const policy = await pi.setExecutionPolicy(
+          key,
+          { mode: config.mode, accessMode: config.accessMode },
+          previous.modeRevision,
+        )
+        if (policy.accessRevision !== previous.modeRevision) committedRevision = policy.accessRevision
+      }
       if (config.agentPlugins !== undefined) await options.configureAgentPlugins(key, config.agentPlugins, { restore })
       if (config.model !== undefined) await pi.setModel(key, config.model)
       if (config.thinkingLevel !== undefined) await pi.setThinkingLevel(key, config.thinkingLevel)
@@ -512,7 +519,8 @@ export async function createAppControl(options: Options) {
       if (current.accessMode !== previousPolicy.accessMode || current.state.mode !== previousPolicy.mode) {
         if (restore) {
           if (restoredRevision !== undefined) await pi.restoreExecutionPolicy(key, previousPolicy, restoredRevision)
-        } else await pi.setExecutionPolicy(key, previousPolicy)
+        } else if (current.modeRevision === committedRevision)
+          await pi.setExecutionPolicy(key, previousPolicy, committedRevision)
       }
       throw cause
     }
@@ -901,6 +909,7 @@ export async function createAppControl(options: Options) {
           else if (input.delivery === 'steer')
             await pi.steer(key, input.text, input.images, input.skills, {
               mode: input.mode,
+              accessRevision: input.accessRevision,
               model: input.model,
               thinkingLevel: input.thinkingLevel,
               serviceTier: input.serviceTier,
@@ -914,6 +923,7 @@ export async function createAppControl(options: Options) {
               input.skills,
               messageOptions({
                 mode: input.mode,
+                accessRevision: input.accessRevision,
                 plan: input.plan,
                 visualization: input.visualization,
                 model: input.model,
@@ -978,6 +988,7 @@ export async function createAppControl(options: Options) {
     if (typeof input?.text !== 'string' || !input.text.trim() || !['start', 'queue', 'steer'].includes(input.delivery))
       throw new Error('提交正文或投递方式无效')
     if (input.mode !== undefined && input.mode !== 'default' && input.mode !== 'plan') throw new Error('会话模式无效')
+    pi.assertExecutionPolicyRevision(key, input.accessRevision)
     if (input.plan) {
       messageOptions({
         mode: input.mode,
@@ -1024,6 +1035,7 @@ export async function createAppControl(options: Options) {
     const running = active.has(session.sessionId) || busy(key)
     if (input.delivery === 'start' && running) throw new Error('会话正在运行，请使用 queue 或 steer')
     if (input.delivery === 'steer' && !running) throw new Error('会话未运行，不能 steer')
+    pi.assertExecutionPolicyRevision(key, input.accessRevision)
     const receipt: SubmissionReceipt = {
       operationId,
       submissionId: randomUUID(),
@@ -1722,6 +1734,11 @@ export async function createAppControl(options: Options) {
           const command = !input?.plan && typeof input?.text === 'string' ? parseGoalCommand(input.text) : undefined
           if (command && command.action !== 'start') {
             const session = getSession(ref, clientId)
+            if (input.accessRevision !== undefined) {
+              const view = await resolveSession(session)
+              getSession(ref, clientId)
+              pi.assertExecutionPolicyRevision(view.sessionKey!, input.accessRevision)
+            }
             if (command.action !== 'open') {
               const goal = goals.get(session)
               if (!goal) throw new Error('当前会话没有目标')
@@ -1745,6 +1762,7 @@ export async function createAppControl(options: Options) {
               serial(session.sessionId, async () => {
                 const command = input.plan ? undefined : parseGoalCommand(input.text)
                 if (command) {
+                  pi.assertExecutionPolicyRevision(key, input.accessRevision)
                   if (command.action !== 'start') throw new Error('纯目标命令请使用目标控制接口')
                   return (
                     await createGoalSubmission(

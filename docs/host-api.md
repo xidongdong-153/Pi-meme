@@ -61,6 +61,8 @@ paths:
 
 完整参数与返回类型以 [HostApi](../packages/contracts/src/app-host.ts) 为准。`sessions.history` 使用 `offset/limit`，默认 100 条、最大 500 条，返回 `totalMessages/nextOffset`。`sessions.configure` 可设置模型、会话思考档位、访问权限、任务模式和 `agentPlugins`；Ultra 与原生档位的关系见[思考强度与 Ultra](sessions.md#思考强度与-ultra)；运行中拒绝变更配置。实际改变访问权限或任务模式时，须与模型、思考强度和插件选择分开提交；权限与任务模式可以一起提交。携带未变化的字段不受此限制。权限切换还会检查等待、排队中的子任务和更高权限后台服务，失败保留原权限与模式。
 
+当 `sessions.snapshot` 的 `connection` 带 `taskMode` 和 `accessRevision` 时，调用方可在 `sessions.submit` 附带已读到的 `accessRevision`。Host 对当前运行时修订进行核对，旧值会在接纳前被拒绝。带修订的普通消息沿用 Host 当前的任务模式。显式的 `/plan` 和方案操作仍可以提出模式变更。旧调用方可以省略该字段。
+
 `capabilities().features` 包含 `goals` 时，可以按 `SessionRef` 调用目标接口。`goals.start(ref, { objective, images?, skills?, sourceMessageTimestamp? }, options)` 返回 `{ goal, receipt }`；指定来源时间戳时由 Host 核对当前分支并引用原消息，正文与图片以原生记录为准。已有目标的编辑、暂停、恢复、清除需要 `goalId` 和 `revision`，旧修订会被拒绝。`edit` 只接受新正文且要求执行已停止，保留累计用量和耗时；创建和恢复均以普通模式执行，进入 Plan 会先暂停活跃目标。
 
 目标类型见 [goal.ts](../packages/contracts/src/goal.ts)。`sessions.snapshot` 返回 `goal` 和 `goalsSupported`；`goal_updated`、`goal_cleared` 沿现有事件补读通道发送。提交回执只表示对应提交是否结束，目标是否结束以 `goal.status` 为准。目标持久化、重启恢复和 UI 操作见 [会话与协作](sessions.md#持久目标-goal)。

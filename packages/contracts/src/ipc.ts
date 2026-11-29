@@ -1,3 +1,4 @@
+import { isAccessRevision } from './agent-access'
 import { validateVisualizationContext } from './visualize'
 import { isTaskMode, type MessageOptions, type EditMessageOptions } from './plan'
 import type { SkillReference } from './skills'
@@ -62,12 +63,23 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
           'thinkingLevel',
           'serviceTier',
           'promptRequestId',
+          'accessRevision',
         ].includes(key),
     )
   )
     throw new Error('消息模式参数无效')
-  const { mode, plan, visualization, clientProcessingAudit, model, thinkingLevel, serviceTier, promptRequestId } =
-    value as MessageOptions
+  const {
+    mode,
+    plan,
+    visualization,
+    clientProcessingAudit,
+    model,
+    thinkingLevel,
+    serviceTier,
+    promptRequestId,
+    accessRevision,
+  } = value as MessageOptions
+  if (accessRevision !== undefined && !isAccessRevision(accessRevision)) throw new Error('会话权限修订无效')
   if (
     promptRequestId !== undefined &&
     (typeof promptRequestId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(promptRequestId))
@@ -126,6 +138,7 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
   return {
     mode,
     ...(promptRequestId ? { promptRequestId } : {}),
+    ...(accessRevision === undefined ? {} : { accessRevision }),
     ...(plan ? { plan } : {}),
     ...(visualization ? { visualization: structuredClone(visualization) } : {}),
     ...(clientProcessingAudit === undefined ? {} : { clientProcessingAudit }),

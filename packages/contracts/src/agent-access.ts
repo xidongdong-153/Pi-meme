@@ -70,7 +70,14 @@ export function isBuiltinAgentToolAllowed(name: string, effectiveAccess: AgentAc
   return required !== undefined && agentAccessRank(effectiveAccess) >= agentAccessRank(required)
 }
 
-export type AgentAccessEvent = { type: 'access_mode_changed'; mode: AgentAccessMode; revision?: number }
+export type SessionExecutionPolicy = { accessMode: AgentAccessMode; taskMode: TaskMode; accessRevision: number }
+
+export type AgentAccessEvent = {
+  type: 'access_mode_changed'
+  mode: AgentAccessMode
+  taskMode?: TaskMode
+  revision?: number
+}
 
 export function isAccessRevision(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0

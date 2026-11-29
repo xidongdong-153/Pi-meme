@@ -50,6 +50,7 @@
     "./ui/model/live-message": "./src/ui/model/live-message.ts",
     "./ui/model/message-parts": "./src/ui/model/message-parts.ts",
     "./ui/model/message-text": "./src/ui/model/message-text.ts",
+    "./ui/model/plan-view": "./src/ui/model/plan-view.ts",
     "./ui/model/state": "./src/ui/model/state.ts",
     "./ui/model/tool-details": "./src/ui/model/tool-details.ts",
     "./ui/model/turn-changes": "./src/ui/model/turn-changes.ts",

@@ -4,7 +4,8 @@ import * as React from 'react'
 import { ArrowDown } from 'lucide-react'
 import type { ChatState, ConversationOutlineEntry, TurnChunk } from '../model/types'
 import type { PiModel } from '@pi-meme/contracts/pi'
-import type { PlanDocument, PlanState } from '@pi-meme/contracts/plan'
+import type { PlanDocument } from '@pi-meme/contracts/plan'
+import { indexPlanTools, projectVisiblePlan, visiblePlanToolId } from '../model/plan-view'
 import { ChatMessage } from './chat-message'
 import { AssistantTurnView } from './assistant-turn'
 import { InlineMessageEditor, type MessageEditorState } from './inline-message-editor'
@@ -94,7 +95,6 @@ export const Conversation = React.memo(
     agent,
     models = [],
     renderPlan,
-    planState,
     onLoadOlder,
     historyLoading = false,
     historyError,
@@ -129,7 +129,6 @@ export const Conversation = React.memo(
     agent?: AgentSummary
     models?: PiModel[]
     renderPlan?: (document: PlanDocument) => React.ReactNode
-    planState?: PlanState | null
     onLoadOlder?: () => Promise<boolean>
     historyLoading?: boolean
     historyError?: string
@@ -254,42 +253,18 @@ export const Conversation = React.memo(
         }
       return owners
     }, [turns, progressByUser])
-    const plansByTool = React.useMemo(() => {
-      const plans = new Map<string, PlanDocument>()
-      for (const message of chat.messages) {
-        if (message.role !== 'toolResult' || message.toolName !== 'save_plan' || message.isError) continue
-        const value = message.details as PlanDocument | undefined
-        if (
-          value &&
-          typeof value.id === 'string' &&
-          typeof value.markdown === 'string' &&
-          typeof value.title === 'string'
-        )
-          plans.set(message.toolCallId, value)
-      }
-      for (const checkpoint of chat.planCheckpoints ?? [])
-        if (checkpoint.rootToolCallId) plans.set(checkpoint.rootToolCallId, checkpoint.document)
-      return plans
-    }, [chat.messages, chat.planCheckpoints])
-    const effectivePlanState = planState === undefined ? chat.planState : planState
-    const currentPlan =
-      effectivePlanState?.document ??
-      (!effectivePlanState && planState !== null ? chat.planDocuments?.at(-1) : undefined)
-    const sourceToolId = React.useMemo(() => {
-      if (effectivePlanState?.rootToolCallId) return effectivePlanState.rootToolCallId
-      if (effectivePlanState) {
-        if (!effectivePlanState.sourceEntryId) return
-        // 旧版当前状态只记录顶层工具结果的原生条目 ID。
-        const message = chat.messages.find(
-          (item) => item.sourceEntry?.id === effectivePlanState.sourceEntryId && item.role === 'toolResult',
-        )
-        return message?.role === 'toolResult' ? message.toolCallId : undefined
-      }
-      if (currentPlan)
-        return [...plansByTool].findLast(
-          ([, document]) => document.id === currentPlan.id && document.revision === currentPlan.revision,
-        )?.[0]
-    }, [effectivePlanState, currentPlan, chat.messages, plansByTool])
+    const { messages, planState, legacyPlanDocument, planCheckpoints, sessionEntries } = chat
+    const editingEntryId = editor?.entryId
+    const plansByTool = React.useMemo(() => indexPlanTools({ messages, planCheckpoints }), [messages, planCheckpoints])
+    const plan = React.useMemo(
+      () => projectVisiblePlan({ planState, legacyPlanDocument, planCheckpoints, sessionEntries }, editingEntryId),
+      [planState, legacyPlanDocument, planCheckpoints, sessionEntries, editingEntryId],
+    )
+    const currentPlan = plan.document
+    const sourceToolId = React.useMemo(
+      () => visiblePlanToolId(plan, messages, plansByTool),
+      [plan, messages, plansByTool],
+    )
     const planReply = React.useCallback(
       (turn: Extract<TurnChunk, { type: 'assistant_turn' }>): React.ReactNode => {
         let hasEarlierPlan = false

@@ -103,7 +103,7 @@ Host 与 app-ui 是组合根。基础包和契约不得反向依赖业务实现�
 
 每个窗口有自己的选中项、草稿和网络连接。打开同一份原生会话历史时，Host 按文件的规范路径复用运行时。两个窗口可以读取不同的消息页，但看到的是同一次执行、同一组待答请求和同一份会话权限。
 
-根会话的 `PiState.executionPhase` 随 Host 事件和快照发送。`submitting` 从 Host 接纳提交开始，涵盖 Worker 启动和消息投递。新执行、压缩或重试开始后进入 `running`。结算、取消或启动失败后回到 `idle`。[会话池](../packages/pi-runtime/src/session-pool.ts) · [执行阶段契约](../packages/contracts/src/pi.ts)
+根会话的 `PiState.executionPhase` 随 Host 事件和快照发送。`submitting` 从 Host 接纳提交开始，涵盖 Worker 启动和消息投递。新执行、压缩或重试开始后进入 `running`。结算、取消或启动失败后回到 `idle`。例如模型凭据预检失败时，Worker 会释放提交占用，Host 结算当前发送。[会话池](../packages/pi-runtime/src/session-pool.ts) · [执行阶段契约](../packages/contracts/src/pi.ts)
 
 ```mermaid
 stateDiagram-v2
@@ -115,12 +115,14 @@ stateDiagram-v2
   running --> idle: 当前执行结算或断开
 ```
 
-| 状态             | 唯一写入点                                                                                                                            | 对外投影                                                                                                                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 根执行与会话摘要 | `PiSessionPool.setExecutionPhase` 接纳当前执行的变化。每次运行持有自己的序号                                                          | `projectSessionActivity` 组合根执行、子代理、暂停和待答请求，供侧栏、`sessions.list` 和 `sessions.get` 使用。待答提醒的已读状态另由 Host 查看服务保存。[会话摘要](../packages/contracts/src/sessions.ts)                                                                        |
-| 任务进度         | Worker 的 `update_plan` 把一次成功的完整清单提交为原生工具结果。`taskId` 标识任务，`userEntryId` 标识本次更新所属轮次                 | `projectTaskProgress` 用分支结果、运行区间和停止状态计算完成数与阶段。任务卡与 `taskProgress.list` 调用同一函数。[任务投影](../packages/contracts/src/task-progress.ts)                                                                                                         |
-| 会话权限         | `PiSessionPool.commitExecutionPolicy` 提交权限与任务模式。首次恢复从存储读取，修改前校验执行状态、沙箱和客户端提供的 `accessRevision` | 新版客户端按目标 `sessionKey` 和修订更新权限选择。Plan 的有效权限由共享规则计算。新会话默认值另由 `SettingsStore` 按变更字段保存。[权限规则](../packages/contracts/src/agent-access.ts) · [会话权限存储](../packages/pi-runtime/src/access-store.ts)                            |
-| 远端连接         | SSH 由 `SshConnections.transition` 推进，HTTPS 登记后由 `RemoteServices.httpsStatus` 更新。Host 发布 `status` 和 SSH `phase`          | `HostServiceRegistry` 单独记录本窗口的 `clientStatus`。一个窗口离线时，其他窗口仍能读取 Host 对远端的观察。[SSH 连接](../packages/host/src/ssh-connections.ts) · [远端服务](../packages/host/src/remote-services.ts) · [客户端连接](../packages/client/src/service-registry.ts) |
+| 状态             | 唯一写入点                                                                                                                               | 对外投影                                                                                                                                                                                                                                                                        |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 根执行与会话摘要 | `PiSessionPool.setExecutionPhase` 接纳当前执行的变化。每次运行持有自己的序号                                                             | `projectSessionActivity` 组合根执行、子代理、暂停和待答请求，供侧栏、`sessions.list` 和 `sessions.get` 使用。待答提醒的已读状态另由 Host 查看服务保存。[会话摘要](../packages/contracts/src/sessions.ts)                                                                        |
+| 任务进度         | Worker 的 `update_plan` 把一次成功的完整清单提交为原生工具结果。`taskId` 标识任务，`userEntryId` 标识本次更新所属轮次                    | `projectTaskProgress` 用分支结果、运行区间和停止状态计算完成数与阶段。任务卡与 `taskProgress.list` 调用同一函数。[任务投影](../packages/contracts/src/task-progress.ts)                                                                                                         |
+| 会话权限         | `PiSessionPool.commitExecutionPolicy` 提交权限与任务模式。首次恢复从存储读取，修改前校验执行状态、沙箱和客户端提供的 `accessRevision`    | 权限和任务模式在同一回执、事件和快照中使用同一修订。Plan 的有效权限由共享规则计算。新会话默认值由 `SettingsStore` 按变更字段保存。[权限规则](../packages/contracts/src/agent-access.ts) · [会话权限存储](../packages/pi-runtime/src/access-store.ts)                            |
+| 远端连接         | SSH 由 `SshConnections.transition` 推进，HTTPS 由 `RemoteServices.httpsStatus` 接纳当前登记和当前结果。Host 发布 `status` 和 SSH `phase` | `HostServiceRegistry` 单独记录本窗口的 `clientStatus`。一个窗口离线时，其他窗口仍能读取 Host 对远端的观察。[SSH 连接](../packages/host/src/ssh-connections.ts) · [远端服务](../packages/host/src/remote-services.ts) · [客户端连接](../packages/client/src/service-registry.ts) |
+
+前端从 Host 的权限回执和事件更新所选会话。方案面板和聊天卡片读取同一份聊天状态投影，编辑历史时按编辑点保留可见方案。[方案投影](../packages/chat/src/ui/model/plan-view.ts)
 
 接口同步从契约开始。HTTP 接收方先验证 RPC 信封，客户端在使用回执前检查 Host 和请求标识。Host 与 Worker 共用启动参数、命令和回执定义，接收端检查权限、任务模式与暂停修订。缺少新阶段字段的旧 Host 使用既有执行标志投影，历史会话沿用原生条目。[RPC 契约](../packages/contracts/src/host.ts) · [Worker 协议](../packages/pi-adapter/src/worker-protocol.ts)
 

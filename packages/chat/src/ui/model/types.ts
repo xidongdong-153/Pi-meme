@@ -39,7 +39,7 @@ export type ChatState = {
   goalsSupported?: boolean
   agents?: AgentSummary[]
   agentMessages?: AgentMailboxMessage[]
-  planDocuments?: PlanDocument[]
+  legacyPlanDocument?: PlanDocument
   planState?: PlanState
   planCheckpoints?: PlanCheckpoint[]
   skillUsages?: BranchSkillUsage[]

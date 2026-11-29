@@ -385,7 +385,6 @@ export function SideChatSession({
       loadImage={loadImage}
       cwd={session?.cwd ?? chat.connection.cwd}
       fileSession={session}
-      planState={chat.planState ?? (chat.editing ? null : undefined)}
       renderPlan={(document) => <PlanCard document={document} onOpen={() => setView('plan')} />}
     />
   )
