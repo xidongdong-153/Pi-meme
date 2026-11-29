@@ -6,6 +6,7 @@ import {
   browserAgentOperations,
   browserWaitDefaultMs,
   normalizeBrowserWaitOptions,
+  type BrowserAgentTabSummary,
   type BrowserWaitObservation,
   type BrowserWaitResult,
 } from '@pi-meme/contracts/browser-agent'
@@ -164,7 +165,29 @@ export function useSystemClient(
           if (!agent) throw new SystemReadError('not-supported', '当前客户端不支持 Desktop 网页操作')
           const owner = JSON.stringify([request.session.hostId, request.session.sessionId])
           if (request.operation === 'browser.waitFor') return waitForBrowser(agent, owner, request, context)
-          if (!browserWrites.has(request.operation)) return callBrowser(agent, owner, request)
+          if (!browserWrites.has(request.operation)) {
+            if (request.operation === 'browser.list' || request.operation === 'browser.workspace') {
+              const [result, panels] = await Promise.all([
+                callBrowser(agent, owner, request),
+                readSnapshot?.({ ...request, operation: 'client.panels', args: [] }) as
+                  Promise<{ layout?: { active: string } }> | undefined,
+              ])
+              const activePanelId = panels?.layout?.active
+              const selected = (tab: BrowserAgentTabSummary) => activePanelId === `builtin:browser:${tab.id}`
+              if (request.operation === 'browser.list' && Array.isArray(result))
+                return (result as BrowserAgentTabSummary[]).map((tab) => ({ ...tab, selected: selected(tab) }))
+              if (request.operation === 'browser.workspace') {
+                const workspace = result as { tabs: BrowserAgentTabSummary[] }
+                return {
+                  ...workspace,
+                  tabs: workspace.tabs.map((tab) => ({ ...tab, selected: selected(tab) })),
+                  selectedTabId: workspace.tabs.find(selected)?.id,
+                }
+              }
+              return result
+            }
+            return callBrowser(agent, owner, request)
+          }
           const write = async () => {
             await context.confirmPending()
             return callBrowser(agent, owner, request)

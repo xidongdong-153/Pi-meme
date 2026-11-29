@@ -66,13 +66,15 @@ macOS 上可在网页区域用触控板双指张开或合拢，在站点允许�
 
 ## Agent 网页操作
 
-Agent 可读当前会话的网页正文、控件、弹层和加载状态，也可检索元素、提取结构化字段，查看控制台与脱敏网络请求。树模式保留表头、行和单元格，打开的弹层在树中呈现一次。`scope: "full"` 读取当前已挂载的 DOM。部分站点滚动后才挂载正文，`coverage.next` 给出继续读取的入口。
+Agent 可读当前会话的网页正文、控件、弹层和加载状态，也可检索元素、提取结构化字段，查看控制台与脱敏网络请求。树模式保留表头、行、单元格和网页提供的控件选中态。快照返回当前焦点及网页通过 `aria-activedescendant` 指定的活跃项。打开的弹层在树中呈现一次。`scope: "full"` 读取当前已挂载的 DOM。部分站点滚动后才挂载正文，`coverage.next` 给出继续读取的入口。
 
-用 `browser.read` 的 `{mode: "article"}` 读取正文 Markdown。阅读模式优先选择主内容内的文章，也可用 `root` 指定正文范围。输出保留标题、链接、列表、代码块、表格和带替代文字的图片。网页标签列表中的 `active` 标记当前显示的标签。
+用 `browser.read` 的 `{mode: "article"}` 读取正文 Markdown。阅读模式会尝试带上相邻题头、署名、发布日期、标签和摘要，也可用 `root` 只读指定章节。输出保留链接、列表、代码块、表格和图片。用 `maxChars` 缩小单次返回，可将 `nextCursor` 作为下一次的 `cursor` 续读。
 
-Agent 截图默认返回视口或元素的可见部分，按 1:1 CSS 像素输出。`fullPage: true` 截取整页，`{target, fullElement: true}` 截取完整元素矩形。三种截图均保留滚动位置。视口截图的 `meta.rect` 与坐标输入共用视口坐标，长截图的 `meta.rect` 使用文档坐标，需减去 `meta.scroll` 后再判断是否进入 `meta.visibleRect`。`browser.setViewport` 可临时指定标签的宽高、像素比和移动布局。
+标签列表的 `selected` 对应会话面板选中的网页标签，`visible` 描述网页是否显示在面板内。工作区摘要提供 `selectedTabId`。Agent 的历史列表 `browser.history.list` 分页返回地址、标题和访问记录，省略网站图标。
 
-打开网页后可从 `documentProgress` 查看导航阶段和已耗时。操作的 `readAfter` 默认短暂等待 DOM 和可见的有限动画稳定，并报告稳定观察结果。`contentState` 和 `contentSignals` 描述当时观察到的加载迹象。站点有异步内容时，在 `waitFor` 中指定目标文字或控件，首屏下方的内容可用 `visible` 或 `attached` 等待。
+Agent 截图默认返回视口或元素的可见部分，按 1:1 CSS 像素输出。`fullPage: true` 截取整页，临时隐藏固定在视口上的控件，并把 sticky 元素放回文档流。`{target, fullElement: true}` 截取完整元素矩形。三种截图均保留滚动位置。视口截图的 `meta.rect` 与坐标输入共用视口坐标，长截图的 `meta.rect` 使用文档坐标，需减去 `meta.scroll` 后再判断是否进入 `meta.visibleRect`。`browser.setViewport` 可临时指定标签的宽高、像素比和移动布局。
+
+打开网页后可从 `documentProgress` 查看导航阶段和已耗时，从 `contentState` 查看当时的主内容状态。`readAfter` 默认短暂等待内容 DOM 和浮层有限动画稳定。`contentSignals` 也会报告已捕获的后台请求等活动。站点有异步内容时，在 `waitFor` 中指定目标文字或控件，首屏下方的内容可用 `visible` 或 `attached` 等待。操作前后的可见 CSS 视口发生变化时，回执会附上 `viewportChange`。
 
 完全权限下可操作鼠标、键盘、输入与粘贴、滚动、下拉选项、页内查找与选择文本。遇到固定栏遮挡时，可从错误中查看遮挡元素，再用 `browser.scrollIntoView` 将目标滚至视口中央。弹层可用 `browser.closeOverlay` 按 ID 关闭并核对结果。网页操作绑定发起对话的 Desktop 和会话，工具栏显示操作状态和「接管」入口。参数和示例见 [Host 内置工具](host-system-tools.md#desktop-网页)。
 

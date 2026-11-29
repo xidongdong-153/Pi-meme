@@ -102,7 +102,11 @@ export const clientReadDefinitions: readonly SystemOperation[] = [
   ],
   ['browser.annotations.image', '显式读取当前执行会话的网页批注截图', '[annotationId]'],
   ['browser.settings.get', '读取本地浏览器设置摘要，不返回下载目录路径', '[]'],
-  ['browser.history.list', '分页读取本地浏览器档案的历史记录，不清除历史', '[{query?,offset?,limit?}?]'],
+  [
+    'browser.history.list',
+    '分页读取本地浏览器档案中的地址、标题和访问时间，省略网站图标',
+    '[{query?,offset?,limit?}?]',
+  ],
   ['browser.downloads.list', '分页读取本地浏览器档案的下载状态，不返回本机路径', '[{query?,offset?,limit?}?]'],
   ['browser.downloads.get', '读取明确下载状态，不打开文件或返回本机路径', '[downloadId]'],
   ['browser.permissions.list', '分页读取本地浏览器档案的网站权限', '[{query?,offset?,limit?}?]'],

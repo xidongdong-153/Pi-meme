@@ -71,7 +71,8 @@ type BrowserPageRequest =
   | { type: 'pasteDom'; target: BrowserAgentSelectorTarget | null; text: string; html?: string }
   | { type: 'contentState' }
   | { type: 'viewport' }
-  | { type: 'domStable'; quietMs: number; since?: number }
+  | { type: 'prepareFullPageScreenshot' | 'restoreFullPageScreenshot'; token: string }
+  | { type: 'domStable'; quietMs: number; since?: number; requireContent?: boolean }
   | { type: 'elementRect'; target: BrowserAgentSelectorTarget; full?: boolean }
   | { type: 'verifyPointer'; target: string; point: BrowserAgentPointTarget }
   | { type: 'overlay'; overlayId: string }
@@ -90,6 +91,7 @@ export type BrowserUiState = {
   overlayCount: number
   expandedCount: number
   dialogOpen: boolean
+  visibleRect: BrowserRect
   focus?: BrowserAgentTargetSummary
   activeDescendant?: string
   overlays: BrowserAgentOverlayState[]
@@ -106,6 +108,8 @@ type BrowserPageResults = {
   probe: boolean
   contentState: BrowserContentObservation
   viewport: BrowserAgentViewport
+  prepareFullPageScreenshot: null
+  restoreFullPageScreenshot: null
   domStable: boolean
   elementRect: BrowserRect
   verifyPointer: null
@@ -133,6 +137,7 @@ type BrowserPageResults = {
 const pageErrors = {
   'stale-document': ['stale-cursor', '网页文档已变化，请重新调用 browser.read'],
   'stale-element': ['stale-cursor', '网页控件已变化，请重新调用 browser.read'],
+  'stale-article': ['stale-cursor', '阅读位置已失效，请从文章开头重新读取'],
   'target-not-found': ['not-found', '未找到匹配的网页元素，请重新读取页面或调整选择器'],
   'target-ambiguous': ['invalid-input', '匹配到多个网页元素，请指定 nth 索引或更精确的选择器'],
   'invalid-selector': ['invalid-input', 'CSS 选择器语法无效'],
@@ -185,14 +190,12 @@ function browserAgentPage(
     }
   }
   if (Date.now() >= deadline) return fail('page-timeout')
-  if (navigationKey(location.href) !== navigationKey(url)) return fail('stale-document')
 
   type Reference = { id: string; element: Element; identity: string; overlay?: boolean }
   type DomObservation = {
     observer: MutationObserver
     startedAt: number
     changedAt: number
-    busyAt: number
     timer?: number
   }
   const isolated = globalThis as typeof globalThis & {
@@ -204,6 +207,7 @@ function browserAgentPage(
       latestReferences: WeakMap<Element, Reference>
       seq: number
       dom?: DomObservation
+      screenshot?: { token: string; restore: () => void }
     }
   }
   const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
@@ -213,11 +217,18 @@ function browserAgentPage(
   const isHtml = (element: Element): element is HTMLElement => element.namespaceURI === 'http://www.w3.org/1999/xhtml'
   const isShadowRoot = (node: Node): node is ShadowRoot =>
     node.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in node
+  if (request.type === 'restoreFullPageScreenshot') {
+    const screenshot = isolated.piAgentPage?.screenshot
+    if (screenshot?.token === request.token) screenshot.restore()
+    return ok(null)
+  }
+  if (navigationKey(location.href) !== navigationKey(url)) return fail('stale-document')
   if (
     !isolated.piAgentPage ||
     isolated.piAgentPage.documentId !== documentId ||
     navigationKey(isolated.piAgentPage.url) !== navigationKey(url)
   ) {
+    isolated.piAgentPage?.screenshot?.restore()
     isolated.piAgentPage?.dom?.observer.disconnect()
     clearTimeout(isolated.piAgentPage?.dom?.timer)
     const nonce = Array.from(crypto.getRandomValues(new Uint32Array(2)), (part) => part.toString(36)).join('-')
@@ -241,6 +252,12 @@ function browserAgentPage(
   const closedOverlaySelector = '[data-closed],[data-state="closed"]'
   const controlSelector =
     'a[href],button,input:not([type="hidden"]),textarea,select,summary,[role="button"],[role="link"],[role^="menuitem"],[role="option"],[tabindex]'
+  const mainSelector = 'main,[role="main"]'
+  const peripheralSelector = 'nav,aside,footer,[role="navigation"],[role="complementary"],[role="contentinfo"]'
+  const printHiddenSelector = '[data-hide-print="true"]'
+  const decorationSelector = 'head,script,style,template,noscript,svg,canvas,[aria-hidden="true"],[role="timer"]'
+  const busySelector =
+    '[aria-busy="true"],progress:not([value]),[role="progressbar"]:not([aria-valuenow]),[data-loading="true"],[data-state="loading"],[data-skeleton="true"]'
 
   function composedParent(element: Element): Element | null {
     if (element.assignedSlot || element.parentElement) return element.assignedSlot ?? element.parentElement
@@ -408,6 +425,10 @@ function browserAgentPage(
   function isNativeInteractiveControl(element: Element): boolean {
     if (element.localName === 'input' && (element as HTMLInputElement).type === 'hidden') return false
     return nativeControlTags.has(element.localName) || element.matches('a[href]')
+  }
+
+  function isIndependentControl(element: Element, role: string | null): boolean {
+    return isNativeInteractiveControl(element) || role === 'option' || role === 'treeitem'
   }
 
   function isCursorPointerBoundary(element: Element): boolean {
@@ -625,7 +646,7 @@ function browserAgentPage(
   function isInteractiveCandidate(element: Element, role: string | null) {
     if (element.localName === 'input' && (element as HTMLInputElement).type === 'hidden') return false
     if (isExplicitInteractive(element, role)) {
-      if (hasInteractiveAncestor(element) && !isNativeInteractiveControl(element)) return false
+      if (hasInteractiveAncestor(element) && !isIndependentControl(element, role)) return false
       return true
     }
     if (hasInteractiveAncestor(element)) return false
@@ -767,7 +788,10 @@ function browserAgentPage(
         : element.getAttribute('aria-checked') === 'mixed'
           ? ('mixed' as const)
           : ariaState(element, 'aria-checked')
-    const selected = ariaState(element, 'aria-selected')
+    const selected = selectedState(element)
+    const current = element.getAttribute('aria-current')?.trim().toLowerCase()
+    const descendant = activeDescendantFor(element)
+    const activeDescendant = descendant ? targetSummary(descendant).elementId : undefined
     const expanded = ariaState(element, 'aria-expanded')
     const result: BrowserAgentElement = {
       id,
@@ -786,6 +810,10 @@ function browserAgentPage(
       ...(isReadOnly ? { readOnly: true } : {}),
       ...(checked !== undefined ? { checked } : {}),
       ...(selected !== undefined ? { selected } : {}),
+      ...(activeDescendant ? { activeDescendant } : {}),
+      ...(current && current !== 'false'
+        ? { current: ['page', 'step', 'location', 'date', 'time'].includes(current) ? current : 'true' }
+        : {}),
       ...(expanded !== undefined ? { expanded } : {}),
     }
     if (element.localName === 'select') {
@@ -1224,6 +1252,8 @@ function browserAgentPage(
     includeNested = false,
   ): Element[] {
     const candidates = new Map<Element, 'semantic' | 'hover'>()
+    const sidebarSelector = 'aside,[role="complementary"]'
+    const isSidebar = (element: Element) => Boolean(element.closest(sidebarSelector))
     const scanned = new Set<ParentNode>()
     const inScope = (element: Element) =>
       isDocument(rootNode)
@@ -1256,6 +1286,7 @@ function browserAgentPage(
       for (const branch of hoverAncestors(hovered)) {
         for (const child of Array.from(branch.children).slice(0, 24)) {
           if (isNativeInteractiveControl(child) || !isFloating(child) || !isReadableElement(child)) continue
+          if (isSidebar(child)) continue
           if (visiblePart(child) && hasVisibleControl(child)) add(child, 'hover')
         }
       }
@@ -1272,9 +1303,11 @@ function browserAgentPage(
           if (
             surface &&
             !composedContains(trigger, surface) &&
-            (trigger.hasAttribute('aria-haspopup') ||
-              surface.matches('[data-open],[data-popup-open]') ||
-              isFloating(surface))
+            (surface.matches(semanticOverlaySelector) ||
+              (!isSidebar(surface) &&
+                (trigger.hasAttribute('aria-haspopup') ||
+                  surface.matches('[data-open],[data-popup-open]') ||
+                  isFloating(surface))))
           )
             add(surface)
         }
@@ -1368,16 +1401,53 @@ function browserAgentPage(
     }
   }
 
+  function coveredContentRatio(element: Element, content: Element): number {
+    if (composedContains(element, content)) return 0
+    const contentRect = visiblePart(content)
+    const surfaceRect = visiblePart(element)
+    const overlap = contentRect && surfaceRect ? intersectRects(contentRect, surfaceRect) : undefined
+    if (!contentRect || !overlap || !overlap.width || !overlap.height) return 0
+    const { offsetX, offsetY } = collectElement(content)
+    let covered = 0
+    for (const row of [1 / 6, 0.5, 5 / 6]) {
+      for (const column of [1 / 6, 0.5, 5 / 6]) {
+        const x = overlap.x + overlap.width * column
+        const y = overlap.y + overlap.height * row
+        const hit = viewportElementAt({ x, y })
+        if (!hit || !composedContains(element, hit)) continue
+        const underneath = content.ownerDocument
+          .elementsFromPoint(x - offsetX, y - offsetY)
+          .some(
+            (candidate) =>
+              composedContains(content, candidate) &&
+              !composedContains(element, candidate) &&
+              !composedContains(candidate, element) &&
+              !candidate.closest(peripheralSelector) &&
+              isReadableElement(candidate),
+          )
+        if (underneath) covered++
+      }
+    }
+    return (covered / 9) * ((overlap.width * overlap.height) / (contentRect.width * contentRect.height))
+  }
+
   function overlaySummary(element: Element): BrowserAgentOverlayState {
     const semanticRole = roleFor(element)
     const role = semanticRole ?? (element.localName === 'dialog' ? 'dialog' : 'menu')
     const name = overlayLabelFor(element)
     const id = registerReference(element, semanticRole, nameFor(element, semanticRole), true)
-    const main = element.ownerDocument.querySelector('main,[role="main"]')
+    const main = element.ownerDocument.querySelector(mainSelector)
+    const content = main ?? element.ownerDocument.body
     const isDialog = role === 'dialog' || role === 'alertdialog'
-    const blocksPage =
-      element.matches('dialog:modal,[aria-modal="true"]') ||
-      Boolean(isDialog && main && !composedContains(element, main) && isHiddenSubtree(main))
+    const covered = content ? coveredContentRatio(element, content) : 0
+    const blockingEvidence = element.matches('dialog:modal,[aria-modal="true"]')
+      ? 'modal'
+      : isDialog && main && !composedContains(element, main) && isHiddenSubtree(main)
+        ? 'inert-content'
+        : covered > 0
+          ? 'hit-test'
+          : undefined
+    const blocksPage = blockingEvidence !== undefined
     const closeTargets: BrowserAgentTargetSummary[] = []
     const closeName =
       /^(?:close(?: (?:the )?(?:dialog|menu|search|popup|window))?|dismiss(?: (?:dialog|menu|search|popup))?|关闭(?:对话框|弹窗|菜单|搜索)?|取消|cancel)$/iu
@@ -1398,6 +1468,8 @@ function browserAgentPage(
       role,
       ...(name ? { name } : {}),
       blocksPage,
+      ...(blockingEvidence ? { blockingEvidence } : {}),
+      ...(covered > 0 ? { coveredContentRatio: covered } : {}),
       ...(closeTargets.length ? { closeTargets } : {}),
       ...(backdropPoint ? { backdropPoint } : {}),
     }
@@ -1560,14 +1632,26 @@ function browserAgentPage(
   function observeDom(): DomObservation {
     if (!state.dom) {
       const observer = new MutationObserver((records) => {
-        if (
-          state.dom &&
-          records.some(({ target }) => {
-            const element = isElement(target) ? target : target.parentElement
-            return element && !element.closest('script,style,head')
-          })
-        )
-          state.dom.changedAt = Date.now()
+        if (!state.dom) return
+        const main = document.querySelector(mainSelector)
+        const relevant = (element: Element) =>
+          !element.closest(decorationSelector) &&
+          (Boolean(element.closest(semanticOverlaySelector)) ||
+            element.matches('[aria-expanded],[aria-activedescendant]') ||
+            (!element.closest(peripheralSelector) && (!main || main.contains(element) || element.contains(main))))
+        const changed = records.some(({ target, type, attributeName, addedNodes, removedNodes }) => {
+          const element = isElement(target) ? target : target.parentElement
+          if (!element || !relevant(element)) return false
+          if (type === 'attributes' && (attributeName === 'class' || attributeName === 'style'))
+            return element.matches(`${semanticOverlaySelector},${busySelector}`)
+          if (type !== 'childList') return true
+          return [...addedNodes, ...removedNodes].some((node) =>
+            isElement(node)
+              ? !node.matches(`${decorationSelector},${peripheralSelector}`)
+              : node.nodeType === Node.TEXT_NODE && Boolean(normalize(node.textContent ?? '')),
+          )
+        })
+        if (changed) state.dom.changedAt = Date.now()
       })
       observer.observe(document, {
         subtree: true,
@@ -1575,7 +1659,9 @@ function browserAgentPage(
         characterData: true,
         attributes: true,
         attributeFilter: [
+          'aria-activedescendant',
           'aria-busy',
+          'aria-current',
           'aria-hidden',
           'aria-expanded',
           'aria-selected',
@@ -1583,6 +1669,7 @@ function browserAgentPage(
           'data-loading',
           'data-state',
           'data-skeleton',
+          'data-selected',
           'data-ending-style',
           'data-starting-style',
           'disabled',
@@ -1593,7 +1680,7 @@ function browserAgentPage(
           'style',
         ],
       })
-      state.dom = { observer, startedAt: Date.now(), changedAt: 0, busyAt: 0 }
+      state.dom = { observer, startedAt: Date.now(), changedAt: 0 }
     }
     const observation = state.dom
     clearTimeout(observation.timer)
@@ -1604,49 +1691,60 @@ function browserAgentPage(
     return observation
   }
 
-  function observeContent(quietMs = 220, since = 0): BrowserContentObservation {
+  function observeContent(quietMs = 220): BrowserContentObservation {
     const dom = observeDom()
     if (document.readyState === 'loading') return { state: 'loading', signals: ['document-loading'] }
     const signals: BrowserContentObservation['signals'] = []
     if (!document.body) return { state: 'unknown', signals }
-    const observation = (fallback: 'ready' | 'unknown'): BrowserContentObservation => ({
-      state: signals.length ? 'loading' : fallback,
-      signals,
-    })
-    const isVisibleSignal = (element: Element) => isReadableElement(element) && Boolean(visiblePart(element))
-    for (const element of document.querySelectorAll(
-      '[aria-busy="true"],progress:not([value]),[role="progressbar"]:not([aria-valuenow]),[data-loading="true"],[data-state="loading"],[data-skeleton="true"]',
-    )) {
-      if (Date.now() >= deadline) return observation('unknown')
-      if (isVisibleSignal(element)) {
-        signals.push('visible-loading-indicator')
-        break
+    const main = Array.from(document.querySelectorAll(mainSelector)).find((element) => visible(element))
+    const scope = main ?? document.body
+    // A single article defines the reading surface on pages that also contain comments or related content.
+    const articles = Array.from(scope.querySelectorAll('article,[role="article"]')).filter(
+      (element) => !element.closest(peripheralSelector) && isReadableElement(element),
+    )
+    const root = articles.length === 1 ? articles[0] : scope
+    const inContent = (element: Element) =>
+      !element.closest(`${peripheralSelector},${semanticOverlaySelector},${decorationSelector}`) &&
+      (articles.length > 0 || !element.closest(printHiddenSelector))
+    const isPrimaryContent = (element: Element) => {
+      if (!isReadableElement(element) || !inContent(element)) return false
+      if (element.closest('[role="status"],[role="progressbar"],progress')) return false
+      if (!main && element.closest('header,[role="banner"]')) return false
+      for (let node: Element | null = element; node && node !== root; node = composedParent(node)) {
+        if (getComputedStyle(node).position === 'fixed') return false
       }
+      return true
     }
-    const main = document.querySelector('main,[role="main"]')
-    const root = main && !isHiddenSubtree(main) ? main : document.body
+    const isVisibleSignal = (element: Element) => isReadableElement(element) && Boolean(visiblePart(element))
+    const busyAncestor = root.closest(busySelector)
+    const busy = [...(busyAncestor ? [busyAncestor] : []), ...root.querySelectorAll(busySelector)].some(
+      (element) =>
+        Date.now() < deadline && element.matches(busySelector) && inContent(element) && isVisibleSignal(element),
+    )
+    if (busy) signals.push('visible-loading-indicator')
+
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     const loadingText =
       /^(?:loading(?: content)?|please wait|正在加载|加载中|正在载入|载入中|请稍候|请稍等)\s*[.。…]*$/iu
-    for (let count = 0; count < 1500; count++) {
-      if (Date.now() >= deadline) return observation('unknown')
+    let hasContent = false
+    for (let count = 0; count < 1500 && Date.now() < deadline; count++) {
       const node = walker.nextNode()
       if (!node) break
       const parent = node.parentElement
-      if (
-        parent &&
-        node.textContent &&
-        loadingText.test(normalize(node.textContent)) &&
-        !parent.closest('script,style,pre,code,kbd,samp,h1,h2,h3,h4,h5,h6') &&
-        isVisibleSignal(parent)
-      ) {
-        signals.push('visible-loading-text')
-        break
-      }
+      const text = normalize(node.textContent ?? '')
+      if (!parent || !text || !inContent(parent)) continue
+      if (loadingText.test(text) && !parent.closest('pre,code,kbd,samp,h1,h2,h3,h4,h5,h6')) {
+        if (isVisibleSignal(parent) && !signals.includes('visible-loading-text')) signals.push('visible-loading-text')
+      } else if (!hasContent && isPrimaryContent(parent)) hasContent = true
     }
+    hasContent ||= Array.from(root.querySelectorAll('img,canvas,video,input,iframe')).some(
+      (element) => Date.now() < deadline && isPrimaryContent(element),
+    )
+    const contentState = signals.length ? 'loading' : hasContent ? 'ready' : 'unknown'
     const now = Date.now()
+    if (now - dom.changedAt < quietMs) signals.push('dom-changing')
     for (const animation of document.getAnimations()) {
-      if (Date.now() >= deadline) return observation('unknown')
+      if (Date.now() >= deadline) break
       if (animation.playState !== 'running' && !animation.pending) continue
       const effect = animation.effect
       if (!effect || !Number.isFinite(effect.getComputedTiming().endTime) || !('target' in effect)) continue
@@ -1656,15 +1754,14 @@ function browserAgentPage(
         typeof target === 'object' &&
         'nodeType' in target &&
         isElement(target as Node) &&
+        (target as Element).matches(semanticOverlaySelector) &&
         visiblePart(target as Element)
       ) {
         signals.push('active-animation')
         break
       }
     }
-    if (signals.length) dom.busyAt = now
-    if (now - dom.changedAt < quietMs) signals.push('dom-changing')
-    return observation(now - Math.max(dom.startedAt, dom.busyAt, since) >= quietMs ? 'ready' : 'unknown')
+    return { state: contentState, signals }
   }
 
   function inReadViewport(top: number, bottom: number, viewport: BrowserRect): boolean {
@@ -1688,8 +1785,73 @@ function browserAgentPage(
   if (request.type === 'contentState') return ok(observeContent())
   if (request.type === 'viewport') return ok(readViewport())
 
+  if (request.type === 'prepareFullPageScreenshot') {
+    state.screenshot?.restore()
+    const restoreStyles: Array<() => void> = []
+    let timer: number | undefined
+    const restore = () => {
+      if (state.screenshot?.token !== request.token) return
+      state.screenshot = undefined
+      clearTimeout(timer)
+      window.removeEventListener('pagehide', restore)
+      for (const restoreStyle of restoreStyles.reverse()) restoreStyle()
+    }
+    timer = window.setTimeout(restore, Math.max(0, deadline - Date.now()))
+    state.screenshot = { token: request.token, restore }
+    window.addEventListener('pagehide', restore, { once: true })
+    const content = document.querySelector(mainSelector) ?? document.querySelector('article')
+    const applied = walkDom(document, undefined, 0, 0, ({ element }) => {
+      if (element.ownerDocument !== document || !isHtml(element)) return
+      const position = getComputedStyle(element).position
+      if (position !== 'fixed' && position !== 'sticky') return
+      if (!visible(element)) return
+      if (
+        position === 'fixed' &&
+        (element.offsetParent || element === document.body || (content && composedContains(element, content)))
+      )
+        return
+      const changes: Record<string, string> = { 'transition-property': 'none' }
+      if (position === 'fixed') changes.opacity = '0'
+      else Object.assign(changes, { position: 'relative', top: 'auto', right: 'auto', bottom: 'auto', left: 'auto' })
+      const original = element.getAttribute('style')
+      const { style } = element
+      const properties = Object.entries(changes).map(([name, value]) => {
+        const before = style.getPropertyValue(name)
+        const priority = style.getPropertyPriority(name)
+        style.setProperty(name, value, 'important')
+        return { name, value, before, priority }
+      })
+      const overridden = element.getAttribute('style')
+      restoreStyles.push(() => {
+        if (element.getAttribute('style') === overridden) {
+          if (original === null) element.removeAttribute('style')
+          else element.setAttribute('style', original)
+          return
+        }
+        for (const { name, value, before, priority } of properties.reverse()) {
+          if (style.getPropertyValue(name) !== value || style.getPropertyPriority(name) !== 'important') continue
+          if (before) style.setProperty(name, before, priority)
+          else style.removeProperty(name)
+        }
+      })
+    })
+    if (!applied) {
+      restore()
+      return fail('page-timeout')
+    }
+    return ok(null)
+  }
+
   if (request.type === 'domStable') {
-    return ok(observeContent(request.quietMs, request.since).state === 'ready')
+    const content = observeContent(request.quietMs)
+    const observedSince = Math.max(state.dom?.startedAt ?? Date.now(), request.since ?? 0)
+    return ok(
+      Date.now() - observedSince >= request.quietMs &&
+        content.state !== 'loading' &&
+        (!request.requireContent || content.state === 'ready') &&
+        !content.signals.includes('dom-changing') &&
+        !content.signals.includes('active-animation'),
+    )
   }
 
   if (request.type === 'elementRect' || request.type === 'selectText') {
@@ -1725,6 +1887,24 @@ function browserAgentPage(
     return active
   }
 
+  function selectedState(element: Element) {
+    return ariaState(element, 'aria-selected') ?? ariaState(element, 'data-selected')
+  }
+
+  function activeDescendantFor(element: Element): Element | undefined {
+    const id = element.getAttribute('aria-activedescendant')?.trim()
+    if (!id || isSensitiveControl(element, nameFor(element, roleFor(element)))) return undefined
+    const target = referencedElement(element, id)
+    return target && isReadableElement(target) ? target : undefined
+  }
+
+  function observedFocus() {
+    const active = focusedElement()
+    if (!active || active.matches('html,body') || !isReadableElement(active)) return {}
+    const descendant = activeDescendantFor(active)
+    return { active, focus: targetSummary(active), activeDescendant: descendant && targetSummary(descendant) }
+  }
+
   function observedSubject(target: BrowserAgentTarget): Element | null | undefined {
     if (typeof target === 'object' && 'x' in target) return viewportElementAt(target)
     const id = typeof target === 'string' ? target : 'elementId' in target ? target.elementId : undefined
@@ -1749,7 +1929,7 @@ function browserAgentPage(
       checked: toggle ? toggle.checked : ariaState(element, 'aria-checked'),
       mixed: toggle ? toggle.indeterminate : element.getAttribute('aria-checked') === 'mixed',
       pressed: ariaState(element, 'aria-pressed'),
-      selected: ariaState(element, 'aria-selected'),
+      selected: selectedState(element),
       open: details?.localName === 'details' ? details.hasAttribute('open') : undefined,
     })
   }
@@ -1763,16 +1943,9 @@ function browserAgentPage(
     const expandedCount = Array.from(document.querySelectorAll('[aria-expanded="true"]')).filter((element) =>
       isReadableElement(element),
     ).length
-    const active = focusedElement()
-    const focus =
-      active && !active.matches('html,body') && isReadableElement(active) ? targetSummary(active) : undefined
+    const { active, focus, activeDescendant: descendant } = observedFocus()
     const activeName = focus && active ? nameFor(active, roleFor(active)) : ''
-    const descendant =
-      active && focus && !isSensitiveControl(active, activeName)
-        ? referencedElement(active, active.getAttribute('aria-activedescendant') ?? '')
-        : null
-    const activeDescendant =
-      descendant && isReadableElement(descendant) ? targetSummary(descendant).elementId : undefined
+    const activeDescendant = descendant?.elementId
     const keyTarget = request.observeEnter ? (request.subject ? subject : active) : undefined
     const mayNavigateWithEnter =
       keyTarget &&
@@ -1819,6 +1992,7 @@ function browserAgentPage(
       overlayCount: overlays.length,
       expandedCount,
       dialogOpen: overlays.some(({ role }) => role === 'dialog' || role === 'alertdialog'),
+      visibleRect: visualViewportRect(window),
       overlays,
       ...(focus ? { focus } : {}),
       ...(activeDescendant ? { activeDescendant } : {}),
@@ -1956,7 +2130,13 @@ function browserAgentPage(
     const opts = request.options ?? {}
     const requestedScope = opts.scope ?? 'auto'
     const maxElements = Math.min(opts.maxElements ?? limits.elements, limits.maxElements)
-    const offset = opts.cursor ? Math.max(0, Number.parseInt(opts.cursor, 10) || 0) : 0
+    const articleCursor = /^article:(\d+):(\d+):([a-z0-9]+)$/.exec(opts.cursor ?? '')
+    if (
+      opts.cursor &&
+      (opts.mode === 'article' ? !articleCursor || Number(articleCursor[1]) !== documentId : Boolean(articleCursor))
+    )
+      return fail('stale-article')
+    const offset = articleCursor ? Number(articleCursor[2]) : Math.max(0, Number.parseInt(opts.cursor ?? '', 10) || 0)
     let rootNode: ParentNode = document
     let rootOx = 0
     let rootOy = 0
@@ -2002,41 +2182,53 @@ function browserAgentPage(
     const excludedFromMain = new Set(overlayRoots)
     const content = observeContent()
     if (opts.mode === 'article' && renderArticle) {
+      const explicitRoot = isElement(rootNode) ? rootNode : undefined
       const readable = (element: Element) =>
         !isHiddenSubtree(element) &&
         !isClosingOverlay(element) &&
+        (explicitRoot !== undefined || content.state === 'ready' || !element.closest(printHiddenSelector)) &&
         (visible(element) || getComputedStyle(element).display === 'contents')
       const doc = isDocument(rootNode) ? rootNode : (rootNode.ownerDocument ?? document)
-      let article = isElement(rootNode) ? rootNode : undefined
-      if (!article) {
-        const main = Array.from(doc.querySelectorAll('main,[role="main"]')).find(readable)
-        const scope = main ?? doc.body ?? doc.documentElement
-        let longest = 0
-        for (const candidate of scope.querySelectorAll('article,[role="article"],[itemprop~="articleBody"]')) {
-          if (Date.now() >= deadline) return fail('page-timeout')
-          if (!readable(candidate) || candidate.closest('nav,aside,footer,dialog,[role="dialog"]')) continue
-          const length = renderedText(candidate).trim().length
-          if (length > longest) {
-            article = candidate
-            longest = length
-          }
-        }
-        article ??= scope
-      }
-      const { markdown, truncated } = renderArticle(article, readable, excludedFromMain, limits.text, deadline)
+      const scope =
+        explicitRoot ?? Array.from(doc.querySelectorAll(mainSelector)).find(readable) ?? doc.body ?? doc.documentElement
+      if (offset >= limits.articleText) return fail('stale-article')
+      const maxChars = opts.maxChars ?? limits.text
+      const { markdown, truncated } = renderArticle(
+        scope,
+        Boolean(explicitRoot),
+        readable,
+        renderedText,
+        excludedFromMain,
+        limits.articleText,
+        deadline,
+      )
       if (Date.now() >= deadline) return fail('page-timeout')
+      // Bind each continuation to the prefix already returned, even if a SPA changes it without a navigation.
+      const prefixRevision = (end: number) => {
+        let hash = 2166136261
+        for (let i = 0; i < end; i++) hash = Math.imul(hash ^ markdown.charCodeAt(i), 16777619)
+        return (hash >>> 0).toString(36)
+      }
+      if (articleCursor && (offset >= markdown.length || articleCursor[3] !== prefixRevision(offset)))
+        return fail('stale-article')
+      let end = Math.min(markdown.length, offset + maxChars)
+      if (end < markdown.length && /[\uD800-\uDBFF]/.test(markdown[end - 1])) end += end === offset + 1 ? 1 : -1
+      const nextCursor = end < markdown.length ? `article:${documentId}:${end}:${prefixRevision(end)}` : undefined
       return ok({
         title: doc.title.slice(0, 512),
         contentState: content.state,
         contentSignals: content.signals,
         effectiveScope: 'subtree',
-        coverage: { source: 'mounted-dom' },
-        markdown,
-        truncated: { text: truncated, elements: false },
+        coverage: { source: 'mounted-dom', ...(nextCursor ? { next: 'next-cursor' } : {}) },
+        markdown: markdown.slice(offset, end),
+        truncated: { text: truncated || end < markdown.length, elements: false },
         viewport,
         hasMoreBelow,
+        ...(nextCursor ? { nextCursor } : {}),
       } satisfies BrowserAgentPageSnapshot)
     }
+    const { focus, activeDescendant } = observedFocus()
+    const focusState = { ...(focus ? { focus } : {}), ...(activeDescendant ? { activeDescendant } : {}) }
     const coverageFor = (scope: 'viewport' | 'full' | 'subtree', nextCursor: string | undefined) => {
       const scrollablePage = hasMoreBelow || scrollY + visibleRect.y > 4
       const next = nextCursor
@@ -2175,7 +2367,11 @@ function browserAgentPage(
           if (el.disabled) attrs.push('disabled')
           if (el.readOnly) attrs.push('readOnly')
           if (el.checked !== undefined) attrs.push(`checked=${String(el.checked)}`)
-          if (el.selected) attrs.push('selected')
+          if (el.selected !== undefined) attrs.push(`selected=${el.selected}`)
+          if (el.activeDescendant) attrs.push(`active-descendant=${el.activeDescendant}`)
+          if (el.current) attrs.push(`current=${JSON.stringify(el.current)}`)
+          if (el.id === focus?.elementId) attrs.push('focused')
+          if (el.id === activeDescendant?.elementId) attrs.push('active-descendant-target')
           if (el.expanded !== undefined) attrs.push(`expanded=${String(el.expanded)}`)
           if (el.scrollable) attrs.push('scrollable')
           if (el.inViewport === false) attrs.push('offscreen')
@@ -2236,7 +2432,7 @@ function browserAgentPage(
 
           const role = roleFor(node)
           let hasCoveredAncestor = false
-          if (!isNativeInteractiveControl(node)) {
+          if (!isIndependentControl(node, role)) {
             let anc = node.parentElement
             while (anc) {
               if (collectedElements.has(anc)) {
@@ -2389,6 +2585,7 @@ function browserAgentPage(
           effectiveScope,
           coverage: coverageFor(effectiveScope, nextCursor),
           tree,
+          ...focusState,
           ...(overlays.length ? { overlays } : {}),
           truncated: {
             text: treeTruncated,
@@ -2405,8 +2602,9 @@ function browserAgentPage(
       let totalElements = 0
       const done = walkDom(rootNode, rootFrameId, rootOx, rootOy, (entry) => {
         const { element, offsetY } = entry
-        if (!isReadableElement(element) || !isInteractiveCandidate(element, roleFor(element))) return
-        if (!isNativeInteractiveControl(element)) {
+        const role = roleFor(element)
+        if (!isReadableElement(element) || !isInteractiveCandidate(element, role)) return
+        if (!isIndependentControl(element, role)) {
           for (let parent = composedParent(element); parent; parent = composedParent(parent)) {
             if (collectedElements.has(parent)) return
           }
@@ -2449,6 +2647,7 @@ function browserAgentPage(
         coverage: coverageFor(effectiveScope, nextCursor),
         text: rawText.slice(0, limits.text),
         elements,
+        ...focusState,
         ...(overlays.length ? { overlays } : {}),
         truncated: {
           text: rawText.length > limits.text,
@@ -2888,6 +3087,7 @@ export async function runBrowserAgentPage<T extends BrowserPageRequest>(
     const recoveries: Partial<Record<PageError, string>> = {
       'stale-document': 'browser.read',
       'stale-element': 'browser.read',
+      'stale-article': 'browser.read',
       'target-hidden': 'browser.waitFor',
       'target-outside-viewport': 'browser.scroll',
       'target-blocked': response.blocker?.overlayId ? 'browser.closeOverlay' : 'browser.scrollIntoView',

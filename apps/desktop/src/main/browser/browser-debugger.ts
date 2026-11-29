@@ -199,7 +199,6 @@ const interactiveAxRoles = new Set([
 ])
 
 export class BrowserCdpController {
-  private lastDataActivityAt = 0
   private attached = false
   private ownDetach = false
   private domainsEnabled = false
@@ -208,6 +207,7 @@ export class BrowserCdpController {
   private pendingDialog?: BrowserDialogInfo
   private consoleLogs: BrowserConsoleEntry[] = []
   private networkLogs: BrowserNetworkEntry[] = []
+  private routeDataRequests: Array<{ id: string; origin: string; startedAt: number }> = []
   private inflight = new Map<
     string,
     { url: string; method: string; resourceType: string; blocking: boolean; startedAt: number; status?: number }
@@ -302,13 +302,37 @@ export class BrowserCdpController {
       const safeUrl = rawUrl.startsWith('data:') ? 'data:...' : systemMetadataUrl(rawUrl)
       if (!requestId || !safeUrl) return
       const resourceType = String(params.type ?? 'Other').slice(0, 64)
+      const startedAt = Date.now()
       this.inflight.set(requestId, {
         url: safeUrl,
         method: String(request?.method ?? 'GET').slice(0, 16),
         resourceType,
         blocking: !nonBlockingResourceTypes.has(resourceType.toLowerCase()),
-        startedAt: Date.now(),
+        startedAt,
       })
+      if (/^(?:fetch|xhr)$/i.test(resourceType)) {
+        const target = URL.parse(rawUrl)
+        const headers = request?.headers
+        const values = new Map(
+          Object.entries(headers && typeof headers === 'object' ? headers : {}).map(([name, value]) => [
+            name.toLowerCase(),
+            value,
+          ]),
+        )
+        const header = (name: string) => String(values.get(name) ?? '').toLowerCase()
+        // React Server Component navigations fetch the destination before the URL is committed.
+        const route =
+          header('rsc') === '1' || header('accept').includes('text/x-component') || target?.searchParams.has('_rsc')
+        const prefetch =
+          values.has('next-router-prefetch') ||
+          values.has('next-router-segment-prefetch') ||
+          header('purpose').includes('prefetch') ||
+          header('sec-purpose').includes('prefetch')
+        if (target && route && !prefetch) {
+          this.routeDataRequests.push({ id: requestId, origin: target.origin, startedAt })
+          if (this.routeDataRequests.length > 24) this.routeDataRequests.shift()
+        }
+      }
       return
     }
     if (method === 'Network.responseReceived') {
@@ -323,7 +347,6 @@ export class BrowserCdpController {
       const entry = this.inflight.get(requestId)
       if (!entry) return
       this.inflight.delete(requestId)
-      if (/^(?:fetch|xhr)$/i.test(entry.resourceType)) this.lastDataActivityAt = Date.now()
       if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
       this.pushNetwork({
         id: requestId,
@@ -342,7 +365,6 @@ export class BrowserCdpController {
       const entry = this.inflight.get(requestId)
       if (!entry) return
       this.inflight.delete(requestId)
-      if (/^(?:fetch|xhr)$/i.test(entry.resourceType)) this.lastDataActivityAt = Date.now()
       if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
       const canceled = params.canceled === true || params.errorText === 'net::ERR_ABORTED'
       this.pushNetwork({
@@ -435,16 +457,22 @@ export class BrowserCdpController {
     )
   }
 
-  isDataQuiet(quietMs: number): boolean {
-    return !this.hasPendingDataRequests() && (!this.attached || Date.now() - this.lastDataActivityAt >= quietMs)
+  hasRouteDataRequestSince(since: number, sourceUrl: string, pendingOnly = false): boolean {
+    const origin = URL.parse(sourceUrl)?.origin
+    return this.routeDataRequests.some(
+      (request) =>
+        request.startedAt >= since &&
+        request.origin === origin &&
+        (!pendingOnly || this.inflight.get(request.id)?.startedAt === request.startedAt),
+    )
   }
 
   resetNavigationState() {
     this.crossOriginRefs.clear()
     this.pendingDialog = undefined
     this.inflight.clear()
+    this.routeDataRequests = []
     this.lastNetworkQuietAt = Date.now()
-    this.lastDataActivityAt = 0
   }
 
   private viewportOverridden = false

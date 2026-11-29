@@ -7,6 +7,7 @@ export const browserWaitMaxMs = 45_000
 export const browserBatchMaxSteps = 20
 export const browserSnapshotLimits = {
   text: 40_000,
+  articleText: 200_000,
   elements: 150,
   maxElements: 300,
   optionsPerElement: 40,
@@ -56,6 +57,7 @@ export type BrowserReadOptions = {
   root?: BrowserAgentSelectorTarget
   frameId?: string
   cursor?: string
+  maxChars?: number
   maxElements?: number
   includeText?: boolean
 }
@@ -234,6 +236,8 @@ export type BrowserAgentElement = {
   readOnly?: boolean
   checked?: boolean | 'mixed'
   selected?: boolean
+  activeDescendant?: string
+  current?: string
   expanded?: boolean
   options?: { label: string; value?: string; selected: boolean; disabled: boolean }[]
   optionsTruncated?: boolean
@@ -264,6 +268,8 @@ export type BrowserAgentOverlayState = {
   role: string
   name?: string
   blocksPage?: boolean
+  blockingEvidence?: 'modal' | 'inert-content' | 'hit-test'
+  coveredContentRatio?: number
   closeTargets?: BrowserAgentTargetSummary[]
   backdropPoint?: BrowserAgentPointTarget
 }
@@ -280,6 +286,8 @@ export type BrowserAgentPageSnapshot = {
   tree?: string
   markdown?: string
   elements?: BrowserAgentElement[]
+  focus?: BrowserAgentTargetSummary
+  activeDescendant?: BrowserAgentTargetSummary
   overlays?: BrowserAgentOverlaySummary[]
   truncated: { text: boolean; elements: boolean }
   viewport: BrowserAgentViewport
@@ -293,6 +301,13 @@ export type BrowserAgentPageSnapshot = {
 export type BrowserAgentSnapshot = BrowserAgentPageSnapshot & {
   tab: Omit<BrowserTab, 'favicon'>
   documentId: number
+  documentProgress?: BrowserDocumentProgress
+}
+
+export type BrowserAgentTabSummary = Omit<BrowserTab, 'favicon'> & {
+  active: boolean
+  visible?: boolean
+  selected?: boolean
   documentProgress?: BrowserDocumentProgress
 }
 
@@ -322,10 +337,12 @@ export type BrowserActionReceipt = {
   contentSignals?: BrowserContentSignal[]
   wait?: BrowserWaitResult
   navigated?: boolean
+  navigationPending?: boolean
   previousDocumentId?: number
   openedTabs?: Array<{ tabId: string; url: string }>
   dialog?: BrowserDialogInfo
   scroll?: { x: number; y: number }
+  viewportChange?: { before: BrowserRect; after: BrowserRect }
   effect?: BrowserActionEffect
   focus?: BrowserAgentTargetSummary
   activeDescendant?: string
@@ -452,6 +469,7 @@ const readProperties = {
   root: selectorTarget,
   frameId: string(256, 1),
   cursor: string(1024, 1),
+  maxChars: int(1, browserSnapshotLimits.text),
   maxElements: int(1, browserSnapshotLimits.maxElements),
   includeText: bool,
 }
@@ -503,6 +521,8 @@ const element = record(
     readOnly: bool,
     checked: { anyOf: [bool, { enum: ['mixed'] }] },
     selected: bool,
+    activeDescendant: elementId,
+    current: string(32),
     expanded: bool,
     options: { type: 'array', items: option, maxItems: browserSnapshotLimits.optionsPerElement },
     optionsTruncated: bool,
@@ -591,6 +611,8 @@ const overlayState = {
   role,
   name,
   blocksPage: bool,
+  blockingEvidence: { enum: ['modal', 'inert-content', 'hit-test'] },
+  coveredContentRatio: num(0, 1),
   closeTargets: { type: 'array', items: targetSummarySchema },
   backdropPoint: pointTarget,
 }
@@ -649,6 +671,8 @@ const snapshotSchema = record(
     tree: string(browserSnapshotLimits.text),
     markdown: string(browserSnapshotLimits.text),
     elements: { type: 'array', items: element, maxItems: browserSnapshotLimits.maxElements },
+    focus: targetSummarySchema,
+    activeDescendant: targetSummarySchema,
     overlays: { type: 'array', items: overlaySummarySchema, maxItems: 32 },
     truncated: record({ text: bool, elements: bool }),
     viewport: record(
@@ -719,10 +743,12 @@ const receiptProperties = {
   contentSignals,
   wait: waitResult,
   navigated: bool,
+  navigationPending: bool,
   previousDocumentId: documentId,
   openedTabs: { type: 'array', items: record({ tabId, url: string(2048) }) },
   dialog: dialogSchema,
   scroll: record({ x: num(-1_000_000, 1_000_000), y: num(-1_000_000, 1_000_000) }),
+  viewportChange: record({ before: rectSchema, after: rectSchema }),
   rect: rectSchema,
   inViewport: bool,
   effect: effectSchema,
@@ -844,8 +870,8 @@ function operation(
 export const browserAgentOperations: SystemOperation[] = [
   operation(
     'read',
-    '读取当前已挂载的网页正文、控件、可见 CSS 视口、子帧和弹层。mode:"article" 返回正文 Markdown，可指定 root。scope:"full" 读取当前挂载范围；coverage.next 提示后续读取入口。',
-    '[tabId,{mode?:"article",scope?:"auto"|"viewport"|"full"|"subtree",format?:"json"|"tree",root?,frameId?,cursor?,maxElements?,includeText?}?]',
+    '读取当前已挂载的文字、控件、键盘焦点、可见 CSS 视口、子帧和弹层。mode:"article" 返回题头、摘要和正文 Markdown，支持 maxChars、cursor 和 root。scope:"full" 读取当前挂载范围。',
+    '[tabId,{mode?:"article",scope?:"auto"|"viewport"|"full"|"subtree",format?:"json"|"tree",root?,frameId?,cursor?,maxChars?,maxElements?,includeText?}?]',
     false,
     [tabId, readOptions],
     snapshotSchema,
@@ -853,6 +879,7 @@ export const browserAgentOperations: SystemOperation[] = [
     [
       '["tab-1",{"format":"tree"}]',
       '["tab-1",{"scope":"full","maxElements":100}]',
+      '["tab-1",{"mode":"article","maxChars":6000}]',
       '["tab-1",{"mode":"article","root":{"css":"main article"}}]',
     ],
   ),

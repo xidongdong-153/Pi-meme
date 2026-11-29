@@ -157,12 +157,12 @@ Agent 不通过此目录修改主开关、每日预算或清空整个 Host。管
 
 | 操作                                               | 参数                                                      | 返回与行为                                                                                                                                                                          |
 | -------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `browser.list`                                     | `[]`                                                      | 列出会话的标签。当前显示的标签带 `active: true`。                                                                                                                                   |
+| `browser.list`                                     | `[]`                                                      | 列出会话的标签。`selected` 表示会话选中的网页标签，`visible` 表示网页当前显示在面板内。兼容字段 `active` 仍标记前台标签。                                                           |
 | `browser.read`                                     | `[tabId,options?]`                                        | `auto` 优先读取当前已挂载的 DOM，超预算时读取视口。支持 `full`、`viewport`、`subtree`、`tree`、`json`，以及输出 Markdown 的 `mode: 'article'`。                                     |
 | `browser.query`                                    | `[tabId, target, {limit?,interactiveOnly?}?]`             | 按 `css`、`role`、`text` 检索匹配元素（支持 `within` 限定作用域，`text` 默认提升到最近可交互祖先并去重）并返回 `elementId`、`selector` 与坐标（默认最多 20 条，上限 50）。          |
 | `browser.extract`                                  | `[tabId,{itemCss,fields,root?,limit?,offset?}]`           | 字段可用子 CSS 选择器字符串，或 `{css?,attr?,all?}`。`{attr:"text"}` 读取当前项文本。结果的 `fieldDiagnostics` 按当前页统计 `unmatched` 和 `empty`。                                |
 | `browser.waitFor`                                  | `[tabId,{kind,...,timeoutMs?}]`                           | 默认等待 10 秒，上限 45 秒。旧的对象包裹和三项写法仍可使用。                                                                                                                        |
-| `browser.screenshot`                               | `[tabId,{documentId?,target?,fullPage?,fullElement?}?]`   | 返回 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。可截取整页或完整元素矩形。                                                                                                     |
+| `browser.screenshot`                               | `[tabId,{documentId?,target?,fullPage?,fullElement?}?]`   | 返回 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。整页模式暂时隐藏视口固定控件，并将 sticky 元素放回文档位置。                                                                   |
 | `browser.console.list` / `network.list`            | `[tabId,query?]`                                          | 分页读取已捕获的控制台或脱敏网络日志。主动中止带 canceled: true。failedOnly 保留请求错误和 HTTP 4xx/5xx。                                                                           |
 | `browser.open` / `navigate`                        | `[url,opts?]` / `[tabId,url,opts?]`                       | 打开或导航网页，默认等 domcontentloaded。支持 {waitUntil,timeoutMs,waitFor,readAfter}。                                                                                             |
 | `browser.back` / `forward` / `reload` / `activate` | `[tabId,opts?]` / `[tabId]`                               | 历史导航或刷新返回 `navigated`、`previousDocumentId`，支持 `waitFor` 和 `readAfter`。`activate` 将标签切到前台。                                                                    |
@@ -214,16 +214,20 @@ Agent 不通过此目录修改主开关、每日预算或清空整个 Host。管
 }
 ```
 
-独立调用使用 `status`，操作内使用 `wait.status`。`matched` 表示指定条件已满足，`timed-out` 或 `interrupted` 附当前文档和等待预算的结果。操作回执同时报告 `delivery`、`effect`、`navigated` 和 `wait`。`delivered_verified` 表示观察到焦点、选项、弹层等变化或导航。普通链接点击会在可用预算内观察导航，最多约 3 秒。对链接、活动选项或含可操作链接的阻塞弹层输入框按 Enter 时，使用同一导航观察预算。确认异步跳转可显式传入目标 URL 等待。需要确认其他业务结果时，请等待对应的控件或文字。等待超时后先读取当前网页。
+独立调用使用 `status`，操作内使用 `wait.status`。`matched` 表示指定条件已满足，`timed-out` 或 `interrupted` 附当前文档和等待预算的结果。操作回执同时报告 `delivery`、`effect`、`navigated` 和 `wait`。`delivered_verified` 表示观察到焦点、选项、弹层等变化或导航。确认异步跳转可显式传入目标 URL 等待。需要确认其他业务结果时，请等待对应的控件或文字。等待超时后先读取当前网页。
 
-请求 `readAfter` 时，默认在最多约 950 毫秒内观察 220 毫秒的 DOM 安静间隔、可见有限动画和已捕获的 Fetch/XHR。捕获后的 `readAfter.settle` 报告 `settled`、`timed-out` 或 `skipped`，即时读取可传 `{settle: false}`。达到稳定预算时仍尽力返回快照。`documentProgress` 描述主文档导航阶段，`contentState` 和 `contentSignals` 描述采样时的加载、DOM 变化、动画及数据请求。观察不足时可以返回 `unknown`。需要确认特定异步结果时，等待对应的元素、文字或网址。
+请求 `readAfter` 时，默认在最多约 950 毫秒内观察主内容、220 毫秒的内容 DOM 安静间隔和可见浮层的有限动画。`readAfter.settle` 报告 `settled`、`timed-out` 或 `skipped`，即时读取可传 `{settle: false}`。达到稳定预算时仍尽力返回快照。`documentProgress` 描述主文档导航阶段。`contentState` 描述采样时可见的主内容状态，观察不足时返回 `unknown`。`contentSignals` 也可报告 DOM 活动、动画和已捕获的后台 Fetch/XHR。
 
-搜索结果导航后可同时返回新 URL、当前焦点和仍显示的 `overlays`。`blocksPage` 表示弹层遮挡正文。用 `browser.closeOverlay` 传入当前弹层 ID，按返回状态确认是否关闭。工具会根据弹层尝试关闭控件、Escape、可命中的遮罩或关联触发器，并报告尝试顺序。`backdropPoint` 只在识别到关联遮罩且命中后返回。
+普通点击先观察约 450 毫秒来发现延迟的站内路由，明确链接和会触发导航的 Enter 可用约 3 秒。识别到同站路由数据请求时，观察可延长至约 6 秒。导航或路由请求仍在等待时，回执附上 `navigationPending`。操作前后的可见 CSS 视口有变化时，`viewportChange` 给出两个矩形。搜索结果导航后可同时返回新 URL、当前焦点和仍显示的 `overlays`。
+
+`blocksPage` 表示弹层阻挡正文，`blockingEvidence` 给出模态语义、主内容被设为不可用或实际命中遮挡等依据。`coveredContentRatio` 是命中采样估算的可见主内容遮挡比例。用 `browser.closeOverlay` 传入当前弹层 ID，按返回状态确认是否关闭。工具会根据弹层尝试关闭控件、Escape、可命中的遮罩或关联触发器，并报告尝试顺序。`backdropPoint` 只在识别到关联遮罩且命中后返回。
+
+文章模式优先读主内容中的文章，带上能识别的标题、署名、发布日期、标签和摘要。传入 `root` 时读取该范围。可用 `maxChars` 控制单次 Markdown 长度（1 至 40000，默认 40000），沿用原选项并传 `nextCursor` 续读。若已读前缀发生变化，需要从文章开头重新读取。单篇最多处理 200000 个字符，超长文章可按 `root` 读取指定部分。
 
 点击遇到遮挡时，`error.details.blocker` 给出实际命中元素的 ID、标签和可用的定位信息。如果命中的是固定栏内的子元素，`positionedAncestor` 会单独给出最近的固定或粘性祖先。可用 `browser.scrollIntoView` 将目标滚入视口，再重试点击。网站在滚动时主动隐藏顶部导航的场景，可用 `browser.scroll` 的 `{to: "top"}` 恢复导航后重新定位。
 
 - `{kind: 'url', url, match?}` 等提交后的网址。默认匹配来源和路径，`match: 'exact'` 同时匹配查询串和片段。接受 HTTP(S) 地址或 `about:blank`。
-- `{kind: 'domStable', quietMs?}` 等主文档的 DOM 变更和可见有限动画平息。间隔 100 至 5000 毫秒，默认 400。
+- `{kind: 'domStable', quietMs?}` 等主内容和浮层的 DOM 变更与可见浮层的有限动画平息。间隔 100 至 5000 毫秒，默认 400。
 - `{kind: 'selector', documentId?, target, state}` 按选择器观察可见状态。
 - `{kind: 'element', documentId?, role, name, state}` 按角色和规范化名称精确匹配。
 - `{kind: 'text', documentId?, text, state}` 匹配已渲染文字和当前显示的输入框占位符。搜索输入后占位符可能消失，判断弹层是否关闭时可按弹层选择器等待或读取 `closeOverlay` 的状态。

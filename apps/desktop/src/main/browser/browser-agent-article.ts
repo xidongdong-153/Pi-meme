@@ -1,7 +1,9 @@
 // Invoked in the guest's isolated world with no imports or page-side dependencies.
 export function renderBrowserArticle(
-  root: Element,
+  scope: Element,
+  explicitRoot: boolean,
   readable: (element: Element) => boolean,
+  text: (element: Element) => string,
   excluded: ReadonlySet<Element>,
   limit: number,
   deadline: number,
@@ -11,6 +13,139 @@ export function renderBrowserArticle(
     'script,style,template,noscript,nav,aside,form,button,input,textarea,select,[contenteditable],[role="navigation"],[role="complementary"],[role="button"],[role="menu"],[role="dialog"]'
   const block = (value: string) => (value.trim() ? `\n\n${value.trim()}\n\n` : '')
   const escape = (value: string) => value.replace(/[\\`*_{}[\]<>#]/g, '\\$&')
+  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
+  const articleSelector = 'article,[role="article"],[itemprop~="articleBody"]'
+  const pageChrome = 'nav,aside,footer,dialog,[role="dialog"],[role="navigation"],[role="complementary"]'
+  const preface = new Array<Element>()
+  let root = scope
+  let titleElement: Element | undefined
+  let lead = ''
+
+  function firstHeading(element: Element): Element | undefined {
+    return [element, ...element.querySelectorAll('h1,[role="heading"][aria-level="1"]')].find(
+      (candidate) =>
+        candidate.matches('h1,[role="heading"][aria-level="1"]') &&
+        !candidate.closest(pageChrome) &&
+        readable(candidate) &&
+        Boolean(normalize(text(candidate))),
+    )
+  }
+
+  if (!explicitRoot) {
+    let longest = 0
+    const articles = Array.from(scope.querySelectorAll(articleSelector)).filter(
+      (candidate) => !candidate.closest(pageChrome) && readable(candidate),
+    )
+    for (const candidate of articles) {
+      if (Date.now() >= deadline) break
+      const length = text(candidate).trim().length
+      if (length <= longest) continue
+      longest = length
+      root = candidate
+    }
+
+    titleElement = firstHeading(root)
+    if (!titleElement && root !== scope) {
+      // A header and its summary can sit alongside an article instead of inside it.
+      for (let branch = root; branch !== scope && branch.parentElement; branch = branch.parentElement) {
+        const siblings: Element[] = []
+        for (
+          let node = branch.previousElementSibling, count = 0;
+          node && count < 6 && Date.now() < deadline;
+          node = node.previousElementSibling, count++
+        ) {
+          if (excluded.has(node) || !readable(node) || node.matches(pageChrome)) continue
+          if (node.matches(articleSelector) || node.querySelector(articleSelector) || text(node).length > 5000) break
+          siblings.unshift(node)
+          titleElement = firstHeading(node)
+          if (titleElement) break
+        }
+        preface.unshift(...siblings)
+        if (titleElement) break
+      }
+      if (!titleElement) preface.length = 0
+    }
+
+    const title = titleElement ? normalize(text(titleElement)) : ''
+    const singleArticle = articles.filter((candidate) => !candidate.parentElement?.closest(articleSelector)).length <= 1
+    const article = title || singleArticle ? readStructuredArticle(scope.ownerDocument, title) : undefined
+    const meta = (selector: string) =>
+      singleArticle ? (scope.ownerDocument.querySelector(selector)?.getAttribute('content') ?? '') : ''
+    const titleText =
+      title || clean(article?.headline, 512) || (singleArticle ? clean(scope.ownerDocument.title, 512) : '')
+    const header = preface[0] ?? titleElement?.closest('header') ?? root.querySelector('header')
+    const author = valueList(article?.author, (item) => clean(asRecord(item)?.name ?? item, 120), 5).join('、')
+    const authorNode = header?.querySelector('[rel~="author"],[itemprop~="author"]')
+    const authorText =
+      author || clean(authorNode && readable(authorNode) ? text(authorNode) : meta('meta[name="author"]'), 120)
+    const date =
+      clean(article?.datePublished, 64) ||
+      clean(
+        header?.querySelector('time[datetime]')?.getAttribute('datetime') ??
+          meta('meta[property="article:published_time"]'),
+        64,
+      )
+    const tags = valueList(
+      article?.keywords ??
+        (singleArticle
+          ? Array.from(scope.ownerDocument.querySelectorAll('meta[property="article:tag"]')).map((tag) =>
+              tag.getAttribute('content'),
+            )
+          : undefined),
+      (item) => clean(item, 120),
+      12,
+    )
+    const abstract =
+      clean(article?.abstract, 1800) ||
+      (!preface.length && singleArticle && article ? clean(article.description, 1800) : '')
+    const byline = [authorText, date].filter(Boolean).map(escape).join(' · ')
+    lead =
+      block(titleText ? `# ${escape(titleText)}` : '') +
+      block(byline) +
+      block(tags.length ? `标签 ${tags.map(escape).join('、')}` : '') +
+      block(escape(abstract))
+  }
+
+  function clean(value: unknown, maxChars: number): string {
+    return typeof value === 'string' ? normalize(value.slice(0, maxChars)) : ''
+  }
+
+  function asRecord(value: unknown): Record<string, unknown> | undefined {
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+  }
+
+  function valueList(value: unknown, format: (item: unknown) => string, max: number): string[] {
+    return [...new Set((Array.isArray(value) ? value : [value]).slice(0, max).map(format).filter(Boolean))]
+  }
+
+  function readStructuredArticle(doc: Document, title: string): Record<string, unknown> | undefined {
+    const articles: Record<string, unknown>[] = []
+    for (const script of Array.from(doc.querySelectorAll('script[type="application/ld+json"]')).slice(0, 12)) {
+      const content = script.textContent ?? ''
+      if (!content || content.length > 100_000 || Date.now() >= deadline) continue
+      let queue: unknown[]
+      try {
+        queue = [JSON.parse(content)]
+      } catch {
+        continue
+      }
+      for (let index = 0; index < Math.min(queue.length, 64); index++) {
+        const value = queue[index]
+        if (Array.isArray(value)) queue.push(...value.slice(0, 32))
+        const record = asRecord(value)
+        if (!record) continue
+        if (Array.isArray(record['@graph'])) queue.push(...record['@graph'].slice(0, 32))
+        const kinds = valueList(record['@type'], (kind) => clean(kind, 120), 8)
+        if (
+          !kinds.some((kind) => /^(?:https?:\/\/schema\.org\/)?(?:[A-Za-z]*Article|[A-Za-z]*BlogPosting)$/.test(kind))
+        )
+          continue
+        if (title && clean(record.headline ?? record.name, 512) === title) return record
+        articles.push(record)
+      }
+    }
+    return !title && articles.length === 1 ? articles[0] : undefined
+  }
   const fenceFor = (value: string, minimum: number) => {
     const longest = (value.match(/`+/g) ?? []).reduce((length, run) => Math.max(length, run.length), 0)
     return '`'.repeat(Math.max(minimum, longest + 1))
@@ -115,10 +250,17 @@ export function renderBrowserArticle(
       return escape((node.textContent ?? '').slice(0, limit + 1)).replace(/\s+/g, ' ')
     if (node.nodeType !== Node.ELEMENT_NODE) return ''
     const element = node as Element
-    if (excluded.has(element) || element.matches(chrome)) return ''
+    if (element === titleElement || excluded.has(element) || element.matches(chrome)) return ''
     if (!readable(element)) return ''
     if (element.matches('footer,[role="contentinfo"]') && element !== root) return ''
-    if (element.localName === 'header' && element.parentElement?.localName !== 'article') return ''
+    if (
+      element.localName === 'header' &&
+      element.parentElement?.localName !== 'article' &&
+      !preface.includes(element) &&
+      !element.contains(titleElement ?? root) &&
+      element !== root
+    )
+      return ''
 
     const tag = element.localName
     if (tag === 'br') return '  \n'
@@ -214,6 +356,7 @@ export function renderBrowserArticle(
     return content
   }
 
-  const markdown = render(root, 0).trim()
-  return { markdown: markdown.slice(0, limit), truncated: truncated || markdown.length > limit }
+  const markdown = (lead + [...preface, root].map((section) => block(render(section, 0))).join('')).trim()
+  const end = markdown.length > limit && /[\uD800-\uDBFF]/.test(markdown[limit - 1]) ? limit - 1 : limit
+  return { markdown: markdown.slice(0, end), truncated: truncated || markdown.length > end }
 }

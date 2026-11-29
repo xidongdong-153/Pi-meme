@@ -22,7 +22,7 @@ export function createSystemTools(
           promptGuidelines: [
             '任务需要操作本机应用时，先调用 system_read({"operation":"capabilities","args":[{"domain":"computer"}]}) 获取电脑操作。普通任务完全权限可用。目录中 write: true 的操作用 system_write，write: false 的操作用 system_read。',
             '任务需要操作内置网页时，先调用 system_read({"operation":"capabilities","args":[{"domain":"browser","group":"page"}]}) 获取网页交互能力（档案/历史/下载/批注在 group:"profile"）。',
-            '网页交互用 browser.read 的 {"format":"tree"}，阅读正文用 {"mode":"article"}。定位用 elementId、{role}、{css} 或 {text}，歧义目标可用 within。批量提取用 browser.extract，探查非交互 DOM 可用 browser.query(...,{interactiveOnly:false})。browser.list 的 active 表示当前前台标签。',
+            '网页交互用 browser.read 的 {"format":"tree"}，阅读文章用 {"mode":"article","maxChars":6000}，有 nextCursor 时可续读。定位用 elementId、{role}、{css} 或 {text}，歧义目标可用 within。批量提取用 browser.extract，查询非交互 DOM 可用 browser.query(...,{interactiveOnly:false})。browser.list 用 selected 查看会话选中的标签，用 visible 查看网页是否正在显示。',
             '操作请求 readAfter 时会短暂等待内容稳定。独立等待用 [tabId,{kind,...,timeoutMs?}]，操作选项用 {waitFor:{kind,...,timeoutMs?}}，批处理用 {op:"waitFor",condition,timeoutMs?}。visible 允许首屏外已渲染的目标，inViewport 等待进入视口，selector 的 attached 等待挂载。',
             '网页控件被挡住时查看 error.details.blocker。可用 browser.scrollIntoView 居中目标，或用 browser.closeOverlay 关闭 overlays 中的指定弹层并核对状态。browser.screenshot 支持 fullPage 和 fullElement，长截图的 rect 为文档坐标。',
             '批处理步骤和切页后继续执行的条件可用 system_read({"operation":"capabilities.describe","args":["browser.batch",{"format":"summary"}]}) 速查。网址条件 match 默认为 path（比较 origin 和路径），exact 比较含查询参数和片段的完整 URL。',

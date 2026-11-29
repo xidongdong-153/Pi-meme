@@ -609,7 +609,8 @@ export function createSystemOperations(context: SystemOperationContext) {
   for (const spec of [
     {
       name: 'browser.list',
-      description: '列出当前会话的 Desktop 网页，active 标记当前显示的标签，同时返回已加载标签的文档进度',
+      description:
+        '列出当前会话的 Desktop 网页和文档进度。selected 表示会话选中的网页标签，visible 表示网页当前在面板中显示。保留 active 字段。',
       parameters: '[]',
       write: false,
       inputSchema: systemReadInputSchema('browser.list'),
@@ -618,7 +619,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     {
       name: 'browser.screenshot',
       description:
-        '输出 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。fullPage 截取整页，target 与 fullElement 截取完整元素矩形；两者返回文档坐标。documentId 可选。',
+        '输出 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。fullPage 截取整页并暂时隐藏视口固定控件，target 与 fullElement 截取完整元素矩形。长截图返回文档坐标。',
       parameters: browserScreenshotParameters,
       write: false,
       inputSchema: browserScreenshotInputSchema,

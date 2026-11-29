@@ -66,6 +66,7 @@ import {
   type BrowserAgentPointTarget,
   type BrowserAgentSelectorTarget,
   type BrowserAgentSnapshot,
+  type BrowserAgentTabSummary,
   type BrowserAgentTarget,
   type BrowserBatchStep,
   type BrowserClickOptions,
@@ -107,6 +108,8 @@ import { BrowserCdpController, type CdpSend } from './browser-debugger'
 const agentDefinitions = new Map(browserAgentOperations.map((operation) => [operation.name, operation]))
 const readAfterQuietMs = 220
 const readAfterSettleMs = 950
+const clickNavigationObservationMs = 450
+const routeNavigationObservationMs = 6000
 
 function agentTabMetadata(tab: BrowserTab): Omit<BrowserTab, 'favicon'> {
   const { id, owner, title, documentId, zoom, loading, canGoBack, canGoForward, error, keepAlive } = tab
@@ -1963,6 +1966,7 @@ export function registerBrowserRuntime(options: {
       deadline: number
       signal?: AbortSignal
       unchangedMs?: number
+      routeRequestSince?: number
     },
   ) => {
     const web = liveWeb(tab.view)
@@ -2023,7 +2027,9 @@ export function registerBrowserRuntime(options: {
             !startedLoading &&
             !changed &&
             !inPage &&
-            Date.now() - startedAt >= opts.unchangedMs
+            Date.now() - startedAt >= opts.unchangedMs &&
+            (opts.routeRequestSince === undefined ||
+              !tab.cdp.hasRouteDataRequestSince(opts.routeRequestSince, opts.prevUrl))
           )
             finish()
         }
@@ -2150,48 +2156,66 @@ export function registerBrowserRuntime(options: {
       }
 
       if (full) {
-        for (let attempt = 0; ; attempt++) {
-          assertCaptureDocument()
-          if (tab.cdp.getPendingDialog())
-            throw new SystemReadError('not-loaded', '请先用 browser.dialog 处理当前原生弹窗')
-          const target = await readTarget()
-          const before = (await send('Page.getLayoutMetrics')) as BrowserLayoutMetrics
-          const viewport = visualViewportFromMetrics(before)
-          const region = documentScreenshotRect(viewport, before.cssContentSize, target)
-          const { devicePixelRatio } = await runBrowserAgentPage(web, documentId, url, captureDeadline, {
-            type: 'viewport',
-          })
-          const zoom = web.getZoomFactor()
-          const png = await captureDocumentRegion(send, region, zoom, devicePixelRatio ?? 1, assertCaptureDocument)
-          assertCaptureDocument()
-          const afterTarget = await readTarget()
-          const after = (await send('Page.getLayoutMetrics')) as BrowserLayoutMetrics
-          const afterViewport = visualViewportFromMetrics(after)
-          assertCaptureDocument()
-          const afterRegion = documentScreenshotRect(afterViewport, after.cssContentSize, afterTarget)
-          if (
-            !samePixelGeometry(region, afterRegion) ||
-            !samePixelGeometry(viewport, afterViewport) ||
-            zoom !== web.getZoomFactor() ||
-            Math.abs(viewport.scrollX - afterViewport.scrollX) > 0.25 ||
-            Math.abs(viewport.scrollY - afterViewport.scrollY) > 0.25 ||
-            Math.abs(viewport.scale - afterViewport.scale) > 0.001
-          ) {
-            if (attempt === 0 && Date.now() + 150 < captureDeadline) continue
-            throw new SystemReadError('stale-cursor', '截图期间页面布局或滚动位置发生变化', {
-              phase: 'screenshot',
-              reason: 'viewport-changed',
-              retry: 'safe',
-              recovery: '等待布局稳定后重新截图',
+        const screenshotToken = screenshot?.fullPage ? randomUUID() : undefined
+        try {
+          if (screenshotToken) {
+            assertCaptureDocument()
+            if (tab.cdp.getPendingDialog())
+              throw new SystemReadError('not-loaded', '请先用 browser.dialog 处理当前原生弹窗')
+            await runBrowserAgentPage(web, documentId, url, captureDeadline, {
+              type: 'prepareFullPageScreenshot',
+              token: screenshotToken,
             })
           }
-          if (png.length > 8 * 1024 * 1024)
-            throw new SystemReadError('invalid-input', '截图超过 8 MiB 图片限制', {
-              phase: 'screenshot',
-              reason: 'image-too-large',
-              recovery: '缩小截图范围，或按视口分段截图',
+          for (let attempt = 0; ; attempt++) {
+            assertCaptureDocument()
+            if (tab.cdp.getPendingDialog())
+              throw new SystemReadError('not-loaded', '请先用 browser.dialog 处理当前原生弹窗')
+            const target = await readTarget()
+            const before = (await send('Page.getLayoutMetrics')) as BrowserLayoutMetrics
+            const viewport = visualViewportFromMetrics(before)
+            const region = documentScreenshotRect(viewport, before.cssContentSize, target)
+            const { devicePixelRatio } = await runBrowserAgentPage(web, documentId, url, captureDeadline, {
+              type: 'viewport',
             })
-          return screenshotResult(png.toString('base64'), viewport, region, 'document-css-pixels')
+            const zoom = web.getZoomFactor()
+            const png = await captureDocumentRegion(send, region, zoom, devicePixelRatio ?? 1, assertCaptureDocument)
+            assertCaptureDocument()
+            const afterTarget = await readTarget()
+            const after = (await send('Page.getLayoutMetrics')) as BrowserLayoutMetrics
+            const afterViewport = visualViewportFromMetrics(after)
+            assertCaptureDocument()
+            const afterRegion = documentScreenshotRect(afterViewport, after.cssContentSize, afterTarget)
+            if (
+              !samePixelGeometry(region, afterRegion) ||
+              !samePixelGeometry(viewport, afterViewport) ||
+              zoom !== web.getZoomFactor() ||
+              Math.abs(viewport.scrollX - afterViewport.scrollX) > 0.25 ||
+              Math.abs(viewport.scrollY - afterViewport.scrollY) > 0.25 ||
+              Math.abs(viewport.scale - afterViewport.scale) > 0.001
+            ) {
+              if (attempt === 0 && Date.now() + 150 < captureDeadline) continue
+              throw new SystemReadError('stale-cursor', '截图期间页面布局或滚动位置发生变化', {
+                phase: 'screenshot',
+                reason: 'viewport-changed',
+                retry: 'safe',
+                recovery: '等待布局稳定后重新截图',
+              })
+            }
+            if (png.length > 8 * 1024 * 1024)
+              throw new SystemReadError('invalid-input', '截图超过 8 MiB 图片限制', {
+                phase: 'screenshot',
+                reason: 'image-too-large',
+                recovery: '缩小截图范围，或按视口分段截图',
+              })
+            return screenshotResult(png.toString('base64'), viewport, region, 'document-css-pixels')
+          }
+        } finally {
+          if (screenshotToken && liveWeb(tab.view))
+            await runBrowserAgentPage(web, documentId, url, Date.now() + 1000, {
+              type: 'restoreFullPageScreenshot',
+              token: screenshotToken,
+            }).catch(() => {})
         }
       }
 
@@ -2278,7 +2302,7 @@ export function registerBrowserRuntime(options: {
     condition: BrowserWaitCondition,
     deadline: number,
     since?: number,
-    waitForData = false,
+    requireContent = false,
   ): Promise<BrowserWaitObservation> => {
     const web = tab.view.webContents
     const { id: tabId, documentId } = tab.state
@@ -2313,9 +2337,9 @@ export function registerBrowserRuntime(options: {
                   type: 'domStable',
                   quietMs: condition.quietMs ?? 400,
                   since,
+                  requireContent,
                 })
               : await runBrowserAgentPage(web, documentId, url, deadline, { type: 'probe', condition })
-          if (matched && waitForData) matched = tab.cdp.isDataQuiet(readAfterQuietMs)
         } catch (cause) {
           if (
             !(cause instanceof SystemReadError) ||
@@ -2373,7 +2397,7 @@ export function registerBrowserRuntime(options: {
           wait.condition,
           Math.min(limit, Date.now() + 2000),
           since,
-          Boolean(settling),
+          settling !== undefined,
         )
         if (
           matched &&
@@ -2398,9 +2422,7 @@ export function registerBrowserRuntime(options: {
   }
 
   const withDataRequestSignal = (tab: Tab, content: BrowserContentObservation): BrowserContentObservation =>
-    tab.cdp.hasPendingDataRequests()
-      ? { state: 'loading', signals: [...content.signals, 'pending-data-request'] }
-      : content
+    tab.cdp.hasPendingDataRequests() ? { ...content, signals: [...content.signals, 'pending-data-request'] } : content
 
   const observedContent = async (tab: Tab, deadline: number): Promise<BrowserContentObservation> => {
     const unknown: BrowserContentObservation = { state: 'unknown', signals: [] }
@@ -2607,7 +2629,6 @@ export function registerBrowserRuntime(options: {
       const snapshot = await readTabWithAutoRetry(tab, owner, opts, deadline, signal)
       if (pinnedDocumentId !== undefined && snapshot.documentId !== pinnedDocumentId)
         return snapshotUnavailable('document-changed')
-      if (settle === 'timed-out' && snapshot.contentState === 'ready') snapshot.contentState = 'unknown'
       return { snapshot, readAfter: { status: 'captured', settle } }
     } catch (cause) {
       if (signal.aborted) return snapshotUnavailable('cancelled')
@@ -3163,7 +3184,12 @@ export function registerBrowserRuntime(options: {
           })
         | void
       >,
-      opts?: BrowserActionOptions & { settleNavigation?: boolean; observeHover?: boolean; probe?: BrowserUiProbe },
+      opts?: BrowserActionOptions & {
+        settleNavigation?: boolean
+        observeClick?: boolean
+        observeHover?: boolean
+        probe?: BrowserUiProbe
+      },
     ): Promise<BrowserActionReceipt> => {
       const waitOptions = actionWaitOptions(opts)
       if (waitOptions) touchAgentKeepAlive(tab, Math.max(30_000, deadline - Date.now()))
@@ -3175,21 +3201,33 @@ export function registerBrowserRuntime(options: {
       assertDocument(documentId)
       tab.popupCollector = collector
       try {
+        const actionStartedAt = Date.now()
         const extra = (await run(beforeUi?.state)) ?? {}
         if (opts?.observeHover && sameDocument()) await advanceBackgroundRendering(tab, pageDeadline)
         const wait = waitOptions ? await waitInTab(tab, owner, waitOptions, deadline, signal) : undefined
-        if (!wait && opts?.settleNavigation && !collector.length && !tab.cdp.getPendingDialog() && !web.isDestroyed()) {
-          const observationMs = extra.mayNavigate ? 3000 : extra.enter ? 700 : 80
-          await waitForNavigationSettle(tab, {
+        const routeRequestSince = opts?.observeClick || extra.enter ? actionStartedAt : undefined
+        const routeDeadline = Math.min(pageDeadline, actionStartedAt + routeNavigationObservationMs)
+        const observeNavigation = (unchangedMs: number) =>
+          waitForNavigationSettle(tab, {
             prevDocId: documentId,
             prevUrl: url,
             prevInPageAt: beforeInPageAt,
             waitUntil: 'domcontentloaded',
-            timeoutMs: Math.max(2500, observationMs),
-            deadline: pageDeadline,
+            timeoutMs: routeRequestSince === undefined ? Math.max(2500, unchangedMs) : routeNavigationObservationMs,
+            deadline: routeRequestSince === undefined ? pageDeadline : routeDeadline,
             signal,
-            unchangedMs: observationMs,
+            unchangedMs,
+            routeRequestSince,
           })
+        if (!wait && opts?.settleNavigation && !collector.length && !tab.cdp.getPendingDialog() && !web.isDestroyed()) {
+          const observationMs = extra.mayNavigate
+            ? 3000
+            : extra.enter
+              ? 700
+              : opts.observeClick
+                ? clickNavigationObservationMs
+                : 80
+          await observeNavigation(observationMs)
         }
         if (!wait && opts?.observeHover && beforeUi) {
           const hoverDeadline = Math.min(pageDeadline, Date.now() + 700)
@@ -3202,14 +3240,30 @@ export function registerBrowserRuntime(options: {
             if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(40, remaining)))
           }
         }
-        let read = await readAfterOperation(
-          tab,
-          owner,
-          opts?.readAfter,
-          Math.min(deadline, Date.now() + 10_000),
-          signal,
-          wait?.status === 'matched' ? wait.documentId : undefined,
-        )
+        const captureAfterAction = () =>
+          readAfterOperation(
+            tab,
+            owner,
+            opts?.readAfter,
+            Math.min(deadline, Date.now() + 10_000),
+            signal,
+            wait?.status === 'matched' ? wait.documentId : undefined,
+          )
+        let read = await captureAfterAction()
+        if (
+          !wait &&
+          opts?.readAfter &&
+          read.snapshot?.documentId === documentId &&
+          sameDocument() &&
+          routeRequestSince !== undefined &&
+          Date.now() < routeDeadline &&
+          !collector.length &&
+          !tab.cdp.getPendingDialog() &&
+          tab.cdp.hasRouteDataRequestSince(routeRequestSince, url)
+        ) {
+          await observeNavigation(0)
+          if (!sameDocument()) read = await captureAfterAction()
+        }
         const contentDocument = read.snapshot?.documentId ?? tab.state.documentId
         const content = read.snapshot
           ? { state: read.snapshot.contentState, signals: read.snapshot.contentSignals ?? [] }
@@ -3222,21 +3276,30 @@ export function registerBrowserRuntime(options: {
           tab.navigation.committed &&
           !tab.state.error &&
           (afterDocument !== documentId || navigationKey(tab.state.url) !== navigationKey(url))
+        const navigationPending =
+          !navigated &&
+          !tab.state.error &&
+          ((!tab.navigation.committed && afterDocument !== documentId) ||
+            (routeRequestSince !== undefined && tab.cdp.hasRouteDataRequestSince(routeRequestSince, url, true)))
         const dialog = tab.cdp.getPendingDialog()
         const ui = finalUi?.documentId === afterDocument && !dialog ? finalUi.state : undefined
         if (read.snapshot && read.snapshot.documentId !== afterDocument) read = snapshotUnavailable('document-changed')
         const effect = ui && beforeUi?.documentId === afterDocument ? uiEffect(beforeUi.state, ui) : undefined
-        const observed = effect || navigated || Boolean(dialog) !== hadDialog || collector.length
+        const observed = effect || navigated || navigationPending || Boolean(dialog) !== hadDialog || collector.length
         const delivery = extra.delivery ?? (observed ? 'delivered_verified' : 'delivered_unverified')
         const overlays =
           ui?.overlays ?? read.snapshot?.overlays?.map(({ text: _text, elementIds: _ids, ...summary }) => summary)
         let hint: string | undefined
+        const beforeViewport = beforeUi?.state.visibleRect
+        const afterViewport = finalUi?.documentId === afterDocument ? finalUi.state.visibleRect : undefined
         const blockingOverlay = overlays?.find((overlay) => overlay.blocksPage)
         if (navigated && blockingOverlay) {
           hint = '页面已跳转，网页弹层仍遮挡正文。'
           if (blockingOverlay.id) hint += '可将弹层 ID 传给 browser.closeOverlay 并检查关闭结果。'
         } else if (wait?.status === 'timed-out') {
           hint = '等待预算已用完。请先读取当前网页或调整条件，再决定是否继续操作。'
+        } else if (navigationPending) {
+          hint = '正在等待导航或路由请求完成。'
         } else if (extra.mayNavigate && !navigated && !wait && !collector.length && !dialog && !tab.state.error) {
           hint = '操作已发送，尚未观察到导航。可用 browser.waitFor 的 url 条件确认目标网址。'
         } else if (delivery === 'delivered_unverified') {
@@ -3254,11 +3317,15 @@ export function registerBrowserRuntime(options: {
           contentState: dialog || contentDocument !== afterDocument ? 'unknown' : content.state,
           contentSignals: dialog || contentDocument !== afterDocument ? [] : content.signals,
           navigated,
+          ...(navigationPending ? { navigationPending } : {}),
           ...(wait ? { wait } : {}),
           ...(afterDocument !== documentId ? { previousDocumentId: documentId } : {}),
           ...(collector.length ? { openedTabs: collector } : {}),
           ...(dialog ? { dialog } : {}),
           ...(extra.scroll ? { scroll: extra.scroll } : {}),
+          ...(beforeViewport && afterViewport && !samePixelGeometry(beforeViewport, afterViewport)
+            ? { viewportChange: { before: beforeViewport, after: afterViewport } }
+            : {}),
           ...(effect ? { effect } : {}),
           ...(ui?.focus ? { focus: ui.focus } : {}),
           ...(ui?.activeDescendant ? { activeDescendant: ui.activeDescendant } : {}),
@@ -3313,6 +3380,7 @@ export function registerBrowserRuntime(options: {
         {
           ...opts,
           settleNavigation: !hover,
+          observeClick: !hover,
           observeHover: hover,
           probe: {
             subject: hoverTarget?.meta?.elementId ?? target,
@@ -3736,7 +3804,13 @@ export function registerBrowserRuntime(options: {
             const query = clientReadPage(input[0]).query.toLowerCase()
             const items =
               operation === 'history.list'
-                ? profile.history.map((item) => ({ ...item, url: systemMetadataUrl(item.url) }))
+                ? profile.history.map(({ id, url, title, visitedAt, visitCount }) => ({
+                    id,
+                    url: systemMetadataUrl(url),
+                    title,
+                    visitedAt,
+                    visitCount,
+                  }))
                 : operation === 'downloads.list'
                   ? profile.downloads.map(download)
                   : profile.permissions.map((item) => ({ ...item, origin: systemMetadataUrl(item.origin) }))
@@ -3780,15 +3854,16 @@ export function registerBrowserRuntime(options: {
           }
           if (['list', 'workspace', 'annotations.list', 'annotations.get'].includes(operation)) {
             const workspace = await options.rpc<BrowserWorkspaceMetadata>('browser:peek-workspace', [owner])
-            const tabMetadata = (item: BrowserTab) => {
+            const tabMetadata = (item: BrowserTab): BrowserAgentTabSummary => {
               const live = tabs.get(item.id)
               return live?.state.owner === owner
                 ? {
                     ...agentTabMetadata(live.state),
                     active: live === visible,
+                    visible: live === visible && live.view.getVisible(),
                     documentProgress: documentProgress(live),
                   }
-                : { ...agentTabMetadata(item), active: false }
+                : { ...agentTabMetadata(item), active: false, visible: false }
             }
             if (operation === 'list') return workspace.tabs.map(tabMetadata)
             if (operation === 'workspace')
@@ -4226,8 +4301,8 @@ export function registerBrowserRuntime(options: {
           height: Math.round(bounds.height),
         }
         tab.lastViewport = {
-          width: Math.max(320, tab.bounds.width),
-          height: Math.max(240, tab.bounds.height),
+          width: tab.bounds.width,
+          height: tab.bounds.height,
         }
         lastPanelViewport = { ...tab.lastViewport }
         tab.theme = args[2] === 'light' ? 'light' : 'dark'
