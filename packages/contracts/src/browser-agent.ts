@@ -78,11 +78,24 @@ export type BrowserExtractInput = {
 
 export type BrowserNavigationWaitUntil = 'domcontentloaded' | 'load' | 'commit' | 'none'
 
-export type BrowserNavigationOptions = {
-  waitUntil?: BrowserNavigationWaitUntil
-  timeoutMs?: number
+export type BrowserActionOptions = {
+  waitFor?: { condition: BrowserWaitCondition; timeoutMs?: number }
   readAfter?: boolean | BrowserReadOptions
 }
+
+export type BrowserClickOptions = BrowserActionOptions & {
+  button?: 'left' | 'middle' | 'right'
+  clickCount?: number
+  modifiers?: string[]
+}
+
+export type BrowserNavigationOptions = BrowserActionOptions & {
+  waitUntil?: BrowserNavigationWaitUntil
+  timeoutMs?: number
+}
+
+export type BrowserViewportOverride = { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean }
+export type BrowserScreenshotOptions = { documentId: number; target: BrowserAgentSelectorTarget }
 
 export type BrowserSelectSingleOption = { value: string } | { label: string } | { index: number }
 export type BrowserSelectOption = BrowserSelectSingleOption | BrowserSelectSingleOption[]
@@ -94,13 +107,14 @@ export type BrowserDialogInfo = {
   url?: string
 }
 
-export type BrowserDomCondition = { documentId: number; state: 'visible' | 'hidden' } & (
+export type BrowserDomCondition = { documentId?: number; state: 'visible' | 'hidden' } & (
   { kind: 'element'; role: string; name: string } | { kind: 'text'; text: string }
 )
 
 export type BrowserWaitCondition =
   | { kind: 'ready' }
-  | { kind: 'url'; url: string }
+  | { kind: 'url'; url: string; match?: 'path' | 'exact' }
+  | { kind: 'domStable'; quietMs?: number }
   | { kind: 'loadState'; state: 'domcontentloaded' | 'load' }
   | { kind: 'networkIdle'; idleMs?: number }
   | { kind: 'download'; since?: string }
@@ -108,7 +122,13 @@ export type BrowserWaitCondition =
   | BrowserDomCondition
 
 export type BrowserWaitObservation = { tabId: string; documentId: number; url: string; matched: boolean }
-export type BrowserWaitResult = Omit<BrowserWaitObservation, 'matched'> & { status: 'matched' | 'timed-out' }
+export type BrowserWaitResult = Omit<BrowserWaitObservation, 'matched'> &
+  (
+    | { status: 'matched' | 'timed-out' }
+    | { status: 'interrupted'; reason: 'pending-dialog' | 'navigation-error' | 'document-changed' | 'tab-closed' }
+  )
+
+export type BrowserContentState = 'loading' | 'ready' | 'unknown'
 
 export type BrowserAgentElement = {
   id: string
@@ -159,6 +179,7 @@ export type BrowserAgentOverlaySummary = {
 
 export type BrowserAgentPageSnapshot = {
   title: string
+  contentState: BrowserContentState
   effectiveScope?: 'viewport' | 'full' | 'subtree'
   text?: string
   tree?: string
@@ -194,12 +215,15 @@ export type BrowserActionReceipt = {
   url?: string
   title?: string
   loading?: boolean
+  contentState?: BrowserContentState
+  wait?: BrowserWaitResult
   navigated?: boolean
   previousDocumentId?: number
   openedTabs?: Array<{ tabId: string; url: string }>
   dialog?: BrowserDialogInfo
   scroll?: { x: number; y: number }
   effect?: BrowserActionEffect
+  hint?: string
   snapshot?: BrowserAgentSnapshot
 }
 
@@ -222,7 +246,7 @@ export type BrowserBatchStep =
   | {
       op: 'click'
       target: BrowserAgentTarget
-      options?: { button?: 'left' | 'middle' | 'right'; clickCount?: number; modifiers?: string[] }
+      options?: BrowserClickOptions
     }
   | { op: 'dblclick'; target: BrowserAgentTarget }
   | { op: 'hover'; target: BrowserAgentTarget }
@@ -258,10 +282,11 @@ function record(properties: Record<string, unknown>, required = Object.keys(prop
 function optionalRecord(properties: Record<string, unknown>) {
   return record(properties, [])
 }
-const tabId = string(256, 1)
+const nonblank = (maxLength: number) => ({ ...string(maxLength, 1), pattern: '\\S' })
+const tabId = nonblank(256)
 const documentId = int(0)
-const elementId = string(128, 1)
-const role = string(64, 1)
+const elementId = nonblank(128)
+const role = nonblank(64)
 const name = string(300)
 const url = string(8192, 1)
 const label = string(300)
@@ -275,9 +300,9 @@ const withinTarget = {
   oneOf: [
     elementId,
     record({ elementId }),
-    record({ css: string(2048, 1), nth: int(-1000, 1000) }, ['css']),
+    record({ css: nonblank(2048), nth: int(-1000, 1000) }, ['css']),
     record({ role, name, exact: bool, nth: int(-1000, 1000) }, ['role']),
-    record({ text: string(1000, 1), exact: bool, nth: int(-1000, 1000) }, ['text']),
+    record({ text: nonblank(1000), exact: bool, nth: int(-1000, 1000) }, ['text']),
   ],
 }
 
@@ -285,9 +310,9 @@ const selectorTarget = {
   oneOf: [
     elementId,
     record({ elementId }),
-    record({ css: string(2048, 1), nth: int(-1000, 1000), within: withinTarget }, ['css']),
+    record({ css: nonblank(2048), nth: int(-1000, 1000), within: withinTarget }, ['css']),
     record({ role, name, exact: bool, nth: int(-1000, 1000), within: withinTarget }, ['role']),
-    record({ text: string(1000, 1), exact: bool, nth: int(-1000, 1000), within: withinTarget }, ['text']),
+    record({ text: nonblank(1000), exact: bool, nth: int(-1000, 1000), within: withinTarget }, ['text']),
   ],
 }
 const pointTarget = record({ x: num(0, 100_000), y: num(0, 100_000) })
@@ -314,23 +339,6 @@ const extractInputSchema = record(
   ['itemCss', 'fields'],
 )
 const readAfterSchema = { anyOf: [bool, readOptions] }
-export const browserNavigationOptionsSchema = optionalRecord({
-  waitUntil: { enum: ['domcontentloaded', 'load', 'commit', 'none'] },
-  timeoutMs: int(100, browserWaitMaxMs),
-  readAfter: readAfterSchema,
-})
-export const browserOpenInputSchema = {
-  type: 'array',
-  prefixItems: [url, browserNavigationOptionsSchema],
-  minItems: 1,
-  maxItems: 2,
-}
-export const browserNavigateInputSchema = {
-  type: 'array',
-  prefixItems: [tabId, url, browserNavigationOptionsSchema],
-  minItems: 2,
-  maxItems: 3,
-}
 
 const option = record({ label, value, selected: bool, disabled: bool }, ['label', 'selected', 'disabled'])
 const rectSchema = record({
@@ -369,14 +377,43 @@ const state = { enum: ['visible', 'hidden'] }
 const condition = {
   oneOf: [
     record({ kind: { enum: ['ready'] } }),
-    record({ kind: { enum: ['url'] }, url }),
+    record({ kind: { enum: ['url'] }, url, match: { enum: ['path', 'exact'] } }, ['kind', 'url']),
+    record({ kind: { enum: ['domStable'] }, quietMs: int(100, 5000) }, ['kind']),
     record({ kind: { enum: ['loadState'] }, state: { enum: ['domcontentloaded', 'load'] } }),
     record({ kind: { enum: ['networkIdle'] }, idleMs: int(100, 5000) }, ['kind']),
     record({ kind: { enum: ['download'] }, since: string(128, 1) }, ['kind']),
     record({ kind: { enum: ['selector'] }, documentId, target: selectorTarget, state }, ['kind', 'target', 'state']),
-    record({ kind: { enum: ['element'] }, documentId, role, name, state }),
-    record({ kind: { enum: ['text'] }, documentId, text: string(500, 1), state }),
+    record({ kind: { enum: ['element'] }, documentId, role, name, state }, ['kind', 'role', 'name', 'state']),
+    record({ kind: { enum: ['text'] }, documentId, text: nonblank(500), state }, ['kind', 'text', 'state']),
   ],
+}
+const actionOptions = {
+  waitFor: record({ condition, timeoutMs: int(1, browserWaitMaxMs) }, ['condition']),
+  readAfter: readAfterSchema,
+}
+const actionOptionsSchema = optionalRecord(actionOptions)
+export const browserNavigationOptionsSchema = optionalRecord({
+  waitUntil: { enum: ['domcontentloaded', 'load', 'commit', 'none'] },
+  timeoutMs: int(100, browserWaitMaxMs),
+  ...actionOptions,
+})
+export const browserOpenInputSchema = {
+  type: 'array',
+  prefixItems: [url, browserNavigationOptionsSchema],
+  minItems: 1,
+  maxItems: 2,
+}
+export const browserNavigateInputSchema = {
+  type: 'array',
+  prefixItems: [tabId, url, browserNavigationOptionsSchema],
+  minItems: 2,
+  maxItems: 3,
+}
+export const browserScreenshotInputSchema = {
+  type: 'array',
+  prefixItems: [tabId, record({ documentId, target: selectorTarget })],
+  minItems: 1,
+  maxItems: 2,
 }
 
 const dialogSchema = record(
@@ -399,11 +436,13 @@ const overlaySummarySchema = record(
   ['role', 'text', 'elementIds'],
 )
 
+const contentState = { enum: ['loading', 'ready', 'unknown'] }
 const snapshotSchema = record(
   {
     tab: { type: 'object' },
     documentId,
     title,
+    contentState,
     effectiveScope: { enum: ['viewport', 'full', 'subtree'] },
     text: string(browserSnapshotLimits.text),
     tree: string(browserSnapshotLimits.text),
@@ -435,7 +474,7 @@ const snapshotSchema = record(
     },
     pendingDialog: dialogSchema,
   },
-  ['tab', 'documentId', 'title', 'truncated', 'viewport', 'hasMoreBelow'],
+  ['tab', 'documentId', 'title', 'contentState', 'truncated', 'viewport', 'hasMoreBelow'],
 )
 
 const effectSchema = optionalRecord({
@@ -447,6 +486,17 @@ const effectSchema = optionalRecord({
   valueChanged: bool,
 })
 
+const waitResult = record(
+  {
+    tabId,
+    documentId,
+    url: { type: 'string' },
+    status: { enum: ['matched', 'timed-out', 'interrupted'] },
+    reason: { enum: ['pending-dialog', 'navigation-error', 'document-changed', 'tab-closed'] },
+  },
+  ['tabId', 'documentId', 'url', 'status'],
+)
+
 const receipt = record(
   {
     tabId,
@@ -455,18 +505,19 @@ const receipt = record(
     url: string(2048),
     title,
     loading: bool,
+    contentState,
+    wait: waitResult,
     navigated: bool,
     previousDocumentId: documentId,
     openedTabs: { type: 'array', items: record({ tabId, url: string(2048) }) },
     dialog: dialogSchema,
     scroll: record({ x: num(-1_000_000, 1_000_000), y: num(-1_000_000, 1_000_000) }),
     effect: effectSchema,
+    hint: string(400),
     snapshot: snapshotSchema,
   },
   ['tabId', 'documentId', 'delivery'],
 )
-
-const waitResult = record({ tabId, documentId, url: { type: 'string' }, status: { enum: ['matched', 'timed-out'] } })
 
 const singleSelectOption = {
   oneOf: [record({ value }), record({ label }), record({ index: int(0, 10_000) })],
@@ -491,9 +542,8 @@ const clickOptions = optionalRecord({
   button: { enum: ['left', 'middle', 'right'] },
   clickCount: int(1, 3),
   modifiers: { type: 'array', items: string(32, 1), maxItems: 4 },
-  readAfter: readAfterSchema,
+  ...actionOptions,
 })
-const readAfterOption = optionalRecord({ readAfter: readAfterSchema })
 
 const pageQuery = optionalRecord({
   cursor: string(4096, 1),
@@ -570,7 +620,7 @@ function operation(
 export const browserAgentOperations: SystemOperation[] = [
   operation(
     'read',
-    '读取网页正文、控件（已按可交互祖先去重，含唯一 selector）、坐标、滚动状态、子帧、弹层 overlays 与挂起弹窗；默认 scope:"auto"（<=4屏自动全页读全，大页回退视口），format:"tree" 返回紧凑缩进语义树',
+    '读取网页正文、控件、CSS 坐标、滚动状态、子帧、弹层与 contentState；默认 scope:"auto"（<=4 屏自动全页读全），format:"tree" 返回紧凑语义树。contentState 基于可观察的加载信号，异步结果优先等待目标文字或控件',
     '[tabId,{scope?:"auto"|"viewport"|"full"|"subtree",format?:"json"|"tree",root?,frameId?,cursor?,maxElements?,includeText?}?]',
     false,
     [tabId, readOptions],
@@ -612,7 +662,7 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'waitFor',
-    '等待页面加载就绪、loadState、networkIdle（自动忽略 WebSocket/SSE 等长连接）、网址变化、下载完成，或元素/文字/选择器可见状态；上限 45000 毫秒。condition 支持 ready/url/loadState/networkIdle/download/selector/element/text',
+    '等待网址、DOM 变更平息、元素/文字可见、文档加载、网络静止或下载；上限 45000 毫秒。condition 支持 url/domStable/selector/element/text/ready/loadState/networkIdle/download',
     '[tabId,condition,{timeoutMs?}?]',
     false,
     [tabId, condition, optionalRecord({ timeoutMs: int(1, browserWaitMaxMs) })],
@@ -678,8 +728,8 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'back',
-    '在网页历史中后退一页；默认等待新页面 domcontentloaded 并返回最新标签状态，可选 readAfter',
-    '[tabId,{waitUntil?,timeoutMs?,readAfter?}?]',
+    '在网页历史中后退一页；默认等待新页面 domcontentloaded 并返回最新标签状态，可选 waitFor 与 readAfter',
+    '[tabId,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
     true,
     [tabId, browserNavigationOptionsSchema],
     { type: 'object' },
@@ -688,8 +738,8 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'forward',
-    '在网页历史中前进一页；默认等待新页面 domcontentloaded 并返回最新标签状态，可选 readAfter',
-    '[tabId,{waitUntil?,timeoutMs?,readAfter?}?]',
+    '在网页历史中前进一页；默认等待新页面 domcontentloaded 并返回最新标签状态，可选 waitFor 与 readAfter',
+    '[tabId,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
     true,
     [tabId, browserNavigationOptionsSchema],
     { type: 'object' },
@@ -697,8 +747,8 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'reload',
-    '重新加载当前网页；默认等待 domcontentloaded 并返回最新标签状态，可选 readAfter',
-    '[tabId,{waitUntil?,timeoutMs?,readAfter?}?]',
+    '重新加载当前网页；默认等待 domcontentloaded 并返回最新标签状态，可选 waitFor 与 readAfter',
+    '[tabId,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
     true,
     [tabId, browserNavigationOptionsSchema],
     { type: 'object' },
@@ -715,30 +765,34 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'click',
-    '自动滚入视口并发送真实鼠标点击；支持 elementId、{css}/{role}/{text} 或 CSS 像素坐标 {x,y}，回执附带最新 url/title/navigated 与可选 readAfter',
-    '[tabId,documentId,target,{button?,clickCount?,modifiers?,readAfter?}?]',
+    '点击明确元素或视口内 CSS 坐标；可用 waitFor 等待延迟跳转或异步内容，再用 readAfter 读取最终状态',
+    '[tabId,documentId,target,{button?,clickCount?,modifiers?,waitFor?,readAfter?}?]',
     true,
     [tabId, documentId, anyTarget, clickOptions],
     receipt,
     3,
-    ['["tab-1",123,"el-1",{"readAfter":{"format":"tree"}}]', '["tab-1",123,{"text":"文稿"}]'],
+    [
+      '["tab-1",123,"el-1",{"readAfter":{"format":"tree"}}]',
+      '["tab-1",123,{"text":"文稿"},{"waitFor":{"condition":{"kind":"url","url":"https://example.com/posts"}}}]',
+    ],
   ),
   operation(
     'dblclick',
-    '自动滚入视口并发送真实鼠标双击；支持选择器或坐标，可选 readAfter',
-    '[tabId,documentId,target,{readAfter?}?]',
+    '自动滚入视口并发送真实鼠标双击；支持选择器或坐标，可选 waitFor 与 readAfter',
+    '[tabId,documentId,target,{waitFor?,readAfter?}?]',
     true,
-    [tabId, documentId, anyTarget, readAfterOption],
+    [tabId, documentId, anyTarget, actionOptionsSchema],
     receipt,
     3,
   ),
   operation(
     'hover',
     '自动滚入视口并移动鼠标悬停到目标元素或坐标（触发悬停菜单/Tooltip）',
-    '[tabId,documentId,target]',
+    '[tabId,documentId,target,{waitFor?,readAfter?}?]',
     true,
-    [tabId, documentId, anyTarget],
+    [tabId, documentId, anyTarget, actionOptionsSchema],
     receipt,
+    3,
   ),
   operation(
     'drag',
@@ -751,14 +805,14 @@ export const browserAgentOperations: SystemOperation[] = [
   operation(
     'input',
     '聚焦输入控件或富文本编辑器并通过真实输入通道写入文本，兼容 React 受控组件与富文本；mode 可选 replace/append/type',
-    '[tabId,documentId,target,text,{mode?:"replace"|"append"|"type",readAfter?}?]',
+    '[tabId,documentId,target,text,{mode?:"replace"|"append"|"type",waitFor?,readAfter?}?]',
     true,
     [
       tabId,
       documentId,
       anyTarget,
       string(100_000),
-      optionalRecord({ mode: { enum: ['replace', 'append', 'type'] }, readAfter: readAfterSchema }),
+      optionalRecord({ mode: { enum: ['replace', 'append', 'type'] }, ...actionOptions }),
     ],
     receipt,
     4,
@@ -767,27 +821,34 @@ export const browserAgentOperations: SystemOperation[] = [
   operation(
     'paste',
     '向指定控件或当前焦点粘贴纯文本或 HTML 内容，不改写系统剪贴板',
-    '[tabId,documentId,targetOrNull,{text,html?}]',
+    '[tabId,documentId,targetOrNull,{text,html?},{waitFor?,readAfter?}?]',
     true,
-    [tabId, documentId, nullableTarget, record({ text: string(100_000), html: string(100_000) }, ['text'])],
+    [
+      tabId,
+      documentId,
+      nullableTarget,
+      record({ text: string(100_000), html: string(100_000) }, ['text']),
+      actionOptionsSchema,
+    ],
     receipt,
+    4,
   ),
   operation(
     'press',
-    '向指定控件或当前页面发送键盘按键及组合键（如 Enter、Backspace、ControlOrMeta+k、Shift+Tab），可选 readAfter',
-    '[tabId,documentId,targetOrNull,key,{readAfter?}?]',
+    '向指定控件或当前页面发送键盘按键及组合键（如 Enter、Backspace、ControlOrMeta+k、Shift+Tab），可选 waitFor 与 readAfter',
+    '[tabId,documentId,targetOrNull,key,{waitFor?,readAfter?}?]',
     true,
-    [tabId, documentId, nullableTarget, string(64, 1), readAfterOption],
+    [tabId, documentId, nullableTarget, string(64, 1), actionOptionsSchema],
     receipt,
     4,
     ['["tab-1",123,null,"Enter",{"readAfter":true}]'],
   ),
   operation(
     'select',
-    '选择原生单选或多选下拉项，支持 {value}/{label}/{index} 或多选数组（[] 清空），可选 readAfter',
-    '[tabId,documentId,target,selection,{readAfter?}?]',
+    '选择原生单选或多选下拉项，支持 {value}/{label}/{index} 或多选数组（[] 清空），可选 waitFor 与 readAfter',
+    '[tabId,documentId,target,selection,{waitFor?,readAfter?}?]',
     true,
-    [tabId, documentId, selectorTarget, selectOptionSchema, readAfterOption],
+    [tabId, documentId, selectorTarget, selectOptionSchema, actionOptionsSchema],
     receipt,
     4,
     ['["tab-1",123,{"css":"select[name=sort]"},{"label":"最新"}]'],
@@ -829,7 +890,7 @@ export const browserAgentOperations: SystemOperation[] = [
   ),
   operation(
     'batch',
-    '在单轮内顺序执行一组网页操作（最多 20 步），遇到跳转、弹窗或错误时立即中止并返回最新结果',
+    '顺序执行最多 20 步，支持 {op:"waitFor",condition,timeoutMs?}。页面变化后，由显式等待或导航步骤确认新文档，再继续执行输入操作',
     '[tabId,steps,{stopOnError?,readAfter?}?]',
     true,
     [
@@ -850,8 +911,43 @@ export const browserAgentOperations: SystemOperation[] = [
     ),
     2,
     [
-      '["tab-1",[{"op":"input","target":{"css":"input"},"text":"hi"},{"op":"press","key":"Enter"}],{"readAfter":{"format":"tree"}}]',
+      '["tab-1",[{"op":"click","target":{"text":"文稿"}},{"op":"waitFor","condition":{"kind":"url","url":"https://example.com/posts"},"timeoutMs":12000}],{"readAfter":{"format":"tree"}}]',
     ],
+  ),
+  operation(
+    'setViewport',
+    '固定标签的 CSS 视口和像素比（默认 1），可启用移动页面布局；传 null 恢复随面板尺寸变化',
+    '[tabId,{width,height,deviceScaleFactor?,mobile?}|null]',
+    true,
+    [
+      tabId,
+      nullable(
+        record({ width: int(240, 2560), height: int(240, 2560), deviceScaleFactor: num(1, 3), mobile: bool }, [
+          'width',
+          'height',
+        ]),
+      ),
+    ],
+    { type: 'object' },
+    2,
+    ['["tab-1",{"width":390,"height":844,"deviceScaleFactor":2,"mobile":true}]', '["tab-1",null]'],
+  ),
+  operation(
+    'find',
+    '使用内置浏览器的页内查找，返回匹配数与当前序号；next:true 继续查找，forward:false 向前查找，空字符串清除高亮',
+    '[tabId,documentId,text,{next?,forward?}?]',
+    true,
+    [tabId, documentId, string(1000), optionalRecord({ next: bool, forward: bool })],
+    record({ tabId, documentId, matches: int(), active: int() }),
+    3,
+  ),
+  operation(
+    'selectText',
+    '选择主文档或同源帧中目标元素的文本，不写入剪贴板；返回选中内容（最多 4000 字符）',
+    '[tabId,documentId,target]',
+    true,
+    [tabId, documentId, selectorTarget],
+    record({ tabId, documentId, text: string(4000), truncated: bool }),
   ),
   operation(
     'evaluate',
@@ -901,6 +997,23 @@ export const browserAgentOperations: SystemOperation[] = [
     record({ handedOff: bool, tabId }),
   ),
 ]
+
+export const browserOperationsWithWait = new Set([
+  'browser.waitFor',
+  'browser.batch',
+  'browser.open',
+  'browser.navigate',
+  'browser.back',
+  'browser.forward',
+  'browser.reload',
+  'browser.click',
+  'browser.dblclick',
+  'browser.hover',
+  'browser.input',
+  'browser.paste',
+  'browser.press',
+  'browser.select',
+])
 
 export const browserInteractionOperations = new Set(
   browserAgentOperations.filter(({ name }) => name !== 'browser.read').map(({ name }) => name),

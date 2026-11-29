@@ -1,5 +1,5 @@
 import { setTimeout, clearTimeout } from 'node:timers'
-import { browserAgentOperations } from '@pi-meme/contracts/browser-agent'
+import { browserAgentOperations, browserOperationsWithWait } from '@pi-meme/contracts/browser-agent'
 import { computerOperations } from '@pi-meme/contracts/computer-use'
 import { randomUUID } from 'node:crypto'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
@@ -169,11 +169,7 @@ export class SystemClientBridge {
     signal.throwIfAborted()
     const identity = this.identity(clientId)
     if (!clientId || !identity || !this.supports(clientId, operation)) throw new Error('发起客户端未连接或不支持此操作')
-    const timeout = executionId
-      ? 90_000
-      : operation === 'browser.waitFor' || operation === 'browser.batch'
-        ? 60_000
-        : 30_000
+    const timeout = executionId ? 90_000 : browserOperationsWithWait.has(operation) ? 60_000 : 30_000
     const id = randomUUID()
     return new Promise<unknown>((resolve, reject) => {
       let settled = false

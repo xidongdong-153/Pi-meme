@@ -2,6 +2,7 @@ import {
   browserAgentOperations,
   browserNavigateInputSchema,
   browserOpenInputSchema,
+  browserScreenshotInputSchema,
 } from '@pi-meme/contracts/browser-agent'
 import { computerOperations } from '@pi-meme/contracts/computer-use'
 import type { HostApi, ProjectRef, SessionRef, WorkspaceRef, MutationOptions } from '@pi-meme/contracts/app-host'
@@ -527,24 +528,24 @@ export function createSystemOperations(context: SystemOperationContext) {
     },
     {
       name: 'browser.screenshot',
-      description: '截取网页（严格 1:1 CSS 像素，返回图片与视口坐标元数据）',
-      parameters: '[tabId]',
+      description: '截取整个可见视口或指定元素的可见部分（1:1 CSS 像素），返回图片和坐标元数据',
+      parameters: '[tabId,{documentId,target}?]',
       write: false,
-      inputSchema: systemReadInputSchema('browser.screenshot'),
-      examples: ['["tab-1"]'],
+      inputSchema: browserScreenshotInputSchema,
+      examples: ['["tab-1"]', '["tab-1",{"documentId":123,"target":{"css":"h1"}}]'],
     },
     {
       name: 'browser.open',
-      description: '在所属会话打开网页，默认等待 domcontentloaded 并返回最新标签状态，可选 readAfter',
-      parameters: '[url,{waitUntil?:"domcontentloaded"|"load"|"commit"|"none",timeoutMs?,readAfter?}?]',
+      description: '在所属会话打开网页，可用 waitFor 等待页面内容，再用 readAfter 读取',
+      parameters: '[url,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
       write: true,
       inputSchema: browserOpenInputSchema,
       examples: ['["https://example.com"]', '["https://example.com",{"readAfter":{"format":"tree"}}]'],
     },
     {
       name: 'browser.navigate',
-      description: '导航已有网页，默认等待 domcontentloaded 并返回最新标签状态，可选 readAfter',
-      parameters: '[tabId,url,{waitUntil?:"domcontentloaded"|"load"|"commit"|"none",timeoutMs?,readAfter?}?]',
+      description: '导航已有网页，可用 waitFor 等待页面内容，再用 readAfter 读取',
+      parameters: '[tabId,url,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
       write: true,
       inputSchema: browserNavigateInputSchema,
       examples: ['["tab-1","https://example.com"]', '["tab-1","https://example.com",{"readAfter":true}]'],

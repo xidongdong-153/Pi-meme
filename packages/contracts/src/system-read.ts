@@ -74,12 +74,11 @@ export type ValidationContext = {
 function summarizeShape(shape: Record<string, unknown>): string {
   const props = shape.properties as Record<string, Record<string, unknown>> | undefined
   if (props) {
-    const kindEnum = props.kind?.enum
-    if (Array.isArray(kindEnum) && kindEnum.length === 1) {
-      const extra = Object.keys(props).filter((k) => k !== 'kind')
-      return extra.length
-        ? `{kind:${JSON.stringify(kindEnum[0])},${extra.join(',')}}`
-        : `{kind:${JSON.stringify(kindEnum[0])}}`
+    const discriminator = props.kind ? 'kind' : 'op'
+    const values = props[discriminator]?.enum
+    if (Array.isArray(values)) {
+      const fields = Object.keys(props).filter((key) => key !== discriminator)
+      return `{${[`${discriminator}:${values.map((value) => JSON.stringify(value)).join('|')}`, ...fields].join(',')}}`
     }
     const req = Array.isArray(shape.required) ? (shape.required as string[]) : Object.keys(props)
     if (req.length) return `{${req.join(',')}}`
@@ -105,7 +104,7 @@ function summarizeAlternatives(alternatives: unknown[]): string {
     }
     parts.push(summarizeShape(shape))
   }
-  return parts.filter(Boolean).slice(0, 8).join(' | ')
+  return parts.filter(Boolean).slice(0, 16).join(' | ')
 }
 
 export function validateReadArguments(
@@ -129,17 +128,34 @@ export function validateReadArguments(
     }
     const alternatives = shape?.oneOf ?? shape?.anyOf
     if (Array.isArray(alternatives)) {
-      const matches = alternatives.some((entry) => {
-        try {
-          visit(value, entry as Record<string, unknown>, depth + 1, path)
-          return true
-        } catch {
-          return false
+      const object =
+        value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+      const discriminator =
+        object &&
+        ['kind', 'op'].find(
+          (key) =>
+            typeof object[key] === 'string' &&
+            alternatives.every((entry) => Array.isArray(entry?.properties?.[key]?.enum)),
+        )
+      const candidates =
+        discriminator && object
+          ? alternatives.filter((entry) => entry.properties[discriminator].enum.includes(object[discriminator]))
+          : alternatives
+      if (discriminator && candidates.length === 1) {
+        visit(value, candidates[0], depth + 1, path)
+      } else {
+        const matches = candidates.some((entry) => {
+          try {
+            visit(value, entry as Record<string, unknown>, depth + 1, path)
+            return true
+          } catch {
+            return false
+          }
+        })
+        if (!matches) {
+          const summary = summarizeAlternatives(alternatives)
+          fail(path, summary ? `不匹配任一允许形态；可选形态：${summary}` : '不匹配任一允许形态')
         }
-      })
-      if (!matches) {
-        const summary = summarizeAlternatives(alternatives)
-        fail(path, summary ? `不匹配任一允许形态；可选形态：${summary}` : '不匹配任一允许形态')
       }
     }
     const expected = shape?.type
@@ -159,6 +175,8 @@ export function validateReadArguments(
         fail(path, `长度不能少于 ${shape.minLength}`)
       if (typeof shape?.maxLength === 'number' && value.length > shape.maxLength)
         fail(path, `长度不能超过 ${shape.maxLength}`)
+      if (typeof shape?.pattern === 'string' && !new RegExp(shape.pattern).test(value))
+        fail(path, shape.pattern === '\\S' ? '必须包含非空白字符' : '格式无效')
     }
     if (Array.isArray(value)) {
       if (typeof shape?.minItems === 'number' && value.length < shape.minItems)

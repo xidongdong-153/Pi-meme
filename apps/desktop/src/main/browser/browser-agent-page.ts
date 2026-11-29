@@ -5,6 +5,8 @@ import {
   type BrowserAgentOverlaySummary,
   type BrowserAgentPageSnapshot,
   type BrowserAgentSelectorTarget,
+  type BrowserAgentViewport,
+  type BrowserContentState,
   type BrowserDomCondition,
   type BrowserExtractAttribute,
   type BrowserExtractFieldSpec,
@@ -12,6 +14,7 @@ import {
   type BrowserSelectOption,
   type BrowserSelectSingleOption,
 } from '@pi-meme/contracts/browser-agent'
+import type { BrowserRect } from '@pi-meme/contracts/browser'
 import { SystemReadError, type ReadErrorCode } from '@pi-meme/contracts/system-read'
 
 export type BrowserPageResolvedTarget = {
@@ -24,6 +27,7 @@ export type BrowserPageResolvedTarget = {
   isFileInput: boolean
   isEditable: boolean
   isSelect: boolean
+  mayNavigate?: boolean
   fileSelector?: string
   directValueFallback?: boolean
 }
@@ -60,6 +64,11 @@ type BrowserPageRequest =
       text: string
     }
   | { type: 'pasteDom'; prefix: string; target: BrowserAgentSelectorTarget | null; text: string; html?: string }
+  | { type: 'contentState' }
+  | { type: 'viewport' }
+  | { type: 'domStable'; quietMs: number; since?: number }
+  | { type: 'elementRect'; target: BrowserAgentSelectorTarget }
+  | { type: 'selectText'; target: BrowserAgentSelectorTarget }
   | { type: 'focus'; prefix: string; target: BrowserAgentSelectorTarget }
   | { type: 'select'; prefix: string; target: BrowserAgentSelectorTarget; option: BrowserSelectOption }
   | { type: 'scrollPrep'; prefix: string; target?: BrowserAgentSelectorTarget; to?: 'top' | 'bottom' }
@@ -88,6 +97,11 @@ type BrowserPageResults = {
   query: BrowserAgentElement[]
   extract: BrowserExtractResult
   probe: boolean
+  contentState: BrowserContentState
+  viewport: BrowserAgentViewport
+  domStable: boolean
+  elementRect: BrowserRect
+  selectText: { text: string; truncated: boolean }
   resolve: BrowserPageResolvedTarget
   prepareInput: BrowserPageResolvedTarget & { fallbackApplied: boolean }
   pasteDom: { handled: boolean; x?: number; y?: number }
@@ -105,10 +119,12 @@ const pageErrors = {
   'target-not-found': ['not-found', '未找到匹配的网页元素，请重新读取页面或调整选择器'],
   'target-ambiguous': ['invalid-input', '匹配到多个网页元素，请指定 nth 索引或更精确的选择器'],
   'invalid-selector': ['invalid-input', 'CSS 选择器语法无效'],
+  'invalid-target': ['invalid-input', '网页目标必须是非空的控件 ID 或选择器'],
+  'selection-empty': ['invalid-input', '目标没有可选择的页面文字'],
   'element-disabled': ['disabled', '网页控件已禁用或位于不可操作的区域'],
   'element-unfocusable': ['disabled', '无法将键盘焦点置于指定控件'],
   'not-editable': ['invalid-input', '指定控件不可填写'],
-  'not-clickable': ['invalid-input', '指定控件不可点击'],
+  'not-clickable': ['invalid-input', '指定控件被遮挡或位于可见视口之外，请重新读取或关闭挡住控件的浮层'],
   'not-select': ['invalid-input', '请选择原生下拉控件'],
   'not-multiple-select': ['invalid-input', '单选下拉控件不支持传入多个选项或清空'],
   'option-missing': ['not-found', '下拉菜单中没有该选项'],
@@ -157,15 +173,30 @@ function browserAgentPage(
     offsetX: number
     offsetY: number
   }
+  type DomObservation = { observer: MutationObserver; changedAt: number; timer?: number }
   const isolated = globalThis as typeof globalThis & {
-    piAgentPage?: { documentId: number; url: string; references: Map<string, Reference>; seq: number }
+    piAgentPage?: {
+      documentId: number
+      url: string
+      references: Map<string, Reference>
+      seq: number
+      dom?: DomObservation
+    }
   }
   const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
+  // Same-origin frames have their own DOM constructors even when this world can access their nodes.
+  const isElement = (node: Node): node is Element => node.nodeType === Node.ELEMENT_NODE
+  const isDocument = (node: Node): node is Document => node.nodeType === Node.DOCUMENT_NODE
+  const isHtml = (element: Element): element is HTMLElement => element.namespaceURI === 'http://www.w3.org/1999/xhtml'
+  const isShadowRoot = (node: Node): node is ShadowRoot =>
+    node.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in node
   if (
     !isolated.piAgentPage ||
     isolated.piAgentPage.documentId !== documentId ||
     navigationKey(isolated.piAgentPage.url) !== navigationKey(url)
   ) {
+    isolated.piAgentPage?.dom?.observer.disconnect()
+    clearTimeout(isolated.piAgentPage?.dom?.timer)
     isolated.piAgentPage = { documentId, url, references: new Map(), seq: 0 }
   } else {
     isolated.piAgentPage.url = url
@@ -243,7 +274,7 @@ function browserAgentPage(
   function roleFor(element: Element): string | null {
     const explicit = element.getAttribute('role')?.trim().split(/\s+/, 1)[0]
     if (explicit) return explicit.toLowerCase().slice(0, 64)
-    if (element instanceof HTMLInputElement || element.localName === 'input') {
+    if (element.localName === 'input') {
       const inputType = (element.getAttribute('type') ?? 'text').toLowerCase()
       switch (inputType) {
         case 'hidden':
@@ -268,17 +299,17 @@ function browserAgentPage(
           return element.getAttribute('list') ? 'combobox' : 'textbox'
       }
     }
-    if (element instanceof HTMLSelectElement || element.localName === 'select') {
+    if (element.localName === 'select') {
       const el = element as HTMLSelectElement
       return el.multiple || el.size > 1 ? 'listbox' : 'combobox'
     }
     if (element.matches('a[href]')) return 'link'
-    if (element instanceof HTMLElement && element.isContentEditable) return 'textbox'
+    if (isHtml(element) && element.isContentEditable) return 'textbox'
     return Object.hasOwn(nativeRoles, element.localName) ? nativeRoles[element.localName] : null
   }
 
   function isEditableElement(element: Element): boolean {
-    if (element instanceof HTMLElement && element.isContentEditable) return true
+    if (isHtml(element) && element.isContentEditable) return true
     if (element.localName === 'textarea') return true
     if (element.localName === 'input') {
       const t = (element.getAttribute('type') ?? 'text').toLowerCase()
@@ -297,7 +328,7 @@ function browserAgentPage(
   function isExplicitInteractive(element: Element, role: string | null): boolean {
     if (element.localName === 'input' && (element as HTMLInputElement).type === 'hidden') return false
     if (element.matches('a[href],button,input,textarea,select,summary')) return true
-    if (element instanceof HTMLElement && element.isContentEditable) return true
+    if (isHtml(element) && element.isContentEditable) return true
     if (role !== null && interactiveRoles.has(role)) return true
     return hasNonNegativeTabIndex(element)
   }
@@ -343,9 +374,9 @@ function browserAgentPage(
     return false
   }
 
-  function renderedText(element: HTMLElement) {
+  function renderedText(element: Element) {
     // eslint-disable-next-line unicorn/prefer-dom-node-text-content
-    return element.innerText
+    return isHtml(element) ? element.innerText : (element.textContent ?? '')
   }
 
   function labelText(label: HTMLLabelElement, control: Element) {
@@ -389,10 +420,22 @@ function browserAgentPage(
     if (element.localName === 'input' && ['button', 'submit', 'reset'].includes((element as HTMLInputElement).type))
       return normalize((element as HTMLInputElement).value || alt || element.getAttribute('title') || '').slice(0, 300)
     const fromContent = role !== 'textbox' && !['input', 'select', 'textarea'].includes(element.localName)
-    const content = fromContent ? (element instanceof HTMLElement ? renderedText(element) : element.textContent) : ''
+    const content = fromContent ? renderedText(element) : ''
     return normalize(
       content || alt || element.getAttribute('title') || element.getAttribute('placeholder') || '',
     ).slice(0, 300)
+  }
+
+  function conciseName(element: Element, role: string | null, name: string) {
+    if (
+      name.length <= 120 ||
+      role !== 'link' ||
+      element.hasAttribute('aria-label') ||
+      element.hasAttribute('aria-labelledby')
+    )
+      return name
+    const heading = element.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')
+    return normalize(element.getAttribute('title') || (heading?.textContent ?? '')) || name
   }
 
   function identityOf(element: Element, role: string | null, name: string) {
@@ -457,6 +500,17 @@ function browserAgentPage(
 
   type Collected = { element: Element; frameId?: string; offsetX: number; offsetY: number }
 
+  function frameLocation(frame: HTMLIFrameElement, parentId?: string) {
+    const box = frame.getBoundingClientRect()
+    const style = getComputedStyle(frame)
+    const label = frame.name || frame.id || `${Math.round(box.x)},${Math.round(box.y)}`
+    return {
+      id: parentId ? `${parentId}/${label}` : `frame:${frame.id || label}`,
+      x: box.x + (Number.parseFloat(style.borderLeftWidth) || 0) + (Number.parseFloat(style.paddingLeft) || 0),
+      y: box.y + (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.paddingTop) || 0),
+    }
+  }
+
   function walkDom(
     rootNode: ParentNode,
     frameId: string | undefined,
@@ -464,12 +518,12 @@ function browserAgentPage(
     offsetY: number,
     visitor: (item: Collected) => boolean | void,
   ): boolean {
-    const doc = rootNode instanceof Document ? rootNode : (rootNode.ownerDocument ?? document)
+    const doc = isDocument(rootNode) ? rootNode : (rootNode.ownerDocument ?? document)
     const walker = doc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT)
-    let current = rootNode instanceof Element ? rootNode : walker.nextNode()
+    let current = isElement(rootNode) ? rootNode : walker.nextNode()
     while (current) {
       if (Date.now() >= deadline) return false
-      if (current instanceof Element) {
+      if (isElement(current)) {
         if (visitor({ element: current, frameId, offsetX, offsetY }) === false) return true
         if (current.shadowRoot) {
           if (!walkDom(current.shadowRoot, frameId, offsetX, offsetY, visitor)) return false
@@ -479,22 +533,8 @@ function browserAgentPage(
           try {
             const frameDoc = frame.contentDocument
             if (frameDoc && visible(frame)) {
-              const box = frame.getBoundingClientRect()
-              const style = getComputedStyle(frame)
-              const nextX =
-                offsetX +
-                box.x +
-                (Number.parseFloat(style.borderLeftWidth) || 0) +
-                (Number.parseFloat(style.paddingLeft) || 0)
-              const nextY =
-                offsetY +
-                box.y +
-                (Number.parseFloat(style.borderTopWidth) || 0) +
-                (Number.parseFloat(style.paddingTop) || 0)
-              const childFrameId = frameId
-                ? `${frameId}/${frame.name || 'frame'}`
-                : `frame:${frame.id || frame.name || `${Math.round(box.x)},${Math.round(box.y)}`}`
-              if (!walkDom(frameDoc, childFrameId, nextX, nextY, visitor)) return false
+              const child = frameLocation(frame, frameId)
+              if (!walkDom(frameDoc, child.id, offsetX + child.x, offsetY + child.y, visitor)) return false
             }
           } catch {
             // Cross-origin iframe is handled via CDP Accessibility tree.
@@ -718,9 +758,12 @@ function browserAgentPage(
     target: BrowserAgentSelectorTarget,
     options?: { allowHiddenFile?: boolean; promoteInteractive?: boolean },
   ): { items: Collected[]; error?: PageError; detail?: string } {
+    if (typeof target !== 'string' && (!target || typeof target !== 'object'))
+      return { items: [], error: 'invalid-target' }
     const closingOverlays = collectOverlays(document).closing
     if (typeof target === 'string' || ('elementId' in target && typeof target.elementId === 'string')) {
       const id = typeof target === 'string' ? target : target.elementId
+      if (!id.trim()) return { items: [], error: 'invalid-target' }
       const ref = state.references.get(id)
       if (!ref || !ref.element.isConnected) return { items: [], error: 'stale-element' }
       if (isInsideAnyRoot(ref.element, closingOverlays)) return { items: [], error: 'stale-element' }
@@ -776,40 +819,27 @@ function browserAgentPage(
         for (const el of rootNode.querySelectorAll(target.css)) {
           if (seen.has(el)) continue
           seen.add(el)
-          if (isInsideAnyRoot(el, closingOverlays)) continue
+          if (isInsideAnyRoot(el, closingOverlays) || isHiddenSubtree(el)) continue
           const isHiddenFile =
             options?.allowHiddenFile && el.localName === 'input' && (el as HTMLInputElement).type === 'file'
           if (isHiddenFile || visible(el)) {
             items.push({ element: el, frameId, offsetX: ox, offsetY: oy })
           }
         }
-        const walker = (
-          rootNode instanceof Document ? rootNode : (rootNode.ownerDocument ?? document)
-        ).createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT)
-        let cur = rootNode instanceof Element ? rootNode : walker.nextNode()
+        const doc = isDocument(rootNode) ? rootNode : (rootNode.ownerDocument ?? document)
+        const walker = doc.createTreeWalker(rootNode, NodeFilter.SHOW_ELEMENT)
+        let cur = isElement(rootNode) ? rootNode : walker.nextNode()
         while (cur) {
           if (Date.now() >= deadline) return false
-          if (cur instanceof Element) {
+          if (isElement(cur)) {
             if (cur.shadowRoot && !scanCss(cur.shadowRoot, frameId, ox, oy)) return false
             if (cur.localName === 'iframe') {
               const frame = cur as HTMLIFrameElement
               try {
                 const frameDoc = frame.contentDocument
                 if (frameDoc && visible(frame)) {
-                  const box = frame.getBoundingClientRect()
-                  const style = getComputedStyle(frame)
-                  const nx =
-                    ox +
-                    box.x +
-                    (Number.parseFloat(style.borderLeftWidth) || 0) +
-                    (Number.parseFloat(style.paddingLeft) || 0)
-                  const ny =
-                    oy +
-                    box.y +
-                    (Number.parseFloat(style.borderTopWidth) || 0) +
-                    (Number.parseFloat(style.paddingTop) || 0)
-                  const fid = frameId ? `${frameId}/frame` : `frame:${frame.id || frame.name || 'sub'}`
-                  if (!scanCss(frameDoc, fid, nx, ny)) return false
+                  const child = frameLocation(frame, frameId)
+                  if (!scanCss(frameDoc, child.id, ox + child.x, oy + child.y)) return false
                 }
               } catch {
                 // Ignore cross-origin frame.
@@ -834,7 +864,10 @@ function browserAgentPage(
         if (elRole !== targetRole) return
         if (targetName !== undefined) {
           const elName = nameFor(entry.element, elRole)
-          if (exact ? elName !== targetName : !elName.toLowerCase().includes(targetName.toLowerCase())) return
+          const brief = conciseName(entry.element, elRole, elName)
+          const matchesName = (name: string) =>
+            exact ? name === targetName : name.toLowerCase().includes(targetName.toLowerCase())
+          if (!matchesName(elName) && (brief === elName || !matchesName(brief))) return
         }
         items.push(entry)
       })
@@ -855,9 +888,7 @@ function browserAgentPage(
         const rawTxt =
           closingSet && closingOverlays.some((ov) => el !== ov && el.contains(ov))
             ? collectMainText(el, closingSet, 100_000)
-            : el instanceof HTMLElement
-              ? renderedText(el)
-              : (el.textContent ?? '')
+            : renderedText(el)
         const txt = normalize(rawTxt)
         if (!txt) return
         const matches = exact ? txt === needle : txt.toLowerCase().includes(lowerNeedle)
@@ -874,7 +905,7 @@ function browserAgentPage(
       const seenElements = new Set<Element>()
       for (const match of leafMatches) {
         const promoted = promoteInteractiveAncestor(match.element)
-        const finalEl = scopeRoot instanceof Element && !scopeRoot.contains(promoted) ? match.element : promoted
+        const finalEl = isElement(scopeRoot) && !scopeRoot.contains(promoted) ? match.element : promoted
         if (seenElements.has(finalEl)) continue
         seenElements.add(finalEl)
         items.push({ ...match, element: finalEl })
@@ -887,7 +918,7 @@ function browserAgentPage(
 
   function resolveSingle(
     target: BrowserAgentSelectorTarget,
-    options?: { allowHiddenFile?: boolean; intent?: 'click' | 'input' | 'file' },
+    options?: { allowHiddenFile?: boolean; intent?: 'click' | 'input' | 'file'; promoteInteractive?: boolean },
   ): { item?: Collected; error?: PageError; detail?: string } {
     const { items, error, detail } = findMatches(target, options)
     if (error) return { error, detail }
@@ -934,25 +965,12 @@ function browserAgentPage(
     if (!allowHiddenFile) {
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
     }
-    // Recompute iframe offset if inside a same-origin iframe after scroll.
-    let ox = 0
-    let oy = 0
-    let curWin = el.ownerDocument.defaultView
-    while (curWin && curWin !== window) {
-      const frame = curWin.frameElement
-      if (!frame) break
-      const fbox = frame.getBoundingClientRect()
-      const fstyle = getComputedStyle(frame)
-      ox += fbox.x + (Number.parseFloat(fstyle.borderLeftWidth) || 0) + (Number.parseFloat(fstyle.paddingLeft) || 0)
-      oy += fbox.y + (Number.parseFloat(fstyle.borderTopWidth) || 0) + (Number.parseFloat(fstyle.paddingTop) || 0)
-      curWin = frame.ownerDocument.defaultView
-    }
-    const box = el.getBoundingClientRect()
+    const { rect: raw, offsetX: ox, offsetY: oy } = viewportBox(el)
     const rect = {
-      x: Math.round(box.x + ox),
-      y: Math.round(box.y + oy),
-      width: Math.round(box.width),
-      height: Math.round(box.height),
+      x: Math.round(raw.x),
+      y: Math.round(raw.y),
+      width: Math.round(raw.width),
+      height: Math.round(raw.height),
     }
     const role = roleFor(el)
     const name = nameFor(el, role)
@@ -960,10 +978,11 @@ function browserAgentPage(
     const isFileInput = el.localName === 'input' && (el as HTMLInputElement).type === 'file'
     const isSelect = el.localName === 'select'
     const isEditable =
-      (el instanceof HTMLElement && el.isContentEditable) ||
+      (isHtml(el) && el.isContentEditable) ||
       el.localName === 'textarea' ||
       (el.localName === 'input' &&
         !['file', 'hidden', 'button', 'submit', 'reset', 'checkbox', 'radio'].includes((el as HTMLInputElement).type))
+    const link = el.closest('a[href]')
     return {
       elementId: id,
       x: rect.x + rect.width / 2,
@@ -974,7 +993,35 @@ function browserAgentPage(
       isFileInput,
       isEditable,
       isSelect,
+      mayNavigate: Boolean(link && !link.getAttribute('href')?.startsWith('#') && !link.hasAttribute('download')),
     }
+  }
+
+  function viewportBox(el: Element, clipToFrame = false) {
+    const box = el.getBoundingClientRect()
+    const rect = { x: box.x, y: box.y, width: box.width, height: box.height }
+    let ox = 0
+    let oy = 0
+    let curWin = el.ownerDocument.defaultView
+    while (curWin && curWin !== window) {
+      const frame = curWin.frameElement as HTMLIFrameElement | null
+      if (!frame) break
+      if (clipToFrame) {
+        const left = Math.max(0, rect.x)
+        const top = Math.max(0, rect.y)
+        rect.width = Math.max(0, Math.min(curWin.innerWidth, rect.x + rect.width) - left)
+        rect.height = Math.max(0, Math.min(curWin.innerHeight, rect.y + rect.height) - top)
+        rect.x = left
+        rect.y = top
+      }
+      const location = frameLocation(frame)
+      ox += location.x
+      oy += location.y
+      rect.x += location.x
+      rect.y += location.y
+      curWin = frame.ownerDocument.defaultView
+    }
+    return { offsetX: ox, offsetY: oy, rect }
   }
 
   function hasInteractiveOverlayControl(root: Element): boolean {
@@ -1036,8 +1083,7 @@ function browserAgentPage(
     const fallbackSelector =
       'dialog[open],dialog[data-ending-style],dialog[data-closed],dialog[data-state="closed"],dialog[data-leave],[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[role="tooltip"],[data-ending-style],[data-leave]'
     const scanNode = (node: ParentNode) => {
-      if (!(node instanceof Document || node instanceof Element || node instanceof ShadowRoot)) return
-      const doc = node instanceof Document ? node : (node.ownerDocument ?? document)
+      const doc = isDocument(node) ? node : (node.ownerDocument ?? document)
       try {
         for (const el of node.querySelectorAll(overlaySelector)) classifyOverlay(el)
       } catch {
@@ -1050,11 +1096,7 @@ function browserAgentPage(
         if (!controls) continue
         for (const id of controls.split(/\s+/)) {
           const target = doc.getElementById(id)
-          if (
-            target &&
-            !trigger.contains(target) &&
-            (node instanceof Document || (node instanceof Element && node.contains(target)))
-          ) {
+          if (target && !trigger.contains(target) && (isDocument(node) || node.contains(target))) {
             classifyOverlay(target)
           }
         }
@@ -1107,13 +1149,21 @@ function browserAgentPage(
     }
     const extractFrom = (node: ParentNode) => {
       if (total >= maxChars) return
-      const doc = node instanceof Document ? node : (node.ownerDocument ?? document)
-      const rootEl = node instanceof Document ? (node.body ?? node.documentElement) : node
-      if (!rootEl) return
-      if (rootEl instanceof Element && isExcluded(rootEl)) return
+      const doc = isDocument(node) ? node : (node.ownerDocument ?? document)
+      const rootEl = isDocument(node) ? (node.body ?? node.documentElement) : node
+      if (!rootEl || (isElement(rootEl) && isExcluded(rootEl))) return
+      const nested: ParentNode[] = []
+      const collectNested = (element: Element) => {
+        if (element.shadowRoot) nested.push(element.shadowRoot)
+        if (element.localName === 'iframe') {
+          const frameDoc = (element as HTMLIFrameElement).contentDocument
+          if (frameDoc?.body && visible(element)) nested.push(frameDoc)
+        }
+      }
+      if (isElement(rootEl)) collectNested(rootEl)
       const walker = doc.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
         acceptNode: (cur) => {
-          if (cur instanceof Element) {
+          if (isElement(cur)) {
             if (
               skipTags.has(cur.localName) ||
               excludeRoots.has(cur) ||
@@ -1123,6 +1173,7 @@ function browserAgentPage(
             ) {
               return NodeFilter.FILTER_REJECT
             }
+            collectNested(cur)
             return NodeFilter.FILTER_SKIP
           }
           return NodeFilter.FILTER_ACCEPT
@@ -1140,7 +1191,7 @@ function browserAgentPage(
       }
       for (let cur = walker.nextNode(); cur; cur = walker.nextNode()) {
         if (total >= maxChars || Date.now() >= deadline) break
-        if (!(cur instanceof Text) || !cur.textContent) continue
+        if (cur.nodeType !== Node.TEXT_NODE || !cur.textContent) continue
         let parent = cur.parentElement
         while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement
         if (!parent || !parent.checkVisibility({ opacityProperty: checkOpacity, visibilityProperty: true })) continue
@@ -1155,96 +1206,116 @@ function browserAgentPage(
         lineBuf += cur.textContent
       }
       flushLine()
-      if (total < maxChars) {
-        walkDom(rootEl, undefined, 0, 0, ({ element }) => {
-          if (total >= maxChars) return false
-          if (isExcluded(element)) return
-          if (element.shadowRoot) extractFrom(element.shadowRoot)
-          if (element.localName === 'iframe') {
-            try {
-              const frameDoc = (element as HTMLIFrameElement).contentDocument
-              if (frameDoc?.body && visible(element)) extractFrom(frameDoc)
-            } catch {
-              // Cross-origin frame ignored.
-            }
-          }
-        })
-      }
+      for (const entry of nested) extractFrom(entry)
     }
     extractFrom(rootNode)
     return chunks.join('\n')
   }
 
-  function collectAllText(rootNode: ParentNode): string {
-    const chunks: string[] = []
-    let total = 0
-    const maxCapture = limits.text + 1024
-    const rootEl = rootNode instanceof Document ? rootNode.body : rootNode instanceof HTMLElement ? rootNode : null
-    if (rootEl) {
-      const base = renderedText(rootEl)
-      if (base) {
-        chunks.push(base)
-        total += base.length
-      }
+  function observeContent(): BrowserContentState {
+    if (document.readyState === 'loading') return 'loading'
+    if (!document.body) return 'unknown'
+    const isVisibleSignal = (element: Element) => {
+      if (!visible(element) || isHiddenSubtree(element) || isClosingOverlay(element)) return false
+      const box = element.getBoundingClientRect()
+      return box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight
     }
-    if (total < maxCapture) {
-      walkDom(rootNode, undefined, 0, 0, ({ element }) => {
-        if (total >= maxCapture) return false
-        if (element.shadowRoot) {
-          const shadowText = normalize(element.shadowRoot.textContent ?? '')
-          if (shadowText) {
-            chunks.push(shadowText)
-            total += shadowText.length
-          }
-        }
-        if (element.localName === 'iframe') {
-          try {
-            const frameDoc = (element as HTMLIFrameElement).contentDocument
-            if (frameDoc?.body && visible(element)) {
-              const ft = renderedText(frameDoc.body)
-              if (ft) {
-                chunks.push(ft)
-                total += ft.length
-              }
-            }
-          } catch {
-            // Cross-origin frame ignored.
-          }
-        }
-      })
+    for (const element of document.querySelectorAll(
+      '[aria-busy="true"],progress:not([value]),[role="progressbar"]:not([aria-valuenow]),[data-loading="true"],[data-state="loading"],[data-skeleton="true"]',
+    )) {
+      if (Date.now() >= deadline) return 'unknown'
+      if (isVisibleSignal(element)) return 'loading'
     }
-    return chunks.join('\n')
+    const root = document.querySelector('main,[role="main"]') ?? document.body
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const loadingText = /^(?:loading|正在加载|加载中)\s*[.。…]{1,3}$/iu
+    for (let count = 0; count < 1500; count++) {
+      if (Date.now() >= deadline) return 'unknown'
+      const node = walker.nextNode()
+      if (!node) break
+      const parent = node.parentElement
+      if (
+        parent &&
+        node.textContent &&
+        loadingText.test(normalize(node.textContent)) &&
+        !parent.closest('script,style,pre,code,kbd,samp') &&
+        isVisibleSignal(parent)
+      )
+        return 'loading'
+    }
+    return 'ready'
   }
 
-  function visibleTextMatches(body: HTMLElement, needle: string): boolean | undefined {
-    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-      acceptNode: (node) =>
-        node instanceof Text || node instanceof HTMLBRElement ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
-    })
-    const range = document.createRange()
-    const chunks: string[] = []
-    let previousBlock: Element | null = null
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (Date.now() >= deadline) return undefined
-      if (node instanceof HTMLBRElement) {
-        if (visible(node)) chunks.push(' ')
-        continue
-      }
-      let parent = node.parentElement
-      while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement
-      if (!parent || !parent.checkVisibility({ opacityProperty: true }) || !node.textContent) continue
-      range.selectNodeContents(node)
-      if (!range.getClientRects().length || getComputedStyle(node.parentElement ?? parent).visibility !== 'visible')
-        continue
-      let block: Element = parent
-      while (block.parentElement && /^(?:inline|contents)/.test(getComputedStyle(block).display))
-        block = block.parentElement
-      if (previousBlock && block !== previousBlock) chunks.push(' ')
-      previousBlock = block
-      chunks.push(node.textContent)
+  function readViewport(): BrowserAgentViewport {
+    const scrollEl = document.scrollingElement ?? document.documentElement
+    return {
+      width: Math.round(innerWidth),
+      height: Math.round(innerHeight),
+      scrollX: Math.round(scrollX),
+      scrollY: Math.round(scrollY),
+      scrollHeight: Math.round(scrollEl?.scrollHeight ?? innerHeight),
+      scrollWidth: Math.round(scrollEl?.scrollWidth ?? innerWidth),
+      devicePixelRatio: Number(window.devicePixelRatio) || 1,
     }
-    if (normalize(chunks.join('')).includes(needle)) return true
-    return normalize(collectAllText(document)).includes(needle)
+  }
+
+  if (request.type === 'contentState') return ok(observeContent())
+  if (request.type === 'viewport') return ok(readViewport())
+
+  if (request.type === 'domStable') {
+    if (!state.dom) {
+      const observer = new MutationObserver((records) => {
+        if (records.some(({ target }) => !target.parentElement?.closest('script,style,head'))) {
+          if (state.dom) state.dom.changedAt = Date.now()
+        }
+      })
+      observer.observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: [
+          'aria-busy',
+          'aria-hidden',
+          'aria-expanded',
+          'aria-selected',
+          'data-loading',
+          'data-state',
+          'data-skeleton',
+          'disabled',
+          'hidden',
+          'href',
+          'open',
+          'role',
+        ],
+      })
+      state.dom = { observer, changedAt: Date.now() }
+    }
+    clearTimeout(state.dom.timer)
+    state.dom.timer = window.setTimeout(() => {
+      state.dom?.observer.disconnect()
+      state.dom = undefined
+    }, 10_000)
+    const content = observeContent()
+    if (content !== 'ready') state.dom.changedAt = Date.now()
+    return ok(content === 'ready' && Date.now() - Math.max(state.dom.changedAt, request.since ?? 0) >= request.quietMs)
+  }
+
+  if (request.type === 'elementRect' || request.type === 'selectText') {
+    const { item, error, detail } = resolveSingle(request.target, { promoteInteractive: false })
+    if (error || !item) return fail(error ?? 'target-not-found', detail)
+    const { element } = item
+    if (request.type === 'elementRect') return ok(viewportBox(element, true).rect)
+    const selection = element.ownerDocument.getSelection()
+    if (isHiddenSubtree(element) || !visible(element) || element.matches('input,textarea,select') || !selection)
+      return fail('selection-empty')
+    const range = element.ownerDocument.createRange()
+    range.selectNodeContents(element)
+    if (!normalize(range.toString())) return fail('selection-empty')
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const text = selection.toString()
+    return ok({ text: text.slice(0, 4000), truncated: text.length > 4000 })
   }
 
   if (request.type === 'uiState') {
@@ -1295,21 +1366,30 @@ function browserAgentPage(
     if (condition.kind === 'text') {
       const text = normalize(condition.text)
       if (!text) return fail('text-empty')
-      const found = document.body ? visibleTextMatches(document.body, text) : false
-      if (found === undefined) return fail('page-timeout')
-      return ok(found === (condition.state === 'visible'))
+      const { closing, pointerNoneEmpty } = collectOverlays(document)
+      const visibleText = collectMainText(document, new Set([...closing, ...pointerNoneEmpty]), 100_000)
+      if (Date.now() >= deadline) return fail('page-timeout')
+      return ok(normalize(visibleText).includes(text) === (condition.state === 'visible'))
     }
     if (condition.kind === 'selector') {
       const { items, error } = findMatches(condition.target)
       if (error && error !== 'stale-element') return fail(error)
-      const isVisible = items.length > 0
+      const nth = typeof condition.target === 'object' && 'nth' in condition.target ? condition.target.nth : undefined
+      const isVisible = nth === undefined ? items.length > 0 : Boolean(items.at(nth))
       return ok(isVisible === (condition.state === 'visible'))
     }
     const role = condition.role
     const name = normalize(condition.name)
     let matched = false
     const done = walkDom(document, undefined, 0, 0, (entry) => {
-      if (roleFor(entry.element) === role && visible(entry.element) && nameFor(entry.element, role) === name) {
+      if (
+        roleFor(entry.element) === role &&
+        visible(entry.element) &&
+        !isHiddenSubtree(entry.element) &&
+        !isClosingOverlay(entry.element)
+      ) {
+        const currentName = nameFor(entry.element, role)
+        if (currentName !== name && conciseName(entry.element, role, currentName) !== name) return
         matched = true
         return false
       }
@@ -1341,23 +1421,11 @@ function browserAgentPage(
       walkDom(document, undefined, 0, 0, (entry) => {
         if (entry.element.localName === 'iframe') {
           const frame = entry.element as HTMLIFrameElement
-          const box = frame.getBoundingClientRect()
-          const fid = entry.frameId
-            ? `${entry.frameId}/${frame.name || 'frame'}`
-            : `frame:${frame.id || frame.name || `${Math.round(box.x)},${Math.round(box.y)}`}`
-          if (fid === opts.frameId) {
+          const child = frameLocation(frame, entry.frameId)
+          if (child.id === opts.frameId) {
             matchedFrame = frame
-            const style = getComputedStyle(frame)
-            matchedOx =
-              entry.offsetX +
-              box.x +
-              (Number.parseFloat(style.borderLeftWidth) || 0) +
-              (Number.parseFloat(style.paddingLeft) || 0)
-            matchedOy =
-              entry.offsetY +
-              box.y +
-              (Number.parseFloat(style.borderTopWidth) || 0) +
-              (Number.parseFloat(style.paddingTop) || 0)
+            matchedOx = entry.offsetX + child.x
+            matchedOy = entry.offsetY + child.y
             return false
           }
         }
@@ -1373,17 +1441,9 @@ function browserAgentPage(
         return fail('target-not-found')
       }
     }
-    const scrollEl = document.scrollingElement ?? document.documentElement
-    const viewport = {
-      width: Math.round(innerWidth),
-      height: Math.round(innerHeight),
-      scrollX: Math.round(scrollX),
-      scrollY: Math.round(scrollY),
-      scrollHeight: Math.round(scrollEl?.scrollHeight ?? innerHeight),
-      scrollWidth: Math.round(scrollEl?.scrollWidth ?? innerWidth),
-      devicePixelRatio: Number(window.devicePixelRatio) || 1,
-    }
+    const viewport = readViewport()
     const hasMoreBelow = viewport.scrollY + viewport.height < viewport.scrollHeight - 4
+    const contentState = observeContent()
 
     const buildReadSnapshot = (
       effectiveScope: 'viewport' | 'full' | 'subtree',
@@ -1445,17 +1505,28 @@ function browserAgentPage(
         const textRange = document.createRange()
         let totalElements = 0
         let emittedElements = 0
+        let previousText: { rect: DOMRect; frameId?: string; endsInDigit: boolean } | undefined
 
-        const pushText = (depth: number, raw: string) => {
+        const pushText = (depth: number, raw: string, source: string, rects: DOMRectList, frameId?: string) => {
           const last = treeLines[treeLines.length - 1]
+          const first = rects[0]
+          const previousRect = previousText?.rect
+          const joinsDigits =
+            previousText?.endsInDigit &&
+            previousRect &&
+            previousText.frameId === frameId &&
+            /^\d/.test(source) &&
+            Math.abs(previousRect.right - first.left) <= 1.5 &&
+            Math.min(previousRect.bottom, first.bottom) > Math.max(previousRect.top, first.top)
+          previousText = { rect: rects[rects.length - 1], frameId, endsInDigit: /\d$/.test(source) }
           if (last && last.kind === 'text' && last.depth === depth && last.text.length + raw.length + 1 <= 400) {
-            last.text = `${last.text} ${raw}`
+            last.text += joinsDigits ? raw : ` ${raw}`
             return
           }
           treeLines.push({ depth, kind: 'text', text: raw.slice(0, 400) })
         }
 
-        const formatElLine = (el: BrowserAgentElement) => {
+        const formatElLine = (el: BrowserAgentElement, source: Element) => {
           const attrs: string[] = [`id=${el.id}`]
           if (el.value !== undefined && el.value !== '') attrs.push(`val=${JSON.stringify(el.value.slice(0, 120))}`)
           if (el.href) attrs.push(`href=${el.href}`)
@@ -1469,7 +1540,9 @@ function browserAgentPage(
           if (el.inViewport === false) attrs.push('offscreen')
           if (el.frameId) attrs.push(`frame=${el.frameId}`)
           const kindLabel = el.role ?? el.tag
-          return `${kindLabel}${el.name ? ` ${JSON.stringify(el.name)}` : ''} [${attrs.join(', ')}]`
+          const fullName = conciseName(source, el.role, el.name)
+          const label = fullName.length > 120 ? `${fullName.slice(0, 119)}…` : fullName
+          return `${kindLabel}${label ? ` ${JSON.stringify(label)}` : ''} [${attrs.join(', ')}]`
         }
 
         const walkTree = (
@@ -1483,7 +1556,7 @@ function browserAgentPage(
         ): boolean => {
           if (Date.now() >= deadline) return false
           const padDepth = Math.min(depth, 10)
-          if (node instanceof Text) {
+          if (node.nodeType === Node.TEXT_NODE) {
             if (insideInteractive || opts.includeText === false || offset > 0) return true
             let parent = node.parentElement
             while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement
@@ -1491,8 +1564,12 @@ function browserAgentPage(
             if (!parent || !parentVis || isHiddenSubtree(parent) || isInsideAnyRoot(parent, suppressedOverlayRoots)) {
               return true
             }
-            const txt = normalize(node.textContent ?? '')
-            if (!txt) return true
+            const source = node.textContent ?? ''
+            const txt = normalize(source)
+            if (!txt) {
+              if (previousText) previousText.endsInDigit = false
+              return true
+            }
             textRange.selectNodeContents(node)
             const rects = textRange.getClientRects()
             if (!rects.length) return true
@@ -1503,14 +1580,20 @@ function browserAgentPage(
               const bottom = last.bottom + oy
               if (bottom < -120 || top > innerHeight + 120) return true
             }
-            pushText(padDepth, txt)
+            pushText(padDepth, txt, source, rects, frameId)
             return true
           }
-          if (node instanceof Document) {
+          if (isDocument(node)) {
             const entryNode = node.body ?? node.documentElement
             return entryNode ? walkTree(entryNode, depth, frameId, ox, oy, insideInteractive, activeOverlayRoot) : true
           }
-          if (!(node instanceof Element)) return true
+          if (isShadowRoot(node)) {
+            for (let child = node.firstChild; child; child = child.nextSibling) {
+              if (!walkTree(child, depth, frameId, ox, oy, insideInteractive, activeOverlayRoot)) return false
+            }
+            return true
+          }
+          if (!isElement(node)) return true
           const nodeVis = activeOverlayRoot ? isOverlayVisible(node) : visible(node)
           if (skippedTags.has(node.localName) || !nodeVis || isHiddenSubtree(node)) return true
           if (isInsideAnyRoot(node, suppressedOverlayRoots)) return true
@@ -1547,7 +1630,7 @@ function browserAgentPage(
               const idx = totalElements++
               if (idx >= offset && emittedElements < maxElements) {
                 emittedElements++
-                treeLines.push({ depth: padDepth, kind: 'node', text: formatElLine(projected) })
+                treeLines.push({ depth: padDepth, kind: 'node', text: formatElLine(projected, node) })
               }
             }
             if (node.shadowRoot) {
@@ -1565,7 +1648,7 @@ function browserAgentPage(
               if (hbox.bottom + oy < -120 || hbox.top + oy > innerHeight + 120) return true
             }
             if (!node.querySelector('a[href],button,input:not([type="hidden"]),textarea,select,summary,[role]')) {
-              const hText = normalize(node instanceof HTMLElement ? renderedText(node) : (node.textContent ?? ''))
+              const hText = normalize(renderedText(node))
               if (hText) {
                 treeLines.push({
                   depth: padDepth,
@@ -1582,25 +1665,22 @@ function browserAgentPage(
             try {
               const frameDoc = frame.contentDocument
               if (frameDoc && visible(frame)) {
-                const box = frame.getBoundingClientRect()
-                const style = getComputedStyle(frame)
-                const nx =
-                  ox +
-                  box.x +
-                  (Number.parseFloat(style.borderLeftWidth) || 0) +
-                  (Number.parseFloat(style.paddingLeft) || 0)
-                const ny =
-                  oy +
-                  box.y +
-                  (Number.parseFloat(style.borderTopWidth) || 0) +
-                  (Number.parseFloat(style.paddingTop) || 0)
-                const fid = frameId
-                  ? `${frameId}/frame`
-                  : `frame:${frame.id || frame.name || `${Math.round(box.x)},${Math.round(box.y)}`}`
+                const child = frameLocation(frame, frameId)
                 const startIdx = treeLines.length
-                if (!walkTree(frameDoc, depth + 1, fid, nx, ny, insideInteractive, activeOverlayRoot)) return false
+                if (
+                  !walkTree(
+                    frameDoc,
+                    depth + 1,
+                    child.id,
+                    ox + child.x,
+                    oy + child.y,
+                    insideInteractive,
+                    activeOverlayRoot,
+                  )
+                )
+                  return false
                 if (treeLines.length > startIdx) {
-                  treeLines.splice(startIdx, 0, { depth: padDepth, kind: 'node', text: `iframe [frame=${fid}]` })
+                  treeLines.splice(startIdx, 0, { depth: padDepth, kind: 'node', text: `iframe [frame=${child.id}]` })
                 }
               }
             } catch {
@@ -1632,8 +1712,9 @@ function browserAgentPage(
           return true
         }
 
-        const startTarget: Node =
-          rootNode instanceof Document ? (rootNode.body ?? rootNode.documentElement ?? rootNode) : rootNode
+        const startTarget: Node = isDocument(rootNode)
+          ? (rootNode.body ?? rootNode.documentElement ?? rootNode)
+          : rootNode
         if (!walkTree(startTarget, 0, rootFrameId, rootOx, rootOy, false, null)) return fail('page-timeout')
 
         const overlays: BrowserAgentOverlaySummary[] = []
@@ -1678,6 +1759,7 @@ function browserAgentPage(
         const treeTruncated = rawTree.length > limits.text
         return ok({
           title: document.title.slice(0, 512),
+          contentState,
           effectiveScope,
           tree: rawTree.slice(0, limits.text),
           ...(overlays.length ? { overlays } : {}),
@@ -1738,6 +1820,7 @@ function browserAgentPage(
         )
       return ok({
         title: document.title.slice(0, 512),
+        contentState,
         effectiveScope,
         text: rawText.slice(0, limits.text),
         elements: pageElements,
@@ -1820,14 +1903,12 @@ function browserAgentPage(
         seenItems.add(el)
         matchedItems.push(el)
       }
-      const walker = (node instanceof Document ? node : (node.ownerDocument ?? document)).createTreeWalker(
-        node,
-        NodeFilter.SHOW_ELEMENT,
-      )
-      let cur = node instanceof Element ? node : walker.nextNode()
+      const doc = isDocument(node) ? node : (node.ownerDocument ?? document)
+      const walker = doc.createTreeWalker(node, NodeFilter.SHOW_ELEMENT)
+      let cur = isElement(node) ? node : walker.nextNode()
       while (cur) {
         if (Date.now() >= deadline) return false
-        if (cur instanceof Element && cur.shadowRoot && !isHiddenSubtree(cur)) {
+        if (isElement(cur) && cur.shadowRoot && !isHiddenSubtree(cur)) {
           if (!scanExtract(cur.shadowRoot)) return false
         }
         cur = walker.nextNode()
@@ -1838,7 +1919,7 @@ function browserAgentPage(
 
     const extractAttrValue = (el: Element, attr: BrowserExtractAttribute): string | null => {
       if (attr === 'text') {
-        const text = normalize(el instanceof HTMLElement ? renderedText(el) : (el.textContent ?? '')).slice(0, 1000)
+        const text = normalize(renderedText(el)).slice(0, 1000)
         return text || null
       }
       if (attr === 'href') return sanitizeHref(el) ?? null
@@ -1890,6 +1971,24 @@ function browserAgentPage(
     if (error || !item) return fail(error ?? 'target-not-found', detail)
     if (disabled(item.element)) return fail('element-disabled')
     const meta = computeResolvedMeta(request.prefix, item, request.allowHiddenFile)
+    if (intent === 'click') {
+      const { element } = item
+      let candidate: Element | null = element
+      let doc = element.ownerDocument
+      while (candidate) {
+        const root = candidate.getRootNode()
+        const ownBox = viewportBox(candidate)
+        const x = meta.x - ownBox.offsetX
+        const y = meta.y - ownBox.offsetY
+        const hit = (isShadowRoot(root) ? root : doc).elementFromPoint(x, y)
+        if (!hit || !candidate.contains(hit)) return fail('not-clickable')
+        if (isShadowRoot(root)) candidate = root.host
+        else {
+          candidate = doc.defaultView?.frameElement ?? null
+          if (candidate) doc = candidate.ownerDocument
+        }
+      }
+    }
     if (request.allowHiddenFile && meta.isFileInput) {
       const marker = `${request.prefix}-file`
       item.element.setAttribute('data-pi-file-target', marker)
@@ -1903,7 +2002,7 @@ function browserAgentPage(
     if (error || !item) return fail(error ?? 'target-not-found', detail)
     const element = item.element
     if (disabled(element)) return fail('element-disabled')
-    if (!(element instanceof HTMLElement || element instanceof SVGElement)) return fail('element-unfocusable')
+    if (!('focus' in element) || typeof element.focus !== 'function') return fail('element-unfocusable')
     if (element.ownerDocument.activeElement !== element) element.focus({ preventScroll: true })
     if (navigationKey(location.href) !== navigationKey(url)) return fail('stale-document')
     return ok(null)
@@ -1917,7 +2016,7 @@ function browserAgentPage(
     if (readOnly(element)) return fail('not-editable')
     const meta = computeResolvedMeta(request.prefix, item)
     if (!meta.isEditable) return fail('not-editable')
-    if (element instanceof HTMLElement) element.focus({ preventScroll: true })
+    if (isHtml(element)) element.focus({ preventScroll: true })
     let fallbackApplied = false
     if (element.localName === 'input' || element.localName === 'textarea') {
       const input = element as HTMLInputElement | HTMLTextAreaElement
@@ -1949,7 +2048,7 @@ function browserAgentPage(
           }
         }
       }
-    } else if (element instanceof HTMLElement && element.isContentEditable) {
+    } else if (isHtml(element) && element.isContentEditable) {
       const doc = element.ownerDocument
       const sel = doc.getSelection()
       if (sel) {
@@ -1972,10 +2071,10 @@ function browserAgentPage(
       if (readOnly(item.element)) return fail('not-editable')
       const meta = computeResolvedMeta(request.prefix, item)
       targetEl = item.element
-      if (targetEl instanceof HTMLElement) targetEl.focus({ preventScroll: true })
+      if (isHtml(targetEl)) targetEl.focus({ preventScroll: true })
       if (!request.html) return ok({ handled: false, x: meta.x, y: meta.y })
     }
-    if (request.html && targetEl instanceof HTMLElement && targetEl.isContentEditable) {
+    if (request.html && targetEl && isHtml(targetEl) && targetEl.isContentEditable) {
       const dt = new DataTransfer()
       dt.setData('text/plain', request.text)
       dt.setData('text/html', request.html)
@@ -2128,7 +2227,9 @@ export async function runBrowserAgentPage<T extends BrowserPageRequest>(
     .map((value) => JSON.stringify(value))
     .join(',')
   const code = `(${browserAgentPage.toString()})(${args})`
-  const pageWrite = ['prepareInput', 'pasteDom', 'select', 'scrollPrep', 'scrollFallback'].includes(request.type)
+  const pageWrite = ['prepareInput', 'pasteDom', 'select', 'selectText', 'scrollPrep', 'scrollFallback'].includes(
+    request.type,
+  )
   const uncertain = pageWrite ? ({ delivery: 'delivery_uncertain', retry: 'unsafe' } as const) : undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   try {

@@ -1,5 +1,11 @@
 import type { WebContents, WebContentsView } from 'electron'
-import type { BrowserAgentElement, BrowserAgentFrameSummary, BrowserDialogInfo } from '@pi-meme/contracts/browser-agent'
+import type { BrowserRect } from '@pi-meme/contracts/browser'
+import type {
+  BrowserAgentElement,
+  BrowserAgentFrameSummary,
+  BrowserDialogInfo,
+  BrowserViewportOverride,
+} from '@pi-meme/contracts/browser-agent'
 import { systemMetadataUrl } from '@pi-meme/contracts/system-client-reads'
 import { SystemReadError } from '@pi-meme/contracts/system-read'
 
@@ -17,20 +23,40 @@ export type BrowserNetworkEntry = {
   resourceType: string
   status?: number
   failed: boolean
+  canceled?: true
   errorText?: string
   durationMs: number
   timestamp: string
 }
 
-export type CrossOriginElementRef = {
-  id: string
-  frameId: string
-  backendDOMNodeId: number
-  role: string | null
-  name: string
+type CrossOriginElementRef = { frameId: string; loaderId: string; backendDOMNodeId: number }
+type FrameTarget = { parentFrameId?: string }
+type CdpFrame = { id: string; url: string; name?: string; securityOrigin?: string; loaderId: string; parentId?: string }
+type CdpFrameTree = { frame: CdpFrame; childFrames?: CdpFrameTree[] }
+type FrameRoute = { frame: CdpFrame; sessionId?: string }
+
+export type CdpSend = (
+  method: string,
+  params?: Record<string, unknown>,
+  sessionId?: string,
+) => Promise<Record<string, unknown>>
+
+function quadBounds(quad?: number[]): BrowserRect | undefined {
+  if (quad?.length !== 8 || !quad.every(Number.isFinite)) return undefined
+  const xs = [quad[0], quad[2], quad[4], quad[6]]
+  const ys = [quad[1], quad[3], quad[5], quad[7]]
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
 }
 
-export type CdpSend = (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
+function intersectRects(first: BrowserRect, second: BrowserRect): BrowserRect {
+  const x = Math.max(first.x, second.x)
+  const y = Math.max(first.y, second.y)
+  const right = Math.min(first.x + first.width, second.x + second.width)
+  const bottom = Math.min(first.y + first.height, second.y + second.height)
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) }
+}
 
 const maxBufferEntries = 200
 const idleDetachMs = 60_000
@@ -178,9 +204,33 @@ export class BrowserCdpController {
   private lastNetworkQuietAt = Date.now()
   private logSeq = 0
   private crossOriginRefs = new Map<string, CrossOriginElementRef>()
+  private frameTargets = new Map<string, FrameTarget>()
+  private frameAutoAttach = new Set<string | undefined>()
   private fileChooserEnabled = false
 
-  private readonly onMessage = (_event: Electron.Event, method: string, params: Record<string, unknown>) => {
+  private readonly onMessage = (
+    _event: Electron.Event,
+    method: string,
+    params: Record<string, unknown>,
+    sessionId: string,
+  ) => {
+    if (method === 'Target.attachedToTarget') {
+      const { targetInfo, sessionId: childSessionId } = params as {
+        targetInfo?: { type?: string; parentFrameId?: string }
+        sessionId?: string
+      }
+      if (targetInfo?.type === 'iframe' && childSessionId)
+        this.frameTargets.set(childSessionId, { parentFrameId: targetInfo.parentFrameId })
+      return
+    }
+    if (method === 'Target.detachedFromTarget') {
+      if (typeof params.sessionId === 'string') {
+        this.frameTargets.delete(params.sessionId)
+        this.frameAutoAttach.delete(params.sessionId)
+      }
+      return
+    }
+    if (sessionId) return
     if (method === 'Page.javascriptDialogOpening') {
       const dialogType = String(params.type ?? 'alert')
       this.pendingDialog = {
@@ -281,14 +331,16 @@ export class BrowserCdpController {
       if (!entry) return
       this.inflight.delete(requestId)
       if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
+      const canceled = params.canceled === true || params.errorText === 'net::ERR_ABORTED'
       this.pushNetwork({
         id: requestId,
         url: entry.url,
         method: entry.method,
         resourceType: entry.resourceType,
         status: entry.status,
-        failed: true,
-        errorText: String(params.errorText ?? (params.canceled ? 'canceled' : 'failed')).slice(0, 256),
+        failed: !canceled || (entry.status ?? 0) >= 400,
+        ...(canceled ? { canceled: true } : {}),
+        errorText: String(params.errorText ?? (canceled ? 'canceled' : 'failed')).slice(0, 256),
         durationMs: Math.max(0, Date.now() - entry.startedAt),
         timestamp: new Date().toISOString(),
       })
@@ -313,9 +365,14 @@ export class BrowserCdpController {
     this.attached = false
     this.domainsEnabled = false
     this.fileChooserEnabled = false
+    this.frameTargets.clear()
+    this.frameAutoAttach.clear()
     this.inflight.clear()
     this.lastNetworkQuietAt = Date.now()
-    if (!this.ownDetach) this.pendingDialog = undefined
+    if (!this.ownDetach) {
+      this.pendingDialog = undefined
+      this.viewportOverridden = false
+    }
     this.ownDetach = false
   }
 
@@ -345,10 +402,6 @@ export class BrowserCdpController {
     return [...this.networkLogs]
   }
 
-  getCrossOriginRef(id: string): CrossOriginElementRef | undefined {
-    return this.crossOriginRefs.get(id)
-  }
-
   isNetworkIdle(idleMs: number): boolean {
     if (!this.attached) return false
     const now = Date.now()
@@ -366,10 +419,12 @@ export class BrowserCdpController {
     this.lastNetworkQuietAt = Date.now()
   }
 
+  private viewportOverridden = false
+
   private scheduleIdleDetach() {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = setTimeout(() => {
-      if (!this.attached || this.pendingDialog || this.fileChooserEnabled) return
+      if (!this.attached || this.pendingDialog || this.fileChooserEnabled || this.viewportOverridden) return
       this.detach()
     }, idleDetachMs)
   }
@@ -395,6 +450,8 @@ export class BrowserCdpController {
     this.attached = false
     this.domainsEnabled = false
     this.fileChooserEnabled = false
+    this.frameTargets.clear()
+    this.frameAutoAttach.clear()
   }
 
   dispose() {
@@ -447,12 +504,12 @@ export class BrowserCdpController {
       }
       await this.ensureAttached()
       let timer: ReturnType<typeof setTimeout> | undefined
-      const send: CdpSend = async (method, params) => {
+      const send: CdpSend = async (method, params, sessionId) => {
         if (Date.now() >= deadline) throw new SystemReadError('timeout', '网页操作已过期')
         const web = this.getWeb()
         if (!this.attached || !web || !web.debugger.isAttached())
           throw new SystemReadError('disconnected', '网页调试连接已断开')
-        return (await web.debugger.sendCommand(method, params)) as Record<string, unknown>
+        return (await web.debugger.sendCommand(method, params, sessionId)) as Record<string, unknown>
       }
       try {
         return await Promise.race([
@@ -472,6 +529,27 @@ export class BrowserCdpController {
 
   async ensureObserving(deadline: number) {
     await this.withSession(deadline, async () => undefined)
+  }
+
+  async setViewport(deadline: number, override: BrowserViewportOverride | null) {
+    return this.withSession(deadline, async (send) => {
+      if (!override) {
+        await send('Emulation.clearDeviceMetricsOverride')
+        this.viewportOverridden = false
+        return null
+      }
+      const { width, height, mobile = false, deviceScaleFactor = 1 } = override
+      await send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor,
+        mobile,
+        screenWidth: width,
+        screenHeight: height,
+      })
+      this.viewportOverridden = true
+      return { width, height, mobile, deviceScaleFactor }
+    })
   }
 
   async withEmulatedFocus<T>(deadline: number, run: (send: CdpSend) => Promise<T>): Promise<T> {
@@ -588,9 +666,9 @@ export class BrowserCdpController {
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, modifiers: 0 })
   }
 
-  async focusBackendNodeWithSend(send: CdpSend, backendDOMNodeId: number) {
-    await send('DOM.enable')
-    await send('DOM.focus', { backendNodeId: backendDOMNodeId })
+  async focusBackendNodeWithSend(send: CdpSend, backendDOMNodeId: number, sessionId?: string) {
+    await send('DOM.enable', undefined, sessionId)
+    await send('DOM.focus', { backendNodeId: backendDOMNodeId }, sessionId)
   }
 
   async insertText(deadline: number, text: string, mode: 'replace' | 'append' | 'type' = 'replace') {
@@ -704,118 +782,212 @@ export class BrowserCdpController {
     })
   }
 
-  async listFrames(deadline: number, mainOrigin: string): Promise<BrowserAgentFrameSummary[]> {
-    return this.withSession(deadline, async (send) => {
-      const { frameTree } = (await send('Page.getFrameTree')) as {
-        frameTree?: {
-          frame: { id: string; url: string; name?: string }
-          childFrames?: Array<{ frame: { id: string; url: string; name?: string }; childFrames?: unknown[] }>
+  private async collectFrames(send: CdpSend) {
+    const trackChildren = async (sessionId?: string) => {
+      if (this.frameAutoAttach.has(sessionId)) return
+      await send(
+        'Target.setAutoAttach',
+        {
+          autoAttach: true,
+          waitForDebuggerOnStart: false,
+          flatten: true,
+          filter: [{ type: 'iframe' }, { exclude: true }],
+        },
+        sessionId,
+      )
+      this.frameAutoAttach.add(sessionId)
+    }
+    await trackChildren().catch(() => undefined)
+    const { frameTree } = (await send('Page.getFrameTree')) as { frameTree?: CdpFrameTree }
+    const frames = new Map<string, FrameRoute>()
+    const addTree = (tree: CdpFrameTree, sessionId?: string, parent?: string) => {
+      const frame = { ...tree.frame, parentId: tree.frame.parentId ?? parent }
+      frames.set(frame.id, { frame, sessionId })
+      for (const child of tree.childFrames ?? []) addTree(child, sessionId, frame.id)
+    }
+    if (frameTree) addTree(frameTree)
+    // Page.getFrameTree is scoped to the renderer owning each CDP session.
+    let visited = 0
+    for (const [sessionId, target] of this.frameTargets) {
+      if (++visited > 64) break
+      try {
+        const { frameTree: tree } = (await send('Page.getFrameTree', undefined, sessionId)) as {
+          frameTree?: CdpFrameTree
         }
+        const parent = tree?.frame.parentId ?? target.parentFrameId
+        if (!tree || !parent || !frames.has(parent) || !this.frameTargets.has(sessionId)) continue
+        addTree(tree, sessionId, parent)
+        await trackChildren(sessionId)
+      } catch {
+        // A frame may detach during discovery.
       }
-      const frames: BrowserAgentFrameSummary[] = []
-      const walk = (node?: { frame: { id: string; url: string; name?: string }; childFrames?: unknown[] }) => {
-        if (!node) return
-        const url = systemMetadataUrl(node.frame.url)
+    }
+    return { frames, main: frameTree?.frame }
+  }
+
+  private async hasAccessibleFrameDocument(send: CdpSend, frameId: string, parentId: string) {
+    // Serialized opaque origins are indistinguishable. Inspect the owner from its own isolated world.
+    await send('DOM.enable')
+    const { backendNodeId } = await send('DOM.getFrameOwner', { frameId })
+    if (typeof backendNodeId !== 'number') return false
+    const { executionContextId } = await send('Page.createIsolatedWorld', {
+      frameId: parentId,
+      worldName: 'pi-agent-frame-origin',
+    })
+    if (typeof executionContextId !== 'number') return false
+    const { object } = (await send('DOM.resolveNode', { backendNodeId, executionContextId })) as {
+      object?: { objectId?: string }
+    }
+    const objectId = object?.objectId
+    if (!objectId) return false
+    try {
+      const { result } = (await send('Runtime.callFunctionOn', {
+        objectId,
+        functionDeclaration: 'function () { return this.contentDocument != null }',
+        returnByValue: true,
+      })) as { result?: { value?: boolean } }
+      return result?.value === true
+    } finally {
+      await send('Runtime.releaseObject', { objectId }).catch(() => undefined)
+    }
+  }
+
+  async listFrames(deadline: number): Promise<BrowserAgentFrameSummary[]> {
+    return this.withSession(deadline, async (send) => {
+      const { frames, main } = await this.collectFrames(send)
+      if (!main) return []
+      const origin = URL.parse(main.securityOrigin || main.url)?.origin
+      const accessibleFrames = new Set([main.id])
+      const summaries: BrowserAgentFrameSummary[] = []
+      for (const { frame, sessionId } of frames.values()) {
+        if (frame.id === main.id) continue
         let sameOrigin = false
-        try {
-          sameOrigin = Boolean(mainOrigin) && new URL(node.frame.url).origin === mainOrigin
-        } catch {
-          sameOrigin = false
-        }
-        frames.push({
-          id: node.frame.id,
-          url: url || node.frame.url.slice(0, 64),
-          ...(node.frame.name ? { title: node.frame.name.slice(0, 128) } : {}),
-          sameOrigin,
-        })
-        if (Array.isArray(node.childFrames)) {
-          for (const child of node.childFrames) {
-            walk(child as typeof node)
+        if (!sessionId && frame.parentId && accessibleFrames.has(frame.parentId)) {
+          const childOrigin = URL.parse(frame.securityOrigin || frame.url)?.origin
+          if (origin && origin !== 'null' && childOrigin && childOrigin !== 'null') {
+            sameOrigin = origin === childOrigin
+          } else {
+            sameOrigin = await this.hasAccessibleFrameDocument(send, frame.id, frame.parentId).catch(() => false)
           }
         }
+        if (sameOrigin) accessibleFrames.add(frame.id)
+        summaries.push({
+          id: frame.id,
+          url: systemMetadataUrl(frame.url) || URL.parse(frame.url)?.protocol || '',
+          ...(frame.name ? { title: frame.name.slice(0, 128) } : {}),
+          sameOrigin,
+        })
       }
-      if (frameTree?.childFrames) {
-        for (const child of frameTree.childFrames) walk(child)
-      }
-      return frames
+      return summaries
     })
+  }
+
+  private async frameGeometry(send: CdpSend, route: FrameRoute, frames: Map<string, FrameRoute>) {
+    let x = 0
+    let y = 0
+    let clip: BrowserRect | undefined
+    let child = route
+    while (child.frame.parentId) {
+      const parent = frames.get(child.frame.parentId)
+      if (!parent) return undefined
+      await send('DOM.enable', undefined, parent.sessionId)
+      const { backendNodeId } = (await send('DOM.getFrameOwner', { frameId: child.frame.id }, parent.sessionId)) as {
+        backendNodeId?: number
+      }
+      if (!backendNodeId) return undefined
+      const { model } = (await send('DOM.getBoxModel', { backendNodeId }, parent.sessionId)) as {
+        model?: { content?: number[] }
+      }
+      const content = quadBounds(model?.content)
+      if (!content) return undefined
+      // A same-renderer box already uses that renderer's viewport. Translate only at a renderer boundary.
+      if (child.sessionId !== parent.sessionId) {
+        x += content.x
+        y += content.y
+        if (clip) clip = { ...clip, x: clip.x + content.x, y: clip.y + content.y }
+      }
+      clip = clip ? intersectRects(clip, content) : content
+      child = parent
+    }
+    return { x, y, clip }
+  }
+
+  private async readFrameElementBox(
+    send: CdpSend,
+    route: FrameRoute,
+    backendNodeId: number,
+    geometry: { x: number; y: number; clip?: BrowserRect },
+  ) {
+    const { model } = (await send('DOM.getBoxModel', { backendNodeId }, route.sessionId)) as {
+      model?: { border?: number[] }
+    }
+    const box = quadBounds(model?.border)
+    if (!box || box.width <= 0 || box.height <= 0) return undefined
+    const rect = { ...box, x: box.x + geometry.x, y: box.y + geometry.y }
+    const visibleRect = geometry.clip ? intersectRects(rect, geometry.clip) : rect
+    return { rect, visibleRect }
   }
 
   async readCrossOriginFrame(deadline: number, frameId: string): Promise<BrowserAgentElement[]> {
     return this.withSession(deadline, async (send) => {
-      await send('DOM.enable')
-      await send('Accessibility.enable')
-      let frameOffsetX = 0
-      let frameOffsetY = 0
-      try {
-        const owner = (await send('DOM.getFrameOwner', { frameId })) as { backendNodeId?: number }
-        if (owner.backendNodeId) {
-          const { model } = (await send('DOM.getBoxModel', { backendNodeId: owner.backendNodeId })) as {
-            model?: { content?: number[] }
-          }
-          if (model?.content && model.content.length >= 2) {
-            frameOffsetX = model.content[0]
-            frameOffsetY = model.content[1]
-          }
-        }
-      } catch {
-        // Cross-origin frame owner box may be unavailable; continue with local coordinates.
+      const { frames, main } = await this.collectFrames(send)
+      const route = frames.get(frameId)
+      if (!route || route.frame.id === main?.id) throw new SystemReadError('not-found', '子帧已关闭或不属于当前网页')
+      const geometry = await this.frameGeometry(send, route, frames).catch(() => undefined)
+      if (!geometry) throw new SystemReadError('not-loaded', '子帧尚未布局，无法读取坐标')
+      const { cssVisualViewport: viewport } = (await send('Page.getLayoutMetrics')) as {
+        cssVisualViewport?: { offsetX: number; offsetY: number; clientWidth: number; clientHeight: number }
       }
-      const { nodes } = (await send('Accessibility.getFullAXTree', { frameId })) as {
+      const viewportRect = viewport && {
+        x: viewport.offsetX,
+        y: viewport.offsetY,
+        width: viewport.clientWidth,
+        height: viewport.clientHeight,
+      }
+      await send('DOM.enable', undefined, route.sessionId)
+      await send('Accessibility.enable', undefined, route.sessionId)
+      const { nodes } = (await send('Accessibility.getFullAXTree', { frameId }, route.sessionId)) as {
         nodes?: Array<{
           ignored?: boolean
           role?: { value?: string }
           name?: { value?: string }
-          value?: { value?: unknown }
           properties?: Array<{ name: string; value?: { value?: unknown } }>
           backendDOMNodeId?: number
         }>
       }
       const elements: BrowserAgentElement[] = []
       for (const node of nodes ?? []) {
-        if (node.ignored || !node.backendDOMNodeId) continue
-        const role = node.role?.value?.toLowerCase() ?? null
+        const backendNodeId = node.backendDOMNodeId
+        if (node.ignored || !backendNodeId) continue
+        const role = node.role?.value?.toLowerCase()
         if (!role || !interactiveAxRoles.has(role)) continue
+        const box = await this.readFrameElementBox(send, route, backendNodeId, geometry).catch(() => undefined)
+        if (!box) continue
+        const { rect, visibleRect } = box
+        const shown = viewportRect ? intersectRects(visibleRect, viewportRect) : visibleRect
+        const id = `ax:${frameId}:${backendNodeId}`
         const name = String(node.name?.value ?? '')
           .trim()
           .slice(0, 300)
-        const id = `ax:${frameId}:${node.backendDOMNodeId}`
-        let rect: BrowserAgentElement['rect']
-        try {
-          const { model } = (await send('DOM.getBoxModel', { backendNodeId: node.backendDOMNodeId })) as {
-            model?: { border?: number[] }
-          }
-          const b = model?.border
-          if (b && b.length >= 6) {
-            const width = Math.round(b[2] - b[0])
-            const height = Math.round(b[5] - b[1])
-            if (width <= 0 || height <= 0) continue
-            rect = {
-              x: Math.round(frameOffsetX + b[0]),
-              y: Math.round(frameOffsetY + b[1]),
-              width,
-              height,
-            }
-          }
-        } catch {
-          continue
-        }
-        const propMap = new Map((node.properties ?? []).map((p) => [p.name, p.value?.value]))
-        const disabled = propMap.get('disabled') === true
-        const readOnly = propMap.get('readonly') === true
+        const propMap = new Map((node.properties ?? []).map((property) => [property.name, property.value?.value]))
         const checkedRaw = propMap.get('checked')
         const checked = checkedRaw === 'mixed' ? 'mixed' : typeof checkedRaw === 'boolean' ? checkedRaw : undefined
-        this.crossOriginRefs.set(id, { id, frameId, backendDOMNodeId: node.backendDOMNodeId, role, name })
+        this.crossOriginRefs.set(id, { frameId, loaderId: route.frame.loaderId, backendDOMNodeId: backendNodeId })
         elements.push({
           id,
           tag: role,
           role,
           name,
-          ...(typeof node.value?.value === 'string' ? { value: node.value.value.slice(0, 1024) } : {}),
-          ...(rect ? { rect, inViewport: true } : {}),
+          rect: {
+            x: Math.round(rect.x),
+            y: Math.round(rect.y),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          },
+          inViewport: shown.width > 0 && shown.height > 0,
           frameId,
-          ...(disabled ? { disabled: true } : {}),
-          ...(readOnly ? { readOnly: true } : {}),
+          ...(propMap.get('disabled') === true ? { disabled: true } : {}),
+          ...(propMap.get('readonly') === true ? { readOnly: true } : {}),
           ...(checked !== undefined ? { checked } : {}),
         })
         if (elements.length >= 150) break
@@ -824,43 +996,33 @@ export class BrowserCdpController {
     })
   }
 
-  async resolveCrossOriginBox(deadline: number, id: string) {
+  async resolveCrossOriginBoxWithSend(send: CdpSend, id: string) {
     const ref = this.crossOriginRefs.get(id)
     if (!ref) return undefined
-    return this.withSession(deadline, async (send) => {
-      await send('DOM.enable')
-      let frameOffsetX = 0
-      let frameOffsetY = 0
-      try {
-        const owner = (await send('DOM.getFrameOwner', { frameId: ref.frameId })) as { backendNodeId?: number }
-        if (owner.backendNodeId) {
-          const { model } = (await send('DOM.getBoxModel', { backendNodeId: owner.backendNodeId })) as {
-            model?: { content?: number[] }
-          }
-          if (model?.content && model.content.length >= 2) {
-            frameOffsetX = model.content[0]
-            frameOffsetY = model.content[1]
-          }
-        }
-      } catch {
-        // Ignore if frame owner lookup fails.
-      }
-      const { model } = (await send('DOM.getBoxModel', { backendNodeId: ref.backendDOMNodeId })) as {
-        model?: { border?: number[] }
-      }
-      const b = model?.border
-      if (!b || b.length < 6) throw new SystemReadError('stale-cursor', '跨域帧控件已不可见，请重新读取')
-      const x = frameOffsetX + (b[0] + b[2]) / 2
-      const y = frameOffsetY + (b[1] + b[5]) / 2
-      return { x, y, backendDOMNodeId: ref.backendDOMNodeId }
-    })
+    const { frames } = await this.collectFrames(send)
+    const route = frames.get(ref.frameId)
+    if (!route || route.frame.loaderId !== ref.loaderId) return undefined
+    const geometry = await this.frameGeometry(send, route, frames).catch(() => undefined)
+    if (!geometry) return undefined
+    await send('DOM.enable', undefined, route.sessionId)
+    const box = await this.readFrameElementBox(send, route, ref.backendDOMNodeId, geometry).catch(() => undefined)
+    if (!box) return undefined
+    const rect = box.visibleRect
+    return {
+      x: rect.x + rect.width / 2,
+      y: rect.y + rect.height / 2,
+      rect,
+      backendDOMNodeId: ref.backendDOMNodeId,
+      sessionId: route.sessionId,
+    }
   }
 
-  async focusBackendNode(deadline: number, backendDOMNodeId: number) {
-    await this.withSession(deadline, async (send) => {
-      await send('DOM.enable')
-      await send('DOM.focus', { backendNodeId: backendDOMNodeId })
-    })
+  async resolveCrossOriginBox(deadline: number, id: string) {
+    return this.withSession(deadline, (send) => this.resolveCrossOriginBoxWithSend(send, id))
+  }
+
+  async focusBackendNode(deadline: number, backendDOMNodeId: number, sessionId?: string) {
+    await this.withSession(deadline, (send) => this.focusBackendNodeWithSend(send, backendDOMNodeId, sessionId))
   }
 
   async evaluateInMainWorld(deadline: number, expression: string, arg?: unknown) {
