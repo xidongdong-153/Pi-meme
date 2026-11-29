@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog, type WebContents, type WebFrameMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { PlatformPrepareRequest } from '@pi-meme/contracts/host'
 import { recoveryUrl } from './recovery-page'
@@ -10,27 +10,34 @@ type Reply = Pick<PlatformPrepareRequest, 'requestId' | 'documentGeneration'> & 
 }
 type Pending = {
   request: PlatformPrepareRequest
+  frame: WebFrameMain
   resolve: () => void
   reject: (cause: Error) => void
   timer: ReturnType<typeof setTimeout>
   acknowledged: boolean
 }
 
+class RendererUnavailableError extends Error {}
+
+const rendererUnavailable = '界面进程不可用，保存尚未确认'
 const preparationTimeout = 5_000
 const coordinators = new WeakMap<BrowserWindow, WindowPreparation>()
 
 /** Coordinates only renderer preparation; all business writes stay on HTTP. */
 class WindowPreparation {
+  private readonly contents: WebContents
   private documentGeneration = 0
   private pending?: Pending
   private running?: Promise<boolean>
   private runningReason?: Reason
   private allowingClose = false
+  private rendererGone = false
 
   constructor(
     private window: BrowserWindow,
     private trustedOrigin: () => string,
   ) {
+    const contents = (this.contents = window.webContents)
     window.on('close', (event) => {
       if (this.allowingClose) {
         this.allowingClose = false
@@ -43,14 +50,29 @@ class WindowPreparation {
       }
       void this.run('close', () => this.close()).catch((cause: unknown) => console.error(String(cause)))
     })
-    window.webContents.on('will-prevent-unload', () => this.cancel())
-    window.webContents.on('did-start-navigation', (details) => {
+    contents.on('will-prevent-unload', () => this.cancel())
+    contents.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
-      this.cancel()
+      this.cancel(new RendererUnavailableError('界面已开始导航，保存尚未确认'))
       this.documentGeneration += 1
     })
-    window.webContents.on('render-process-gone', () => this.cancel('界面进程已退出，保存尚未确认'))
-    window.on('closed', () => this.cancel('窗口已关闭'))
+    contents.on('render-process-gone', () => {
+      this.rendererGone = true
+      this.cancel(new RendererUnavailableError('界面进程已退出，保存尚未确认'), false)
+    })
+    contents.on('dom-ready', () => {
+      this.rendererGone = false
+    })
+    const closed = () => this.cancel(new RendererUnavailableError('窗口已关闭'), false)
+    contents.once('destroyed', closed)
+    window.once('closed', closed)
+  }
+
+  private rendererFrame() {
+    const contents = this.contents
+    if (this.window.isDestroyed() || contents.isDestroyed() || this.rendererGone || contents.isCrashed()) return
+    const frame = contents.mainFrame
+    if (frame && !frame.isDestroyed() && !frame.detached) return frame
   }
 
   private close() {
@@ -63,14 +85,18 @@ class WindowPreparation {
     }
   }
 
-  cancel(message = '已取消界面关闭准备') {
+  cancel(cause?: Error, notify = true) {
     const pending = this.pending
     if (!pending) return
     this.pending = undefined
     clearTimeout(pending.timer)
-    if (!this.window.isDestroyed() && !this.window.webContents.isDestroyed())
-      this.window.webContents.send('platform:lifecycle-cancel', pending.request)
-    if (!pending.acknowledged) pending.reject(new Error(message))
+    if (!pending.acknowledged) pending.reject(cause ?? new Error('已取消界面关闭准备'))
+    if (!notify) return
+    try {
+      if (this.rendererFrame() === pending.frame) pending.frame.send('platform:lifecycle-cancel', pending.request)
+    } catch (cause) {
+      console.warn('发送界面关闭准备取消通知失败', cause)
+    }
   }
 
   reply(value: unknown) {
@@ -92,42 +118,50 @@ class WindowPreparation {
       reply.documentGeneration !== pending.request.documentGeneration
     )
       return false
-    clearTimeout(pending.timer)
     if (reply.ok) {
+      clearTimeout(pending.timer)
       pending.acknowledged = true
       pending.resolve()
     } else {
-      this.pending = undefined
-      this.window.webContents.send('platform:lifecycle-cancel', pending.request)
-      pending.reject(new Error(reply.error || '外观保存尚未确认'))
+      this.cancel(new Error(reply.error || '外观保存尚未确认'))
     }
     return true
   }
 
-  private prepare(reason: Reason): Promise<void> {
-    const url = this.window.webContents.getURL()
-    if (!url || url === 'about:blank' || url === recoveryUrl) return Promise.resolve()
+  private async prepare(reason: Reason): Promise<void> {
+    if (this.window.isDestroyed() || this.contents.isDestroyed()) throw new RendererUnavailableError('窗口已关闭')
+    let frame: WebFrameMain | undefined
+    let url: string | undefined
     try {
-      if (new URL(url).origin !== this.trustedOrigin()) throw new Error('当前界面来源不可信，保存尚未确认')
+      frame = this.rendererFrame()
+      url = frame?.url
     } catch (cause) {
-      return Promise.reject(cause)
+      throw new RendererUnavailableError(rendererUnavailable, { cause })
     }
-    return new Promise<void>((resolve, reject) => {
-      const request: PlatformPrepareRequest = {
-        requestId: randomUUID(),
-        documentGeneration: this.documentGeneration,
-        reason,
-      }
-      const timer = setTimeout(() => this.cancel('等待外观保存确认超时，保存尚未确认'), preparationTimeout)
-      this.pending = { request, resolve, reject, timer, acknowledged: false }
-      this.window.webContents.send('platform:lifecycle-prepare', request)
-    })
+    if (!frame) throw new RendererUnavailableError(rendererUnavailable)
+    if (!url || url === 'about:blank' || url === recoveryUrl) return
+    if (new URL(url).origin !== this.trustedOrigin()) throw new Error('当前界面来源不可信，保存尚未确认')
+
+    const request: PlatformPrepareRequest = {
+      requestId: randomUUID(),
+      documentGeneration: this.documentGeneration,
+      reason,
+    }
+    const { promise, resolve, reject } = Promise.withResolvers<void>()
+    const timer = setTimeout(() => this.cancel(new Error('等待外观保存确认超时，保存尚未确认')), preparationTimeout)
+    this.pending = { request, frame, resolve, reject, timer, acknowledged: false }
+    try {
+      frame.send('platform:lifecycle-prepare', request)
+    } catch (cause) {
+      this.cancel(new RendererUnavailableError(rendererUnavailable, { cause }), false)
+    }
+    return promise
   }
 
   run(reason: Reason, action: () => void, confirm?: () => Promise<boolean>): Promise<boolean> {
+    const closing = (value: Reason | undefined) => value === 'close' || value === 'quit'
     // Repeated close/quit gestures share one barrier, but must not join a reload or maintenance action.
     if (this.running) {
-      const closing = (value: Reason | undefined) => value === 'close' || value === 'quit'
       return reason === this.runningReason || (closing(reason) && closing(this.runningReason))
         ? this.running
         : Promise.resolve(false)
@@ -141,7 +175,12 @@ class WindowPreparation {
           break
         } catch (cause) {
           this.cancel()
-          if (reason === 'maintenance' || this.window.isDestroyed()) throw cause
+          if (reason === 'maintenance') throw cause
+          if (this.window.isDestroyed()) return false
+          if (!app.isPackaged && closing(reason) && cause instanceof RendererUnavailableError) {
+            console.warn('Dev 关窗或退出前未能确认外观保存', cause)
+            break
+          }
           const result = await dialog.showMessageBox(this.window, {
             type: 'warning',
             message: '外观保存尚未确认',
@@ -195,18 +234,19 @@ export async function closePreparedWindow(
 ) {
   const coordinator = coordinators.get(window)
   if (!coordinator) throw new Error('窗口关闭准备尚未初始化')
+  if (window.isDestroyed()) return true
   const contents = window.webContents
   const result = Promise.withResolvers<boolean>()
   const closed = () => result.resolve(true)
   const prevented = () => result.resolve(false)
   window.once('closed', closed)
-  contents.once('will-prevent-unload', prevented)
+  contents?.once('will-prevent-unload', prevented)
   try {
     if (!(await coordinator.closePrepared(reason, confirm))) return window.isDestroyed()
     return await result.promise
   } finally {
     window.removeListener('closed', closed)
-    contents.removeListener('will-prevent-unload', prevented)
+    contents?.removeListener('will-prevent-unload', prevented)
   }
 }
 

@@ -123,8 +123,11 @@ function useAppearanceController(bridge: DesktopBridge) {
       preparation = { key: `${request.documentGeneration}:${request.requestId}`, controller }
       saver.setFrozen(true)
       if (request.reason === 'maintenance') for (const guard of maintenanceGuards.current) guard()
-      if (saver.getSnapshot().status === 'failed') await saver.retry(controller.signal)
-      await saver.flush(controller.signal)
+      const { pending, status } = saver.getSnapshot()
+      if (pending > 0) {
+        if (status === 'failed') await saver.retry(controller.signal)
+        await saver.flush(controller.signal)
+      }
       if (request.reason === 'maintenance') for (const guard of maintenanceGuards.current) guard()
       // A successful preparation remains frozen until destruction or platform cancellation.
     })
