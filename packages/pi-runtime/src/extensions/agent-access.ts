@@ -16,6 +16,7 @@ export function createAgentAccessExtension(options: {
   sandbox: AccessSandbox
   cwd: string
   mode: AgentAccessMode
+  minimalMode?: boolean
   recordTurnChange?: (change: import('../turn-change-store').FileChangeRecord) => Promise<string>
   onTurnSaved?: (entryId: string, revision: string) => void
 }): InlineExtension {
@@ -40,18 +41,19 @@ export function createAgentAccessExtension(options: {
       pi.on('session_start', () => {
         pi.setActiveTools(pi.getActiveTools().filter(isAllowed))
       })
-      pi.on('before_agent_start', () => ({
-        message: {
-          customType: 'pi-desktop-access',
-          content:
-            process.platform === 'win32'
-              ? `当前 Windows 权限：${mode === 'read-only' ? '只读，项目文件禁止修改' : `工作区写入，仅 ${sandbox.workspace} 与会话临时目录可写`}。命令只能读取项目、系统和运行时目录，联网受 Windows 沙箱策略约束。工具授权和规划模式规则继续生效。`
-              : mode === 'read-only'
-                ? 'Access mode: read-only. Reading files and network access are allowed; modifying local project files is not. Tool availability and Plan-mode restrictions still apply.'
-                : `Access mode: workspace-write. Writes are limited to ${sandbox.workspace} and the session temporary directory. Reading and network access are not restricted by this access mode. Other tool and task-mode restrictions still apply.`,
-          display: false,
-        },
-      }))
+      if (!options.minimalMode)
+        pi.on('before_agent_start', () => ({
+          message: {
+            customType: 'pi-desktop-access',
+            content:
+              process.platform === 'win32'
+                ? `当前 Windows 权限：${mode === 'read-only' ? '只读，项目文件禁止修改' : `工作区写入，仅 ${sandbox.workspace} 与会话临时目录可写`}。命令只能读取项目、系统和运行时目录，联网受 Windows 沙箱策略约束。工具授权和规划模式规则继续生效。`
+                : mode === 'read-only'
+                  ? 'Access mode: read-only. Reading files and network access are allowed; modifying local project files is not. Tool availability and Plan-mode restrictions still apply.'
+                  : `Access mode: workspace-write. Writes are limited to ${sandbox.workspace} and the session temporary directory. Reading and network access are not restricted by this access mode. Other tool and task-mode restrictions still apply.`,
+            display: false,
+          },
+        }))
       pi.on('tool_call', (event) => {
         if (!isAllowed(event.toolName)) throw new Error(`受限权限不允许执行工具：${event.toolName}`)
         if (

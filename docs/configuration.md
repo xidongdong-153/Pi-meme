@@ -169,7 +169,7 @@ MCP 合并 Host `config/agent/mcp.json`（原 `pi/mcp.json`）、项目只读 `.
 
 Host 指令在 `config/agent/AGENTS.md`、`config/agent/SYSTEM.md`、`config/agent/APPEND_SYSTEM.md`（原 `pi/` 目录）；当前项目分别读取根目录 AGENTS 文件和 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md`。同目录存在 `AGENTS.override.md` 时优先于 `AGENTS.md`，不会向祖先目录扫描或读取其他命名。
 
-界面从“设置 → Agent → 指令”编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。Host 和项目 AGENTS 可组合，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。管理页只保存 Host 指令，携带读取修订；项目指令只读。具体优先级与写入边界见 [context-files.ts](../packages/pi-runtime/src/sdk/context-files.ts) 和 [instructions.ts](../packages/settings/src/server/instructions.ts)。
+界面从“设置 → Agent → 指令”编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。普通会话可组合 Host 和项目 AGENTS，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。极简会话只加载当前项目的指令。管理页保存 Host 指令时携带读取修订，项目指令只读。[极简模式](sessions.md#极简模式) · [指令读取](../packages/pi-runtime/src/sdk/context-files.ts) · [指令管理](../packages/settings/src/server/instructions.ts)
 
 技能来源包括内置技能（`resources/builtin/skills/`）、Host 用户技能（`resources/skills/`）、项目 `.agents/skills/` 和 App 附带技能。项目资源只读，导入、修订、优先级和策略见 [技能与资源](skills-and-extensions.md)。不装配裸 Pi 扩展或原生 Pi 包，不读取本机 Pi CLI、Codex、Claude、Gemini 的全局资源配置。
 
@@ -221,11 +221,11 @@ Bash、会话 Worker、MCP 和项目终端继承本机 Host 的 PATH；MCP 显�
 
 默认权限为 `workspace-write`，沿用输入框选择器、新会话默认设置和各会话保存的选择，无需迁移。三档枚举、有效权限计算与内置工具要求集中在 [agent-access.ts](../packages/contracts/src/agent-access.ts)。越界直接返回原因，不逐次审批、不自动重试提权，也不提供自定义目录或联网开关。
 
-| 模式              | 文件写入与执行边界                                                      |
-| ----------------- | ----------------------------------------------------------------------- |
-| `read-only`       | 本地只读；命令在只读沙箱运行，私有临时目录可写，不加载插件 Agent 或 MCP |
-| `workspace-write` | 工作区内修改；命令在工作区沙箱运行，不加载插件 Agent 或 MCP             |
-| `full-access`     | 完全权限；命令不使用 Agent 沙箱，可加载已选择且获准的插件 Agent 和 MCP  |
+| 模式              | 文件写入与执行边界                                                             |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `read-only`       | 本地只读；命令在只读沙箱运行，私有临时目录可写，不加载插件 Agent 或 MCP        |
+| `workspace-write` | 工作区内修改；命令在工作区沙箱运行，不加载插件 Agent 或 MCP                    |
+| `full-access`     | 完全权限；命令不使用 Agent 沙箱，普通会话可加载已选择且获准的插件 Agent 和 MCP |
 
 Plan 始终按本地只读执行，覆盖会话保存的完全权限；选择器显示实际只读状态，退出 Plan 后恢复原选择。用户主动选择完全权限时确认一次，恢复已有会话或已保存的默认选择不重复确认。
 

@@ -95,6 +95,7 @@ export type Connection = {
   accessMode?: AgentAccessMode
   /** 有此字段的 Host 会在同一修订下发布权限和任务模式。 */
   taskMode?: TaskMode
+  minimalMode?: boolean
   accessRevision?: number
   accessChanging?: boolean
   editPhase?: 'stopping' | 'sending'
@@ -312,6 +313,7 @@ export interface ChatBridge {
     skills?: SkillReference[],
     options?: MessageOptions,
   ) => Promise<void>
+  setMinimalMode: (key: string, enabled: boolean, expectedRevision?: number) => Promise<SessionExecutionPolicy>
   setSessionMode: (
     sessionKey: string,
     mode: TaskMode,

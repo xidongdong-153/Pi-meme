@@ -59,9 +59,11 @@ paths:
 | `plans`           | `list`，读取已保存计划                                                                                                                                                                                                                                      |
 | `events`          | `read`、`subscribe`                                                                                                                                                                                                                                         |
 
-完整参数与返回类型以 [HostApi](../packages/contracts/src/app-host.ts) 为准。`sessions.history` 使用 `offset/limit`，默认 100 条、最大 500 条，返回 `totalMessages/nextOffset`。`sessions.configure` 可设置模型、会话思考档位、访问权限、任务模式和 `agentPlugins`；Ultra 与原生档位的关系见[思考强度与 Ultra](sessions.md#思考强度与-ultra)；运行中拒绝变更配置。实际改变访问权限或任务模式时，须与模型、思考强度和插件选择分开提交；权限与任务模式可以一起提交。携带未变化的字段不受此限制。权限切换还会检查等待、排队中的子任务和更高权限后台服务，失败保留原权限与模式。
+`sessions.history` 使用 `offset/limit`，默认 100 条、最大 500 条，返回 `totalMessages/nextOffset`。`sessions.configure` 可修改空闲会话的配置。`accessMode`、`mode`、`minimalMode` 可以一起调整。如果还要改变模型、思考档位、速度或 `agentPlugins`，请另行提交这些变更。携带未变化的字段不受此限制。权限切换还会检查等待、排队中的子任务和更高权限后台服务，失败保留原选择。[HostApi 契约](../packages/contracts/src/app-host.ts) · [思考强度与 Ultra](sessions.md#思考强度与-ultra)
 
-当 `sessions.snapshot` 的 `connection` 带 `taskMode` 和 `accessRevision` 时，调用方可在 `sessions.submit` 附带已读到的 `accessRevision`。Host 对当前运行时修订进行核对，旧值会在接纳前被拒绝。带修订的普通消息沿用 Host 当前的任务模式。显式的 `/plan` 和方案操作仍可以提出模式变更。旧调用方可以省略该字段。
+`SessionConfiguration.minimalMode` 是可选布尔值。调用 `sessions.create` 时传入 `{ project, configuration: { minimalMode: true } }` 即可创建项目内的极简会话，省略该字段则创建普通会话。发送首条消息前，可用 `sessions.configure(ref, { minimalMode: true }, options)` 开启，传 `false` 关闭。首发后模式固定。极简会话使用 `mode: 'default'` 和模型原生思考档位。显式配置 `mode: 'plan'`、`thinkingLevel: 'ultra'` 或非空 `agentPlugins` 时，Host 会拒绝该组合。[极简模式](sessions.md#极简模式)
+
+当 `sessions.snapshot` 的 `connection` 带 `taskMode` 和 `accessRevision` 时，调用方可在 `sessions.submit` 附带已读到的 `accessRevision`。Host 对当前运行时修订进行核对，旧值会在接纳前被拒绝。带修订的普通消息沿用 Host 当前的任务模式。普通会话可通过显式 `/plan` 和方案操作提出模式变更。旧调用方可以省略该字段。
 
 `capabilities().features` 包含 `goals` 时，可以按 `SessionRef` 调用目标接口。`goals.start(ref, { objective, images?, skills?, sourceMessageTimestamp? }, options)` 返回 `{ goal, receipt }`；指定来源时间戳时由 Host 核对当前分支并引用原消息，正文与图片以原生记录为准。已有目标的编辑、暂停、恢复、清除需要 `goalId` 和 `revision`，旧修订会被拒绝。`edit` 只接受新正文且要求执行已停止，保留累计用量和耗时；创建和恢复均以普通模式执行，进入 Plan 会先暂停活跃目标。
 

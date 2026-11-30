@@ -126,6 +126,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
     onHistoryEdited: () => hostRequest('historyEdited', {}) as Promise<void>,
     initialGeneration: data.initialGeneration,
     requireRestrictedPolicy: true,
+    minimalMode: data.minimalMode,
     resourceSnapshot: data.resourceSnapshot,
     promptTemplates: data.promptTemplates,
     agentSources: data.agentEntries,
@@ -214,14 +215,22 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
   const ready = (async () => {
     const sdk = await loadPiSdk()
     const agentCore = await loadPiAgentCore()
-    const extensions: InlineExtension[] = [
-      createSystemTools(
-        (systemRequest, signal) => hostRequest('system', { systemRequest }, signal),
-        () => session.getTaskMode(),
-        () => session.getAccessMode(),
-      ),
-    ]
-    for (const create of Object.values(builtins)) {
+    const extensions: InlineExtension[] = data.minimalMode
+      ? []
+      : [
+          createSystemTools(
+            (systemRequest, signal) => hostRequest('system', { systemRequest }, signal),
+            () => session.getTaskMode(),
+            () => session.getAccessMode(),
+          ),
+        ]
+    for (const [name, create] of Object.entries(builtins)) {
+      if (
+        data.minimalMode &&
+        !['@pi-meme/context-window', '@pi-meme/permissions'].includes(name) &&
+        !name.startsWith('@pi-meme/sandbox-')
+      )
+        continue
       extensions.push(
         ...(await create({
           sdk,
@@ -307,7 +316,9 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
         factory: (api) => factory(instrumentBuiltin(api)),
       }
     }
-    for (const entry of canUseExternalAgentTools(data.access, data.taskMode) ? data.agentEntries : []) {
+    for (const entry of !data.minimalMode && canUseExternalAgentTools(data.access, data.taskMode)
+      ? data.agentEntries
+      : []) {
       if (entry.pluginId in builtins) throw new Error('外部 Agent 不能替换内置能力')
       const offset = extensions.length
       const pluginRequest = (request: PluginRuntimeRequest, signal?: AbortSignal) =>

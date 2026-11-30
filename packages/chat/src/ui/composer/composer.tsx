@@ -10,7 +10,7 @@ import type { ComposerAttachment } from './image-attachment'
 import { useComposerFiles } from './use-composer-files'
 import { ComposerEditor } from './composer-editor'
 import type { ComposerDraftStore } from './composer-state'
-import { ComposerToolbar } from './composer-toolbar'
+import { ComposerToolbar, type ComposerToolbarProps } from './composer-toolbar'
 import { ComposerAttachments } from './composer-attachments'
 import { ComposerQueues } from './composer-queues'
 
@@ -39,6 +39,7 @@ export type ComposerProps = {
   compact?: boolean
   composerStore?: ComposerDraftStore
   files?: ReturnType<typeof useComposerFiles>
+  minimalMode?: ComposerToolbarProps['minimalMode']
   mode?: TaskMode
   onMode?: (mode: TaskMode) => void
   onPlanCommand?: (text: string) => void
@@ -127,6 +128,7 @@ export function Composer({
   compact,
   composerStore,
   files: sharedFiles,
+  minimalMode,
   mode,
   onMode,
   onPlanCommand,
@@ -437,6 +439,7 @@ export function Composer({
             renderMobilePlusMenu={renderMobilePlusMenu}
             compact={compact}
             goalControl={goalControl}
+            minimalMode={minimalMode}
             mode={mode}
             onMode={onMode}
             running={running}

@@ -1704,6 +1704,8 @@ export class HostClient {
       getAgents: async (key) => this.registerAgents(await rpc<AgentSummary[]>('pi:agents', [key], key)),
       getAgentSnapshot: (id) => this.agentSnapshot(id),
       interruptAgent: (id) => this.rpc('pi:interrupt-agent', [id], null),
+      setMinimalMode: (key, enabled, revision) =>
+        rpc('pi:minimal-mode', revision === undefined ? [key, enabled] : [key, enabled, revision], key),
       setSessionMode: (key, mode, revision) =>
         rpc('pi:session-mode', revision === undefined ? [key, mode] : [key, mode, revision], key),
       pause: (key) => rpc('pi:pause', [key], key),

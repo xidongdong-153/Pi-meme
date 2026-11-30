@@ -398,6 +398,7 @@ function publicConnection(value: unknown): PublicRecord {
       'cwd',
       'status',
       'accessMode',
+      'minimalMode',
       'accessChanging',
       'editPhase',
       'restrictedAccessSupported',
@@ -417,7 +418,7 @@ function publicAppSession(value: unknown): PublicRecord {
     ...scalars(session, ['hostId', 'sessionId', 'cwd', 'createdAt', 'name', 'status', 'phase', 'temporary', 'pinned']),
     project: session.project === undefined ? undefined : scalars(object(session.project), ['hostId', 'projectId']),
     configuration: {
-      ...scalars(configuration, ['thinkingLevel', 'serviceTier', 'accessMode', 'mode']),
+      ...scalars(configuration, ['thinkingLevel', 'serviceTier', 'accessMode', 'mode', 'minimalMode']),
       model: configuration.model === undefined ? undefined : publicModel(configuration.model),
       agentPlugins: Array.isArray(configuration.agentPlugins)
         ? configuration.agentPlugins.filter((item) => typeof item === 'string')

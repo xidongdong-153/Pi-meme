@@ -3,7 +3,7 @@ import type { SessionEntry, SessionHeader } from '@earendil-works/pi-coding-agen
 import type { PiSessionStats } from '@pi-meme/contracts/pi'
 import { projectBranchPlans, type QueuedInput } from '@pi-meme/contracts/plan'
 
-import type { SessionHistoryData } from '@pi-meme/contracts/sessions'
+import { minimalModeEntry, type SessionHistoryData } from '@pi-meme/contracts/sessions'
 
 import { branchSkillUsages } from './extensions/skill-usage'
 import { projectBranchEntries } from './session-tree-entries'
@@ -181,6 +181,7 @@ export async function projectSessionHistory(
   const data: SessionHistoryData = {
     cwd: header.cwd,
     created: header.timestamp,
+    minimalMode: history.some((entry) => entry.type === 'custom' && entry.customType === minimalModeEntry),
     skillUsages: branchSkillUsages(branch),
     recovery: recovery ? { entryId: recovery.entryId, mode: recovery.mode } : undefined,
     taskControl,

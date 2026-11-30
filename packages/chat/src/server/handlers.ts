@@ -19,6 +19,12 @@ export function createChatHandlers({ pi, getCwd }: ChatHandlerContext) {
     'pi:prompt': send(pi.prompt.bind(pi)),
     'pi:steer': send(pi.steer.bind(pi)),
     'pi:follow-up': send(pi.followUp.bind(pi)),
+    'pi:minimal-mode': (key: unknown, enabled: unknown, revision?: unknown) => {
+      text(key)
+      if (typeof enabled !== 'boolean') throw new Error('极简模式选择无效')
+      if (revision !== undefined && !isAccessRevision(revision)) throw new Error('会话权限修订无效')
+      return pi.setMinimalMode(key, enabled, revision)
+    },
     'pi:session-mode': (sessionKey: unknown, mode: unknown, expectedRevision?: unknown) => {
       text(sessionKey)
       if (!isTaskMode(mode)) throw new Error('会话模式无效')

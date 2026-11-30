@@ -82,6 +82,7 @@ export interface PiRuntime {
     skills?: SkillReference[],
     options?: MessageOptions,
   ) => Promise<void>
+  setMinimalMode: (key: string, enabled: boolean, expectedRevision?: number) => Promise<SessionExecutionPolicy>
   setSessionMode: (sessionKey: string, mode: TaskMode, expectedRevision?: number) => Promise<SessionExecutionPolicy>
   abort: (sessionKey: string) => Promise<void>
   stopTask: (sessionKey: string) => Promise<void>

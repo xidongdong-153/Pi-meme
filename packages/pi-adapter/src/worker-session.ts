@@ -77,7 +77,11 @@ export function createWorkerSession(
   cwd: string,
   notify: Notify,
   paths: PiRuntimePaths,
-  getOptions: (access: AgentAccessMode, taskMode: TaskMode) => WorkerOptions | Promise<WorkerOptions>,
+  getOptions: (
+    access: AgentAccessMode,
+    taskMode: TaskMode,
+    minimalMode: boolean,
+  ) => WorkerOptions | Promise<WorkerOptions>,
 ): RuntimeSdkSession {
   let worker: Worker | undefined
   let connection: Connection = { cwd, generation: 0, status: 'disconnected' }
@@ -90,6 +94,7 @@ export function createWorkerSession(
   let composerHintEnabled: boolean | undefined
   let access: Parameters<SdkSession['configureAccess']>[0] = 'full-access'
   let taskMode: TaskMode = 'default'
+  let minimalMode = false
   let releasing: Promise<void> = Promise.resolve()
   const hostRequests = new Map<string, AbortController>()
   const pending = new Map<number, Pending>()
@@ -105,14 +110,14 @@ export function createWorkerSession(
   }
   const initialize = async () => {
     const epoch = initializationEpoch
-    const options = await getOptions(access, taskMode)
+    const options = await getOptions(access, taskMode, minimalMode)
     if (epoch !== initializationEpoch) {
       await options.release?.()
       throw new Error('会话 Worker 启动已取消')
     }
     release = options.release
     const entry = options.workerPath ?? fileURLToPath(new URL('./generic-worker.ts', import.meta.url))
-    const mcpCredentials = canUseExternalAgentTools(access, taskMode)
+    const mcpCredentials = !minimalMode && canUseExternalAgentTools(access, taskMode)
     try {
       worker = new Worker(entry, {
         workerData: {
@@ -134,6 +139,7 @@ export function createWorkerSession(
               : []),
           ],
           capabilities,
+          minimalMode,
           access,
           taskMode,
         } satisfies SessionWorkerData,
@@ -505,6 +511,10 @@ export function createWorkerSession(
     connection: () => connection,
     getActiveSession: () => active,
     configureInlineExtensions: () => {},
+    configureMinimalMode: (value: boolean) => {
+      if (minimalMode !== value && (worker || initializing)) throw new Error('请先释放会话运行时')
+      minimalMode = value
+    },
     getAccessMode: () => access,
     getTaskMode: () => taskMode,
     setSessionMode: async (value: TaskMode) => {

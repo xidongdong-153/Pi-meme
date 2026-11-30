@@ -1,6 +1,7 @@
 import type { ComposerSnapshot } from '@pi-meme/chat/ui/use-chat-session'
 import { isServiceTier, sessionThinkingLevels, type PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { MessageConfiguration } from '@pi-meme/contracts/plan'
+import { isAgentAccessMode, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
 
 export const composerDraftPrefix = 'pi-meme:composer:v1:'
 export const newChatDraftKey = 'new-chat'
@@ -72,11 +73,23 @@ export class ComposerDrafts {
   }
 
   readNewChatView():
-    | { active: boolean; target: import('@pi-meme/contracts/sessions').SelectWorkspace; mode: 'default' | 'plan' }
+    | {
+        active: boolean
+        target: import('@pi-meme/contracts/sessions').SelectWorkspace
+        mode: 'default' | 'plan'
+        minimalMode?: boolean
+        accessMode?: AgentAccessMode
+      }
     | undefined {
     try {
       const value = JSON.parse(this.storage().getItem(this.viewKey()) ?? 'null')
-      if (typeof value?.active !== 'boolean' || !['default', 'plan'].includes(value.mode)) return
+      if (
+        typeof value?.active !== 'boolean' ||
+        !['default', 'plan'].includes(value.mode) ||
+        (value.minimalMode !== undefined && typeof value.minimalMode !== 'boolean') ||
+        (value.accessMode !== undefined && !isAgentAccessMode(value.accessMode))
+      )
+        return
       if (
         value.target?.kind !== 'standalone' &&
         !(value.target?.kind === 'project' && typeof value.target.cwd === 'string')

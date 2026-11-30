@@ -27,6 +27,7 @@ export type InteractionAnswer =
   | { cancelled: true }
   | { answers: Array<{ id: string; value: string | null }> }
 export type SessionConfiguration = {
+  minimalMode?: boolean
   agentPlugins?: string[]
   model?: AppModel
   thinkingLevel?: SessionThinkingLevel

@@ -142,6 +142,7 @@ const sessionWrites = new Set([
   'pi:follow-up-mode',
   'pi:access-mode',
   'pi:session-mode',
+  'pi:minimal-mode',
   'pi:abort',
   'pi:pause',
   'pi:resume',
@@ -711,7 +712,7 @@ export async function createHost(options: HostOptions = {}) {
       void pi
         .retireSessions((key) => {
           const actor = pi.getSessionContext(key)
-          return actor.accessMode === 'full-access' && (!cwd || actor.cwd === cwd)
+          return !actor.minimalMode && actor.accessMode === 'full-access' && (!cwd || actor.cwd === cwd)
         })
         .catch((cause) => emit('error', { generation: 0, message: `MCP 配置已更新，刷新会话失败：${String(cause)}` }))
       systemChanged()
@@ -745,13 +746,14 @@ export async function createHost(options: HostOptions = {}) {
           : (parentSessionKey && temporaryPathsBySessionKey.get(parentSessionKey)) ||
             (sessionKey && temporaryPathsBySessionKey.get(sessionKey)) ||
             paths
-      const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode) => {
+      const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode, minimalMode) => {
         const contextCaptureTargets = new Map<string, { ref: SessionRef; agent?: ContextWindowAgent }>()
         let contextCaptureClosed = false
-        let snapshot =
-          (parentSessionKey && workerSnapshots.get(parentSessionKey)) || (await resources.snapshotForExecution(cwd))
+        let snapshot = minimalMode
+          ? undefined
+          : (parentSessionKey && workerSnapshots.get(parentSessionKey)) || (await resources.snapshotForExecution(cwd))
         let lease: ReturnType<PluginManager['acquire']> | undefined
-        if (!canUseExternalAgentTools(access, taskMode)) {
+        if (!snapshot || !canUseExternalAgentTools(access, taskMode)) {
           lease = plugins.acquire(() => false)
         } else if (parentSessionKey && workerPlugins.has(parentSessionKey)) {
           lease = plugins.acquire(undefined, workerPlugins.get(parentSessionKey))
@@ -796,17 +798,18 @@ export async function createHost(options: HostOptions = {}) {
           }
           if (!lease) throw new Error('插件在资源扫描期间更新，请重试当前任务')
         }
-        const releaseResource = resources.acquire(snapshot)
-        workerSnapshots.set(sessionKey, snapshot)
-        workerReadSnapshots.set(sessionKey, {
-          settings: structuredClone(settings.settings),
-          tools: {
-            codemodeEnabled: true,
-            mcpEnabled: Boolean(settings.settings.mcpEnabled),
-            subagentsEnabled: settings.settings.subagentsEnabled !== false,
-          },
-          instructions: await instructions.snapshot(cwd),
-        })
+        const releaseResource = snapshot && resources.acquire(snapshot)
+        if (snapshot) workerSnapshots.set(sessionKey, snapshot)
+        if (!minimalMode)
+          workerReadSnapshots.set(sessionKey, {
+            settings: structuredClone(settings.settings),
+            tools: {
+              codemodeEnabled: true,
+              mcpEnabled: Boolean(settings.settings.mcpEnabled),
+              subagentsEnabled: settings.settings.subagentsEnabled !== false,
+            },
+            instructions: await instructions.snapshot(cwd),
+          })
         workerPlugins.set(sessionKey, lease.descriptors)
         workerPluginIds.set(sessionKey, new Set(lease.retainedIds))
         workers.set(sessionKey, session)
@@ -855,7 +858,7 @@ export async function createHost(options: HostOptions = {}) {
           settings: settings.settings,
           agentEntries: lease.agentEntries,
           resourceSnapshot: snapshot,
-          promptTemplates: await readPiPrompts(root),
+          promptTemplates: minimalMode ? undefined : await readPiPrompts(root),
           workerPath: options.workerPath ?? fileURLToPath(new URL('./session-worker.ts', import.meta.url)),
           memory: async (request, signal) => {
             signal?.throwIfAborted()
@@ -878,7 +881,9 @@ export async function createHost(options: HostOptions = {}) {
             selectedModel,
           ) => {
             const actor = collaboration.goalCaller(session)
-            const current = await appControl?.goalForRuntime(actor.rootSessionKey)
+            if (minimalMode && (origin === 'goal' || origin === 'collaboration'))
+              throw new Error('极简会话不支持目标或协作任务')
+            const current = minimalMode ? undefined : await appControl?.goalForRuntime(actor.rootSessionKey)
             if (
               origin === 'goal' &&
               (!current ||
@@ -903,8 +908,9 @@ export async function createHost(options: HostOptions = {}) {
               else executionClients.delete(admitted.rootSessionKey)
               await appControl?.sessionForRuntime(admitted.rootSessionKey)
             }
-            const run =
-              actor.depth === 0
+            const run = minimalMode
+              ? undefined
+              : actor.depth === 0
                 ? await appControl?.admitGoal(actor.rootSessionKey, origin, expected)
                 : current?.status === 'active'
                   ? await appControl?.goalRunForRuntime(actor.rootSessionKey)
@@ -915,7 +921,7 @@ export async function createHost(options: HostOptions = {}) {
               known.add(`${run.goalId}:${run.cycleId}`)
               admittedGoalRuns.set(session, known)
             } else goalRuns.delete(session)
-            if (actor.depth === 0) {
+            if (!minimalMode && actor.depth === 0) {
               try {
                 await memoryCoordinator.begin(
                   actor.rootSessionKey,
@@ -1545,7 +1551,7 @@ export async function createHost(options: HostOptions = {}) {
                 [...contextCaptureTargets].map(([id, { ref }]) => contextWindows.abortPending(ref.sessionId, id)),
               )
               contextCaptureTargets.clear()
-              releaseResource()
+              releaseResource?.()
               workerPluginBridges.delete(sessionKey)
               workerSnapshots.delete(sessionKey)
               workerReadSnapshots.delete(sessionKey)
@@ -1896,7 +1902,7 @@ export async function createHost(options: HostOptions = {}) {
         ...value,
         appSession,
         sessionAttention: attention,
-        goalsSupported: true,
+        goalsSupported: !policy?.executionPolicy.minimalMode,
         promptReceiptsSupported: true,
         goal: appSession ? goals.get(appSession) : undefined,
         connection: {
@@ -3286,6 +3292,8 @@ export async function createHost(options: HostOptions = {}) {
                     : undefined
                 if (key && (command || request.method === 'pi:edit-and-prompt'))
                   pi.assertExecutionPolicyRevision(key, accessRevision)
+                if (key && (command || request.method.startsWith('goal:')) && pi.getSessionContext(key).minimalMode)
+                  throw new Error('极简会话不支持目标模式')
                 let result: unknown
                 if (request.method.startsWith('goal:') && key) {
                   const ref = await appControl!.sessionForRuntime(key)
@@ -3341,7 +3349,9 @@ export async function createHost(options: HostOptions = {}) {
                 if (
                   key &&
                   !isTempTarget &&
-                  ['pi:set-service-tier', 'pi:access-mode', 'pi:session-mode'].includes(request.method)
+                  ['pi:set-service-tier', 'pi:access-mode', 'pi:session-mode', 'pi:minimal-mode'].includes(
+                    request.method,
+                  )
                 )
                   await appControl!.sessionForRuntime(key)
                 if (deletion) {
@@ -3372,7 +3382,8 @@ export async function createHost(options: HostOptions = {}) {
                   (request.method === 'pi:set-model' ||
                     request.method === 'pi:set-thinking-level' ||
                     request.method === 'pi:set-service-tier' ||
-                    request.method === 'pi:session-mode')
+                    request.method === 'pi:session-mode' ||
+                    request.method === 'pi:minimal-mode')
                 ) {
                   emit(
                     'connection',

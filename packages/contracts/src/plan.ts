@@ -8,6 +8,8 @@ import {
   type SessionThinkingLevel,
 } from './pi'
 import type { SkillReference } from './skills'
+import { mcpReferences } from './mcp'
+import { parseGoalCommand } from './goal'
 
 export type TaskMode = 'default' | 'plan'
 export type ClientProcessingAudit = {
@@ -145,6 +147,21 @@ export function projectBranchPlans(entries: readonly PiSessionEntry[], leafId: s
     entry = entry.parentId ? byId.get(entry.parentId) : undefined
   }
   return checkpoints.reverse()
+}
+
+export function assertMinimalInput(message: string, skills: readonly SkillReference[], options?: MessageOptions) {
+  if (
+    skills.length ||
+    options?.plan ||
+    options?.visualization ||
+    options?.clientProcessingAudit?.length ||
+    mcpReferences(message).length ||
+    /^\/mcp(?:\s|$)/.test(message.trimStart()) ||
+    parseGoalCommand(message) ||
+    normalizePlanMessage(message, options?.mode ?? 'default').mode === 'plan' ||
+    options?.thinkingLevel === 'ultra'
+  )
+    throw new Error('极简会话仅支持 Pi 原生工具和模型档位，请移除扩展引用或新建普通聊天')
 }
 
 export function isTaskMode(value: unknown): value is TaskMode {

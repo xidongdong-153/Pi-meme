@@ -179,6 +179,7 @@ export function SideChatSession({
       togglePlanMode: () => {
         if (
           !locked &&
+          !chat.connection.minimalMode &&
           !chat.busy &&
           !chat.editing &&
           !chat.editingQueue &&
@@ -199,7 +200,7 @@ export function SideChatSession({
   )
   const model = (
     <ModelPickerPopover
-      allowUltra
+      allowUltra={!chat.connection.minimalMode}
       models={chat.models}
       currentModel={chat.selectedConfiguration.model}
       thinkingLevel={chat.selectedConfiguration.thinkingLevel}
@@ -225,9 +226,13 @@ export function SideChatSession({
     />
   )
   const composerProps: ComponentProps<typeof Composer> = {
+    minimalMode: chat.minimalModeControl && {
+      ...chat.minimalModeControl,
+      locked: locked || chat.minimalModeControl.locked,
+    },
     mode: chat.mode,
     onMode: chat.changeMode,
-    onPlanCommand: chat.inputDisabled || locked ? undefined : chat.activatePlan,
+    onPlanCommand: chat.connection.minimalMode || chat.inputDisabled || locked ? undefined : chat.activatePlan,
     onGoalCommand: chat.goalsSupported && !chat.inputDisabled && !locked ? chat.activateGoal : undefined,
     onCompact: chat.inputDisabled || locked ? undefined : () => void chat.compactNow(),
     sessionStarted: chat.chat.messages.length > 0 || chat.chat.live !== null,
@@ -257,14 +262,16 @@ export function SideChatSession({
     access,
     selectedSkills: chat.selectedSkills,
     onSkills: chat.setSelectedSkills,
-    agentPlugins: selection,
-    mcp: {
-      load: bridge.getMcpCatalog,
-      check: bridge.checkMcpService,
-      sessionKey: chat.connection.sessionKey,
-      available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
-      openSettings: onOpenMcpSettings,
-    },
+    agentPlugins: chat.connection.minimalMode ? undefined : selection,
+    mcp: chat.connection.minimalMode
+      ? undefined
+      : {
+          load: bridge.getMcpCatalog,
+          check: bridge.checkMcpService,
+          sessionKey: chat.connection.sessionKey,
+          available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
+          openSettings: onOpenMcpSettings,
+        },
     draft: chat.draft,
     onDraft: chat.setDraft,
     hint: showComposerHint ? chat.composerHint : undefined,
@@ -351,7 +358,7 @@ export function SideChatSession({
           onAddImages: (images: typeof chat.attachments) => chat.setAttachments((value) => [...value, ...images]),
           onRemoveImage: (id: string) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
           commands: chat.commands,
-          agentPlugins: selection,
+          agentPlugins: composerProps.agentPlugins,
           mcp: composerProps.mcp,
           focusVersion: chat.draftFocusVersion,
           disabled: !ready || chat.inputDisabled || locked,

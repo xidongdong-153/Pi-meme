@@ -16,6 +16,7 @@ export type SessionWorkerData = {
   credentials: Array<[string, string]>
   access: AgentAccessMode
   taskMode: TaskMode
+  minimalMode: boolean
   capabilities: ToolExecutionSettings
   initialGeneration: number
   resourceSnapshot?: ResourceSnapshot
