@@ -164,9 +164,6 @@ importers:
       '@pi-meme/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      ipaddr.js:
-        specifier: 2.2.0
-        version: 2.2.0
       zod:
         specifier: 4.6.7
         version: 4.6.7

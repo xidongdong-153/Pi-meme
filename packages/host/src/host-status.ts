@@ -1,26 +1,13 @@
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { LocalHostStatus } from '@pi-meme/contracts/host-runtime'
+import { assertLocalHostUrl, type LocalHostStatus } from '@pi-meme/contracts/host-runtime'
+
+export { assertLocalHostUrl }
 
 export function errorCode(cause: unknown): string | undefined {
   if (!cause || typeof cause !== 'object') return undefined
   if ('code' in cause && typeof cause.code === 'string') return cause.code
   return 'cause' in cause ? errorCode(cause.cause) : undefined
-}
-
-export function assertLocalHostUrl(value: string) {
-  const url = new URL(value)
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
-    url.username ||
-    url.password ||
-    url.pathname !== '/' ||
-    url.search ||
-    url.hash
-  )
-    throw new Error('共享本机服务必须使用不含路径和凭据的 loopback 地址')
-  return url.origin
 }
 
 export async function readLocalHostStatus(url: string): Promise<LocalHostStatus | undefined> {

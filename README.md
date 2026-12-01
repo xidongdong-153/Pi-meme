@@ -59,7 +59,7 @@
 | **规划与执行**     | `/plan` 先规划后动手，`/goal` 推进长程目标；支持插话、排队、分叉与本轮文件变更一键撤销                         | [会话与协作](docs/sessions.md)                                                 |
 | **持续子代理**     | 派发独立子任务并行协作，在右侧面板查看各自进程、模型配置与结果                                                 | [持续子代理](docs/sessions.md#持续子代理)                                      |
 | **记忆与资料空间** | 按项目自动沉淀记忆并支持手工锁定；同屏管理文件、Git、终端、受管服务与图片素材                                  | [记忆](docs/memory.md) · [资料空间](docs/configuration.md#资料空间)            |
-| **多端与开放扩展** | 支持 HTTPS / SSH 远程 Host、移动端 Web、独立 MCP App，以及 `SKILL.md`、MCP 与 App SDK 3 插件（工具/页面/主题） | [Remote](docs/remote.md) · [MCP](apps/mcp/README.md) · [插件](docs/plugins.md) |
+| **多端与开放扩展** | 支持 HTTPS / SSH 远程 Host、移动端 Web、本机常驻 MCP，以及 `SKILL.md`、MCP 与 App SDK 3 插件（工具/页面/主题） | [Remote](docs/remote.md) · [MCP](apps/mcp/README.md) · [插件](docs/plugins.md) |
 
 ## 开始使用
 
@@ -104,6 +104,8 @@ pnpm start
 ```
 
 Web 开发入口 `http://127.0.0.1:3181`，开发 Host 端口 `3180`，独立数据目录 `~/.pi-meme-dev`。
+
+本机 MCP 客户端可通过 `pnpm start:mcp` 连接桌面版，或用 `pnpm start:mcp --dev` 连接开发 Host。启动输出会给出可导入的私有客户端配置路径。[本机 MCP 快速运行](apps/mcp/README.md#快速运行)
 
 <details>
 <summary>分别启动 Host 与 Web</summary>

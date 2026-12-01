@@ -2,6 +2,8 @@ import { Buffer } from 'node:buffer'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { AppHostCapabilities, MutationOptions } from '@pi-meme/contracts/app-host'
 import type { Snapshot } from '@pi-meme/contracts/desktop'
+import { agentAccessModes } from '@pi-meme/contracts/agent-access'
+import { sessionThinkingLevels, thinkingLevels } from '@pi-meme/contracts/pi'
 import type { ScheduledTask } from '@pi-meme/contracts/schedules'
 import { z } from 'zod'
 import manifest from '../package.json' with { type: 'json' }
@@ -37,12 +39,16 @@ const relativePath = z
     '路径必须在工作目录内，不能是绝对路径或包含 ..',
   )
 const model = z.object({ provider: id, id: z.string().min(1).max(500) }).strict()
-const thinkingLevel = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-const accessMode = z.enum(['read-only', 'workspace-write', 'full-access'])
+const messageConfiguration = {
+  model: model.optional(),
+  thinkingLevel: z.enum(sessionThinkingLevels).optional(),
+  serviceTier: z.enum(['inherit', 'standard', 'fast']).optional(),
+}
+const accessMode = z.enum(agentAccessModes)
 const configuration = z
   .object({
-    model: model.optional(),
-    thinkingLevel: thinkingLevel.optional(),
+    ...messageConfiguration,
+    minimalMode: z.boolean().optional(),
     accessMode: accessMode.optional(),
     mode: z.enum(['default', 'plan']).optional(),
     agentPlugins: z.array(id).max(100).optional(),
@@ -73,12 +79,18 @@ const scheduleRule = z.discriminatedUnion('kind', [
 ])
 const scheduleInput = z
   .object({
-    name,
+    name: name.max(200),
     prompt: text,
     project: projectRef.optional(),
     rule: scheduleRule,
     newSessionEachRun: z.boolean(),
-    configuration: configuration.extend({ model, thinkingLevel, accessMode, agentPlugins: z.array(id).max(100) }),
+    configuration: configuration.extend({
+      model,
+      thinkingLevel: z.enum(thinkingLevels),
+      accessMode,
+      mode: z.literal('default').optional(),
+      agentPlugins: z.array(id).max(100),
+    }),
     notification: z.enum(['all', 'failures', 'off']),
   })
   .strict()
@@ -171,9 +183,17 @@ function publicStats(stats: Snapshot['stats']) {
 }
 
 function status(snapshot: Snapshot) {
-  const state = snapshot.state
+  const { state, connection } = snapshot
   return {
+    connection: {
+      status: connection.status,
+      accessMode: connection.accessMode,
+      taskMode: connection.taskMode,
+      minimalMode: connection.minimalMode,
+      accessRevision: connection.accessRevision,
+    },
     state: {
+      executionPhase: state.executionPhase,
       isStreaming: state.isStreaming,
       isCompacting: state.isCompacting,
       isPaused: state.isPaused,
@@ -188,6 +208,7 @@ function status(snapshot: Snapshot) {
       modelSelectionRequired: state.modelSelectionRequired,
     },
     goal: snapshot.goal,
+    goalsSupported: snapshot.goalsSupported,
     sessionAttention: snapshot.sessionAttention,
     stats: publicStats(snapshot.stats),
     interactions: snapshot.pendingInteractions?.map((item) => ({
@@ -405,7 +426,7 @@ export function createMcpServer(registry: HostRegistry) {
   )
   register(
     'sessions_configure',
-    '修改会话模型、思考等级、accessMode、mode 或已授权插件选择；运行中拒绝。实际权限/模式变化需与模型和插件变更分开调用。',
+    '配置空闲会话。首发前可设置 minimalMode。权限、任务模式和极简模式的变更需与模型、思考等级、速度及插件变更分开提交。',
     {
       session: sessionRef,
       configuration: configuration.refine((value) => Object.keys(value).length > 0, '配置不能为空'),
@@ -499,21 +520,31 @@ export function createMcpServer(registry: HostRegistry) {
   )
   register(
     'sessions_submit',
-    '发送文本任务，可能调用模型并产生费用。delivery=start 要求空闲，queue 入队，steer 插话要求运行中。只返回受理回执，需再读取 receipt/messages 判断结果；不自动重试。',
+    '发送任务并取得受理回执，可能产生模型费用。start 要求空闲，queue 入队，steer 要求运行中。可携带 snapshot 的 connection.accessRevision。显式技能按正文 U+FFFC 顺序传入，MCP 选择对应正文 @[MCP:name#revision]，occurrence 从 0 起。完成状态用 receipt 查询。',
     {
       session: sessionRef,
       text,
       delivery: z.enum(['start', 'queue', 'steer']),
       mode: z.enum(['default', 'plan']).optional(),
+      ...messageConfiguration,
+      accessRevision: z.number().int().nonnegative().optional(),
+      skills: z.array(z.object({ id, revision: id, name: z.string().startsWith('skill:').min(7) }).strict()).optional(),
+      mcp: z
+        .array(
+          z
+            .object({
+              name: z.string().regex(/^[\w-]+$/),
+              revision: z.string().regex(/^[a-f0-9]{64}$/),
+              occurrence: z.number().int().nonnegative().optional(),
+            })
+            .strict(),
+        )
+        .optional(),
       ...mutation,
     },
-    async (input, ctx) => {
-      await ctx.session(input.session)
-      return ctx.client.sessions.submit(
-        input.session,
-        { text: input.text, delivery: input.delivery, mode: input.mode },
-        options(input),
-      )
+    async ({ session, idempotencyKey, ...submission }, ctx) => {
+      await ctx.session(session)
+      return ctx.client.sessions.submit(session, submission, { idempotencyKey })
     },
     { write: true, feature: 'sessions' },
   )
@@ -536,12 +567,16 @@ export function createMcpServer(registry: HostRegistry) {
   )
   register(
     'sessions_control',
-    '控制会话：stop 中断当前运行并撤销队列；stop_task 中断但保留队列；pause 暂停；resume 恢复后续调度。',
-    { session: sessionRef, action: z.enum(['stop', 'stop_task', 'pause', 'resume']), ...mutation },
+    'stop 中断并撤销队列，stop_task 中断并保留队列，continue_task 继续已中断的当前任务。pause 和 resume 控制后续调度。',
+    { session: sessionRef, action: z.enum(['stop', 'stop_task', 'continue_task', 'pause', 'resume']), ...mutation },
     async (input, ctx) => {
       await ctx.session(input.session)
-      const method = input.action === 'stop_task' ? 'stopTask' : input.action
-      await ctx.client.sessions[method](input.session, options(input))
+      if (input.action === 'continue_task')
+        await ctx.client.sessions.continueTask(input.session, undefined, options(input))
+      else {
+        const method = input.action === 'stop_task' ? 'stopTask' : input.action
+        await ctx.client.sessions[method](input.session, options(input))
+      }
       return { action: input.action }
     },
     { write: true, destructive: true, feature: 'sessions' },

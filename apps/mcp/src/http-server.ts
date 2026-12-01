@@ -1,11 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createServer as createHttpsServer } from 'node:https'
 import type { Socket } from 'node:net'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { McpConfiguration } from './config'
 import type { HostRegistry } from './hosts'
+import { localClientConfig } from './local-client-config'
 import { createMcpServer } from './tools'
 
 function json(response: ServerResponse, status: number, message: string) {
@@ -16,41 +16,26 @@ function json(response: ServerResponse, status: number, message: string) {
 }
 
 export async function startHttpServer(configuration: McpConfiguration, registry: HostRegistry) {
-  if (!configuration.token) throw new Error('HTTP MCP 需要独立访问令牌')
   const digest = (value: string) => createHash('sha256').update(value).digest()
-  const expectedToken = digest(configuration.token)
+  let expectedToken: Buffer | undefined
   const sockets = new Set<Socket>()
   const active = new Set<McpServer>()
-  let port = configuration.port
+  const hosts = new Set<string>()
+  const origins = new Set(configuration.allowedOrigins)
   let stopping = false
-  const scheme = configuration.tls ? 'https' : 'http'
   const hostname = configuration.hostname.replace(/^\[|\]$/g, '')
-  const publicUrl = configuration.publicUrl ? new URL(configuration.publicUrl) : undefined
-  const hosts = () => {
-    const names = new Set([`${hostname.includes(':') ? `[${hostname}]` : hostname}:${port}`.toLowerCase()])
-    if (['localhost', '127.0.0.1', '::1'].includes(hostname)) {
-      for (const host of ['localhost', '127.0.0.1', '[::1]']) names.add(`${host}:${port}`)
-    }
-    if (publicUrl) names.add(publicUrl.host.toLowerCase())
-    return names
-  }
-  const origins = () =>
-    new Set([
-      ...configuration.allowedOrigins,
-      ...[...hosts()].filter((host) => host !== publicUrl?.host.toLowerCase()).map((host) => `${scheme}://${host}`),
-    ])
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('X-Content-Type-Options', 'nosniff')
-    if (stopping) return json(response, 503, 'MCP 正在关闭')
+    if (stopping || !expectedToken) return json(response, 503, 'MCP 尚未就绪或正在关闭')
     const host = request.headers.host
-    if (!host || request.headersDistinct.host?.length !== 1 || !hosts().has(host.toLowerCase())) {
+    if (!host || request.headersDistinct.host?.length !== 1 || !hosts.has(host.toLowerCase())) {
       return json(response, 403, 'Host 请求头未获允许')
     }
     const origin = request.headers.origin
     if (origin !== undefined) {
-      if (request.headersDistinct.origin?.length !== 1 || !origins().has(origin))
+      if (request.headersDistinct.origin?.length !== 1 || !origins.has(origin))
         return json(response, 403, '请求来源未获允许')
       response.setHeader('Access-Control-Allow-Origin', origin)
       response.setHeader('Vary', 'Origin')
@@ -119,7 +104,7 @@ export async function startHttpServer(configuration: McpConfiguration, registry:
       else response.end()
     })
   }
-  const http = configuration.tls ? createHttpsServer(configuration.tls, listener) : createServer(listener)
+  const http = createServer(listener)
   http.requestTimeout = 30000
   http.headersTimeout = 10000
   http.on('connection', (socket) => {
@@ -128,25 +113,40 @@ export async function startHttpServer(configuration: McpConfiguration, registry:
   })
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject)
-    http.listen(configuration.port, hostname, () => {
+    http.listen(configuration.port, hostname === 'localhost' ? '127.0.0.1' : hostname, () => {
       http.removeListener('error', reject)
       resolve()
     })
   })
-  const address = http.address()
-  if (!address || typeof address === 'string') throw new Error('无法取得 MCP 监听地址')
-  port = address.port
-  const url = `${scheme}://${hostname.includes(':') ? `[${hostname}]` : hostname}:${port}/mcp`
-  http.on('error', () => console.error('MCP HTTP 服务发生错误'))
-  return {
-    url,
-    async dispose() {
-      stopping = true
-      await Promise.allSettled([...active].map((server) => server.close()))
-      active.clear()
-      const closed = new Promise<void>((resolve) => http.close(() => resolve()))
-      for (const socket of sockets) socket.destroy()
-      await closed
-    },
+  async function dispose() {
+    stopping = true
+    const closed = new Promise<void>((resolve) => http.close(() => resolve()))
+    await Promise.allSettled([...active].map((server) => server.close()))
+    active.clear()
+    for (const socket of sockets) socket.destroy()
+    await closed
+  }
+  try {
+    const address = http.address()
+    if (!address || typeof address === 'string') throw new Error('无法取得 MCP 监听地址')
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+      const authority = `${host}:${address.port}`
+      const origin = new URL(`http://${authority}`)
+      hosts.add(authority)
+      hosts.add(origin.host)
+      origins.add(origin.origin)
+    }
+    const url = new URL(`http://${hostname === '::1' ? '[::1]' : hostname}:${address.port}/mcp`).href
+    const access = configuration.token
+      ? { token: configuration.token, file: undefined }
+      : await localClientConfig(configuration.clientDirectory, url)
+    if (configuration.hosts.some((host) => host.token === access.token))
+      throw new Error('MCP 令牌必须与 Host 登录令牌不同')
+    expectedToken = digest(access.token)
+    http.on('error', () => console.error('MCP HTTP 服务发生错误'))
+    return { url, clientFile: access.file, dispose }
+  } catch (cause) {
+    await dispose()
+    throw cause
   }
 }

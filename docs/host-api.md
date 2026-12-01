@@ -272,7 +272,7 @@ Host 退出或重启将未完成提交记为 `interrupted`，不重放任务。`
 
 ## Node 客户端
 
-[createNodeHostClient](../packages/client/src/node-host-client.ts) 不依赖 Electron 或浏览器全局状态。调用应用自行提供 WebSocket 实现；以下示例假定调用应用已安装 `ws`，`PI_HOST_URL/PI_HOST_TOKEN` 是示例客户端参数，不是 Server 配置变量。
+Node 客户端可在本机回环根地址省略 `token`，使用 Host 的本机自动登录。要求令牌的 Host 仍须提供有效令牌。调用应用自行提供 WebSocket 实现，以下示例使用 `ws` 和客户端环境变量 `PI_HOST_URL/PI_HOST_TOKEN`。[createNodeHostClient](../packages/client/src/node-host-client.ts)
 
 ```ts
 import WebSocket from 'ws'

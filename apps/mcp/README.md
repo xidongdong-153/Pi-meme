@@ -1,217 +1,91 @@
-# Pi meme MCP App
+# Pi meme 本机 MCP
 
-独立 MCP 服务，供 Rakazo 和其他 Bot 操作已有 Pi meme Host。它不启动 Host、不读取工作台的当前选择，也不直接写 Host 数据目录。
+让本机 MCP 客户端通过一个常驻 HTTP 进程操作 Pi meme 的项目、会话和任务。多个客户端可以共用同一地址。业务数据与执行权限由用户打开的 Pi meme Host 管理。
 
-- **Streamable HTTP**：无状态 `POST /mcp`，独立 Bearer 认证，适合服务器和远程 Bot。
-- **stdio**：供本机 MCP 客户端启动；stdout 只承载 MCP 协议，日志写 stderr。
-- **多 Host**：连接服务所有者预先配置的本地或远程 Host，不接受工具调用提供临时 URL。
+## 快速运行
 
-## 启动
-
-需要 Node.js ≥22.19.0、pnpm 10.29.1，以及已经运行的 Pi meme Host。以下命令在仓库根目录执行：
+打开 Pi meme 桌面版或本机 Host。准备 Node.js ≥ 22.19.0 和 pnpm 10.29.1，在本仓库根目录执行以下命令。已经装过工作区依赖时，可直接执行第二行。
 
 ```bash
-pnpm install --frozen-lockfile
-
-export PI_MEME_HOST_URL='http://127.0.0.1:3185'
-export PI_MEME_HOST_TOKEN='替换为 Host 登录令牌'
-export PI_MEME_MCP_TOKEN="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
-
+pnpm --filter @pi-meme/mcp-app... install --frozen-lockfile --ignore-scripts
 pnpm start:mcp
 ```
 
-默认监听 `http://127.0.0.1:4311/mcp`。源码开发 Host 的默认端口是 **3180**，正式 Host 是 **3185**，请按实际地址调整。MCP 和 Host 使用两个不同的令牌；MCP 令牌至少 32 字符，不放在 URL 或 Git 中。
+默认 MCP 地址是 `http://127.0.0.1:4311/mcp`，上游是正式 Host `http://127.0.0.1:3185`，首次使用只开放读取工具。若 Pi meme 通过 `pnpm start` 启动，改用 `pnpm start:mcp --dev` 连接开发 Host。MCP 监听端口已被占用时，可用 `pnpm start:mcp --port 4312` 固定另一个端口。
 
-上游按工具调用连接：即使 Host 暂时离线，MCP 仍可初始化和列出工具，业务调用返回连接错误。`GET /health` 是无鉴权的 MCP 进程探活，不检查上游 Host，也不证明工具可用。
+启动时终端会显示 MCP 地址和一份**含访问令牌的私有客户端配置**路径，默认是 `~/.pi-meme-mcp/127.0.0.1-4311.json`。
 
-## 配置与权限
+1. 支持 `mcpServers` 的客户端可以导入该文件，或把其中的 `pi-meme` 条目合并到自己的私有配置。
+2. 在 Pi meme 内接入时，打开「设置 → Agent → MCP → 新增服务」，名称填 `pi-meme`，在「高级 JSON」中粘贴 `mcpServers` 下的 `pi-meme` 对象，保存后点击「检查连接」。手工填写的客户端选择 Streamable HTTP，复制文件里的 `url` 和 `Authorization` 请求头。
+3. 调用 `pi_meme_capabilities` 和 `pi_meme_projects_list`。前者返回真实 Host 身份与能力，后者返回当前授权范围的项目。空列表表示连接成功且范围内暂时没有项目。
 
-不指定配置文件时，使用这些环境变量：
+保留启动终端即可持续使用。客户端退出后，其他客户端仍可连接。需要关掉终端的 macOS/Linux 用户可以在装有 tmux 的机器上用 `tmux new-session -d -s pi-meme-mcp 'pnpm start:mcp'` 启动，用 `tmux attach -t pi-meme-mcp` 查看启动信息。按 Ctrl+C 可单独停止 MCP。同一监听地址和配置目录在重启后复用原令牌。
 
-| 变量                                           | 默认值 / 用途                                         |
-| ---------------------------------------------- | ----------------------------------------------------- |
-| `PI_MEME_HOST_URL`                             | `http://127.0.0.1:3185`，上游 Host 根地址             |
-| `PI_MEME_HOST_TOKEN`                           | 上游登录令牌，必填                                    |
-| `PI_MEME_HOST_ID`                              | 可选的预期 Host 身份，阻止连到不同数据目录            |
-| `PI_MEME_MCP_TOKEN`                            | HTTP MCP 独立访问令牌；stdio 不需要                   |
-| `PI_MEME_MCP_TRANSPORT`                        | `http` 或 `stdio`，默认 `http`                        |
-| `PI_MEME_MCP_HOST` / `PI_MEME_MCP_PORT`        | `127.0.0.1` / `4311`；显式 `0` 分配临时端口，空串拒绝 |
-| `PI_MEME_MCP_PUBLIC_URL`                       | 部署后的公开 HTTPS MCP 地址，用于 Host/Origin 白名单  |
-| `PI_MEME_MCP_ALLOW_WRITE`                      | 仅 `true` 开启写操作；未设置或 `false` 为只读         |
-| `PI_MEME_MCP_ALLOW_PROJECT_REGISTRATION`       | 额外允许登记 Host 上的目录；仅 `true` 开启            |
-| `PI_MEME_MCP_TLS_CERT` / `PI_MEME_MCP_TLS_KEY` | 直接 HTTPS 监听的证书和私钥路径，必须同时设置         |
-| `PI_MEME_MCP_CONFIG`                           | JSON 配置文件路径，与 `--config` 等价                 |
+## 本机连接与权限
 
-`0`、`1`、`YES` 等值不会被当成布尔开关，启动时明确报错。指定 JSON 配置后，配置里的行为与 Host 列表取代上述快捷设置；令牌仍从 `tokenEnv` 指定的环境变量读取。
+| 设置                                     | 用途                                                                                                                         |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `--dev`                                  | 连接源码开发 Host，沿用 `PI_MEME_DEV_HOST_URL` 或 `PI_MEME_DEV_PORT`，默认 `127.0.0.1:3180`                                  |
+| `PI_MEME_HOST_URL`                       | 指定实际的本机 Host 根地址，适用于自选端口或桌面版更换了默认端口                                                             |
+| `PI_MEME_HOST_TOKEN`                     | 要求令牌的 Host 使用其登录令牌。默认本机自动登录的 Host 可省略                                                               |
+| `PI_MEME_HOST_ID`                        | 可选，要求连接指定身份的 Host                                                                                                |
+| `PI_MEME_MCP_HOST` / `PI_MEME_MCP_PORT`  | 默认 `127.0.0.1` / `4311`，支持 IPv4、IPv6 回环与 `localhost`。`--port` 优先，`0` 分配临时端口                               |
+| `PI_MEME_MCP_HOME`                       | 私有客户端配置目录，默认 `~/.pi-meme-mcp`。每个实际监听地址各有一份                                                          |
+| `PI_MEME_MCP_TOKEN`                      | 自行管理 MCP HTTP 令牌时设置，须与 Host 令牌不同，长度 32–512 字符。此模式由客户端自行配置 `Authorization: Bearer <MCP令牌>` |
+| `PI_MEME_MCP_ALLOW_WRITE`                | `true` 注册写工具，包含文件保存、会话管理及可调用模型的任务提交。默认 `false`                                                |
+| `PI_MEME_MCP_ALLOW_PROJECT_REGISTRATION` | `true` 并已授权写入时可登记本机已有目录。默认 `false`                                                                        |
+| `--config` / `PI_MEME_MCP_CONFIG`        | 从 JSON 读取 Host 列表及权限。显式 `tokenEnv` 引用的令牌必须在环境中设置                                                     |
 
-复制 [config.example.json](config.example.json)，或使用多 Host 配置：
+MCP 在回环地址提供 HTTP，上游可使用本机 HTTP 或 HTTPS。Host 和 MCP 各自认证。将自动生成的连接文件保存在当前用户的私有目录中，POSIX 下文件权限为 `0600`。同一地址切换为可写后，持有该地址令牌的客户端也会获得写权限。
 
-```json
-{
-  "transport": "http",
-  "hostname": "127.0.0.1",
-  "port": 4311,
-  "tokenEnv": "PI_MEME_MCP_TOKEN",
-  "clientId": "pi-meme-mcp",
-  "requestTimeoutMs": 30000,
-  "hosts": [
-    {
-      "name": "local",
-      "url": "http://127.0.0.1:3185",
-      "tokenEnv": "LOCAL_HOST_TOKEN",
-      "allowWrites": true,
-      "projectIds": ["替换为已有项目的 projectId"],
-      "allowStandaloneSessions": false
-    },
-    {
-      "name": "server",
-      "url": "https://host.your-domain.com",
-      "tokenEnv": "SERVER_HOST_TOKEN",
-      "allowWrites": false
-    }
-  ]
-}
-```
+可从示例开始配置多个本机 Host 或限制项目范围。配置在启动时读取，布尔开关接受 `true` 和 `false`。[配置示例](config.example.json)
 
 ```bash
-pnpm start:mcp --config /absolute/path/config.json
+pnpm start:mcp --config apps/mcp/config.example.json
 ```
 
-先用只读连接调用 `pi_meme_projects_list` 取得真实项目 ID，再填写 `projectIds`。多 Host 时每次工具调用必须传 `host: "local"` 或 `host: "server"`；`Ref.hostId` 必须匹配该 Host 的真实身份。
+- `hosts[].projectIds` 指定可直接访问的项目。先用 `pi_meme_projects_list` 取得真实 ID。设置范围后默认关闭独立聊天，可用 `allowStandaloneSessions` 调整。
+- 各 Host 分别检查 `allowWrites`。`allowProjectRegistration` 需要可写且可访问全部项目。Agent 执行时实际能使用的工具和文件，由目标会话的 `accessMode`、任务模式与平台沙箱决定。
+- 多个 Host 时，先用 `pi_meme_hosts` 查看名称，后续调用显式传入 `host`。使用返回的 `ProjectRef`、`SessionRef` 定位目标。
+- 浏览器客户端跨本机端口访问时，将其确切的 HTTP(S) origin 加入 `allowedOrigins`。浏览器和命令行客户端均使用 Bearer 令牌。
 
-权限边界：
+## 工具与任务
 
-- `allowWrites` 默认 `false`。所有 Host 都只读时不注册写工具；混合权限时，调用仍会逐 Host 校验，不能借另一个可写 Host 绕过。
-- **`allowWrites=true` 包含 Agent 执行授权，不只是修改会话名称**：客户端可以配置会话并提交模型任务，可能运行命令、调用网络服务或产生费用。仅向可信应用发放令牌。
-- `allowProjectRegistration` 默认 `false`，不随 `allowWrites` 自动开启。需要同时开启两者才有 `pi_meme_projects_create`；它可将 Host 上任意已有目录登记为项目，进而暴露整个目录树。更安全的方式是所有者先在 Pi meme 登记项目。此开关不能与 `projectIds` 限定同时开启。
-- `projectIds` 限制 MCP 直接操作的项目、所属会话、文件、定时任务和回执；省略时可访问该 Host 全部正式项目。设置时默认禁止独立聊天，可用 `allowStandaloneSessions` 显式改变。
-- `projectIds` **不是多租户隔离或 Agent 文件系统沙箱**。启动 Agent 后，其真实工具权限由 Host 的 `accessMode`、任务模式和平台隔离决定；不要用它向不可信 Bot 承诺文件机密隔离。
-- 模型配置凭据、任意内部 RPC、直接终端执行、插件管理和图片模型配置不在此 MCP 工具面中。文件正文和任务输出仍可能包含用户自己的敏感内容。
+`tools/list` 返回当前 MCP 权限下可见的工具、输入 schema 与读写标注。可用工具组包括项目、会话、模型目录、工作区文件和 Git、定时任务、持续目标、子 Agent、受管服务、计划与交互。每次调用按目标 Host 声明的能力执行。
 
-## 工具与任务流程
+1. 用 `pi_meme_projects_list` 选定项目。写权限下，调用 `pi_meme_sessions_create` 取得会话引用。创建会话与发送任务是两次独立操作。
+2. 创建会话或首条消息前配置 `minimalMode: true` 可开启极简模式。普通会话的 `thinkingLevel` 支持 `ultra`，模型速度用 `serviceTier`（`inherit`、`standard`、`fast`）。模型是否支持速度切换及极简模式的组合条件由 Host 校验。
+3. 通过 `pi_meme_sessions_snapshot` 读取会话状态。Host 返回 `connection.accessRevision` 时，可在 `pi_meme_sessions_submit` 中带回该值。权限修订失效后，重新读取快照并确认当前权限。
+4. 提交需提供 `text`、`delivery` 和稳定的 `idempotencyKey`。`start` 在空闲时启动，`queue` 入队，`steer` 给运行中的任务插话。显式技能通过 `skills` 传入，按正文中的 `U+FFFC` 标记顺序排列。完全权限普通任务中的显式 MCP 选择通过 `mcp` 传入 `{ name, revision, occurrence? }`，对应正文中的 `@[MCP:name#revision]`。同一标记重复时，`occurrence` 从 0 起计。[HostApi](../../docs/host-api.md) · [极简模式](../../docs/sessions.md#极简模式)
+5. 用返回的 `operationId` 查询 `pi_meme_sessions_receipt`，完成后通过 `pi_meme_sessions_messages` 读取可见输出。`accepted`、`queued`、`running` 都是中间状态。`sessions_control` 的 `continue_task` 继续已中断的当前任务，`resume` 恢复队列调度。
 
-工具名使用 `pi_meme_` 前缀；具体参数、输入限制和是否写入由 `tools/list` 返回的 schema 与 annotations 声明。
+写操作使用调用方提供的 1–128 字符幂等键。网络中断后保留原键，先查询结果。去重范围由 `clientId`、Host 名称、项目范围和独立聊天授权共同决定。项目删除先预览并确认 `revision`，会话删除也需显式确认。文件保存需使用读取时返回的 revision。消息分页遇到 `stale-cursor` 时重新读取当前分支。
 
-| 工具组                                   | 能力                                                        |
-| ---------------------------------------- | ----------------------------------------------------------- |
-| `hosts` / `capabilities` / `models_list` | Host 名称、真实身份、授权范围和模型目录                     |
-| `projects_*`                             | 列表、详情、登记、命名、置顶、删除预览及删除                |
-| `sessions_*`                             | 聊天创建、配置、命名、置顶、删除、状态、消息、提交及回执    |
-| `files_*` / `git_*`                      | 工作目录内文本与 Git 只读；可写时保存带 revision 的现有文本 |
-| `schedules_*`                            | 定时任务配置、暂停/恢复、运行、停止及记录                   |
-| `goals_*`                                | 持续目标的读取、启动、编辑和控制                            |
-| `agents_*` / `activities_*`              | 子 Agent 与受管服务读取、日志和停止                         |
-| `plans_list` / `interaction_respond`     | 保存的计划和真实待回答交互                                  |
+## 连接恢复与诊断
 
-让其他 Bot 创建开发任务的路径：
+| 现象                          | 处理                                                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 需要区分 MCP 存活与 Host 可用 | `GET /health` 查看 MCP 进程。通过客户端调用 `pi_meme_capabilities` 可同时核对上游登录、Host 身份与能力          |
+| `host-unreachable`            | 打开目标 Pi meme，核对启动输出中的 Host 地址，然后重新调用。MCP 可先于 Host 启动，Host 重启后原进程可以再次登录 |
+| `host-auth-failed`            | 检查该 Host 的登录模式与 `PI_MEME_HOST_TOKEN` 或 `hosts[].tokenEnv`，更新配置后重启 MCP                         |
+| `host-identity-changed`       | 核对地址、Host 数据目录和 `PI_MEME_HOST_ID`，确认目标后重新连接                                                 |
+| MCP HTTP 返回 401             | 从本次启动显示的连接文件复制请求头，或核对自管 MCP 令牌                                                         |
 
-1. 调用 `pi_meme_hosts`、`pi_meme_capabilities` 和 `pi_meme_projects_list`。
-2. 取项目返回的 `{ hostId, projectId }`，调用 `pi_meme_sessions_create`，保存返回的 `{ hostId, sessionId }`。新建聊天不调用模型，也不切换工作台界面。
-3. 必要时调用 `pi_meme_sessions_configure`。运行中拒绝配置变更；真实权限/任务模式变化要与模型、思考强度及插件选择变更分开提交。
-4. 调用 `pi_meme_sessions_submit`，显式提供 `delivery`、正文和稳定 `idempotencyKey`。
-5. 保存 `operationId`，用 `pi_meme_sessions_receipt` 查询执行状态，再用 `pi_meme_sessions_messages` 读取真实输出。`accepted`、`queued`、`running` 都不代表成功。
+HTTP 使用无状态 Streamable HTTP `POST /mcp`。每个客户端独立初始化，工具调用时连接上游。请求体和单次工具结果上限为 2 MiB，文件文本上限为 1 MiB。正在执行的模型任务和提交回执由 Host 管理。
 
-`delivery=start` 仅在空闲时启动；`queue` 入队；`steer` 给运行中的任务插话。持续目标另用 `goals_get` 判断目标是否完成，单次提交回执完成不等于持续目标完成。
+## 构建与 stdio
 
-每个写操作都要求调用方提供 1–128 字符的稳定幂等键。网络结果不确定时保留原键，不自动重放，不为同一个外部事件生成新键；同键不同内容由 Host 拒绝。Host 的幂等记录不等于任意工具副作用恰好执行一次。
+本机也可在仓库根目录执行 `pnpm build:mcp`，随后用 `pnpm serve:mcp` 启动编译入口。编译产物使用本仓库安装的运行依赖。
 
-配置是启动快照，调整后需重启 MCP。上游去重命名空间由 `clientId`、Host 名称、规范化的 `projectIds` 和独立聊天权限共同确定：相同范围重启可重放已经删除对象的操作结果，范围收紧或更换客户端/Host 名称后不能读取旧范围的删除记录。范围变化后不要把结果不确定的旧请求当成新操作自动发送。
-
-项目删除必须先读取预览并携带 `revision` 与 `confirm=true`；会话删除同样要求显式确认。清理结果里的 `errors` / `warnings` 不能忽略。文件保存要求 `files_read` 返回的 revision，Host 拒绝外部修改、越界路径和越界符号链接；文本上限 1 MiB，MCP HTTP 请求体和单个工具结果上限 2 MiB。消息使用原生 `entryId` 与分支绑定 cursor；`stale-cursor` 时重读，不拼接不同分支。
-
-## Rakazo
-
-Rakazo 的[插件文档](https://rakazo.com/docs/build-a-plugin/)要求：**公开 HTTPS MCP 服务 + 公开 GitHub 仓库内的 `plugin.json` 与 `mcp.json`**。它不会执行仓库内的服务代码，不支持本地 stdio、localhost 或私网 MCP 插件入口。
-
-### 部署服务
-
-```bash
-pnpm build:mcp
-```
-
-`apps/mcp/dist/` 包含服务、插件配置生成 CLI、独立运行清单与配置示例。部署时复制**整个 dist 目录**到服务器，无需复制 Host 或整个仓库；在部署目录执行：
-
-```bash
-pnpm install --prod
-
-export PI_MEME_HOST_URL='http://127.0.0.1:3185'
-export PI_MEME_HOST_TOKEN='替换为 Host 登录令牌'
-export PI_MEME_MCP_TOKEN='替换为独立随机 MCP 令牌'
-export PI_MEME_MCP_PUBLIC_URL='https://mcp.your-domain.com/mcp'
-
-node main.js
-```
-
-Host 可与 MCP 同机，也可远程连接：远程 Host 根地址要求 HTTPS，无账号信息、查询参数或路径前缀。本机回环 Host 可以 HTTP。Host 的运行和认证见仓库 [Remote 文档](../../docs/remote.md)。
-
-推荐保持 MCP 仅监听 `127.0.0.1:4311`，由 Caddy/Nginx 提供公网 HTTPS。Caddy 示例（替换成自己的域名，并配置 DNS）：
-
-```caddyfile
-mcp.your-domain.com {
-  reverse_proxy 127.0.0.1:4311
-}
-```
-
-设置 `publicUrl` 或 `PI_MEME_MCP_PUBLIC_URL`，否则转发公网 Host 请求头会被拒绝。MCP 不信任 `X-Forwarded-*` 来放宽认证；不要向公网开放未加密的后端 HTTP 端口。非回环直接监听必须同时配置 `tlsCertEnv` / `tlsKeyEnv`，或使用对应 TLS 环境变量。
-
-### 生成与安装连接器
-
-完成 HTTPS 部署后，在仓库根目录执行（网址必须替换为实际公网端点）：
-
-```bash
-pnpm mcp:plugin --url 'https://mcp.your-domain.com/mcp' --out out/mcp-plugin
-```
-
-部署目录也可执行 `node plugin-manifest.js --url ... --out ...`。输出目录必须不存在，命令不会覆盖已有文件。生成内容：
-
-```text
-out/mcp-plugin/
-├── plugin.json
-├── mcp.json
-└── README.md
-```
-
-两个 JSON 使用 Agent Plugins **1.1.0** schema；服务器类型是 `streamable-http`。生成器拒绝账号信息、查询参数、回环/私网 IP 和本地/示例域名，但不执行 DNS 可达性或服务登录检查。**生成不等于部署或安装成功。**
-
-1. 将生成目录发布到公开 GitHub 仓库。仓库内不放 Host/MCP 令牌、Authorization 头或 `${VAR}` 占位符。
-2. Rakazo → **Integrations → + → From GitHub → Preview → Connect**，填写仓库或该目录的 GitHub URL。
-3. **Manage MCP servers → 编辑 Pi meme → Advanced → Access token**，填入 **MCP 令牌**，不是 Host 登录令牌。
-4. 选中 Bot，点击 **Use in this bot**，让它实际调用 `pi_meme_hosts`、`pi_meme_capabilities` 和 `pi_meme_projects_list`，再尝试已授权的任务路径。
-
-此服务使用 Bearer token，不实现 OAuth。插件文件不声明密钥表单、不展开 `${VAR}`。后续文件更新不自动更新 Rakazo 安装，现有安装固定在提交，需要重新预览/安装。
-
-## 其他 MCP 客户端
-
-HTTP 客户端连接 `/mcp`，设置 `Authorization: Bearer <MCP令牌>`。服务使用官方无状态 Streamable HTTP，不设置 MCP session ID、不提供独立 GET SSE 通道；`GET` / `DELETE /mcp` 返回 405。重启 MCP 不重启 Host，不自动重放任务。
-
-如客户端直接从浏览器访问，需在 `allowedOrigins` 中显式列出其 HTTP(S) origin。未提供 Origin 的服务器端客户端仍需 Bearer 认证；`Origin: null` 和未授权来源被拒绝。
-
-本机 stdio 示例：
+stdio 客户端可使用下列配置，将路径改成本机绝对路径。客户端直接运行 Node，标准输出专供协议，进程随该客户端退出。传输方式也可通过 `PI_MEME_MCP_TRANSPORT=http` 或 `stdio` 选择。
 
 ```json
 {
   "mcpServers": {
     "pi-meme": {
       "command": "node",
-      "args": ["/absolute/path/pi-meme/apps/mcp/dist/main.js", "--transport", "stdio"],
-      "env": {
-        "PI_MEME_HOST_URL": "http://127.0.0.1:3185",
-        "PI_MEME_HOST_TOKEN": "仅填在客户端私有配置里，不提交到 Git"
-      }
+      "args": ["/absolute/path/Pi-meme/apps/mcp/dist/main.js", "--transport", "stdio"]
     }
   }
 }
 ```
-
-使用源码时，可将 args 换成 `['--import', 'tsx', '/absolute/path/pi-meme/apps/mcp/src/main.ts', '--transport', 'stdio']`，并将 cwd 设为仓库根目录。不要通过会向 stdout 输出脚本标题的 `pnpm start:mcp` 启动 stdio 客户端。
-
-## 源码入口
-
-- [config.ts](src/config.ts)：JSON/环境变量、上游 URL、令牌引用、权限和 TLS。
-- [hosts.ts](src/hosts.ts)：Node Host 客户端、稳定身份、项目/会话范围与错误投影。
-- [tools.ts](src/tools.ts)：显式类型化 MCP 工具，不提供任意 RPC 转发。
-- [http-server.ts](src/http-server.ts)：Bearer、Host/Origin 校验、无状态传输与清理。
-- [main.ts](src/main.ts)：HTTP/stdio CLI 与退出。
-- [plugin-manifest.ts](src/plugin-manifest.ts)：无凭据 Rakazo 连接器生成。
-
-HostApi 契约见仓库 [HostApi](../../docs/host-api.md)。本目录不是 Pi meme 自身的 `.pim` App 插件，不依赖工作台安装或 UI 集成。

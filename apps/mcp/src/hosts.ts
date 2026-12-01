@@ -15,8 +15,8 @@ export class McpError extends Error {
 }
 
 export function publicSession(session: AppSession) {
-  const { hostId, sessionId, project, cwd, createdAt, name, configuration, status, pinned } = session
-  return { hostId, sessionId, project, cwd, createdAt, name, configuration, status, pinned }
+  const { hostId, sessionId, project, cwd, createdAt, name, configuration, status, phase, pinned } = session
+  return { hostId, sessionId, project, cwd, createdAt, name, configuration, status, phase, pinned }
 }
 
 export class HostContext {
@@ -108,7 +108,7 @@ export class HostContext {
 export class HostRegistry {
   private readonly clients = new Map<string, Promise<NodeHostClient>>()
   private readonly signals = new AsyncLocalStorage<AbortSignal>()
-  private closed = false
+  private readonly lifetime = new AbortController()
 
   constructor(readonly configuration: McpConfiguration) {
     for (const host of configuration.hosts) {
@@ -152,7 +152,7 @@ export class HostRegistry {
   }
 
   private host(name?: string) {
-    if (this.closed) throw new McpError('closed', 'MCP 应用已关闭')
+    if (this.lifetime.signal.aborted) throw new McpError('closed', 'MCP 应用已关闭')
     if (name === undefined && this.configuration.hosts.length !== 1) {
       throw new McpError('host-required', '已配置多个 Host，请先调用 pi_meme_hosts 并指定 host 名称')
     }
@@ -182,7 +182,7 @@ export class HostRegistry {
           clientId: this.clientId(host),
           fetch: (url, init) => {
             const activeSignal = this.signals.getStore()
-            const signals = [AbortSignal.timeout(this.configuration.requestTimeoutMs)]
+            const signals = [this.lifetime.signal, AbortSignal.timeout(this.configuration.requestTimeoutMs)]
             if (init?.signal) signals.push(init.signal)
             if (activeSignal) signals.push(activeSignal)
             return fetch(url, { ...init, signal: AbortSignal.any(signals) })
@@ -194,7 +194,7 @@ export class HostRegistry {
         })
       }
       const client = await pending
-      if (this.closed) {
+      if (this.lifetime.signal.aborted) {
         client.dispose()
         throw new McpError('closed', 'MCP 应用已关闭')
       }
@@ -249,7 +249,7 @@ export class HostRegistry {
       if ('code' in cause && typeof cause.code === 'string') code = cause.code
       if (message === 'fetch failed' || (diagnostic && networkCodes.has(diagnostic))) {
         code = 'host-unreachable'
-        message = '无法连接 Host 服务；检查服务与网络后核对结果。写操作保留原幂等键，读取回执或用同键重试，不自动重放'
+        message = '无法连接本机 Pi meme Host。请打开 Pi meme，核对 pi_meme_hosts 中的地址后再次调用。写操作保留原幂等键'
       }
       if (diagnostic && tlsCodes.has(diagnostic)) {
         code = 'host-tls-error'
@@ -257,7 +257,8 @@ export class HostRegistry {
       }
       if (cause.message === '服务登录失败') {
         code = 'host-auth-failed'
-        message = 'Host 登录失败；由服务所有者检查上游令牌和认证设置'
+        message =
+          '本机 Host 登录失败。要求令牌的 Host 请设置 PI_MEME_HOST_TOKEN（JSON 配置使用 tokenEnv），核对令牌后重启 MCP'
       }
       if (cause.message === '服务身份已变化') {
         code = 'host-identity-changed'
@@ -275,7 +276,7 @@ export class HostRegistry {
   }
 
   async dispose() {
-    this.closed = true
+    this.lifetime.abort()
     const clients = await Promise.allSettled(this.clients.values())
     for (const result of clients) if (result.status === 'fulfilled') result.value.dispose()
     this.clients.clear()

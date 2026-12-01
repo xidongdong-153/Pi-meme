@@ -23,7 +23,7 @@ pi-meme 的 Desktop 和 Web 共用 Node Host。应用入口在 `apps/`，基础�
 | 使用与部署 | [会话上下文窗口](context-window.md)         | 实际请求、分类地图、正文、历史与归档            |
 | 使用与部署 | [数据目录与存储](storage.md)                | 文件布局、更改目录、缓存清理与升级恢复          |
 | 使用与部署 | [Remote](remote.md)                         | HTTPS 部署、SSH 连接、认证与断线排错            |
-| 使用与部署 | [MCP App](../apps/mcp/README.md)            | Rakazo／其他 Bot 连接、独立部署、权限与工具     |
+| 使用与部署 | [MCP App](../apps/mcp/README.md)            | 本机常驻 MCP、快速启动、客户端连接与工具权限    |
 | 开发与发布 | [开发指南](development.md)                  | 功能修改位置、UI 原语、静态资源与 Git 提交规范  |
 | 开发与发布 | [UI 体验与动效](ui-experience.md)           | 切换、等待反馈、动效参数与接入规则              |
 | 开发与发布 | [移动端 Web](mobile-web.md)                 | 独立 Web 移动端触发边界、精简对话布局与维护约束 |

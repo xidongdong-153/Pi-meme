@@ -1,11 +1,13 @@
 import type { EventCursor, HostApi, HostControlEvent, HostControlResponse } from '@pi-meme/contracts/app-host'
 import { isHostRpcResponse } from '@pi-meme/contracts/host'
 import type { AppUpdateCheck } from '@pi-meme/contracts/app-update'
+import { assertLocalHostUrl } from '@pi-meme/contracts/host-runtime'
 import { createAppHostClient } from './app-host-client'
 
 export type NodeHostClientOptions = {
   url: string
-  token: string
+  /** 本机可省略令牌，认证结果由 Host 的登录模式决定。 */
+  token?: string
   hostId?: string
   clientId: string
   fetch?: typeof fetch
@@ -29,6 +31,7 @@ export type NodeHostClient = HostApi & {
 export async function createNodeHostClient(options: NodeHostClientOptions): Promise<NodeHostClient> {
   const request = options.fetch ?? fetch
   const baseUrl = new URL(options.url)
+  if (options.token === undefined) assertLocalHostUrl(options.url)
   if (
     baseUrl.username ||
     baseUrl.password ||
