@@ -7,8 +7,8 @@ import {
   type ServiceTier,
   type SessionThinkingLevel,
 } from './pi'
-import type { SkillReference } from './skills'
-import { mcpReferences } from './mcp'
+import { validateSkillMarkers, type SkillReference } from './skills'
+import type { McpSelection } from './mcp'
 import { parseGoalCommand } from './goal'
 
 export type TaskMode = 'default' | 'plan'
@@ -23,6 +23,8 @@ export type ClientProcessingAudit = {
 }
 export type PromptReceipt = { entryId: string | null }
 export type MessageOptions = MessageConfiguration & {
+  /** 输入框点选的 MCP 服务，随本条消息投递。 */
+  mcp?: McpSelection[]
   /** 发起窗口用于核对本次普通发送的 RPC 请求 ID。 */
   promptRequestId?: string
   /** 仅由 Host 从已认证的提交上下文写入。 */
@@ -48,6 +50,7 @@ export type EditMessageOptions = MessageOptions & MessageConfiguration
 /** 覆盖失败时仍返回已取出的队列，供发起编辑的窗口恢复。 */
 export type EditMessageResult = { recoveredInputs: QueuedInput[]; error?: string }
 export type QueuedInput = {
+  mcp?: McpSelection[]
   sourceClientId?: string
   visualization?: import('./visualize').VisualizationMessageContext
   id: string
@@ -150,18 +153,16 @@ export function projectBranchPlans(entries: readonly PiSessionEntry[], leafId: s
 }
 
 export function assertMinimalInput(message: string, skills: readonly SkillReference[], options?: MessageOptions) {
+  validateSkillMarkers(message, skills)
   if (
-    skills.length ||
     options?.plan ||
     options?.visualization ||
     options?.clientProcessingAudit?.length ||
-    mcpReferences(message).length ||
-    /^\/mcp(?:\s|$)/.test(message.trimStart()) ||
     parseGoalCommand(message) ||
     normalizePlanMessage(message, options?.mode ?? 'default').mode === 'plan' ||
     options?.thinkingLevel === 'ultra'
   )
-    throw new Error('极简会话仅支持 Pi 原生工具和模型档位，请移除扩展引用或新建普通聊天')
+    throw new Error('极简会话不支持此扩展操作或思考档位，请新建普通聊天')
 }
 
 export function isTaskMode(value: unknown): value is TaskMode {

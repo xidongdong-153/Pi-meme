@@ -18,10 +18,16 @@ export function fileReferenceDetails(path: string) {
   }
 }
 
-export function FileReferences({ text }: { text: string }) {
+export function FileReferences({
+  text,
+  selection,
+}: {
+  text: string
+  selection?: Parameters<typeof composerReferences>[1]
+}) {
   const parts: ReactNode[] = []
   let offset = 0
-  for (const reference of composerReferences(text)) {
+  for (const reference of composerReferences(text, selection)) {
     if (reference.mcp) {
       parts.push(
         text.slice(offset, reference.start),

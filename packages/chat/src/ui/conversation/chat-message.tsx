@@ -127,7 +127,7 @@ export function ChatMessage({
             {!isUser && images.length > 0 && <AttachmentPreview images={images} />}
 
             {userContent ? (
-              <UserMessageContent text={browserContent?.text ?? userContent.text} />
+              <UserMessageContent text={browserContent?.text ?? userContent.text} mcp={message.mcp} />
             ) : typeof content === 'string' ? (
               <MarkdownContent isStreaming={live}>{content}</MarkdownContent>
             ) : segments ? (

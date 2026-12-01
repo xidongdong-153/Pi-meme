@@ -1,11 +1,14 @@
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
+import { skillMarker } from '@pi-meme/contracts/skills'
 import type { ComposerSelection } from '@pi-meme/plugin-sdk/composer'
 import type { ComposerAttachment } from './image-attachment'
 import { movePluginPositions } from './editor-plugin-tokens'
+import { editMcpMentions, moveMcpMentions, type DraftMcpMention } from './mcp-draft'
 
 type Update<T> = T | ((value: T) => T)
 export type ComposerDraftData = {
   draft: string
+  mcpMentions: DraftMcpMention[]
   selectedSkills: PiSlashCommand[]
   pluginMentions: string[]
   pluginAnchors: Record<string, number>
@@ -43,7 +46,9 @@ export function composerDraftReducer(previous: ComposerDraftState, action: Compo
     movePluginPositions(positions, previous.draft, patch.draft)
     pluginAnchors = Object.fromEntries(positions)
   }
-  const next = { ...previous, ...patch, pluginAnchors, revision: previous.revision + 1 }
+  const mcpMentions =
+    patch.mcpMentions ?? moveMcpMentions(previous.mcpMentions, previous.draft, patch.draft ?? previous.draft)
+  const next = { ...previous, ...patch, mcpMentions, pluginAnchors, revision: previous.revision + 1 }
   next.pluginAnchors = Object.fromEntries([
     ...Object.entries(pluginAnchors).map(([id, offset]) => [id, Math.max(0, Math.min(offset, next.draft.length))]),
     ...next.pluginMentions.filter((id) => pluginAnchors[id] === undefined).map((id) => [id, 0]),
@@ -54,6 +59,7 @@ export function composerDraftReducer(previous: ComposerDraftState, action: Compo
 export class ComposerDraftStore {
   private value: ComposerDraftState = {
     draft: '',
+    mcpMentions: [],
     selectedSkills: [],
     pluginMentions: [],
     pluginAnchors: {},
@@ -88,6 +94,19 @@ export class ComposerDraftStore {
     if (next !== this.value) this.publish(next)
   }
   patch = (patch: Partial<ComposerDraftData>) => this.dispatch({ type: 'patch', patch })
+  restoreInput = (
+    input: Pick<ComposerDraftData, 'draft' | 'selectedSkills' | 'attachments'> & Partial<ComposerDraftData>,
+  ) => {
+    this.patch({
+      draft: input.draft,
+      selectedSkills: input.selectedSkills,
+      mcpMentions: input.mcpMentions ?? [],
+      pluginMentions: input.pluginMentions ?? [],
+      pluginAnchors: input.pluginAnchors ?? {},
+      attachments: input.attachments,
+      ...(input.queueMode && { queueMode: input.queueMode }),
+    })
+  }
   applyEdit = (patch: Partial<ComposerDraftData>, selection?: { anchor: number; focus: number }) => {
     if (this.value.composing) throw new Error('请先完成输入法组合输入')
     const current = this.value
@@ -99,6 +118,16 @@ export class ComposerDraftStore {
     this.patch({ draft: typeof update === 'function' ? update(this.value.draft) : update })
   setSelectedSkills = (update: Update<PiSlashCommand[]>) =>
     this.patch({ selectedSkills: typeof update === 'function' ? update(this.value.selectedSkills) : update })
+  removeSkill = (index: number) => {
+    const { draft, selectedSkills, mcpMentions } = this.value
+    const offset = Array.from(draft.matchAll(new RegExp(skillMarker, 'g')))[index]?.index
+    if (offset === undefined || !selectedSkills[index]) return
+    this.patch({
+      draft: draft.slice(0, offset) + draft.slice(offset + 1),
+      selectedSkills: selectedSkills.filter((_, position) => position !== index),
+      mcpMentions: editMcpMentions(mcpMentions, offset, offset + 1, 0),
+    })
+  }
   setPluginMentions = (update: Update<string[]>) =>
     this.patch({ pluginMentions: typeof update === 'function' ? update(this.value.pluginMentions) : update })
   setAttachments = (update: Update<ComposerAttachment[]>) =>

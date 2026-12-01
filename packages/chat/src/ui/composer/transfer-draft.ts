@@ -1,8 +1,9 @@
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import { skillMarker } from '@pi-meme/contracts/skills'
 import type { ComposerSnapshot } from '../use-chat-session'
+import { selectedMcpReferences, restoreMcpMentions } from './mcp-draft'
 
-export function transferDraft(composer: ComposerSnapshot, commands: PiSlashCommand[]) {
+export function transferDraft(composer: ComposerSnapshot, commands: PiSlashCommand[], minimalMode?: boolean) {
   const available = new Map(
     commands
       .filter((command) => command.source === 'skill')
@@ -29,11 +30,9 @@ export function transferDraft(composer: ComposerSnapshot, commands: PiSlashComma
     composer: {
       ...composer,
       draft,
-      ...(composer.planDraft ? { planDraft: composer.planDraft } : {}),
       selectedSkills,
-      ...(composer.goalDraft ? { goalDraft: composer.goalDraft } : {}),
-      attachments: composer.attachments,
-      queueMode: composer.queueMode,
+      mcpMentions: restoreMcpMentions(draft, selectedMcpReferences(composer.draft, composer.mcpMentions)),
+      ...(minimalMode && { goalDraft: undefined, pluginMentions: [], pluginAnchors: {} }),
     },
     removedSkills,
   }

@@ -36,8 +36,9 @@ export function readDesktopAgentContextFile(directory: string) {
   return readContextFile(directory, ['AGENTS.override.md', 'AGENTS.md'])
 }
 
-export function readProjectSystemPrompt(cwd: string, name: 'SYSTEM.md' | 'APPEND_SYSTEM.md') {
-  return readContextFile(cwd, [path.join('.pi', name)])?.content
+export function readProjectSystemPrompt(cwd: string, name: 'SYSTEM.md' | 'APPEND_SYSTEM.md', fallbackDir?: string) {
+  const project = readContextFile(cwd, [path.join('.pi', name)])
+  return project?.content ?? (fallbackDir ? readContextFile(fallbackDir, [name])?.content : undefined)
 }
 
 /** 只读取 Desktop 与当前项目目录中的 AGENTS 文件，不扫描祖先目录或其他文件名。 */

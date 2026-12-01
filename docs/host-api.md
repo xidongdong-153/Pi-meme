@@ -63,6 +63,8 @@ paths:
 
 `SessionConfiguration.minimalMode` 是可选布尔值。调用 `sessions.create` 时传入 `{ project, configuration: { minimalMode: true } }` 即可创建项目内的极简会话，省略该字段则创建普通会话。发送首条消息前，可用 `sessions.configure(ref, { minimalMode: true }, options)` 开启，传 `false` 关闭。首发后模式固定。极简会话使用 `mode: 'default'` 和模型原生思考档位。显式配置 `mode: 'plan'`、`thinkingLevel: 'ultra'` 或非空 `agentPlugins` 时，Host 会拒绝该组合。[极简模式](sessions.md#极简模式)
 
+极简会话通过 `sessions.submit` 显式使用资源。`skills` 携带与正文技能标记对应的 ID、修订和名称。`mcp` 携带 `{ name, revision, occurrence? }` 数组，正文需包含相应的 `@[MCP:name#revision]`。同一标记出现多次时，`occurrence` 标明点选的是第几处，从 0 起计。只有完全权限的普通任务可以调用 MCP，省略 `mcp` 的极简消息仅使用基础工具。[消息选项](../packages/contracts/src/plan.ts) · [MCP 引用](../packages/contracts/src/mcp.ts)
+
 当 `sessions.snapshot` 的 `connection` 带 `taskMode` 和 `accessRevision` 时，调用方可在 `sessions.submit` 附带已读到的 `accessRevision`。Host 对当前运行时修订进行核对，旧值会在接纳前被拒绝。带修订的普通消息沿用 Host 当前的任务模式。普通会话可通过显式 `/plan` 和方案操作提出模式变更。旧调用方可以省略该字段。
 
 `capabilities().features` 包含 `goals` 时，可以按 `SessionRef` 调用目标接口。`goals.start(ref, { objective, images?, skills?, sourceMessageTimestamp? }, options)` 返回 `{ goal, receipt }`；指定来源时间戳时由 Host 核对当前分支并引用原消息，正文与图片以原生记录为准。已有目标的编辑、暂停、恢复、清除需要 `goalId` 和 `revision`，旧修订会被拒绝。`edit` 只接受新正文且要求执行已停止，保留累计用量和耗时；创建和恢复均以普通模式执行，进入 Plan 会先暂停活跃目标。

@@ -2,6 +2,7 @@ import { skillMarker } from '@pi-meme/contracts/skills'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { ComposerInline, ComposerStep } from '@pi-meme/plugin-sdk/composer'
 import type { ComposerDraftData } from './composer-state'
+import { moveMcpMentions } from './mcp-draft'
 
 export function composerDocument(value: ComposerDraftData): ComposerInline[] {
   const document: ComposerInline[] = []
@@ -77,7 +78,13 @@ export function parseComposerDocument(
     } else throw new Error('输入片段类型无效')
   }
   if (pluginMentions.length !== previous.pluginMentions.length) throw new Error('请通过插件选择接口移除 Agent 插件')
-  return { draft, selectedSkills, pluginMentions, pluginAnchors }
+  return {
+    draft,
+    selectedSkills,
+    pluginMentions,
+    pluginAnchors,
+    mcpMentions: moveMcpMentions(previous.mcpMentions, previous.draft, draft),
+  }
 }
 export function applyComposerSteps(
   value: ComposerDraftData,

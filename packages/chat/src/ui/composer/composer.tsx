@@ -68,6 +68,7 @@ export type ComposerProps = {
     check: import('@pi-meme/contracts/mcp').McpBridge['checkMcpService']
     sessionKey?: string
     available: boolean
+    explicitOnly?: boolean
     openSettings: (target: import('@pi-meme/contracts/mcp').McpTarget) => void
   }
   draft: string
@@ -361,12 +362,15 @@ export function Composer({
                 <X className="size-3 shrink-0 opacity-80" />
               </button>
             )}
-            {selectedSkills.map((skill) => (
+            {selectedSkills.map((skill, index) => (
               <button
-                key={skill.name}
+                key={`${skill.name}:${index}`}
                 type="button"
                 disabled={disabled}
-                onClick={() => onSkills(selectedSkills.filter((item) => item.name !== skill.name))}
+                onClick={() => {
+                  if (composerStore) composerStore.removeSkill(index)
+                  else onSkills(selectedSkills.filter((_, position) => position !== index))
+                }}
                 aria-label={`移除技能：${skill.name}`}
                 className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-2.5 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
               >

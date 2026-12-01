@@ -104,7 +104,7 @@ import { SessionAttentionStore } from '@pi-meme/workspace/server/session-attenti
 import { mergeRuntimeSessions } from '@pi-meme/workspace/server/session-groups'
 import { SessionAttentionService } from './session-attention'
 import { McpConfigStore } from '@pi-meme/mcp/server/config-store'
-import { createMcpRefreshLocks } from '@pi-meme/mcp/server/runtime-config'
+import { createMcpRefreshLocks, resolveManualMcpServers } from '@pi-meme/mcp/server/runtime-config'
 import { optionalRuntimeExtensions } from './runtime-extensions'
 import { RequestRegistry } from './request-registry'
 import { ConnectionCredentialStore } from './connection-credentials'
@@ -749,11 +749,10 @@ export async function createHost(options: HostOptions = {}) {
       const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode, minimalMode) => {
         const contextCaptureTargets = new Map<string, { ref: SessionRef; agent?: ContextWindowAgent }>()
         let contextCaptureClosed = false
-        let snapshot = minimalMode
-          ? undefined
-          : (parentSessionKey && workerSnapshots.get(parentSessionKey)) || (await resources.snapshotForExecution(cwd))
+        let snapshot =
+          (parentSessionKey && workerSnapshots.get(parentSessionKey)) || (await resources.snapshotForExecution(cwd))
         let lease: ReturnType<PluginManager['acquire']> | undefined
-        if (!snapshot || !canUseExternalAgentTools(access, taskMode)) {
+        if (minimalMode || !canUseExternalAgentTools(access, taskMode)) {
           lease = plugins.acquire(() => false)
         } else if (parentSessionKey && workerPlugins.has(parentSessionKey)) {
           lease = plugins.acquire(undefined, workerPlugins.get(parentSessionKey))
@@ -798,8 +797,8 @@ export async function createHost(options: HostOptions = {}) {
           }
           if (!lease) throw new Error('插件在资源扫描期间更新，请重试当前任务')
         }
-        const releaseResource = snapshot && resources.acquire(snapshot)
-        if (snapshot) workerSnapshots.set(sessionKey, snapshot)
+        const releaseResource = resources.acquire(snapshot)
+        workerSnapshots.set(sessionKey, snapshot)
         if (!minimalMode)
           workerReadSnapshots.set(sessionKey, {
             settings: structuredClone(settings.settings),
@@ -848,6 +847,15 @@ export async function createHost(options: HostOptions = {}) {
         workerPluginBridges.set(sessionKey, pluginBridge)
         return {
           credentials,
+          resolveManualMcp: (refs, open) =>
+            resolveManualMcpServers(
+              effectivePaths,
+              cwd,
+              credentials,
+              settings.settings.mcpEnabled === false,
+              refs,
+              open,
+            ),
           acquireMcpRefreshLock,
           watchMcpCredentials: (listener) => {
             mcpCredentialListeners.add(listener)
@@ -921,7 +929,7 @@ export async function createHost(options: HostOptions = {}) {
               known.add(`${run.goalId}:${run.cycleId}`)
               admittedGoalRuns.set(session, known)
             } else goalRuns.delete(session)
-            if (!minimalMode && actor.depth === 0) {
+            if (actor.depth === 0) {
               try {
                 await memoryCoordinator.begin(
                   actor.rootSessionKey,
@@ -1551,7 +1559,7 @@ export async function createHost(options: HostOptions = {}) {
                 [...contextCaptureTargets].map(([id, { ref }]) => contextWindows.abortPending(ref.sessionId, id)),
               )
               contextCaptureTargets.clear()
-              releaseResource?.()
+              releaseResource()
               workerPluginBridges.delete(sessionKey)
               workerSnapshots.delete(sessionKey)
               workerReadSnapshots.delete(sessionKey)

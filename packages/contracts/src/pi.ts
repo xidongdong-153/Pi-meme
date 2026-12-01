@@ -1,5 +1,6 @@
 import type { ImageContent, TextContent, ThinkingContent, ToolCall } from '@earendil-works/pi-ai'
 import type { ResourceSnapshot } from './resources'
+import type { McpSelection } from './mcp'
 import type { QueuedInput, TaskMode } from './plan'
 import type { BranchSkillUsage } from './skills'
 import type { PiUserInputRequest, UserInputAnswer } from './user-input'
@@ -83,6 +84,8 @@ export function readPiNestedInteractionEntry(value: unknown): PiNestedInteractio
 export type PiThinkingTiming = { startedAt: number; durationMs?: number }
 export type PiModelRequestFailure = { entryId: string; timestamp: number; errorMessage: string }
 export type PiMessage = AgentSession['messages'][number] & {
+  /** 与原生用户条目绑定的显式服务选择，供编辑重发恢复。 */
+  mcp?: McpSelection[]
   source?: PiUiSource
   /** 客户端观测到的思考流区间；没有精确记录的历史消息不补造耗时。 */
   thinkingTimings?: Record<number, PiThinkingTiming>

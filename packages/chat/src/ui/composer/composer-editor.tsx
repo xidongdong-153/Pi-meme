@@ -14,8 +14,11 @@ import { editorCaret, editorSelection, readEditorText, setEditorCaret, setEditor
 import { adjacentPluginToken, editorPluginPositions, movePluginPositions } from './editor-plugin-tokens'
 import { applyEditorTransaction, editorDraftNodes, editorMatchesDraft } from './composer-editor-transaction'
 import type { ComposerDraftData } from './composer-state'
+import { editMcpMentions, type DraftMcpMention } from './mcp-draft'
+import { editorMcpMentions } from './editor-file-tokens'
 
 const emptyPlugins: AgentPluginOption[] = []
+const emptyMcpMentions: DraftMcpMention[] = []
 
 export function ComposerEditor({
   mobile = false,
@@ -91,6 +94,8 @@ export function ComposerEditor({
 }) {
   const positions = useRef({ sessionKey, draft, offsets: new Map<string, number>() })
   const plugins = agentPlugins?.mentions ?? emptyPlugins
+  const mcpMentions = composerStore?.getSnapshot().mcpMentions ?? emptyMcpMentions
+  const explicitMcp = mcp?.explicitOnly
   const [pluginRevision, redrawPlugins] = useReducer((value: number) => value + 1, 0)
   const [namingSession, setNamingSession] = useState<string | null>(null)
   const naming = namingSession === (sessionKey ?? '')
@@ -197,6 +202,7 @@ export function ComposerEditor({
     if (composerStore)
       composerStore.patch({
         draft: text,
+        mcpMentions: editorMcpMentions(element),
         selectedSkills:
           skills.length === selectedSkills.length && skills.every((skill, index) => skill === selectedSkills[index])
             ? selectedSkills
@@ -219,6 +225,7 @@ export function ComposerEditor({
     else movePluginPositions(positions.current.offsets, positions.current.draft, draft)
     const value: ComposerDraftData = {
       draft,
+      mcpMentions,
       selectedSkills,
       pluginMentions: plugins.map((plugin) => plugin.id),
       pluginAnchors: Object.fromEntries(positions.current.offsets),
@@ -226,12 +233,12 @@ export function ComposerEditor({
       queueMode: 'followUp',
     }
     positions.current.draft = draft
-    if (editorMatchesDraft(element, value)) return
+    if (editorMatchesDraft(element, value, explicitMcp)) return
     const focused = document.activeElement === element
     const caret = editorCaret(element)
-    element.replaceChildren(...editorDraftNodes(value, plugins))
+    element.replaceChildren(...editorDraftNodes(value, plugins, explicitMcp))
     if (focused) setEditorCaret(element, Math.min(caret, draft.length))
-  }, [draft, selectedSkills, plugins, sessionKey, pluginRevision, editor])
+  }, [draft, selectedSkills, mcpMentions, explicitMcp, plugins, sessionKey, pluginRevision, editor])
 
   useLayoutEffect(() => {
     if (!composerStore) return
@@ -252,7 +259,14 @@ export function ComposerEditor({
           throw new Error('当前输入框不可执行编辑事务')
         nativeEdit.current = true
         try {
-          return applyEditorTransaction(element, composerStore.getSnapshot(), next, pluginOptions.current, selection)
+          return applyEditorTransaction(
+            element,
+            composerStore.getSnapshot(),
+            next,
+            pluginOptions.current,
+            selection,
+            explicitMcp,
+          )
         } finally {
           nativeEdit.current = false
         }
@@ -262,7 +276,7 @@ export function ComposerEditor({
     return () => {
       if (composerStore.editor === bound) composerStore.editor = null
     }
-  }, [composerStore, editor, sessionKey])
+  }, [composerStore, editor, sessionKey, explicitMcp])
 
   function updateSelection() {
     if (composing.current) return
@@ -379,12 +393,16 @@ export function ComposerEditor({
             }
           }
           const tokenIndex = event.key === 'Backspace' ? caret - 1 : event.key === 'Delete' ? caret : -1
-          const file = composerReferences(draft).find((reference) =>
-            event.key === 'Backspace' ? reference.end === caret : event.key === 'Delete' && reference.start === caret,
+          const file = composerReferences(draft, { mentions: mcpMentions, explicitOnly: explicitMcp }).find(
+            (reference) =>
+              event.key === 'Backspace' ? reference.end === caret : event.key === 'Delete' && reference.start === caret,
           )
           if (window.getSelection()?.isCollapsed && file) {
             event.preventDefault()
-            onDraft(draft.slice(0, file.start) + draft.slice(file.end))
+            const text = draft.slice(0, file.start) + draft.slice(file.end)
+            if (composerStore)
+              composerStore.patch({ draft: text, mcpMentions: editMcpMentions(mcpMentions, file.start, file.end, 0) })
+            else onDraft(text)
             setDraftCaret(file.start)
             requestAnimationFrame(() => {
               if (editor.current) setEditorCaret(editor.current, file.start)
@@ -394,12 +412,10 @@ export function ComposerEditor({
           if (window.getSelection()?.isCollapsed && tokenIndex >= 0 && draft[tokenIndex] === skillMarker) {
             event.preventDefault()
             const index = draft.slice(0, tokenIndex).split(skillMarker).length - 1
-            const skills = selectedSkills.filter((_, skillIndex) => skillIndex !== index)
-            const text = draft.slice(0, tokenIndex) + draft.slice(tokenIndex + 1)
-            if (composerStore) composerStore.patch({ selectedSkills: skills, draft: text })
+            if (composerStore) composerStore.removeSkill(index)
             else {
-              onSkills(skills)
-              onDraft(text)
+              onSkills(selectedSkills.filter((_, skillIndex) => skillIndex !== index))
+              onDraft(draft.slice(0, tokenIndex) + draft.slice(tokenIndex + 1))
             }
             setDraftCaret(tokenIndex)
             requestAnimationFrame(() => {
@@ -407,7 +423,7 @@ export function ComposerEditor({
             })
             return
           }
-          if (event.key === 'Enter' && (event.shiftKey || mobile)) {
+          if (event.key === 'Enter' && (event.shiftKey || (mobile && !commandCompletion))) {
             event.preventDefault()
             document.execCommand('insertLineBreak')
             acceptInput()

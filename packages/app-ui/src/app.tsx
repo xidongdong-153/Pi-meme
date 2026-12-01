@@ -16,7 +16,7 @@ import { RetainedConversations } from './session/retained-conversations'
 import { HistoryDetails } from './session/history-details'
 import { HistoryMarkdown } from '@pi-meme/history/ui/history-markdown'
 import { MemorySettings } from '@pi-meme/memory/ui/memory-settings'
-import { resolveModelThinkingLevel } from '@pi-meme/contracts/pi'
+import { resolveModelThinkingLevel, type PiSlashCommand } from '@pi-meme/contracts/pi'
 import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sessions'
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import { BrowserFavicon } from '@pi-meme/browser/ui/browser-omnibox'
@@ -744,7 +744,7 @@ function AppContent({
     hostId,
     session: appSession,
     visible: active && chatVisible,
-    agentPlugins: agentPluginSelection,
+    agentPlugins: chat.connection.minimalMode ? undefined : agentPluginSelection,
     hooks: beforeSendHooks,
     requiredHooks: requiredBeforeSendHooks,
     authorizationRevision,
@@ -1301,12 +1301,18 @@ function AppContent({
     return undefined
   })()
   const mobileSkillCommands = useMemo(
-    () =>
-      chat.connection.minimalMode
-        ? []
-        : chat.commands.filter((command) => command.source === 'skill' || command.name).slice(0, 12),
-    [chat.commands, chat.connection.minimalMode],
+    () => chat.commands.filter((command) => command.source === 'skill').slice(0, 12),
+    [chat.commands],
   )
+  function toggleMobileSkill(skill: PiSlashCommand) {
+    const { draft, selectedSkills } = chat.composerStore.getSnapshot()
+    const indexes = selectedSkills.flatMap((entry, index) => (entry.resourceId === skill.resourceId ? [index] : []))
+    if (indexes.length) {
+      for (const index of indexes.reverse()) chat.composerStore.removeSkill(index)
+    } else {
+      chat.composerStore.patch({ draft: appendSkillInvocation(draft), selectedSkills: [...selectedSkills, skill] })
+    }
+  }
   const mobilePlanDisabled =
     !ready ||
     chat.inputDisabled ||
@@ -1378,11 +1384,7 @@ function AppContent({
                         key={skill.name}
                         type="button"
                         onClick={() => {
-                          chat.setSelectedSkills(
-                            selected
-                              ? chat.selectedSkills.filter((item) => item.name !== skill.name)
-                              : [...chat.selectedSkills, skill],
-                          )
+                          toggleMobileSkill(skill)
                           close()
                         }}
                         className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
@@ -1489,15 +1491,14 @@ function AppContent({
     selectedSkills: chat.selectedSkills,
     onSkills: chat.setSelectedSkills,
     agentPlugins: chat.connection.minimalMode ? undefined : agentPluginSelection,
-    mcp: chat.connection.minimalMode
-      ? undefined
-      : {
-          load: bridge.getMcpCatalog,
-          check: bridge.checkMcpService,
-          sessionKey: chat.connection.sessionKey,
-          available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
-          openSettings: openMcpSettings,
-        },
+    mcp: {
+      load: bridge.getMcpCatalog,
+      check: bridge.checkMcpService,
+      sessionKey: chat.connection.sessionKey,
+      available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
+      explicitOnly: chat.connection.minimalMode,
+      openSettings: openMcpSettings,
+    },
     draft: chat.draft,
     onDraft: chat.setDraft,
     hint: settings.snapshot?.settings.showComposerHint !== false ? chat.composerHint : undefined,
@@ -1709,13 +1710,7 @@ function AppContent({
                           <button
                             key={skill.name}
                             type="button"
-                            onClick={() =>
-                              chat.setSelectedSkills(
-                                selected
-                                  ? chat.selectedSkills.filter((item) => item.name !== skill.name)
-                                  : [...chat.selectedSkills, skill],
-                              )
-                            }
+                            onClick={() => toggleMobileSkill(skill)}
                             className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm text-foreground/90 active:bg-secondary"
                           >
                             <span className="truncate">/{skill.name}</span>

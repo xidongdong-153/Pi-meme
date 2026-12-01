@@ -6,7 +6,14 @@ import {
 } from '@pi-meme/contracts/visualize'
 import type { SessionWindow } from '@pi-meme/contracts/sessions'
 import { isTaskContinuation, readTaskProgress } from '@pi-meme/contracts/task-progress'
-import { mcpReferences, mcpSettingsHint, type McpReference } from '@pi-meme/contracts/mcp'
+import {
+  mcpReferences,
+  mcpSettingsHint,
+  validateMcpSelection,
+  type ManualMcpRuntime,
+  type McpReference,
+  type McpSelection,
+} from '@pi-meme/contracts/mcp'
 import type { ContextRuntimeCapture } from '@pi-meme/contracts/context-window'
 import { projectSessionWindow, projectSessionDetails } from '@pi-meme/contracts/session-window'
 import {
@@ -23,6 +30,7 @@ import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, r
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
+import { getCurrentSystemMessage } from '@earendil-works/pi-ai'
 import type {
   AgentSession,
   AgentSessionRuntime,
@@ -88,7 +96,6 @@ import { windowsShellDescription } from './command-shell'
 import { createTurnChangesExtension } from '../extensions/turn-changes'
 import { createNestedInteractionsExtension } from '../extensions/nested-interactions'
 import { expandSkills } from '../skill-prompt'
-import { toResourceSkillCommand } from '../skill-command'
 import { branchSkillUsages, createSkillUsageExtension, skillUsageEntry } from '../extensions/skill-usage'
 import type { PiRuntimePaths } from '../runtime-paths'
 import type { ModelRestore } from '../runtime'
@@ -112,12 +119,17 @@ import type { TurnServiceTier } from './service-tier'
 import { contextCaptureOptions, type ContextObserverState } from './context-observer'
 import { withCompactionContextUsage } from './context-usage'
 import { createDesktopSettingsManager } from './settings'
-import { readDesktopAgentContextFile, readDesktopAgentContextFiles, readProjectSystemPrompt } from './context-files'
+import { readDesktopAgentContextFiles, readProjectSystemPrompt } from './context-files'
 import { ExtensionUiBridge } from './ui-bridge'
 import { freezeResourceLoader, snapshotSkills } from './resource-loader'
 import { eventUiSource, persistMessageSource } from './ui-source'
 import { projectStableMessageMetadata, projectStableMessages, promptRequestEntry } from './message-projection'
-import { defaultModelConfiguration, modelPreferenceThinkingLevel, readModelPreferences } from '../session-metadata'
+import {
+  defaultModelConfiguration,
+  modelPreferenceThinkingLevel,
+  readLocalSkills,
+  readModelPreferences,
+} from '../session-metadata'
 import {
   appendSessionThinkingSelection,
   projectSessionThinkingLevel,
@@ -167,6 +179,7 @@ function toModel(model: SessionModel | undefined): PiModel | undefined {
 export type RuntimePolicy = {
   minimalMode?: boolean
   validateMcpReferences?: (refs: McpReference[]) => void
+  manualMcp?: ManualMcpRuntime
   onContextCapture?: (event: ContextRuntimeCapture) => void
   recordTurnChange?: (change: import('../turn-change-store').FileChangeRecord) => Promise<string>
   readVisualization?: (reference: VisualizationRef) => Promise<VisualizationDocument>
@@ -284,6 +297,7 @@ export class SdkSession {
   private queueCancelled = false
   private stopped = false
   private admission?: AbortController
+  private manualMcpTurn?: AbortController
   private pendingDeliveries = new Set<string>()
   private collaborationRevision = 0
   private visibleCollaborationMessages = new Set<string>()
@@ -297,7 +311,7 @@ export class SdkSession {
   private retry?: PiRetryState
   private compactionError?: string
   private pendingSend = false
-  private readonly promptRequests = new WeakMap<object, string>()
+  private readonly promptRequests = new WeakMap<object, { requestId?: string; mcp?: McpSelection[] }>()
   private changing = false
   private preparationMode?: TaskMode
   private delegatedTask?: string
@@ -405,8 +419,8 @@ export class SdkSession {
   }
 
   configureComposerHint(enabled: boolean) {
-    this.composerHintEnabled = enabled && !this.policy.minimalMode
-    if (!this.composerHintEnabled) this.clearComposerHint()
+    this.composerHintEnabled = enabled
+    if (!enabled) this.clearComposerHint()
   }
 
   getTaskMode(): TaskMode {
@@ -650,6 +664,13 @@ export class SdkSession {
                 }),
             }
           })
+          if (minimal)
+            pi.on('context_with_system', ({ messages }) => {
+              // 恢复旧极简历史或撤下上一轮的 MCP 时，只把当前有效的指令和工具放在请求开头。
+              if (!messages.some((message, index) => index > 0 && message.role === 'system')) return
+              const current = getCurrentSystemMessage(messages)
+              if (current) return { messages: [current, ...messages.filter((message) => message.role !== 'system')] }
+            })
           pi.on('message_start', gate)
           pi.on('message_update', gate)
           pi.on('message_end', gate)
@@ -693,7 +714,14 @@ export class SdkSession {
             ]
           : []),
       ]
-      if (!minimal)
+      if (minimal)
+        extensionFactories.push(
+          ...this.inlineExtensions.filter(
+            (extension) =>
+              extension.name === 'pi-meme-memory' || (!restricted && extension.name === 'pi-meme-manual-mcp'),
+          ),
+        )
+      else
         extensionFactories.push(
           ...(!this.inlineExtensions.some((extension) => extension.name === 'pi-meme-codemode')
             ? [sdk.createCodemodeExtension({ models: executionAccess !== 'read-only' })]
@@ -733,9 +761,10 @@ export class SdkSession {
             this.policy.recordTurnChange,
           ),
         )
+      if (this.policy.resourceSnapshot)
+        extensionFactories.push(createSkillUsageExtension(this.policy.resourceSnapshot, minimal))
       if (!minimal)
         extensionFactories.push(
-          ...(this.policy.resourceSnapshot ? [createSkillUsageExtension(this.policy.resourceSnapshot)] : []),
           createNestedInteractionsExtension(),
           createPlanGuard(() => this.activeMode ?? this.preparationMode ?? this.mode),
           (pi: ExtensionAPI) => {
@@ -844,17 +873,13 @@ export class SdkSession {
           ...(minimal && {
             systemPrompt: '',
             appendSystemPrompt: [],
-            systemPromptOverride: () => readProjectSystemPrompt(cwd, 'SYSTEM.md'),
+            systemPromptOverride: () => readProjectSystemPrompt(cwd, 'SYSTEM.md', agentDir),
             appendSystemPromptOverride: () => {
-              const prompt = readProjectSystemPrompt(cwd, 'APPEND_SYSTEM.md')
+              const prompt = readProjectSystemPrompt(cwd, 'APPEND_SYSTEM.md', agentDir)
               return prompt ? [prompt] : []
             },
           }),
-          agentsFilesOverride: () => {
-            if (!minimal) return { agentsFiles: readDesktopAgentContextFiles(cwd, agentDir) }
-            const project = readDesktopAgentContextFile(cwd)
-            return { agentsFiles: project ? [project] : [] }
-          },
+          agentsFilesOverride: () => ({ agentsFiles: readDesktopAgentContextFiles(cwd, agentDir) }),
         },
       })
       services.resourceLoader = freezeResourceLoader(
@@ -887,6 +912,9 @@ export class SdkSession {
               'read',
               process.platform === 'win32' ? 'powershell' : 'bash',
               ...(executionAccess === 'read-only' ? [] : ['edit', 'write']),
+              ...(!restricted && this.policy.manualMcp
+                ? ['mcp__*', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']
+                : []),
             ]
           : [
               ...(
@@ -903,6 +931,26 @@ export class SdkSession {
               '+ls',
             ],
       })
+      if (minimal && !restricted) {
+        const agent = created.session.agent
+        const finishTurn = agent.finishTurn
+        agent.finishTurn = async (turn, signal) => {
+          const decision = await finishTurn?.(turn, signal)
+          const next = this.ownQueue.steering[0]
+          // 先完成正在执行的工具批次，再用插话自己的工具声明启动下一条用户消息。
+          if (
+            next &&
+            !next.editing &&
+            !next.deliveryUncertain &&
+            !this.queuePaused &&
+            !this.nativeQueue.steering.length &&
+            this.separateMcpTurn(next.mcp) &&
+            !this.differentTurnConfiguration(next.configuration)
+          )
+            return { action: 'end' }
+          return decision ?? undefined
+        }
+      }
       const model = toModel(created.session.model)
       const recorded =
         !requested && created.modelFallbackMessage && savedBranch.length
@@ -1083,9 +1131,9 @@ export class SdkSession {
       // SDK 在 message_end 回调之后追加顶层工具结果。
       if (entry?.type === 'message') syncCommittedPlan(entry)
       if (entry?.type === 'message' && entry.message.role === 'user') {
-        const requestId = this.promptRequests.get(entry.message)
-        if (requestId) {
-          manager.appendCustomEntry(promptRequestEntry, { entryId, requestId })
+        const request = this.promptRequests.get(entry.message)
+        if (request) {
+          manager.appendCustomEntry(promptRequestEntry, { entryId, ...request })
           this.promptRequests.delete(entry.message)
         }
       }
@@ -1366,6 +1414,7 @@ export class SdkSession {
       this.retry = undefined
       this.pendingSend = false
       if (!this.running && !forceSettled) return
+      this.releaseManualMcp()
       this.running = false
       this.toolStarts.clear()
       // 正常结束且没有待处理输入时，清除停止任务留下的空队列暂停标记。
@@ -1437,6 +1486,7 @@ export class SdkSession {
   }
 
   private teardownRuntime() {
+    this.releaseManualMcp()
     this.toolStarts.clear()
     this.viewProjection = undefined
     this.retry = undefined
@@ -1849,7 +1899,8 @@ export class SdkSession {
       this.session.extensionRunner.getRegisteredCommands().some((entry) => entry.invocationName === extensionCommand)
     )
       throw new Error('编辑消息需要重新发送正文，不能执行扩展命令')
-    if (command && (images?.length || skills.length)) throw new Error('内置命令不能附带图片或技能，请移除后重试')
+    if (command && (images?.length || skills.length || options?.mcp?.length))
+      throw new Error('内置命令不能附带图片、技能或 MCP 服务，请移除后重试')
     if (command && this.session.messages.length === 0) throw new Error(freshSessionCommandError(command.name))
     if (command?.name === 'name' && !command.args) throw new Error('请输入会话名称：/name <会话名称>')
     if (this.modelSelectionRequired && !options?.model && command?.name !== 'name')
@@ -1865,6 +1916,7 @@ export class SdkSession {
     }
     this.preparationMode = normalized.mode
     this.admission = new AbortController()
+    if (this.policy.minimalMode && options?.mcp?.length) this.manualMcpTurn = this.admission
     let edit: { commit: () => void; restore: () => void } | undefined
     let recovery: ReturnType<SdkSession['prepareRecovery']> | undefined
     let planDocument: PlanDocument | undefined
@@ -1897,7 +1949,7 @@ export class SdkSession {
         this.running = true
         throw new Error('Pi 正在运行，请先停止当前任务')
       }
-      this.validateMcpMessage(message, normalized.mode)
+      const selectedMcp = await this.validateMcpMessage(message, normalized.mode, options?.mcp)
       message = await this.prepareSkills(message, skills)
       if (options?.clientProcessingAudit?.length) this.persistClientProcessingAudit(options.clientProcessingAudit)
       this.running = true
@@ -2015,8 +2067,13 @@ export class SdkSession {
         )
         this.session.refreshContext()
       }
+      if (this.manualMcpTurn && selectedMcp.length) {
+        await this.policy.manualMcp!.activate(selectedMcp, this.admission.signal)
+        this.admission.signal.throwIfAborted()
+      }
       this.activityRevision += 1
     } catch (cause) {
+      this.releaseManualMcp()
       try {
         edit?.restore()
         this.editingPlanCheckpoints = undefined
@@ -2057,8 +2114,15 @@ export class SdkSession {
       } else if (command?.name === 'name') await this.call(() => this.session.setSessionName(command.args!))
       else
         handled =
-          (await this.sendPrompt(message, images, continuation, Boolean(edit), recovery?.started, receipt)) ===
-          'handled'
+          (await this.sendPrompt(
+            message,
+            images,
+            continuation,
+            Boolean(edit),
+            recovery?.started,
+            receipt,
+            options?.mcp,
+          )) === 'handled'
       recovery = undefined
       if (handled && edit) throw new Error('Pi 扩展未发送编辑后的消息，已保留原对话')
       edit?.commit()
@@ -2077,6 +2141,7 @@ export class SdkSession {
       if (receipt) return { entryId: receipt.entryId }
     } catch (cause) {
       if (revision !== this.promptRevision) throw cause
+      this.releaseManualMcp()
       const failedBeforeStart = !command && this.activityRevision === dispatchActivity && this.runtime?.session.isIdle
       if (edit || recovery) this.changing = true
       try {
@@ -2137,6 +2202,7 @@ export class SdkSession {
     waitForUserEntry = false,
     onStarted?: () => void,
     receipt?: PromptReceipt & { requestId: string },
+    mcp?: McpSelection[],
   ) {
     const generation = this.generation
     await this.ready
@@ -2185,46 +2251,42 @@ export class SdkSession {
     return new Promise<'handled' | 'queued' | 'started'>((resolve, reject) => {
       let started = false
       let dispatched = false
-      const unsubscribe =
-        waitForUserEntry || receipt
-          ? session.subscribe((event) => {
-              // 发送前扩展也能触发独立消息。只认本次预检真正启动后的首条用户输入。
-              if (receipt && !dispatched) return
-              if (event.type === 'agent_settled' && !started) {
+      const observeEntry = waitForUserEntry || Boolean(receipt || mcp?.length)
+      const unsubscribe = observeEntry
+        ? session.subscribe((event) => {
+            // 发送前扩展也能触发独立消息。只认本次预检真正启动后的首条用户输入。
+            if (!dispatched) return
+            if (event.type === 'agent_settled' && !started) {
+              unsubscribe?.()
+              reject(new Error(waitForUserEntry ? '编辑后的消息未保存，已保留原对话' : '本次发送未生成用户消息'))
+            }
+            if (event.type !== 'message_end' || event.message.role !== 'user') return
+            dispatched = false
+            if (receipt || mcp?.length) this.promptRequests.set(event.message, { requestId: receipt?.requestId, mcp })
+            // SDK 在公开 message_end 之后同步追加节点，回执和实时投影共同使用该原生 ID。
+            queueMicrotask(() => {
+              const entry = session.sessionManager
+                .getBranch()
+                .findLast((entry) => entry.type === 'message' && entry.message === event.message)
+              if (!entry) {
                 unsubscribe?.()
-                reject(new Error(receipt ? '本次发送未生成用户消息' : '编辑后的消息未保存，已保留原对话'))
+                reject(new Error('发送的用户消息未保存'))
+                return
               }
-              if (event.type !== 'message_end' || event.message.role !== 'user') return
-              if (receipt) {
-                dispatched = false
-                this.promptRequests.set(event.message, receipt.requestId)
-              }
-              // SDK 在公开 message_end 之后同步追加节点，回执和实时投影共同使用该原生 ID。
-              queueMicrotask(() => {
-                const entry = session.sessionManager
-                  .getBranch()
-                  .findLast((entry) => entry.type === 'message' && entry.message === event.message)
-                if (!entry) {
-                  if (receipt) {
-                    unsubscribe?.()
-                    reject(new Error('发送的用户消息未保存'))
-                  }
-                  return
-                }
-                if (receipt) receipt.entryId = entry.id
-                started = true
-                unsubscribe?.()
-                resolve('started')
-              })
+              if (receipt) receipt.entryId = entry.id
+              started = true
+              unsubscribe?.()
+              resolve('started')
             })
-          : undefined
+          })
+        : undefined
       void session
         .prompt(message, {
           images,
           source: 'rpc',
           preflightResult: (disposition) => {
             this.pendingSend = false
-            if ((waitForUserEntry || receipt) && disposition === 'started') {
+            if (observeEntry && disposition === 'started') {
               dispatched = true
               return
             }
@@ -2240,14 +2302,32 @@ export class SdkSession {
     })
   }
 
-  private validateMcpMessage(message: string, mode: TaskMode) {
+  private async validateMcpMessage(message: string, mode: TaskMode, selected?: McpSelection[]) {
     if (/^\/mcp(?:\s|$)/.test(message.trimStart())) throw new Error(mcpSettingsHint)
-    const refs = mcpReferences(message)
-    if (!refs.length) return
+    const explicit = validateMcpSelection(message, selected)
+    const refs = this.policy.minimalMode ? explicit : mcpReferences(message)
+    if (!refs.length) return refs
     if (!canUseExternalAgentTools(this.accessMode, mode))
       throw new Error('MCP 引用需要完全权限的普通任务，请移除引用或调整权限')
-    if (!this.policy.validateMcpReferences) throw new Error('此会话尚未加载 MCP，请重新连接后发送')
-    this.policy.validateMcpReferences(refs)
+    if (this.policy.minimalMode) {
+      if (!this.policy.manualMcp) throw new Error('此会话尚未加载按需 MCP，请重新连接后发送')
+      await this.policy.manualMcp.validate(refs)
+    } else {
+      if (!this.policy.validateMcpReferences) throw new Error('此会话尚未加载 MCP，请重新连接后发送')
+      this.policy.validateMcpReferences(refs)
+    }
+    return refs
+  }
+
+  private separateMcpTurn(selected?: McpReference[]) {
+    return Boolean(this.policy.minimalMode && (this.manualMcpTurn || selected?.length))
+  }
+
+  private releaseManualMcp() {
+    if (!this.manualMcpTurn) return
+    this.manualMcpTurn.abort()
+    this.manualMcpTurn = undefined
+    void Promise.resolve(this.policy.manualMcp?.clear()).catch((cause: unknown) => this.report(String(cause)))
   }
 
   private async prepareSkills(message: string, skills: SkillReference[]) {
@@ -2350,8 +2430,9 @@ export class SdkSession {
       return
     }
     if (builtinCommand(normalized.text)) throw new Error('内置命令不能插话或排队，请等待当前任务完成后执行')
-    this.validateMcpMessage(normalized.text, normalized.mode)
+    await this.validateMcpMessage(normalized.text, normalized.mode, options?.mcp)
     const input: QueuedInput = {
+      mcp: options?.mcp,
       sourceClientId: options?.sourceClientId,
       id: randomUUID(),
       text: normalized.text,
@@ -2364,6 +2445,8 @@ export class SdkSession {
     }
     if (
       options?.visualization ||
+      this.separateMcpTurn(input.mcp) ||
+      (this.policy.minimalMode && this.ownQueue.steering.some((item) => item.mcp?.length)) ||
       kind === 'followUp' ||
       this.differentTurnConfiguration(input.configuration) ||
       normalized.mode === 'plan' ||
@@ -2497,16 +2580,17 @@ export class SdkSession {
     clientId?: string,
   ) {
     if (this.policy.minimalMode) assertMinimalInput(message, skills, options)
-    return this.withQueueLock(() => {
+    return this.withQueueLock(async () => {
       const { input } = this.queueItem(id)
       if (!input.editing || this.queueEdits.get(id) !== clientId) throw new Error('此客户端未持有排队输入编辑权')
       const normalized = normalizePlanMessage(message, options?.mode ?? input.mode)
       if (normalized.mode !== (this.activeMode ?? this.mode))
         throw new Error('排队输入必须使用当前任务模式；请先清空队列再手动切换模式')
       if (normalized.commandOnly || builtinCommand(normalized.text)) throw new Error('排队输入必须包含任务正文')
-      this.validateMcpMessage(normalized.text, normalized.mode)
+      await this.validateMcpMessage(normalized.text, normalized.mode, options?.mcp)
       Object.assign(input, {
         text: normalized.text,
+        mcp: options?.mcp,
         mode: normalized.mode,
         configuration: this.queueConfiguration({ ...input.configuration, ...options }),
         images,
@@ -2564,7 +2648,7 @@ export class SdkSession {
       if (this.running && this.differentTurnConfiguration(selected.input.configuration))
         throw new Error('模型、思考强度或速度与当前任务不同，请保留排队')
       this.ownQueue[selected.kind].splice(selected.index, 1)
-      if (!this.running) {
+      if (!this.running || this.separateMcpTurn(selected.input.mcp)) {
         this.ownQueue.steering.unshift(selected.input)
         this.emitQueue()
         return undefined
@@ -2586,7 +2670,7 @@ export class SdkSession {
       return
     }
     try {
-      this.validateMcpMessage(selected.input.text, selected.input.mode ?? this.mode)
+      await this.validateMcpMessage(selected.input.text, selected.input.mode ?? this.mode, selected.input.mcp)
       const prepared = await this.prepareSkills(selected.input.text, selected.input.skills ?? [])
       await this.withQueueLock(() => {
         if (
@@ -2752,6 +2836,7 @@ export class SdkSession {
         selected.input.skills,
         {
           sourceClientId: selected.input.sourceClientId,
+          mcp: selected.input.mcp,
           mode: selected.input.mode,
           ...selected.input.configuration,
           clientProcessingAudit: selected.input.clientProcessingAudit,
@@ -2908,6 +2993,8 @@ export class SdkSession {
     if (this.cachedCommands) return this.cachedCommands
     const commands = await this.call(() => {
       const session = this.session
+      const skills = this.policy.resourceSnapshot ? readLocalSkills(this.policy.resourceSnapshot) : []
+      if (this.policy.minimalMode) return skills
       const list: PiSlashCommand[] = []
       for (const command of session.extensionRunner.getRegisteredCommands())
         list.push({
@@ -2923,9 +3010,7 @@ export class SdkSession {
           source: 'prompt',
           sourceInfo: template.sourceInfo,
         })
-      for (const skill of this.policy.resourceSnapshot?.skills ?? [])
-        if (skill.enabled && !skill.shadowedBy) list.push(toResourceSkillCommand(skill))
-      return list
+      return [...list, ...skills]
     })
     this.cachedCommands = commands
     return commands
@@ -2947,6 +3032,7 @@ export class SdkSession {
     this.emitPause()
     this.queueCancelled = true
     this.admission?.abort()
+    this.releaseManualMcp()
     return this.call(() => this.session.abort())
   }
 

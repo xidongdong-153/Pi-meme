@@ -12,7 +12,7 @@ paths:
 
 # Host 内置工具与 Agent
 
-普通会话的 Agent 使用 `system_read` 和 `system_write` 操作工作台。极简会话仅提供 Pi 基础工具，各权限档位的工具清单见[极简模式](sessions.md#极简模式)。
+普通会话的 Agent 使用 `system_read` 和 `system_write` 操作工作台。极简会话默认提供 Pi 基础工具，用户可以按消息选用 MCP，各权限档位的工具清单见[极简模式](sessions.md#极简模式)。
 
 先调用 `system_read({operation: "capabilities", args: []})` 获取分页操作目录（支持 `domain`、`group`、`scope`、`write`、`query` 筛选）；有 `nextCursor` 时保持筛选继续读取。再用 `capabilities.describe([operationName])`（或最多 10 个名称的数组）查询单项输入 schema、示例、公共输出、范围、限制及续读方式。目录区分 `available` 与 `allowed`；参数校验失败时 `invalid-input` 会返回具体字段路径、允许形态与用法示例；业务失败不会转换为成功空结果，读取错误返回 `{error:{code,message}}`。完整业务与 16 个设置入口的对应关系见 [Agent 读取覆盖](agent-read-coverage.md)。
 

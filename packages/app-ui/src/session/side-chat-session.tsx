@@ -153,7 +153,7 @@ export function SideChatSession({
     hostId,
     session,
     visible: Boolean(target) && !locked,
-    agentPlugins: selection,
+    agentPlugins: chat.connection.minimalMode ? undefined : selection,
     hooks,
     requiredHooks,
     authorizationRevision,
@@ -263,15 +263,14 @@ export function SideChatSession({
     selectedSkills: chat.selectedSkills,
     onSkills: chat.setSelectedSkills,
     agentPlugins: chat.connection.minimalMode ? undefined : selection,
-    mcp: chat.connection.minimalMode
-      ? undefined
-      : {
-          load: bridge.getMcpCatalog,
-          check: bridge.checkMcpService,
-          sessionKey: chat.connection.sessionKey,
-          available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
-          openSettings: onOpenMcpSettings,
-        },
+    mcp: {
+      load: bridge.getMcpCatalog,
+      check: bridge.checkMcpService,
+      sessionKey: chat.connection.sessionKey,
+      available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
+      explicitOnly: chat.connection.minimalMode,
+      openSettings: onOpenMcpSettings,
+    },
     draft: chat.draft,
     onDraft: chat.setDraft,
     hint: showComposerHint ? chat.composerHint : undefined,

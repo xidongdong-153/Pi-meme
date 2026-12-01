@@ -1,16 +1,20 @@
 import { fileIconSprite, resolveFileIcon } from '@pi-meme/assets/file-icons'
+import { mcpReferences } from '@pi-meme/contracts/mcp'
+import { readEditorText } from './rich-draft'
+import type { DraftMcpMention } from './mcp-draft'
 import { composerReferences } from './completion-query'
 import { createEditorToken } from './editor-plugin-tokens'
 import { fileReferenceClassName, fileReferenceDetails, fileReferenceIconClassName } from '../content/file-reference'
 
 /** 文件引用仍保存为带引号的完整路径，编辑器只改变其显示。 */
-export function fileReferenceNodes(text: string): Node[] {
+export function fileReferenceNodes(text: string, selectedMcp?: boolean): Node[] {
   const nodes: Node[] = []
   let offset = 0
   for (const reference of composerReferences(text)) {
     if (reference.start > offset) nodes.push(document.createTextNode(text.slice(offset, reference.start)))
     if (reference.mcp) {
       const token = createEditorToken('mcp', reference.text, reference.mcp, `MCP 服务 · ${reference.mcp}`)
+      if (selectedMcp) token.dataset.selectedMcp = ''
       nodes.push(token)
       offset = reference.end
       continue
@@ -73,4 +77,15 @@ export function fileReferenceNodes(text: string): Node[] {
   }
   if (offset < text.length) nodes.push(document.createTextNode(text.slice(offset)))
   return nodes
+}
+
+export function editorMcpMentions(editor: HTMLElement): DraftMcpMention[] {
+  return Array.from(editor.querySelectorAll<HTMLElement>('[data-selected-mcp]')).flatMap((token) => {
+    const reference = mcpReferences(token.dataset.fileToken ?? '')[0]
+    if (!reference) return []
+    const range = document.createRange()
+    range.selectNodeContents(editor)
+    range.setEndBefore(token)
+    return [{ name: reference.name, revision: reference.revision, start: readEditorText(range.cloneContents()).length }]
+  })
 }

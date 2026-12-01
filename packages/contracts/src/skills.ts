@@ -1,6 +1,11 @@
 export const skillMarker = '\uFFFC'
 export type SkillReference = { id: string; revision: string; name: string }
 
+export function validateSkillMarkers(text: string, skills: readonly SkillReference[]) {
+  if ((text.match(/\uFFFC/g)?.length ?? 0) !== skills.length)
+    throw new Error('技能标记与选择数量不一致，请重新选择技能')
+}
+
 export type SkillUsage = SkillReference & {
   path: string
   source: 'explicit' | 'implicit-read'

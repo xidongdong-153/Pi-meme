@@ -4,6 +4,7 @@ import type { QueuedInput } from '@pi-meme/contracts/plan'
 import { skillMarker, skillMessageParts } from '@pi-meme/contracts/skills'
 import type { ComposerAttachment } from './image-attachment'
 import { messageAttachmentParts } from '../model/message-attachments'
+import { restoreMcpMentions } from './mcp-draft'
 
 export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
   const selectedSkills: PiSlashCommand[] = []
@@ -51,5 +52,5 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
     ...restored.attachments,
     ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
   ]
-  return { draft, selectedSkills, attachments, mode: input.mode }
+  return { draft, selectedSkills, mcpMentions: restoreMcpMentions(draft, input.mcp), attachments, mode: input.mode }
 }

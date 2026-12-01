@@ -1,6 +1,7 @@
 import { desktopComputer } from '@pi-meme/contracts/computer-use'
 import { goalCommands } from '@pi-meme/contracts/goal'
-import { mcpMention, type McpCatalog, type McpService } from '@pi-meme/contracts/mcp'
+import { mcpMention, type McpCatalog, type McpReference, type McpService } from '@pi-meme/contracts/mcp'
+import { editMcpMentions, type DraftMcpMention } from './mcp-draft'
 import { planCompletion } from './plan-input'
 import * as React from 'react'
 import type { ProjectFile } from '@pi-meme/contracts/desktop'
@@ -91,6 +92,7 @@ export function useCommandCompletion({
   const query = completionQuery(draft, draftCaret)
   const projectFiles = Boolean(projectPath && loadProjectFiles)
   const computerMatch = Boolean(
+    !mcp?.explicitOnly &&
     desktopComputer() &&
     query?.kind === 'file' &&
     !query.quoted &&
@@ -131,7 +133,7 @@ export function useCommandCompletion({
       clearTimeout(timer)
     }
   }, [fileCompletion, projectPath, fileQuery, loadProjectFiles])
-  const catalogOpen = !mobile && suggestionsOpen && query?.kind === 'command'
+  const catalogOpen = suggestionsOpen && query?.kind === 'command'
   const loadMcp = mcp?.load
   const mcpKey = mcp?.sessionKey
   const [mcpResult, setMcpResult] = React.useState<{
@@ -161,7 +163,7 @@ export function useCommandCompletion({
   currentSelection.current = selectionContext
   const [checking, setChecking] = React.useState<{ context: typeof selectionContext; name: string }>()
   const skillCompletion = query?.kind === 'skill'
-  const commandCompletion = !mobile && suggestionsOpen && Boolean(query && query.kind !== 'file')
+  const commandCompletion = suggestionsOpen && Boolean(query && query.kind !== 'file')
   const matches = React.useMemo<CompletionItem[]>(() => {
     if (!suggestionsOpen || !query || query.kind === 'file') return []
     const prefix = query.query.toLowerCase()
@@ -269,7 +271,7 @@ export function useCommandCompletion({
         manage()
         return
       }
-      if (item.service.transport === 'http' && !item.service.check) {
+      if (!mcp.explicitOnly && item.service.transport === 'http' && !item.service.check) {
         if (checking?.context === selectionContext) return
         setChecking({ context: selectionContext, name: item.service.name })
         const stillActive = () =>
@@ -279,7 +281,7 @@ export function useCommandCompletion({
           .then(
             (check) => {
               if (!stillActive()) return
-              if (check.state === 'connected') replaceQuery(`${mcpMention(item.service)} `)
+              if (check.state === 'connected') replaceQuery(`${mcpMention(item.service)} `, undefined, item.service)
               else manage()
             },
             () => {
@@ -289,7 +291,7 @@ export function useCommandCompletion({
           .finally(() => setChecking((current) => (current?.context === selectionContext ? undefined : current)))
         return
       }
-      replaceQuery(`${mcpMention(item.service)} `)
+      replaceQuery(`${mcpMention(item.service)} `, undefined, item.service)
       return
     }
     if (item.kind === 'plugin') {
@@ -357,15 +359,27 @@ export function useCommandCompletion({
     }
   }
 
-  function replaceQuery(insertion: string, skills?: PiSlashCommand[]) {
+  function replaceQuery(insertion: string, skills?: PiSlashCommand[], selectedMcp?: McpReference) {
     if (!query) return
     const caret = query.start + insertion.length
     const text = draft.slice(0, query.start) + insertion + draft.slice(draftCaret)
-    changeDraft(text, caret, skills)
+    const mentions =
+      composerStore &&
+      editMcpMentions(composerStore.getSnapshot().mcpMentions, query.start, draftCaret, insertion.length)
+    if (mentions && selectedMcp) {
+      mentions.push({ name: selectedMcp.name, revision: selectedMcp.revision, start: query.start })
+      mentions.sort((a, b) => a.start - b.start)
+    }
+    changeDraft(text, caret, skills, mentions)
   }
 
-  function changeDraft(text: string, caret: number, skills?: PiSlashCommand[]) {
-    if (composerStore && skills) composerStore.patch({ draft: text, selectedSkills: skills })
+  function changeDraft(text: string, caret: number, skills?: PiSlashCommand[], mentions?: DraftMcpMention[]) {
+    if (composerStore)
+      composerStore.patch({
+        draft: text,
+        ...(skills && { selectedSkills: skills }),
+        ...(mentions && { mcpMentions: mentions }),
+      })
     else onDraft(text)
     completionCaret.current = caret
     setDraftCaret(caret)

@@ -4,6 +4,7 @@ import { restoreAnnotationAttachments } from './composer/image-attachment'
 import { parseGoalCommand, validateGoalInput, type GoalEdit } from '@pi-meme/contracts/goal'
 import { visibleComposerHint } from './composer/composer-hint'
 import { queuedDraft } from './composer/restore-queued-input'
+import { restoreMcpMentions, selectedMcpReferences, type DraftMcpMention } from './composer/mcp-draft'
 import { ChatStream } from './model/chat-stream'
 import { PendingPrompts } from './model/pending-prompts'
 import { messageAttachmentParts } from './model/message-attachments'
@@ -94,6 +95,7 @@ export type ComposerSnapshot = {
   goalDraft?: true
   draft: string
   selectedSkills: PiSlashCommand[]
+  mcpMentions?: DraftMcpMention[]
   pluginMentions?: string[]
   pluginAnchors?: Record<string, number>
   attachments: Attachment[]
@@ -119,7 +121,8 @@ export type ChatSessionOptions = {
   sessionId?: string
   currentSessionKey: () => string | undefined
   taskMode?: TaskMode
-  currentExecutionPolicy: () => Pick<SessionExecutionPolicy, 'taskMode' | 'accessRevision'> | undefined
+  currentExecutionPolicy: () =>
+    (Pick<SessionExecutionPolicy, 'taskMode' | 'accessRevision'> & { minimalMode?: boolean }) | undefined
   onPolicyConfirmed: (sessionKey: string, policy: SessionExecutionPolicy) => void
   onLegacyModeConfirmed: (sessionKey: string, generation: number, mode: TaskMode) => void
   onError: (message: string) => void
@@ -161,7 +164,7 @@ export function useChatSession(options: ChatSessionOptions) {
     composerStore.getSnapshot,
     composerStore.getSnapshot,
   )
-  const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } = composerState
+  const { draft, selectedSkills, mcpMentions, pluginMentions, pluginAnchors, attachments, queueMode } = composerState
   const { setDraft, setSelectedSkills, setPluginMentions, setAttachments, setQueueMode } = composerStore
   const submissionIntegration = useRef<{
     blocked: () => string | undefined
@@ -212,6 +215,7 @@ export function useChatSession(options: ChatSessionOptions) {
     planDraft,
     goalDraft,
     selectedSkills,
+    mcpMentions,
     attachments,
     queueMode,
     pendingConfiguration,
@@ -323,10 +327,7 @@ export function useChatSession(options: ChatSessionOptions) {
     setPlanDraft('')
     setGoalOpen(false)
     setGoalEditing(false)
-    setDraft('')
-    setSelectedSkills([])
-    setPluginMentions([])
-    setAttachments([])
+    composerStore.restoreInput({ draft: '', selectedSkills: [], attachments: [] })
     setRecoveredInputs([])
     setEditingEntryId(null)
     setEditConfiguration(undefined)
@@ -338,10 +339,7 @@ export function useChatSession(options: ChatSessionOptions) {
     releaseQueueEdit()
     setChat(emptyChat)
     sendingPrompt.current = null
-    setDraft('')
-    setSelectedSkills([])
-    setPluginMentions([])
-    setAttachments([])
+    composerStore.restoreInput({ draft: '', selectedSkills: [], attachments: [] })
     setSendingAttachments([])
     promptPending.current = false
     setEditingEntryId(null)
@@ -588,7 +586,7 @@ export function useChatSession(options: ChatSessionOptions) {
     ) => {
       const sourceRevision = composerStore.getSnapshot().revision
       const planAction = prepared?.plan
-      const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } =
+      const { draft, selectedSkills, mcpMentions, pluginMentions, pluginAnchors, attachments, queueMode } =
         prepared ?? composerStore.getSnapshot()
       const {
         bridge,
@@ -691,8 +689,10 @@ export function useChatSession(options: ChatSessionOptions) {
           return false
         }
       }
+      const mcp = currentExecutionPolicy()?.minimalMode ? selectedMcpReferences(draft, mcpMentions) : undefined
       const messageOptions = {
         mode: messageMode,
+        ...(mcp?.length ? { mcp } : {}),
         ...(accessRevision === undefined ? {} : { accessRevision }),
         ...(records.length ? { clientProcessingAudit: records } : {}),
         ...(planAction ? { plan: planAction } : {}),
@@ -754,10 +754,7 @@ export function useChatSession(options: ChatSessionOptions) {
           ) {
             queueEdit.current = null
             setEditingQueue(null)
-            setDraft(queuedEdit.restore.draft)
-            setSelectedSkills(queuedEdit.restore.selectedSkills)
-            setPluginMentions(queuedEdit.restore.pluginMentions ?? [])
-            setAttachments(queuedEdit.restore.attachments)
+            composerStore.restoreInput(queuedEdit.restore)
             setPendingConfiguration(queuedEdit.restore.pendingConfiguration)
             changeMode(queuedEdit.mode)
           }
@@ -789,7 +786,9 @@ export function useChatSession(options: ChatSessionOptions) {
           planDraft,
           draft,
           selectedSkills,
+          mcpMentions,
           pluginMentions,
+          pluginAnchors,
           attachments,
           queueMode,
           pendingConfiguration,
@@ -823,7 +822,7 @@ export function useChatSession(options: ChatSessionOptions) {
             setEditConfiguration(undefined)
             setPendingConfiguration(undefined)
             if (sourceRevision === composerStore.getSnapshot().revision) {
-              composerStore.patch(restore ?? { draft: '', selectedSkills: [], pluginMentions: [], attachments: [] })
+              composerStore.restoreInput(restore ?? { draft: '', selectedSkills: [], attachments: [] })
             }
             await optionsRef.current.refresh?.()
           }
@@ -849,7 +848,15 @@ export function useChatSession(options: ChatSessionOptions) {
       const sendMode = running ? 'followUp' : 'prompt'
       const generation = currentGeneration()
       setScrollRequest((previous) => ({ sessionKey, version: (previous?.version ?? 0) + 1 }))
-      const submittedDraft = { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode }
+      const submittedDraft = {
+        draft,
+        selectedSkills,
+        mcpMentions,
+        pluginMentions,
+        pluginAnchors,
+        attachments,
+        queueMode,
+      }
       const finishSend =
         !feedback && !planAction ? optionsRef.current.onSendStarted?.(sessionKey, submittedDraft) : undefined
       const commandName = message.match(/^\/(\S+)/)?.[1]
@@ -864,13 +871,12 @@ export function useChatSession(options: ChatSessionOptions) {
         !slashCommand &&
         !extensionCommand &&
         promptReceiptsSupported.current
-          ? outgoing.start(sessionKey, optionsRef.current.sessionId, message, images, skills)
+          ? outgoing.start(sessionKey, optionsRef.current.sessionId, message, images, skills, mcp)
           : undefined
       if (attachments.length > 0) setSendingAttachments((current) => [...current, ...attachments])
       onError('')
       dismissComposerHint()
-      if (!feedback && !planAction)
-        composerStore.patch({ draft: '', selectedSkills: [], pluginMentions: [], attachments: [] })
+      if (!feedback && !planAction) composerStore.restoreInput({ draft: '', selectedSkills: [], attachments: [] })
       let accepted = false
       const clearedRevision = composerStore.getSnapshot().revision
       const request = running ? null : Symbol(sessionKey)
@@ -1025,6 +1031,7 @@ export function useChatSession(options: ChatSessionOptions) {
               plan,
               draft: text ?? '请实施此计划。',
               selectedSkills: [],
+              mcpMentions: [],
               pluginMentions: [],
               pluginAnchors: {},
               attachments: [],
@@ -1060,7 +1067,11 @@ export function useChatSession(options: ChatSessionOptions) {
             : { composer: source, records: [] }
         if (!prepared || controller.signal.aborted || source.revision !== composerStore.getSnapshot().revision)
           return false
-        if (!controlOnly && composerReferences(prepared.composer.draft).some((reference) => reference.computer)) {
+        if (
+          !controlOnly &&
+          !optionsRef.current.currentExecutionPolicy()?.minimalMode &&
+          composerReferences(prepared.composer.draft).some((reference) => reference.computer)
+        ) {
           const { bridge, currentSessionKey, currentGeneration } = optionsRef.current
           const sessionKey = currentSessionKey()
           const generation = currentGeneration()
@@ -1152,29 +1163,24 @@ export function useChatSession(options: ChatSessionOptions) {
           return skillMarker
         })
         .join('')
-      editRestore.current = {
-        planDraft,
-        draft,
-        selectedSkills,
-        attachments,
-        queueMode,
-        ...(pluginMentions.length ? { pluginMentions } : {}),
-      }
+      editRestore.current = latestComposer.current
       setEditingEntryId(message.sourceEntry.id)
       const configuration = configurationRef.current
       const speed = message.sourceEntry.speed
       const sameModel =
         speed && configuration?.model?.provider === speed.provider && configuration.model.id === speed.id
       setEditConfiguration({ ...configuration, ...(sameModel ? { serviceTier: speed.tier } : {}) })
-      setDraft(restoredDraft)
-      setSelectedSkills(restoredSkills)
-      setPluginMentions([])
-      setAttachments([
-        ...restoredAnnotations.attachments,
-        ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
-      ])
+      composerStore.restoreInput({
+        draft: restoredDraft,
+        selectedSkills: restoredSkills,
+        mcpMentions: restoreMcpMentions(restoredDraft, message.mcp),
+        attachments: [
+          ...restoredAnnotations.attachments,
+          ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
+        ],
+      })
     },
-    [editingEntryId, draft, planDraft, selectedSkills, pluginMentions, attachments, queueMode],
+    [editingEntryId, composerStore],
   )
 
   const cancelEdit = useCallback(async () => {
@@ -1194,10 +1200,7 @@ export function useChatSession(options: ChatSessionOptions) {
           return
         queueEdit.current = null
         setEditingQueue(null)
-        setDraft(queued.restore.draft)
-        setSelectedSkills(queued.restore.selectedSkills)
-        setPluginMentions(queued.restore.pluginMentions ?? [])
-        setAttachments(queued.restore.attachments)
+        composerStore.restoreInput(queued.restore)
         setPendingConfiguration(queued.restore.pendingConfiguration)
         changeMode(queued.mode)
       } catch (cause) {
@@ -1219,11 +1222,7 @@ export function useChatSession(options: ChatSessionOptions) {
     editRestore.current = null
     setEditingEntryId(null)
     if (!restore) return
-    setDraft(restore.draft)
-    setSelectedSkills(restore.selectedSkills)
-    setPluginMentions(restore.pluginMentions ?? [])
-    setAttachments(restore.attachments)
-    setQueueMode(restore.queueMode)
+    composerStore.restoreInput(restore)
   }, [changeMode])
 
   const stop = useCallback(async () => {
@@ -1347,10 +1346,7 @@ export function useChatSession(options: ChatSessionOptions) {
         const restored = queuedDraft(input, optionsRef.current.commands)
         queueEdit.current = { id, key, restore: latestComposer.current, mode: previousMode }
         setEditingQueue(id)
-        setDraft(restored.draft)
-        setSelectedSkills(restored.selectedSkills)
-        setPluginMentions([])
-        setAttachments(restored.attachments)
+        composerStore.restoreInput(restored)
         setPendingConfiguration(input.configuration)
         changeMode(restored.mode)
       } catch (cause) {
@@ -1384,10 +1380,7 @@ export function useChatSession(options: ChatSessionOptions) {
       return
     }
     const restored = queuedDraft(input, optionsRef.current.commands)
-    setDraft(restored.draft)
-    setSelectedSkills(restored.selectedSkills)
-    setPluginMentions([])
-    setAttachments(restored.attachments)
+    composerStore.restoreInput(restored)
     changeMode(restored.mode)
     setPendingConfiguration(input.configuration)
     setRecoveredInputs((value) => value.filter((entry) => entry.id !== input.id))
@@ -1446,14 +1439,7 @@ export function useChatSession(options: ChatSessionOptions) {
         current.pluginMentions.length
       )
         return
-      composerStore.patch({
-        draft: value.draft,
-        selectedSkills: value.selectedSkills,
-        pluginMentions: value.pluginMentions ?? [],
-        pluginAnchors: value.pluginAnchors ?? {},
-        attachments: value.attachments,
-        queueMode: value.queueMode,
-      })
+      composerStore.restoreInput(value)
       setFailedDrafts((values) => values.filter((item) => item !== failed))
     },
     captureChat: chatStream.getSnapshot,
@@ -1490,6 +1476,7 @@ export function useChatSession(options: ChatSessionOptions) {
     dismissComposerHint,
     setDraft,
     selectedSkills: draft.includes(skillMarker) ? selectedSkills : emptySkills,
+    mcpMentions,
     setSelectedSkills,
     pluginMentions,
     pluginAnchors,
@@ -1516,6 +1503,7 @@ export function useChatSession(options: ChatSessionOptions) {
         goalDraft,
         planDraft,
         selectedSkills,
+        mcpMentions,
         ...(pluginMentions.length ? { pluginMentions, pluginAnchors } : {}),
         attachments,
         queueMode,
@@ -1533,14 +1521,7 @@ export function useChatSession(options: ChatSessionOptions) {
       setPlanDraft(value.planDraft ?? '')
       setGoalOpen(false)
       setGoalEditing(false)
-      composerStore.patch({
-        draft: value.draft,
-        selectedSkills: value.selectedSkills,
-        pluginMentions: value.pluginMentions ?? [],
-        pluginAnchors: value.pluginAnchors ?? {},
-        attachments: value.attachments,
-        queueMode: value.queueMode,
-      })
+      composerStore.restoreInput(value)
       setRecoveredInputs(value.recoveredInputs ?? [])
       setPendingConfiguration(value.pendingConfiguration)
       setEditConfiguration(value.editing?.configuration)

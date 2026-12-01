@@ -5,6 +5,7 @@ import { projectBranchVisualizations } from '@pi-meme/contracts/visualize'
 import type { VisualizationRequest, VisualizationDocument } from '@pi-meme/contracts/visualize'
 import type { Goal, GoalRequest, GoalRun } from '@pi-meme/contracts/goal'
 import type { MemoryRuntimeBridge, MemoryRuntimeResult } from '@pi-meme/contracts/memory'
+import type { ManualMcpBridge, ManualMcpRuntime, ManualMcpServer } from '@pi-meme/contracts/mcp'
 import type { ImageGenerationRequest, ImageGenerationReply } from '@pi-meme/contracts/image-generation'
 import type { ServiceActivityRequest, ServiceActivityResult } from '@pi-meme/contracts/service-activity'
 import { createAppAgent } from '@pi-meme/pi-runtime/sdk/app-agent'
@@ -61,6 +62,9 @@ export type SessionWorkerContext = {
     signal?: AbortSignal,
   ) => Promise<import('@pi-meme/contracts/user-input').UserInputResult>
   taskProgressEnabled: () => boolean
+  minimalMode: boolean
+  requestManualMcp: ManualMcpBridge
+  registerManualMcp: (runtime: ManualMcpRuntime) => void
   acquireMcpRefreshLock: import('@pi-meme/contracts/mcp').AcquireMcpRefreshLock
   registerMcpReferences: (validate: NonNullable<RuntimePolicy['validateMcpReferences']>) => void
   registerInteractionPolicy: (enabled: boolean) => void
@@ -176,6 +180,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
     kind:
       | 'contextCapture'
       | 'mcpRefresh'
+      | 'manualMcp'
       | 'turnChange'
       | 'collaboration'
       | 'savePlan'
@@ -210,6 +215,36 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
       port.postMessage({ hostRequest: { kind, id, ...request } })
     })
   }
+  let manualCredentials: { scopeId: string; keys: string[] } | undefined
+  const requestManualMcp: ManualMcpBridge = async (request, signal) => {
+    if (request.action === 'close') {
+      try {
+        await credentialWrites
+      } finally {
+        try {
+          await hostRequest('manualMcp', { manualMcp: request })
+        } finally {
+          if (manualCredentials?.scopeId === request.scopeId) {
+            for (const key of manualCredentials.keys) localDelete(key)
+            manualCredentials = undefined
+          }
+        }
+      }
+      return []
+    }
+    const servers = (await hostRequest('manualMcp', { manualMcp: request }, signal)) as ManualMcpServer[]
+    if (request.action === 'open') {
+      const keys: string[] = []
+      for (const { oauth } of servers) {
+        if (!oauth) continue
+        keys.push(oauth.key)
+        if (oauth.value === undefined) localDelete(oauth.key)
+        else localSet(oauth.key, oauth.value)
+      }
+      manualCredentials = { scopeId: request.scopeId, keys }
+    }
+    return servers
+  }
   const pluginUi = new Map<string, (input: PluginUiRequest) => Promise<unknown>>()
   const pluginUiControllers = new Map<string, AbortController>()
   const ready = (async () => {
@@ -225,15 +260,22 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
           ),
         ]
     for (const [name, create] of Object.entries(builtins)) {
+      if (name === '@pi-meme/mcp' && !canUseExternalAgentTools(data.access, data.taskMode)) continue
       if (
         data.minimalMode &&
-        !['@pi-meme/context-window', '@pi-meme/permissions'].includes(name) &&
+        name !== '@pi-meme/mcp' &&
+        !['@pi-meme/context-window', '@pi-meme/permissions', '@pi-meme/memory'].includes(name) &&
         !name.startsWith('@pi-meme/sandbox-')
       )
         continue
       extensions.push(
         ...(await create({
           sdk,
+          minimalMode: data.minimalMode,
+          requestManualMcp,
+          registerManualMcp: (runtime) => {
+            policy.manualMcp = runtime
+          },
           registerContextCaptureHandler: (handler) => session.setContextCaptureHandler(handler),
           requestContextCapture: (capture) => hostRequest('contextCapture', { capture }).then(() => {}),
           requestMemory: (memoryRequest, signal) =>
@@ -384,7 +426,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
   port.on('message', (request: HostWorkerMessage) => {
     if ('mcpCredential' in request) {
       const { key, value } = request.mcpCredential
-      if (key.startsWith('mcp-oauth:')) {
+      if (key.startsWith('mcp-oauth:') && (!data.minimalMode || manualCredentials?.keys.includes(key))) {
         if (value === undefined) localDelete(key)
         else localSet(key, value)
       }

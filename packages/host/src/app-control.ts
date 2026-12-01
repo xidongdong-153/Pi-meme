@@ -16,6 +16,7 @@ import {
 } from '@pi-meme/contracts/goal'
 import { skillMessageText } from '@pi-meme/contracts/skills'
 import { messageOptions } from '@pi-meme/contracts/ipc'
+import { validateMcpSelection } from '@pi-meme/contracts/mcp'
 import { assertMinimalInput } from '@pi-meme/contracts/plan'
 import {
   isSessionThinkingLevel,
@@ -937,6 +938,7 @@ export async function createAppControl(options: Options) {
           else if (input.delivery === 'steer')
             await pi.steer(key, input.text, input.images, input.skills, {
               mode: input.mode,
+              mcp: input.mcp,
               accessRevision: input.accessRevision,
               model: input.model,
               thinkingLevel: input.thinkingLevel,
@@ -951,6 +953,7 @@ export async function createAppControl(options: Options) {
               input.skills,
               messageOptions({
                 mode: input.mode,
+                mcp: input.mcp,
                 accessRevision: input.accessRevision,
                 plan: input.plan,
                 visualization: input.visualization,
@@ -1017,6 +1020,7 @@ export async function createAppControl(options: Options) {
       throw new Error('提交正文或投递方式无效')
     if (input.mode !== undefined && input.mode !== 'default' && input.mode !== 'plan') throw new Error('会话模式无效')
     pi.assertExecutionPolicyRevision(key, input.accessRevision)
+    validateMcpSelection(input.text, input.mcp)
     if (pi.getSessionContext(key).minimalMode) assertMinimalInput(input.text, input.skills ?? [], input)
     if (input.plan) {
       messageOptions({

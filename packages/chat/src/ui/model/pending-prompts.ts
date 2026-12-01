@@ -1,4 +1,5 @@
 import type { PiImage, PiMessage } from '@pi-meme/contracts/pi'
+import type { McpSelection } from '@pi-meme/contracts/mcp'
 import { skillMarker, type SkillReference } from '@pi-meme/contracts/skills'
 
 export type PendingPrompt = {
@@ -32,7 +33,14 @@ export class PendingPrompts {
   forSession(key?: string) {
     return this.prompts.find((prompt) => prompt.sessionKey === key)
   }
-  start(sessionKey: string, sessionId: string | undefined, text: string, images: PiImage[], skills: SkillReference[]) {
+  start(
+    sessionKey: string,
+    sessionId: string | undefined,
+    text: string,
+    images: PiImage[],
+    skills: SkillReference[],
+    mcp?: McpSelection[],
+  ) {
     let index = 0
     const preview = text.replaceAll(skillMarker, () => {
       const skill = skills[index++]
@@ -44,6 +52,7 @@ export class PendingPrompts {
       requestId: crypto.randomUUID(),
       message: {
         role: 'user',
+        mcp,
         timestamp: Date.now(),
         content: images.length ? [{ type: 'text', text: preview }, ...images] : preview,
       },

@@ -1,4 +1,6 @@
 import type { ComposerSnapshot } from '@pi-meme/chat/ui/use-chat-session'
+import { restoreMcpMentions, selectedMcpReferences } from '@pi-meme/chat/ui/composer/mcp-draft'
+import { isMcpSelection, type McpSelection } from '@pi-meme/contracts/mcp'
 import { isServiceTier, sessionThinkingLevels, type PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { MessageConfiguration } from '@pi-meme/contracts/plan'
 import { isAgentAccessMode, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
@@ -142,7 +144,7 @@ export class ComposerDrafts {
       const legacyKey = composerDraftPrefix + JSON.stringify([this.hostId, this.identities.get(sessionKey)])
       const saved: unknown = JSON.parse(this.storage().getItem(key) ?? this.storage().getItem(legacyKey) ?? 'null')
       if (!saved || typeof saved !== 'object') return
-      const value = saved as Partial<ComposerSnapshot>
+      const value = saved as Partial<ComposerSnapshot> & { mcp?: McpSelection[] }
       if (
         typeof value.draft !== 'string' ||
         !Array.isArray(value.selectedSkills) ||
@@ -157,6 +159,10 @@ export class ComposerDrafts {
         draft: value.draft,
         ...(typeof value.planDraft === 'string' ? { planDraft: value.planDraft } : {}),
         selectedSkills: value.selectedSkills,
+        mcpMentions: restoreMcpMentions(
+          value.draft,
+          Array.isArray(value.mcp) ? value.mcp.filter(isMcpSelection) : undefined,
+        ),
         ...(value.goalDraft ? { goalDraft: true as const } : {}),
         ...(value.pluginMentions?.length ? { pluginMentions: value.pluginMentions } : {}),
         ...(value.pluginAnchors && typeof value.pluginAnchors === 'object'
@@ -259,6 +265,9 @@ export class ComposerDrafts {
             ...(planDraft ? { planDraft } : {}),
             ...(composer.goalDraft ? { goalDraft: composer.goalDraft } : {}),
             selectedSkills: composer.selectedSkills,
+            ...(composer.mcpMentions?.length
+              ? { mcp: selectedMcpReferences(composer.draft, composer.mcpMentions) }
+              : {}),
             ...(composer.pluginMentions?.length
               ? {
                   pluginMentions: composer.pluginMentions,

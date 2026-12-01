@@ -4,21 +4,34 @@ import type { ComposerDraftData, ComposerDraftState } from './composer-state'
 import { composerDocument } from './composer-document'
 import { createEditorToken, editorPluginPositions } from './editor-plugin-tokens'
 import { editorSelection, readEditorText, setEditorSelection } from './rich-draft'
-import { fileReferenceNodes } from './editor-file-tokens'
+import { editorMcpMentions, fileReferenceNodes } from './editor-file-tokens'
 import { composerReferences } from './completion-query'
 
 type Selection = { anchor: number; focus: number }
-type EditorInline = ComposerInline | { kind: 'file'; text: string }
-function units(value: ComposerDraftData) {
+type EditorInline = ComposerInline | { kind: 'file'; text: string; selectedMcp: boolean }
+function units(value: ComposerDraftData, explicitOnly?: boolean) {
+  let draftOffset = 0
   return composerDocument(value).flatMap<EditorInline>((part) => {
-    if (part.kind !== 'text') return [part]
+    if (part.kind !== 'text') {
+      if (part.kind === 'skill') draftOffset++
+      return [part]
+    }
     const result: EditorInline[] = []
     const textUnits = (text: string) => Array.from(text, (text): EditorInline => ({ kind: 'text', text }))
     let offset = 0
-    for (const reference of composerReferences(part.text)) {
-      result.push(...textUnits(part.text.slice(offset, reference.start)), { kind: 'file', text: reference.text })
+    for (const reference of composerReferences(part.text, {
+      mentions: value.mcpMentions,
+      explicitOnly,
+      offset: draftOffset,
+    })) {
+      result.push(...textUnits(part.text.slice(offset, reference.start)), {
+        kind: 'file',
+        text: reference.text,
+        selectedMcp: reference.selectedMcp,
+      })
       offset = reference.end
     }
+    draftOffset += part.text.length
     return [...result, ...textUnits(part.text.slice(offset))]
   })
 }
@@ -36,7 +49,7 @@ function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPl
       if (previous?.nodeType === Node.TEXT_NODE) previous.textContent += part.text
       else result.push(document.createTextNode(part.text))
     } else if (part.kind === 'file') {
-      result.push(...fileReferenceNodes(part.text))
+      result.push(...fileReferenceNodes(part.text, part.selectedMcp))
     } else if (part.kind === 'agent-plugin') {
       const plugin = plugins.find((entry) => entry.id === part.id)
       result.push(createEditorToken('plugin', part.id, plugin?.name ?? part.name, plugin?.description, plugin?.iconUrl))
@@ -56,18 +69,30 @@ function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPl
   }
   return result
 }
-export function editorDraftNodes(value: ComposerDraftData, plugins: AgentPluginOption[]) {
-  return nodes(units(value), value, plugins)
+export function editorDraftNodes(value: ComposerDraftData, plugins: AgentPluginOption[], explicitOnly?: boolean) {
+  return nodes(units(value, explicitOnly), value, plugins)
 }
-export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftData) {
+export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftData, explicitOnly?: boolean) {
   if (readEditorText(element) !== value.draft) return false
   const files = [...element.querySelectorAll<HTMLElement>('[data-file-token]')]
-  const references = composerReferences(value.draft)
+  const references = composerReferences(value.draft, { mentions: value.mcpMentions, explicitOnly })
   if (
     files.length !== references.length ||
-    files.some((token, index) => token.dataset.fileToken !== references[index].text)
+    files.some(
+      (token, index) =>
+        token.dataset.fileToken !== references[index].text ||
+        (token.dataset.selectedMcp !== undefined) !== references[index].selectedMcp,
+    )
   )
     return false
+  if (value.mcpMentions.length) {
+    const displayed = editorMcpMentions(element)
+    if (
+      displayed.length !== value.mcpMentions.length ||
+      displayed.some((mention, index) => mention.start !== value.mcpMentions[index].start)
+    )
+      return false
+  }
   const skills = [...element.querySelectorAll<HTMLElement>('[data-skill-token]')]
   if (
     skills.length !== value.selectedSkills.length ||
@@ -92,10 +117,11 @@ export function applyEditorTransaction(
   next: ComposerDraftData,
   plugins: AgentPluginOption[],
   requested?: Selection,
+  explicitOnly?: boolean,
 ): Selection | null {
-  if (!editorMatchesDraft(element, before)) throw new Error('编辑器尚未同步当前草稿，请重新读取后操作')
-  const old = units(before)
-  const updated = units(next)
+  if (!editorMatchesDraft(element, before, explicitOnly)) throw new Error('编辑器尚未同步当前草稿，请重新读取后操作')
+  const old = units(before, explicitOnly)
+  const updated = units(next, explicitOnly)
   let start = 0
   while (start < old.length && start < updated.length && key(old[start]) === key(updated[start])) start++
   let oldEnd = old.length

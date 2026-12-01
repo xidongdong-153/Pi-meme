@@ -43,7 +43,7 @@ Desktop 和 Web 使用同一 Host 会话实现。Pi SDK 负责原生 JSONL、恢
 
 在新聊天输入框中，点击附件「＋」右侧的羽毛可切换模式。灰色线框表示普通模式，填色表示极简模式。悬停或用 Tab 聚焦可查看提示，聚焦后按空格或 Enter 也能切换。主聊天与侧边聊天均在首条消息发送后锁定模式。要改用另一种模式，请新建聊天。[输入框工具栏](../packages/chat/src/ui/composer/composer-toolbar.tsx)
 
-极简模式只向模型提供 Pi 的基础工具，访问权限单独选择。
+极简模式默认提供以下 Pi 基础工具。访问权限独立选择，完全权限的消息还可以点选 MCP 服务。
 
 | 访问权限               | 模型可以调用的工具              |
 | ---------------------- | ------------------------------- |
@@ -52,7 +52,11 @@ Desktop 和 Web 使用同一 Host 会话实现。Pi SDK 负责原生 JSONL、恢
 
 表中的 `bash` 在 Windows Host 上为 `powershell`。命令和文件操作仍受所选权限约束，例如本地只读时，通过命令写入项目文件也会被沙箱拒绝。[权限与沙箱](configuration.md#权限与沙箱)
 
-项目指令从当前项目根目录的 `AGENTS.md`（同目录有 `AGENTS.override.md` 时优先使用后者）、`.pi/SYSTEM.md` 和 `.pi/APPEND_SYSTEM.md` 读取。模型上下文省去 Host 指令、技能、提示模板和记忆。Worker 跳过 Host 工具、`codemode`、插件和 MCP，自动标题和输入建议也不会触发模型请求。仍可用 `/compact` 压缩上下文、用 `/name` 重命名会话。需要 `/plan`、`/goal`、Ultra 或子代理时，请使用普通聊天。[项目指令读取](../packages/pi-runtime/src/sdk/context-files.ts) · [Worker 装配](../packages/pi-adapter/src/session-worker.ts)
+Host 与项目指令沿用设置页的生效顺序。记忆和输入建议按各自开关生效，符合条件的新会话会自动命名。[指令优先级](configuration.md#指令资源与主题) · [记忆设置](memory.md)
+
+输入 `$` 选择技能，或输入 `/` 选择技能与 MCP 服务。发送时，所选技能的正文进入该条用户消息。所选 MCP 只在处理这条消息时提供可见工具，下一条需要再选。打开或关闭候选列表不会向模型注入目录，粘贴 MCP 引用文字也不会授予调用权限。插话改变 MCP 选择时，先完成正在执行的工具批次，再使用新消息的选择。[聊天中的技能](skills-and-extensions.md#聊天中的技能) · [MCP 权限](configuration.md#mcp-配置与授权)
+
+可使用 `/compact` 压缩上下文、`/name` 重命名会话。Host 工具、通用 `codemode`、Agent 插件、提示模板、Plan、Goal、Ultra 和子代理由普通聊天提供。[Worker 装配](../packages/pi-adapter/src/session-worker.ts)
 
 刷新主聊天时，未发送的草稿会恢复极简开关和访问权限。已保存的极简会话在 Pi JSONL 中有 `pi-meme.minimal-mode` 自定义条目，Host 重启后据此恢复，旧会话按普通模式打开。要核对实际请求，发送后点击输入框的上下文圆环，选择「查看上下文窗口」，即可检查主请求的系统提示、工具定义和输入 token。[会话历史投影](../packages/pi-runtime/src/history-projection.ts) · [会话上下文窗口](context-window.md)
 

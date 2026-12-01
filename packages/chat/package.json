@@ -14,6 +14,7 @@
     "./ui/composer/composer-queues": "./src/ui/composer/composer-queues.tsx",
     "./ui/composer/composer-toolbar": "./src/ui/composer/composer-toolbar.tsx",
     "./ui/composer/image-attachment": "./src/ui/composer/image-attachment.ts",
+    "./ui/composer/mcp-draft": "./src/ui/composer/mcp-draft.ts",
     "./ui/composer/rich-draft": "./src/ui/composer/rich-draft.ts",
     "./ui/composer/composer-state": "./src/ui/composer/composer-state.ts",
     "./ui/composer/composer-document": "./src/ui/composer/composer-document.ts",

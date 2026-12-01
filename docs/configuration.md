@@ -169,7 +169,7 @@ MCP 合并 Host `config/agent/mcp.json`（原 `pi/mcp.json`）、项目只读 `.
 
 Host 指令在 `config/agent/AGENTS.md`、`config/agent/SYSTEM.md`、`config/agent/APPEND_SYSTEM.md`（原 `pi/` 目录）；当前项目分别读取根目录 AGENTS 文件和 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md`。同目录存在 `AGENTS.override.md` 时优先于 `AGENTS.md`，不会向祖先目录扫描或读取其他命名。
 
-界面从“设置 → Agent → 指令”编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。普通会话可组合 Host 和项目 AGENTS，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。极简会话只加载当前项目的指令。管理页保存 Host 指令时携带读取修订，项目指令只读。[极简模式](sessions.md#极简模式) · [指令读取](../packages/pi-runtime/src/sdk/context-files.ts) · [指令管理](../packages/settings/src/server/instructions.ts)
+界面从“设置 → Agent → 指令”编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。普通和极简会话均先加载 Host AGENTS，再加载项目 AGENTS。SYSTEM 与 APPEND_SYSTEM 各自优先使用项目文件，缺少时使用 Host 文件。管理页保存 Host 指令时携带读取修订，项目指令只读。[极简模式](sessions.md#极简模式) · [指令读取](../packages/pi-runtime/src/sdk/context-files.ts) · [指令管理](../packages/settings/src/server/instructions.ts)
 
 技能来源包括内置技能（`resources/builtin/skills/`）、Host 用户技能（`resources/skills/`）、项目 `.agents/skills/` 和 App 附带技能。项目资源只读，导入、修订、优先级和策略见 [技能与资源](skills-and-extensions.md)。不装配裸 Pi 扩展或原生 Pi 包，不读取本机 Pi CLI、Codex、Claude、Gemini 的全局资源配置。
 

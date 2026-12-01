@@ -566,8 +566,10 @@ export function useAppSession(
     currentSessionKey: () => (selection.current.current || preview.current ? undefined : current.current.sessionKey),
     taskMode: connection.taskMode,
     currentExecutionPolicy: () => {
-      const { taskMode, accessRevision } = current.current
-      return taskMode === undefined || accessRevision === undefined ? undefined : { taskMode, accessRevision }
+      const { taskMode, accessRevision, minimalMode } = current.current
+      return taskMode === undefined || accessRevision === undefined
+        ? undefined
+        : { taskMode, accessRevision, minimalMode }
     },
     onPolicyConfirmed: receivePolicy,
     onLegacyModeConfirmed: (key, generation, mode) => {
@@ -676,6 +678,7 @@ export function useAppSession(
     chat.goalDraft,
     chat.planDraft,
     chat.selectedSkills,
+    chat.mcpMentions,
     chat.pluginMentions,
     chat.pluginAnchors,
     chat.attachments,
@@ -1226,13 +1229,12 @@ export function useAppSession(
         }
         let transferred: ReturnType<typeof transferDraft> | undefined
         if ((carryDraft || previewInput) && previousComposer) {
-          const nextCommands = result.snapshot.connection.minimalMode
-            ? []
-            : (result.commands ?? (await bridge.getCommands()))
+          const nextCommands = result.commands ?? (await bridge.getCommands())
           if (!owns()) return
           transferred = transferDraft(
             previewInput ? (chatRef.current?.captureComposer() ?? previousComposer) : previousComposer,
             nextCommands,
+            result.snapshot.connection.minimalMode,
           )
           setCommands(nextCommands)
         }
@@ -1348,7 +1350,8 @@ export function useAppSession(
       } finally {
         if (owns()) {
           selection.current.finish(transaction)
-          if (succeeded && transferredMode) void chatRef.current?.changeMode(transferredMode)
+          if (succeeded && transferredMode && !current.current.minimalMode)
+            void chatRef.current?.changeMode(transferredMode)
           setSwitching(false)
           setPreviewing(Boolean(preview.current))
           setSwitchingToPath(undefined)
@@ -1413,14 +1416,8 @@ export function useAppSession(
       receivePolicy(key, policy)
       if (!owns()) return
       const composer = chatRef.current?.captureComposer()
-      if (
-        enabled &&
-        composer &&
-        (composer.selectedSkills.length || composer.pluginMentions?.length || composer.goalDraft)
-      ) {
-        const { composer: draft } = transferDraft(composer, [])
-        chatRef.current?.restoreComposer({ ...draft, goalDraft: undefined, pluginMentions: [], pluginAnchors: {} })
-      }
+      if (enabled && composer && (composer.pluginMentions?.length || composer.goalDraft))
+        chatRef.current?.restoreComposer({ ...composer, goalDraft: undefined, pluginMentions: [], pluginAnchors: {} })
       if (newChat.current)
         saveNewChatView(
           true,
@@ -1558,7 +1555,7 @@ export function useAppSession(
     () =>
       commands.filter((command) =>
         connection.minimalMode
-          ? command.source === 'builtin' && ['compact', 'name'].includes(command.name)
+          ? command.source === 'skill' || (command.source === 'builtin' && ['compact', 'name'].includes(command.name))
           : command.name !== 'goal' || command.source !== 'builtin' || chat.chat.goalsSupported,
       ),
     [commands, chat.chat.goalsSupported, connection.minimalMode],
@@ -1637,9 +1634,9 @@ export function useAppSession(
           selection.current.current
         )
           return false
-        const transferred = transferDraft(incoming.composer, commands)
+        const transferred = transferDraft(incoming.composer, commands, expected.minimalMode)
         chat.restoreComposer(transferred.composer)
-        chat.changeMode(incoming.mode)
+        chat.changeMode(expected.minimalMode ? 'default' : incoming.mode)
         setCommands(commands)
         setWorkspaceNotice(transferred.removedSkills ? '部分技能在当前服务不可用，已转为文字' : '')
       }

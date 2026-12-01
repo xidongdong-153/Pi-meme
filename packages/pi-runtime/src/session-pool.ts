@@ -193,6 +193,10 @@ type RuntimeSession = {
   stats?: Snapshot['stats']
 }
 
+function commandCacheKey({ cwd, accessMode, minimalMode }: RuntimeSession) {
+  return `${cwd}:${accessMode}:${minimalMode ? 'minimal' : 'standard'}`
+}
+
 export type RuntimeSdkSession = Pick<SdkSession, keyof SdkSession>
 export type SessionFactory = (
   ...args: [
@@ -549,7 +553,7 @@ export class PiSessionPool implements PiRuntime {
   }
 
   private automaticSessionTitle(record: RuntimeSession, message: Extract<PiMessage, { role: 'user' }>) {
-    if (record.minimalMode || !record.awaitingTitleInput) return
+    if (!record.awaitingTitleInput) return
     const text = titleUserText(message)
     if (!text) return
     record.awaitingTitleInput = false
@@ -1903,8 +1907,7 @@ export class PiSessionPool implements PiRuntime {
       await this.captureSnapshot(record)
       if (record.sessionFile && !record.temporary) await this.accessStore.set(record.sessionFile, record.accessMode)
       if (!this.sessions.has(record.key)) return
-      if (!record.minimalMode)
-        this.commands.set(`${record.cwd}:${record.accessMode}`, { value: await record.session.getCommands() })
+      this.commands.set(commandCacheKey(record), { value: await record.session.getCommands() })
       this.notify.sessionsChanged(
         record.sessionFile && !record.temporary ? { paths: [record.sessionFile], kind: 'rewrite' } : undefined,
       )
@@ -1984,10 +1987,10 @@ export class PiSessionPool implements PiRuntime {
     minimalMode = record.minimalMode,
   ) {
     if (record.accessMode !== access || record.state.mode !== mode || record.minimalMode !== minimalMode) {
-      this.commands.delete(`${record.cwd}:${record.accessMode}`)
-      this.commands.delete(`${record.cwd}:${access}`)
+      this.commands.delete(commandCacheKey(record))
       record.accessMode = access
       record.minimalMode = minimalMode
+      this.commands.delete(commandCacheKey(record))
       record.state = { ...record.state, mode }
       if (minimalMode && record.state.thinkingLevel === 'ultra')
         record.state.thinkingLevel = resolveModelThinkingLevel(record.state.model, 'ultra')
@@ -2649,22 +2652,23 @@ export class PiSessionPool implements PiRuntime {
   }
   async getCommands() {
     const record = this.active
-    if (record.minimalMode)
-      return builtinCommands.filter((command) => command.name === 'compact' || command.name === 'name')
-    const key = `${record.cwd}:${record.accessMode}`
+    const availableBuiltins = record.minimalMode
+      ? builtinCommands.filter((command) => command.name === 'compact' || command.name === 'name')
+      : builtinCommands
+    const key = commandCacheKey(record)
     if (record.dormant || record.starting) {
       const revision = this.getResourceRevision?.()
       const cached = this.commands.get(key)
-      if (revision !== undefined && cached?.revision === revision) return [...builtinCommands, ...cached.value]
+      if (revision !== undefined && cached?.revision === revision) return [...availableBuiltins, ...cached.value]
       const existing = this.commandReads.get(key)
       if (revision !== undefined && existing?.revision === revision)
-        return [...builtinCommands, ...(await existing.promise)]
+        return [...availableBuiltins, ...(await existing.promise)]
       const read = {
         revision: revision ?? -1,
         promise: (async () => {
           const [snapshot, templates] = await Promise.all([
             this.resourceDiscovery ? this.getResources?.(record.cwd) : undefined,
-            this.getPromptTemplates?.(),
+            record.minimalMode ? undefined : this.getPromptTemplates?.(),
           ])
           const prompts = (templates ?? []).map(({ name, description, sourceInfo }): PiSlashCommand => ({
             name,
@@ -2680,14 +2684,14 @@ export class PiSessionPool implements PiRuntime {
         const value = await read.promise
         if (this.commandReads.get(key) === read && revision === this.getResourceRevision?.())
           this.commands.set(key, { revision, value })
-        return [...builtinCommands, ...value]
+        return [...availableBuiltins, ...value]
       } finally {
         if (this.commandReads.get(key) === read) this.commandReads.delete(key)
       }
     }
     const commands = (await record.session.getCommands()).filter((command) => !command.name.startsWith('pi-desktop-'))
     this.commands.set(key, { value: commands })
-    return [...builtinCommands, ...commands]
+    return [...availableBuiltins, ...commands]
   }
   async setModel(sessionKey: string, model: PiModel) {
     this.assertNotEditing(sessionKey)

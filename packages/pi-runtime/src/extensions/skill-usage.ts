@@ -44,7 +44,7 @@ function usage(item: ResourceItem, source: SkillUsage['source']): SkillUsage {
   return { id: item.id, revision: item.revision, name: `skill:${item.name}`, path: item.path, source }
 }
 
-export function createSkillUsageExtension(snapshot: ResourceSnapshot): InlineExtension {
+export function createSkillUsageExtension(snapshot: ResourceSnapshot, explicitOnly = false): InlineExtension {
   const skills = snapshot.skills.filter((item) => item.enabled && !item.shadowedBy)
   const byPath = new Map(skills.map((item) => [canonical(item.path, snapshot.cwd), item]))
   return {
@@ -58,7 +58,7 @@ export function createSkillUsageExtension(snapshot: ResourceSnapshot): InlineExt
           pi.appendEntry(resourceSnapshotEntry, {
             id: snapshot.id,
             generation: snapshot.generation,
-            skills: skills.map(({ id, revision }) => ({ id, revision })),
+            ...(explicitOnly ? {} : { skills: skills.map(({ id, revision }) => ({ id, revision })) }),
           })
       })
       pi.on('message_end', (event, ctx) => {
@@ -79,6 +79,7 @@ export function createSkillUsageExtension(snapshot: ResourceSnapshot): InlineExt
           pi.appendEntry(skillUsageEntry, { ...usage(item, 'explicit'), messageTimestamp: event.message.timestamp })
         }
       })
+      if (explicitOnly) return
       pi.on('tool_result', (event, ctx) => {
         if (event.toolName !== 'read' || event.isError || typeof event.input.path !== 'string') return
         const item = byPath.get(canonical(event.input.path, ctx.cwd))
