@@ -197,7 +197,7 @@ export function useSwarmHistory({
           }
           const entries = page.events
           if (!entries.length || entries.some((entry, index) => entry.seq !== afterSeq + index + 1)) {
-            throw new Error('关系图历史有缺失，请重新读取。')
+            throw new Error('团队历史有缺失，请重新读取。')
           }
           observed.current = entries[entries.length - 1].seq
           setHistory((current) => [...current, ...entries])

@@ -22,12 +22,15 @@ import { AgentConversationStore } from './agent-conversation-store'
 import type { SwarmPostRequest } from './swarm-board'
 import { SwarmBoard } from './swarm-board'
 import { useSwarmConnection, useSwarmFeed, useSwarmHistory } from './swarm-data'
-import { SwarmGraphs } from './swarm-graphs'
+import { SwarmGraphs, type SwarmReplayRequest } from './swarm-graphs'
 import type { SwarmManagementRequest } from './swarm-management'
 import { SwarmManagement } from './swarm-management'
 import type { SwarmMemberRequest } from './swarm-members'
 import { memberStatuses, SwarmMembers } from './swarm-members'
 import { SwarmOverview } from './swarm-overview'
+import { SwarmProgress } from './swarm-progress'
+import { createReplayTimeline } from './swarm-replay'
+import './swarm-panel.css'
 
 const tabs = [
   { id: 'overview', label: '概览' },
@@ -253,9 +256,10 @@ function RuntimeMemberList({
             .toSorted((a, b) => a.taskPath.localeCompare(b.taskPath))
             .map((agent) => (
               <li key={agent.agentId}>
-                <button
-                  type="button"
-                  className="flex w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-2.5 text-left hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto w-full min-w-0 items-start px-2.5 py-2.5 text-left font-normal whitespace-normal"
                   onClick={() => onOpen(agent.agentId)}
                 >
                   <AgentAvatar
@@ -273,7 +277,7 @@ function RuntimeMemberList({
                     )}
                   </span>
                   <span className="shrink-0 text-muted-foreground">{agentStatusLabel(agent)}</span>
-                </button>
+                </Button>
               </li>
             ))}
         </ul>
@@ -282,52 +286,100 @@ function RuntimeMemberList({
   )
 }
 
-function GraphsView({
+function SwarmTeamViews({
+  id,
+  tab,
   api,
   session,
   snapshot,
   connected,
   visible,
+  disabledReason,
   onOpenMember,
   onOpenPost,
+  onManage,
+  onSelectGraphs,
+  onStartSwarm,
 }: {
+  id: string
+  tab: Tab
   api: SwarmApi
   session: SessionRef
   snapshot: SwarmSnapshot
   connected: boolean
   visible: boolean
+  disabledReason?: string
   onOpenMember: (memberId: string) => void
   onOpenPost: (seq: number) => void
+  onManage: (request: SwarmManagementRequest) => void
+  onSelectGraphs: () => void
+  onStartSwarm?: () => void
 }) {
+  const [replayRequest, setReplayRequest] = useState<SwarmReplayRequest>()
   const history = useSwarmHistory({
     api,
     session,
     teamId: snapshot.team.teamId,
     latestSeq: snapshot.latestSeq,
-    enabled: visible && connected,
+    enabled: visible && connected && (tab === 'overview' || tab === 'graphs'),
   })
+  const timeline = useMemo(
+    () => createReplayTimeline(snapshot.team.teamId, history.history),
+    [snapshot.team.teamId, history.history],
+  )
+  const historyError = history.error && (
+    <ErrorLine
+      message={history.error}
+      actions={
+        <Button size="xs" variant="ghost" disabled={!connected} onClick={history.retry}>
+          重试
+        </Button>
+      }
+    />
+  )
   return (
     <>
-      {history.error && (
-        <ErrorLine
-          className="m-2 shrink-0"
-          message={history.error}
-          actions={
-            <Button size="xs" variant="ghost" disabled={!connected} onClick={history.retry}>
-              重试
-            </Button>
-          }
-        />
-      )}
-      <SwarmGraphs
-        snapshot={snapshot}
-        history={history.history}
-        historyLoading={history.loading}
-        connected={connected}
-        visible={visible}
-        onOpenPost={onOpenPost}
-        onOpenMember={onOpenMember}
-      />
+      <SwarmTabContent id={id} tab="overview" active={tab === 'overview'}>
+        <SwarmOverview
+          snapshot={snapshot}
+          disabledReason={disabledReason}
+          onOpenMember={onOpenMember}
+          onOpenPost={onOpenPost}
+          onAddMember={() => onManage({ kind: 'add' })}
+          onAddGroup={() => onManage({ kind: 'group' })}
+          onAddTask={() => onManage({ kind: 'task' })}
+          onEditTask={(task) => onManage({ kind: 'task', task })}
+          onStartSwarm={connected && snapshot.team.status === 'closed' ? onStartSwarm : undefined}
+        >
+          <SwarmProgress
+            snapshot={snapshot}
+            timeline={timeline}
+            loading={history.loading}
+            onOpenReplay={(seq) => {
+              setReplayRequest({ seq })
+              onSelectGraphs()
+            }}
+          />
+          {historyError}
+        </SwarmOverview>
+      </SwarmTabContent>
+      <SwarmTabContent id={id} tab="graphs" active={tab === 'graphs'}>
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+          <div className="swarm-column space-y-2 py-4">
+            {historyError}
+            <SwarmGraphs
+              snapshot={snapshot}
+              timeline={timeline}
+              replayRequest={replayRequest}
+              historyLoading={history.loading}
+              connected={connected}
+              visible={visible && tab === 'graphs'}
+              onOpenPost={onOpenPost}
+              onOpenMember={onOpenMember}
+            />
+          </div>
+        </div>
+      </SwarmTabContent>
     </>
   )
 }
@@ -343,15 +395,17 @@ function SwarmTabContent({
   active: boolean
   children: ReactNode
 }) {
+  const [visited, setVisited] = useState(active)
+  if (active && !visited) setVisited(true)
   return (
     <div
       role="tabpanel"
       id={`${id}-panel-${tab}`}
       aria-labelledby={`${id}-tab-${tab}`}
       hidden={!active}
-      className={active ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+      className={active ? 'ui-content-enter flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
     >
-      {children}
+      {visited && children}
     </div>
   )
 }
@@ -398,7 +452,6 @@ function SwarmContent({
   )
   const [postRequest, setPostRequest] = useState<SwarmPostRequest>()
   const [memberRequest, setMemberRequest] = useState<SwarmMemberRequest>()
-  const [graphOpened, setGraphOpened] = useState(false)
   const [management, setManagement] = useState<SwarmManagementRequest>()
   const [feedback, setFeedback] = useState('')
   if (openRequest && lastOpen !== openRequest.revision) {
@@ -407,12 +460,6 @@ function SwarmContent({
     setConversation({ agentId: openRequest.agentId })
   }
 
-  const selectTab = (next: Tab) => {
-    setTab(next)
-    if (next === 'graphs') {
-      setGraphOpened(true)
-    }
-  }
   const openPost = (seq: number) => {
     setPostRequest((current) => ({ seq, revision: (current?.revision ?? 0) + 1 }))
     setTab('board')
@@ -505,7 +552,11 @@ function SwarmContent({
         member && updated.tasks.some((task) => task.memberId === member.memberId && task.status === 'interrupted')
       setTab(interrupted ? 'overview' : 'members')
       setConversation(undefined)
-      setFeedback(interrupted ? '已登记成员和任务。' : '已添加成员，运行状态见成员列表。')
+      setFeedback(
+        interrupted
+          ? `已添加 ${input.name}，任务已中断。展开任务主题可查看原因和续派指令。`
+          : '已添加成员，运行状态见成员列表。',
+      )
     } else if (input.action === 'task') {
       setTab('overview')
       setFeedback(input.memberId ? '已登记任务分派。' : '已保存任务。')
@@ -515,78 +566,107 @@ function SwarmContent({
     return updated
   }
 
+  const syncLabel = !connected
+    ? '离线'
+    : feed.error
+      ? '同步失败'
+      : snapshot?.team.status === 'closed'
+        ? '已结束'
+        : '实时'
   return (
-    <section aria-label="Swarm" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-1.5">
-        <div role="tablist" aria-label="Swarm 视图" className="grid min-w-0 flex-1 grid-cols-4 gap-0.5">
-          {tabs.map(({ id: key, label }, index) => {
-            const selected = tab === key
-            const count =
-              key === 'board'
-                ? (snapshot?.posts.length ?? 0)
-                : key === 'members'
-                  ? (snapshot?.members.length ?? 0) + legacyAgents.length
-                  : 0
-            return (
-              <button
-                type="button"
-                key={key}
-                id={`${id}-tab-${key}`}
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`${id}-panel-${key}`}
-                tabIndex={selected ? 0 : -1}
-                className={cn(
-                  'flex min-h-10 min-w-0 cursor-pointer flex-wrap items-center justify-center gap-x-1 border-b-2 px-0.5 text-xs leading-tight focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-                  selected
-                    ? 'border-primary font-semibold text-foreground'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
-                )}
-                onClick={() => selectTab(key)}
-                onKeyDown={(event) => {
-                  const count = tabs.length
-                  const next =
-                    event.key === 'Home'
-                      ? 0
-                      : event.key === 'End'
-                        ? count - 1
-                        : event.key === 'ArrowLeft'
-                          ? (index + count - 1) % count
-                          : event.key === 'ArrowRight'
-                            ? (index + 1) % count
-                            : undefined
-                  if (next !== undefined) {
-                    event.preventDefault()
-                    selectTab(tabs[next].id)
-                    document.getElementById(`${id}-tab-${tabs[next].id}`)?.focus()
-                  }
-                }}
-              >
-                <span>{label}</span>
-                {count > 0 && <span className="text-muted-foreground tabular-nums">{count}</span>}
-              </button>
-            )
-          })}
+    <section aria-label="Swarm" className="swarm-panel flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="shrink-0 border-b border-border">
+        <div className="swarm-column">
+          {snapshot && (
+            <div className="flex min-w-0 items-center gap-2 pt-3 pb-1">
+              <h2 className="min-w-0 flex-1 truncate text-sm font-semibold" title={snapshot.team.title || '蜜蜂模式'}>
+                {snapshot.team.title || '蜜蜂模式'}
+              </h2>
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-1.5 rounded-full',
+                    syncLabel === '实时' ? 'bg-[var(--color-success)]' : 'bg-muted-foreground',
+                  )}
+                />
+                {syncLabel}
+              </span>
+              {!disabledReason && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon-sm" variant="ghost" aria-label="管理 Swarm">
+                      <Ellipsis />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setManagement({ kind: 'title' })}>更改名称</DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onSelect={() => setManagement({ kind: 'close' })}
+                    >
+                      结束 Swarm
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          )}
+          <div role="tablist" aria-label="Swarm 视图" className="swarm-tabs flex min-w-0 items-center">
+            {tabs.map(({ id: key, label }, index) => {
+              const selected = tab === key
+              const count =
+                key === 'board'
+                  ? (snapshot?.posts.length ?? 0)
+                  : key === 'members'
+                    ? (snapshot?.members.length ?? 0) + legacyAgents.length
+                    : 0
+              return (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  key={key}
+                  id={`${id}-tab-${key}`}
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`${id}-panel-${key}`}
+                  tabIndex={selected ? 0 : -1}
+                  className={cn(
+                    'relative min-h-10 min-w-0 gap-1 rounded-none px-0 text-[13px] hover:bg-transparent focus-visible:ring-inset',
+                    selected
+                      ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-current'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                  onClick={() => setTab(key)}
+                  onKeyDown={(event) => {
+                    const count = tabs.length
+                    const next =
+                      event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? count - 1
+                          : event.key === 'ArrowLeft'
+                            ? (index + count - 1) % count
+                            : event.key === 'ArrowRight'
+                              ? (index + 1) % count
+                              : undefined
+                    if (next !== undefined) {
+                      event.preventDefault()
+                      setTab(tabs[next].id)
+                      document.getElementById(`${id}-tab-${tabs[next].id}`)?.focus()
+                    }
+                  }}
+                >
+                  <span>{label}</span>
+                  {count > 0 && (
+                    <span className="text-[11px] font-normal text-muted-foreground tabular-nums">{count}</span>
+                  )}
+                </Button>
+              )
+            })}
+          </div>
         </div>
-        {snapshot && !disabledReason && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon-sm" variant="ghost" aria-label="管理 Swarm">
-                <Ellipsis />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setManagement({ kind: 'title' })}>更改名称</DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onSelect={() => setManagement({ kind: 'close' })}
-              >
-                结束 Swarm
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
+      </header>
       {feed.error && (
         <ErrorLine
           className="m-2 shrink-0"
@@ -603,54 +683,64 @@ function SwarmContent({
           {feedback}
         </p>
       )}
-      <SwarmTabContent id={id} tab="overview" active={tab === 'overview'}>
-        {snapshot ? (
-          <>
-            {snapshot.team.status === 'closed' && connected && onStartSwarm && (
-              <Button size="sm" variant="outline" className="mx-3 mt-3 self-start" onClick={onStartSwarm}>
-                <Plus /> 发起新目标
-              </Button>
-            )}
-            <SwarmOverview
-              snapshot={snapshot}
-              disabledReason={disabledReason}
-              onOpenMember={openMember}
-              onAddMember={() => setManagement({ kind: 'add' })}
-              onAddGroup={() => setManagement({ kind: 'group' })}
-              onAddTask={() => setManagement({ kind: 'task' })}
-              onEditTask={(task) => setManagement({ kind: 'task', task })}
-            />
-          </>
-        ) : (
-          <div
-            className="min-h-0 flex-1 space-y-2 overflow-auto px-3 py-4 text-xs"
-            aria-busy={connected && Boolean(loadingNotice)}
-          >
-            {emptyNotice ? (
-              <p role="status" className={cn('text-muted-foreground', connected && 'ui-loading-delayed')}>
-                {emptyNotice}
-              </p>
-            ) : (
-              !feed.error && (
-                <>
-                  <h3 className="flex items-center gap-2 text-sm font-medium">
-                    <Hexagon aria-hidden="true" className="size-4" />
-                    {historyConfirmed && legacyAgents.length ? '历史记录' : '尚未发起 Swarm'}
-                  </h3>
-                  {historyConfirmed && legacyAgents.length > 0 && (
-                    <p className="text-muted-foreground">成员标签可查看已有的对话。</p>
-                  )}
-                  {onStartSwarm && (
-                    <Button size="sm" variant="outline" onClick={onStartSwarm}>
-                      <Plus /> 发起 Swarm
-                    </Button>
-                  )}
-                </>
-              )
-            )}
-          </div>
-        )}
-      </SwarmTabContent>
+      {snapshot && swarm && fileSession ? (
+        <SwarmTeamViews
+          key={teamId}
+          id={id}
+          tab={tab}
+          api={swarm}
+          session={fileSession}
+          snapshot={snapshot}
+          connected={connected}
+          visible={visible}
+          disabledReason={disabledReason}
+          onOpenMember={openMember}
+          onOpenPost={openPost}
+          onManage={setManagement}
+          onSelectGraphs={() => {
+            setTab('graphs')
+            document.getElementById(`${id}-tab-graphs`)?.focus()
+          }}
+          onStartSwarm={onStartSwarm}
+        />
+      ) : (
+        <>
+          <SwarmTabContent id={id} tab="overview" active={tab === 'overview'}>
+            <div
+              className="min-h-0 flex-1 space-y-2 overflow-auto px-3 py-4 text-xs"
+              aria-busy={connected && Boolean(loadingNotice)}
+            >
+              {emptyNotice ? (
+                <p role="status" className={cn('text-muted-foreground', connected && 'ui-loading-delayed')}>
+                  {emptyNotice}
+                </p>
+              ) : (
+                !feed.error && (
+                  <>
+                    <h3 className="flex items-center gap-2 text-sm font-medium">
+                      <Hexagon aria-hidden="true" className="size-4" />
+                      {historyConfirmed && legacyAgents.length ? '历史记录' : '尚未发起 Swarm'}
+                    </h3>
+                    {historyConfirmed && legacyAgents.length > 0 && (
+                      <p className="text-muted-foreground">成员标签可查看已有的对话。</p>
+                    )}
+                    {onStartSwarm && (
+                      <Button size="sm" variant="outline" onClick={onStartSwarm}>
+                        <Plus /> 发起 Swarm
+                      </Button>
+                    )}
+                  </>
+                )
+              )}
+            </div>
+          </SwarmTabContent>
+          <SwarmTabContent id={id} tab="graphs" active={tab === 'graphs'}>
+            <p role="status" className="swarm-column pt-4 text-xs text-muted-foreground">
+              {emptyNotice ?? (feed.error ? '关系图暂不可用。' : '暂无可回放的 Swarm 记录。')}
+            </p>
+          </SwarmTabContent>
+        </>
+      )}
       <SwarmTabContent id={id} tab="board" active={tab === 'board'}>
         {snapshot ? (
           <SwarmBoard
@@ -716,26 +806,6 @@ function SwarmContent({
             onOpenAgent={openAgent}
             onBack={() => setConversation(undefined)}
           />
-        )}
-      </SwarmTabContent>
-      <SwarmTabContent id={id} tab="graphs" active={tab === 'graphs'}>
-        {snapshot && swarm && fileSession ? (
-          graphOpened && (
-            <GraphsView
-              key={teamId}
-              api={swarm}
-              session={fileSession}
-              snapshot={snapshot}
-              connected={connected}
-              visible={visible && tab === 'graphs'}
-              onOpenMember={openMember}
-              onOpenPost={openPost}
-            />
-          )
-        ) : (
-          <p role="status" className="p-3 text-xs text-muted-foreground">
-            {emptyNotice ?? (feed.error ? '关系图暂不可用。' : '暂无可回放的 Swarm 记录。')}
-          </p>
         )}
       </SwarmTabContent>
       {management && snapshot && (

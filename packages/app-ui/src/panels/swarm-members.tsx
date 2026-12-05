@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Ellipsis, MessageSquareText, Search, UserRoundPlus } from 'lucide-react'
+import { ChevronRight, Ellipsis, MessageSquareText, UserRoundPlus } from 'lucide-react'
 import type {
   SwarmMember,
   SwarmMemberStatus,
@@ -11,6 +11,7 @@ import type {
 import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@pi-meme/ui/components/ui/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,8 +19,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import { Input } from '@pi-meme/ui/components/ui/input'
 import { cn } from '@pi-meme/ui/lib/utils'
+import { SwarmInlineDetails, SwarmSearch, SwarmTextButton } from './swarm-controls'
+import { memberGraphStatus } from './swarm-graph-data'
 
 export const memberStatuses: Record<SwarmMemberStatus, string> = {
   idle: '空闲',
@@ -50,10 +52,6 @@ const stoppable = new Set<SwarmMemberStatus>([
   'queued',
   'waiting',
 ])
-const memberGroups = [
-  { role: 'coordinator', title: '协调者' },
-  { role: 'member', title: '成员' },
-] as const
 export type SwarmMemberRequest = { memberId: string; revision: number }
 export type SwarmMemberAction = 'model' | 'stop' | 'remove' | 'assign'
 
@@ -67,6 +65,136 @@ type SwarmMembersProps = {
   onAction: (action: SwarmMemberAction, member: SwarmMember) => void
   onOpenPost: (seq: number) => void
   onOpenConversation: (member: SwarmMember) => void
+}
+
+function MemberRow({
+  id,
+  member,
+  lastPost,
+  group,
+  focused,
+  disabledReason,
+  onAction,
+  onOpenPost,
+  onOpenConversation,
+}: Pick<SwarmMembersProps, 'disabledReason' | 'onAction' | 'onOpenPost' | 'onOpenConversation'> & {
+  id: string
+  member: SwarmMember
+  lastPost?: SwarmPost
+  group?: string
+  focused: boolean
+}) {
+  const coordinator = member.role === 'coordinator'
+  const canManage = !disabledReason && !coordinator && member.status !== 'removed'
+  // 排队时已有 agentId，只有实际登记的成员会话才有 cwd。
+  const canOpen = !coordinator && member.agentId && member.cwd
+  const model =
+    member.model &&
+    [
+      member.model.name || member.model.id,
+      member.model.provider,
+      member.thinkingLevel && THINKING_LEVEL_LABELS[member.thinkingLevel],
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  return (
+    <li
+      id={id}
+      tabIndex={-1}
+      className={cn(
+        'flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-2.5 hover:bg-secondary/45 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+        coordinator && 'swarm-card',
+        focused && 'bg-primary/8',
+      )}
+    >
+      <AgentAvatar
+        seed={member.memberId}
+        name={member.name}
+        avatar={member.avatar}
+        className="size-9 shrink-0 rounded-lg bg-secondary p-1"
+      />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          {canOpen ? (
+            <SwarmTextButton
+              aria-label={`查看 ${member.name} 的对话`}
+              title="查看成员对话"
+              className="min-w-0 text-[13px] font-semibold text-foreground hover:text-primary"
+              onClick={() => onOpenConversation(member)}
+            >
+              <span className="truncate">@{member.name}</span>
+              <MessageSquareText aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+            </SwarmTextButton>
+          ) : (
+            <span className="min-w-0 truncate font-semibold">@{member.name}</span>
+          )}
+          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+            <i
+              aria-hidden="true"
+              className="size-1.5 rounded-full"
+              style={{ backgroundColor: `var(--swarm-graph-${memberGraphStatus[member.status].tone})` }}
+            />
+            {memberStatuses[member.status]}
+          </span>
+          {model && (
+            <span
+              className="swarm-member-model min-w-0 truncate font-mono text-[10px] text-muted-foreground"
+              title={model}
+            >
+              {model}
+            </span>
+          )}
+        </div>
+        {member.duty && <p className="text-xs leading-relaxed [overflow-wrap:anywhere]">{member.duty}</p>}
+        {lastPost && (
+          <SwarmTextButton
+            className="w-full min-w-0 items-baseline gap-1.5 text-left font-normal text-muted-foreground hover:text-foreground"
+            aria-label={`查看 ${member.name} 最后发的帖子 #${lastPost.seq}`}
+            onClick={() => onOpenPost(lastPost.seq)}
+          >
+            <span className="shrink-0 font-mono text-[11px]">#{lastPost.seq}</span>
+            <span className="truncate">{lastPost.text}</span>
+          </SwarmTextButton>
+        )}
+        <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground">
+          {member.cwd ? (
+            <SwarmInlineDetails title={workspaceLabels[member.workspace]}>
+              <p className="font-mono select-text [overflow-wrap:anywhere]">{member.cwd}</p>
+            </SwarmInlineDetails>
+          ) : (
+            <span>{workspaceLabels[member.workspace]}</span>
+          )}
+          {group && <span className="min-w-0 [overflow-wrap:anywhere]">{group}</span>}
+        </div>
+        {member.workspaceNotice && (
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{member.workspaceNotice}</p>
+        )}
+      </div>
+      {canManage && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={`管理 ${member.name}`}>
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onAction('assign', member)}>分派任务</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onAction('model', member)}>更改模型</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {stoppable.has(member.status) && (
+              <DropdownMenuItem onSelect={() => onAction('stop', member)}>停止运行</DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={() => onAction('remove', member)}
+            >
+              移除成员
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </li>
+  )
 }
 
 export function SwarmMembers({
@@ -85,8 +213,16 @@ export function SwarmMembers({
   const handled = useRef<number>(undefined)
   const [search, setSearch] = useState({ value: '', revision: memberRequest?.revision })
   const searchText = search.revision === memberRequest?.revision ? search.value : ''
-  const query = searchText.trim().toLocaleLowerCase()
-  const matchingMembers = snapshot.members.filter((member) => member.name.toLocaleLowerCase().includes(query))
+  const query = searchText.trim().replace(/^@/, '').toLocaleLowerCase()
+  const revision = memberRequest?.revision
+  const [retiredChoice, setRetiredChoice] = useState<{ query: string; revision?: number; open: boolean }>()
+  const retiredOpen =
+    retiredChoice && retiredChoice.query === query && retiredChoice.revision === revision
+      ? retiredChoice.open
+      : Boolean(
+          query ||
+          snapshot.members.some((member) => member.status === 'removed' && member.memberId === memberRequest?.memberId),
+        )
   const groups = useMemo(() => new Map(snapshot.groups.map((group) => [group.groupId, group.name])), [snapshot.groups])
   const lastPostByMember = useMemo(() => {
     const latest = new Map<string, SwarmPost>()
@@ -97,6 +233,27 @@ export function SwarmMembers({
     }
     return latest
   }, [snapshot.posts])
+
+  const matching = snapshot.members
+    .filter((member) =>
+      [member.name, member.duty, groups.get(member.groupId ?? '')].some((value) =>
+        value?.toLocaleLowerCase().includes(query),
+      ),
+    )
+    .sort((a, b) => (lastPostByMember.get(b.memberId)?.seq ?? 0) - (lastPostByMember.get(a.memberId)?.seq ?? 0))
+  const sections = [
+    { key: 'coordinator', title: '协调者', entries: matching.filter((member) => member.role === 'coordinator') },
+    {
+      key: 'members',
+      title: '团队成员',
+      entries: matching.filter((member) => member.role === 'member' && member.status !== 'removed'),
+    },
+    {
+      key: 'retired',
+      title: '已移除成员',
+      entries: matching.filter((member) => member.role === 'member' && member.status === 'removed'),
+    },
+  ]
 
   useLayoutEffect(() => {
     if (!visible || !memberRequest || handled.current === memberRequest.revision || !scroll.current) {
@@ -111,164 +268,87 @@ export function SwarmMembers({
   }, [id, visible, memberRequest, snapshot.members])
 
   return (
-    <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-auto px-3 py-4 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-28 flex-1">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            aria-label="搜索 Swarm 成员"
-            className="h-8 pl-7 text-xs"
-            type="search"
+    <div ref={scroll} className="min-h-0 flex-1 overflow-auto overscroll-contain">
+      <div className="swarm-column space-y-4 py-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <SwarmSearch
+            label="搜索 Swarm 成员"
+            className="min-w-28 flex-1"
             value={searchText}
             placeholder="搜索成员"
-            onChange={(event) => setSearch({ value: event.target.value, revision: memberRequest?.revision })}
+            onChange={(value) => setSearch({ value, revision })}
           />
+          <Button size="xs" className="ml-auto" variant="outline" disabled={Boolean(disabledReason)} onClick={onAdd}>
+            <UserRoundPlus /> 添加成员
+          </Button>
+          {disabledReason && <p className="w-full text-muted-foreground">{disabledReason}</p>}
         </div>
-        <Button size="xs" className="ml-auto" variant="outline" disabled={Boolean(disabledReason)} onClick={onAdd}>
-          <UserRoundPlus /> 添加成员
-        </Button>
-        {disabledReason && <p className="w-full text-muted-foreground">{disabledReason}</p>}
+        {query && matching.length === 0 && (
+          <p role="status" className="text-muted-foreground">
+            没有匹配的成员。
+          </p>
+        )}
+        {sections.map(({ key, title, entries }) => {
+          if (!entries.length && (query || key === 'retired')) return null
+          const rows = (
+            <ul className="space-y-0.5">
+              {entries.map((member) => (
+                <MemberRow
+                  key={member.memberId}
+                  id={`${id}-${member.memberId}`}
+                  member={member}
+                  focused={member.memberId === memberRequest?.memberId}
+                  lastPost={lastPostByMember.get(member.memberId)}
+                  group={groups.get(member.groupId ?? '')}
+                  disabledReason={disabledReason}
+                  onAction={onAction}
+                  onOpenConversation={onOpenConversation}
+                  onOpenPost={onOpenPost}
+                />
+              ))}
+            </ul>
+          )
+          if (key === 'retired')
+            return (
+              <Collapsible
+                key={key}
+                open={retiredOpen}
+                onOpenChange={(open) => setRetiredChoice({ query, revision, open })}
+              >
+                <CollapsibleTrigger asChild>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="group w-full justify-start text-muted-foreground [&_svg]:size-3.5"
+                  >
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                    />
+                    {title} · {entries.length}
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>{rows}</CollapsibleContent>
+              </Collapsible>
+            )
+          return (
+            <section key={key} aria-label={title} className="space-y-1.5">
+              <h3 className="swarm-caption">
+                {title}
+                {key === 'members' && ` · ${entries.length}`}
+              </h3>
+              {entries.length ? (
+                rows
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {key === 'members' ? '还没有其他成员。' : '协调者尚未就绪。'}
+                </p>
+              )}
+            </section>
+          )
+        })}
+        {!query && history}
       </div>
-      {query && matchingMembers.length === 0 && (
-        <p role="status" className="text-muted-foreground">
-          没有匹配的成员。
-        </p>
-      )}
-      {memberGroups.map(({ role, title }) => {
-        const members = matchingMembers.filter((member) => member.role === role)
-        if (query && members.length === 0) {
-          return null
-        }
-        return (
-          <section key={role} aria-label={title} className="space-y-2">
-            <h3 className="text-xs font-medium text-muted-foreground">
-              {title}
-              {role === 'member' && ` · ${members.length}`}
-            </h3>
-            {members.length ? (
-              <ul className="divide-y divide-border rounded-lg border border-border">
-                {members.map((member) => {
-                  const focused = member.memberId === memberRequest?.memberId
-                  const lastPost = lastPostByMember.get(member.memberId)
-                  const group = member.groupId ? groups.get(member.groupId) : undefined
-                  const removed = member.status === 'removed'
-                  const canManage = !disabledReason && role === 'member' && !removed
-                  // 首次排队时已分配 agentId，实际成员会话登记后才同步 cwd。
-                  const canOpenConversation = role === 'member' && member.agentId && member.cwd
-                  const model = member.model
-                    ? `${member.model.name || member.model.id} · ${member.model.provider}`
-                    : undefined
-                  return (
-                    <li
-                      id={`${id}-${member.memberId}`}
-                      key={member.memberId}
-                      tabIndex={-1}
-                      className={cn(
-                        'flex min-w-0 gap-2 px-2.5 py-2.5 focus-visible:outline-2 focus-visible:outline-ring',
-                        focused && 'bg-primary/8',
-                      )}
-                    >
-                      <AgentAvatar
-                        seed={member.memberId}
-                        name={member.name}
-                        avatar={member.avatar}
-                        className="mt-0.5 size-6 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{member.name}</span>
-                          <span
-                            className={cn('text-muted-foreground', member.status === 'failed' && 'text-destructive')}
-                          >
-                            {memberStatuses[member.status]}
-                          </span>
-                        </div>
-                        {member.duty && (
-                          <p className="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">{member.duty}</p>
-                        )}
-                        {(model || group) && (
-                          <p className="flex flex-wrap gap-x-2 gap-y-0.5 text-muted-foreground">
-                            {model && (
-                              <span className="[overflow-wrap:anywhere]">
-                                {model}
-                                {member.thinkingLevel ? ` · ${THINKING_LEVEL_LABELS[member.thinkingLevel]}` : ''}
-                              </span>
-                            )}
-                            {group && <span className="[overflow-wrap:anywhere]">{group}</span>}
-                          </p>
-                        )}
-                        {member.cwd ? (
-                          <details className="text-muted-foreground">
-                            <summary className="w-fit cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
-                              {workspaceLabels[member.workspace]}
-                            </summary>
-                            <p className="mt-1 font-mono select-text [overflow-wrap:anywhere]">{member.cwd}</p>
-                          </details>
-                        ) : (
-                          <p className="text-muted-foreground">{workspaceLabels[member.workspace]}</p>
-                        )}
-                        {member.workspaceNotice && (
-                          <p className="text-muted-foreground [overflow-wrap:anywhere]">{member.workspaceNotice}</p>
-                        )}
-                        {lastPost && (
-                          <button
-                            type="button"
-                            className="flex min-h-7 max-w-full items-center gap-1.5 rounded-sm text-left text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                            aria-label={`查看 ${member.name} 最后发的帖子 #${lastPost.seq}`}
-                            onClick={() => onOpenPost(lastPost.seq)}
-                          >
-                            <span className="shrink-0 font-mono">#{lastPost.seq}</span>
-                            <span className="truncate">{lastPost.text}</span>
-                          </button>
-                        )}
-                        {canOpenConversation && (
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            aria-label={`查看 ${member.name} 的对话`}
-                            onClick={() => onOpenConversation(member)}
-                          >
-                            <MessageSquareText /> 对话
-                          </Button>
-                        )}
-                      </div>
-                      {canManage && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon-sm" aria-label={`管理 ${member.name}`}>
-                              <Ellipsis />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => onAction('assign', member)}>分派任务</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => onAction('model', member)}>更改模型</DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            {stoppable.has(member.status) && (
-                              <DropdownMenuItem onSelect={() => onAction('stop', member)}>停止运行</DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem
-                              className="text-destructive focus:text-destructive"
-                              onSelect={() => onAction('remove', member)}
-                            >
-                              移除成员
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <p className="text-muted-foreground">{role === 'member' ? '还没有其他成员。' : '协调者尚未就绪。'}</p>
-            )}
-          </section>
-        )
-      })}
-      {!query && history}
     </div>
   )
 }

@@ -1,0 +1,79 @@
+.swarm-panel {
+  container: swarm / inline-size;
+}
+
+.swarm-column {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 54rem;
+  min-width: 0;
+  margin-inline: auto;
+  padding-inline: clamp(0.875rem, calc(7cqi - 0.625rem), 3.25rem);
+}
+
+.swarm-tabs {
+  column-gap: clamp(0.75rem, 3.5cqi, 1.5rem);
+}
+
+@container swarm (max-width: 23rem) {
+  .swarm-topic-meter {
+    display: none;
+  }
+}
+
+.swarm-card {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--card);
+}
+
+.swarm-caption {
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.swarm-frame-grid {
+  display: grid;
+  gap: 0.5rem;
+}
+
+@container swarm (min-width: 28rem) {
+  .swarm-frame-grid[data-compare='true'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.swarm-frame-canvas {
+  display: grid;
+  height: clamp(11rem, 42cqi, 17rem);
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--surface-hairline);
+  border-radius: var(--radius);
+  background-color: var(--swarm-graph-paper);
+  background-image: radial-gradient(circle, var(--swarm-graph-line) 0.65px, transparent 0.85px);
+  background-size: 14px 14px;
+}
+
+.swarm-frame-grid[data-compare='true'] .swarm-frame-canvas {
+  height: clamp(8.5rem, 27cqi, 12.5rem);
+}
+
+.swarm-frame-canvas svg {
+  width: 100%;
+  height: 100%;
+}
+
+.swarm-member-model {
+  flex-basis: 100%;
+}
+
+@container swarm (min-width: 32rem) {
+  .swarm-member-model {
+    flex-basis: auto;
+    margin-inline-start: auto;
+  }
+}

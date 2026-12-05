@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { HostApi, MutationOptions } from '@pi-meme/contracts/app-host'
 import type { PiModel, ThinkingLevel } from '@pi-meme/contracts/pi'
 import { thinkingLevels } from '@pi-meme/contracts/pi'
@@ -13,9 +13,12 @@ import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
+import { FormField } from '@pi-meme/ui/components/ui/form-field'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Textarea } from '@pi-meme/ui/components/ui/textarea'
+import { SwarmSelect } from './swarm-controls'
 import { useSwarmMutation } from './swarm-data'
+import { taskGraphStatus } from './swarm-graph-data'
 import { workspaceLabels } from './swarm-members'
 
 export type SwarmManagementRequest =
@@ -34,8 +37,6 @@ const labels = {
   remove: '移除成员',
 } as const
 
-const selectClass =
-  'h-9 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 const assignable = new Set<SwarmTask['status']>(['pending', 'failed', 'interrupted'])
 const titleLimits = { add: 64, task: 160, group: 80, title: 120, model: 0, stop: 0, remove: 0, close: 0 }
 const memberNameHelp = '以小写字母开头，可使用小写字母、数字、连字符和下划线。'
@@ -73,6 +74,9 @@ export function SwarmManagement({
   const member = 'member' in request ? request.member : undefined
   const [pickedTaskId, setPickedTaskId] = useState(initialTask?.taskId ?? '')
   const [title, setTitle] = useState(initialTask?.title ?? (kind === 'title' ? (snapshot.team.title ?? '') : ''))
+  const nameInput = useRef<HTMLInputElement>(null)
+  const nameHelpId = useId()
+  const [nameInvalid, setNameInvalid] = useState(false)
   const [brief, setBrief] = useState(initialTask?.description ?? '')
   const [duty, setDuty] = useState('')
   const [groupId, setGroupId] = useState(initialTask?.groupId ?? '')
@@ -167,6 +171,20 @@ export function SwarmManagement({
   const enough =
     (confirm || kind === 'model' || Boolean(title.trim())) &&
     (kind !== 'add' || Boolean(brief.trim() && (workspace === 'inherit' || independentWorkspace)))
+  const memberNames = new Map(snapshot.members.map((member) => [member.memberId, member.name]))
+  const assignableTasks = snapshot.tasks
+    .filter((entry) => assignable.has(entry.status))
+    .map((entry) => ({
+      value: entry.taskId,
+      label: entry.title,
+      detail: [
+        entry.memberId && `@${memberNames.get(entry.memberId) ?? entry.memberId}`,
+        taskGraphStatus[entry.status].label,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    }))
+  const assignmentLabel = fixedMemberId ? `分派给 ${memberNames.get(fixedMemberId) ?? fixedMemberId}` : ''
 
   return (
     <Dialog
@@ -178,7 +196,7 @@ export function SwarmManagement({
       }}
     >
       <DialogContent
-        className="max-w-[min(28rem,calc(100%-1.5rem))] gap-0 overflow-y-auto overscroll-contain p-0"
+        className="max-w-[min(28rem,calc(100%-1.5rem))] grid-cols-1 gap-0 overflow-y-auto overscroll-contain p-0"
         onEscapeKeyDown={(event) => {
           if (busy) {
             event.preventDefault()
@@ -206,11 +224,17 @@ export function SwarmManagement({
           )}
         </div>
         <form
-          className="space-y-3 p-4"
+          className="min-w-0 space-y-3 p-4"
           aria-busy={busy}
+          noValidate
           onSubmit={(event) => {
             event.preventDefault()
             if (!enough || disabled) {
+              return
+            }
+            if (kind === 'add' && nameInput.current?.validity.patternMismatch) {
+              setNameInvalid(true)
+              nameInput.current.focus()
               return
             }
             const value = title.trim()
@@ -262,56 +286,65 @@ export function SwarmManagement({
         >
           <fieldset disabled={disabled} className="min-w-0 space-y-3">
             {fixedMemberId && (
-              <label className="block space-y-1 text-xs font-medium">
-                <span>分派给 {snapshot.members.find((entry) => entry.memberId === fixedMemberId)?.name}</span>
-                <select
-                  className={selectClass}
+              <FormField label={assignmentLabel}>
+                <SwarmSelect
+                  label={assignmentLabel}
+                  disabled={disabled}
                   value={pickedTaskId}
-                  onChange={(event) => {
-                    const selected = snapshot.tasks.find((entry) => entry.taskId === event.target.value)
+                  options={[{ value: '', label: '新建任务' }, ...assignableTasks]}
+                  onValueChange={(nextId) => {
+                    const selected = snapshot.tasks.find((entry) => entry.taskId === nextId)
                     setPickedTaskId(selected?.taskId ?? '')
                     setTitle(selected?.title ?? '')
                     setBrief(selected?.description ?? '')
                     setGroupId(selected?.groupId ?? '')
                     setReport(selected?.report ?? '')
                   }}
-                >
-                  <option value="">新建任务</option>
-                  {snapshot.tasks
-                    .filter((entry) => assignable.has(entry.status))
-                    .map((entry) => (
-                      <option key={entry.taskId} value={entry.taskId}>
-                        {entry.title}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                />
+              </FormField>
             )}
             {!confirm && kind !== 'model' && (
-              <label className="block space-y-1 text-xs font-medium">
-                <span>{kind === 'task' ? '任务名称' : kind === 'add' ? '成员名称' : '名称'}</span>
+              <FormField
+                label={kind === 'task' ? '任务名称' : kind === 'add' ? '成员名称' : '名称'}
+                description={
+                  kind === 'add' && (
+                    <span
+                      id={nameHelpId}
+                      role={nameInvalid ? 'alert' : undefined}
+                      className={nameInvalid ? 'text-destructive' : undefined}
+                    >
+                      {nameInvalid && ['all', 'root', 'coordinator'].includes(title)
+                        ? '该名称已保留，请换一个成员名称。'
+                        : memberNameHelp}
+                    </span>
+                  )
+                }
+              >
                 <Input
+                  ref={nameInput}
+                  aria-label={kind === 'add' ? '成员名称' : undefined}
+                  aria-describedby={kind === 'add' ? nameHelpId : undefined}
+                  aria-invalid={nameInvalid || undefined}
                   autoComplete="off"
                   required
                   maxLength={titleLimits[kind]}
                   pattern={kind === 'add' ? '(?!(?:all|root|coordinator)$)[a-z](?:[a-z0-9_]|-){0,63}' : undefined}
-                  title={kind === 'add' ? memberNameHelp : undefined}
                   value={title}
-                  onChange={(event) => setTitle(event.target.value)}
+                  onChange={(event) => {
+                    setTitle(event.target.value)
+                    if (nameInvalid) setNameInvalid(event.currentTarget.validity.patternMismatch)
+                  }}
                 />
-                {kind === 'add' && <span className="block font-normal text-muted-foreground">{memberNameHelp}</span>}
-              </label>
+              </FormField>
             )}
             {(kind === 'add' || kind === 'task') && (
               <>
                 {kind === 'add' && (
-                  <label className="block space-y-1 text-xs font-medium">
-                    <span>职责</span>
+                  <FormField label="职责">
                     <Input value={duty} maxLength={300} onChange={(event) => setDuty(event.target.value)} />
-                  </label>
+                  </FormField>
                 )}
-                <label className="block space-y-1 text-xs font-medium">
-                  <span>{kind === 'add' ? '首项任务' : '任务说明'}</span>
+                <FormField label={kind === 'add' ? '首项任务' : '任务说明'}>
                   <Textarea
                     required={kind === 'add'}
                     maxLength={32000}
@@ -319,120 +352,111 @@ export function SwarmManagement({
                     value={brief}
                     onChange={(event) => setBrief(event.target.value)}
                   />
-                </label>
+                </FormField>
                 {snapshot.groups.length > 0 && (
-                  <label className="block space-y-1 text-xs font-medium">
-                    <span>工作组</span>
-                    <select
-                      className={selectClass}
+                  <FormField label="工作组">
+                    <SwarmSelect
+                      label="工作组"
+                      disabled={disabled}
                       value={groupId}
-                      onChange={(event) => setGroupId(event.target.value)}
-                    >
-                      <option value="">未分组</option>
-                      {snapshot.groups.map((group) => (
-                        <option key={group.groupId} value={group.groupId}>
-                          {group.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      options={[
+                        { value: '', label: '未分组' },
+                        ...snapshot.groups.map((group) => ({ value: group.groupId, label: group.name })),
+                      ]}
+                      onValueChange={setGroupId}
+                    />
+                  </FormField>
                 )}
               </>
             )}
             {kind === 'task' && !fixedMemberId && canChangeOwner && (
-              <label className="block space-y-1 text-xs font-medium">
-                <span>负责人</span>
-                <select className={selectClass} value={memberId} onChange={(event) => setMemberId(event.target.value)}>
-                  <option value="">暂不分派</option>
-                  {choices.map((entry) => (
-                    <option key={entry.memberId} value={entry.memberId}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <FormField label="负责人">
+                <SwarmSelect
+                  label="负责人"
+                  disabled={disabled}
+                  value={memberId}
+                  options={[
+                    { value: '', label: '暂不分派' },
+                    ...choices.map((entry) => ({ value: entry.memberId, label: entry.name })),
+                  ]}
+                  onValueChange={setMemberId}
+                />
+              </FormField>
             )}
             {kind === 'add' && (
               <>
-                {snapshot.tasks.some((entry) => assignable.has(entry.status)) && (
-                  <label className="block space-y-1 text-xs font-medium">
-                    <span>关联现有任务</span>
-                    <select
-                      className={selectClass}
+                {assignableTasks.length > 0 && (
+                  <FormField label="关联现有任务">
+                    <SwarmSelect
+                      label="关联现有任务"
+                      disabled={disabled}
                       value={pickedTaskId}
-                      onChange={(event) => {
-                        const selected = snapshot.tasks.find((entry) => entry.taskId === event.target.value)
+                      options={[{ value: '', label: '新建' }, ...assignableTasks]}
+                      onValueChange={(nextId) => {
+                        const selected = snapshot.tasks.find((entry) => entry.taskId === nextId)
                         setPickedTaskId(selected?.taskId ?? '')
                         if (selected) {
                           setBrief((current) => (current.trim() ? current : selected.description || selected.title))
                           setGroupId((current) => current || selected.groupId || '')
                         }
                       }}
-                    >
-                      <option value="">新建</option>
-                      {snapshot.tasks
-                        .filter((entry) => assignable.has(entry.status))
-                        .map((entry) => (
-                          <option key={entry.taskId} value={entry.taskId}>
-                            {entry.title}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                    />
+                  </FormField>
                 )}
-                <label className="block space-y-1 text-xs font-medium">
-                  <span>工作区</span>
-                  <select
-                    className={selectClass}
+                <FormField
+                  label="工作区"
+                  description={
+                    !independentWorkspace &&
+                    (workspaceCheck
+                      ? gitSupport === undefined
+                        ? '正在检查 Git 工作区…'
+                        : '当前目录不支持创建 Git 工作副本。'
+                      : workspaceUnavailableReason)
+                  }
+                >
+                  <SwarmSelect
+                    label="工作区"
+                    disabled={disabled}
                     value={workspace}
-                    onChange={(event) => setWorkspace(event.target.value as SwarmWorkspaceMode)}
-                  >
-                    {workspaces.map((mode) => (
-                      <option key={mode} value={mode} disabled={mode !== 'inherit' && !independentWorkspace}>
-                        {workspaceLabels[mode]}
-                      </option>
-                    ))}
-                  </select>
-                  {!independentWorkspace && (
-                    <span className="block font-normal text-muted-foreground">
-                      {workspaceCheck
-                        ? gitSupport === undefined
-                          ? '正在检查 Git 工作区…'
-                          : '当前目录不支持创建 Git 工作副本。'
-                        : workspaceUnavailableReason}
-                    </span>
-                  )}
-                </label>
+                    options={workspaces.map((mode) => ({
+                      value: mode,
+                      label: workspaceLabels[mode],
+                      disabled: mode !== 'inherit' && !independentWorkspace,
+                    }))}
+                    onValueChange={setWorkspace}
+                  />
+                </FormField>
               </>
             )}
             {(kind === 'add' || kind === 'model') && (
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(6rem,auto)] gap-2">
-                <label className="block min-w-0 space-y-1 text-xs font-medium">
-                  <span>模型</span>
-                  <select className={selectClass} value={model} onChange={(event) => setModel(event.target.value)}>
-                    <option value="">继承默认模型</option>
-                    {[...modelOptions].map(([key, entry]) => (
-                      <option key={key} value={key}>
-                        {entry.name || entry.id} · {entry.provider}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block space-y-1 text-xs font-medium">
-                  <span>思考强度</span>
-                  <select
-                    className={selectClass}
+                <FormField label="模型">
+                  <SwarmSelect
+                    label="模型"
+                    disabled={disabled}
+                    value={model}
+                    options={[
+                      { value: '', label: '继承默认模型' },
+                      ...Array.from(modelOptions, ([value, entry]) => ({
+                        value,
+                        label: `${entry.name || entry.id} · ${entry.provider}`,
+                      })),
+                    ]}
+                    onValueChange={setModel}
+                  />
+                </FormField>
+                <FormField label="思考强度">
+                  <SwarmSelect
+                    label="思考强度"
+                    disabled={disabled}
                     value={thinking}
-                    onChange={(event) => setThinking(event.target.value as ThinkingLevel | '')}
-                  >
-                    <option value="">继承</option>
-                    {thinkingLevels.map((entry) => (
-                      <option key={entry} value={entry}>
-                        {THINKING_LEVEL_LABELS[entry]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={[
+                      { value: '', label: '继承' },
+                      ...thinkingLevels.map((value) => ({ value, label: THINKING_LEVEL_LABELS[value] })),
+                    ]}
+                    onValueChange={setThinking}
+                  />
+                </FormField>
                 {modelError && (
                   <ErrorLine
                     className="col-span-2"
@@ -447,10 +471,9 @@ export function SwarmManagement({
               </div>
             )}
             {kind === 'task' && canResolve && initialTask && (
-              <label className="block space-y-1 text-xs font-medium">
-                <span>完成说明</span>
+              <FormField label="完成说明">
                 <Textarea value={report} maxLength={32000} onChange={(event) => setReport(event.target.value)} />
-              </label>
+              </FormField>
             )}
           </fieldset>
           {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}

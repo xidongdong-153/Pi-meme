@@ -38,6 +38,23 @@ function GraphShape({ mark }: { mark: GraphMark }) {
         />
       )
     case 'text':
+      if (mark.maxWidth !== undefined) {
+        return (
+          <foreignObject
+            x={mark.at.x - mark.maxWidth / 2}
+            y={mark.at.y - mark.size}
+            width={mark.maxWidth}
+            height={mark.size * 1.4}
+          >
+            <div
+              className="truncate text-center"
+              style={{ fontSize: mark.size, lineHeight: 1.25, fontWeight: mark.weight, color: graphColor(mark.color) }}
+            >
+              {mark.text}
+            </div>
+          </foreignObject>
+        )
+      }
       return (
         <text
           x={mark.at.x}
@@ -57,6 +74,22 @@ function selectWithKeyboard(event: KeyboardEvent<SVGGElement>, onSelect: () => v
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
   onSelect()
+}
+
+export function SwarmGraphPreview({ scene }: { scene: GraphScene }) {
+  if (scene.empty) return <span className="text-xs text-muted-foreground">{scene.empty}</span>
+  return (
+    <svg aria-hidden="true" viewBox={`0 0 ${scene.width} ${scene.height}`}>
+      {scene.items.map((item) => (
+        <g key={item.key}>
+          {item.label && <title>{item.label}</title>}
+          {item.marks.map((mark, index) => (
+            <GraphShape key={index} mark={mark} />
+          ))}
+        </g>
+      ))}
+    </svg>
+  )
 }
 
 export function SwarmGraphScene({
@@ -101,6 +134,7 @@ export function SwarmGraphScene({
               onClick={select}
               onKeyDown={select ? (event) => selectWithKeyboard(event, select) : undefined}
             >
+              {item.label && <title>{item.label}</title>}
               <g aria-hidden="true" pointerEvents="none">
                 {item.marks.map((mark, i) => (
                   <GraphShape key={i} mark={mark} />

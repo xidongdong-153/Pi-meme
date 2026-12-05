@@ -1,4 +1,4 @@
-.swarm-graphs {
+.swarm-panel {
   --swarm-graph-paper: var(--color-background);
   --swarm-graph-ink: var(--color-text);
   --swarm-graph-muted: var(--color-muted);
@@ -11,7 +11,7 @@
   min-width: 0;
 }
 
-:root[data-appearance='light'] .swarm-graphs {
+:root[data-appearance='light'] .swarm-panel {
   --swarm-graph-amber: #8c641e;
   --swarm-graph-teal: #176f65;
   --swarm-graph-green: #357254;
@@ -89,17 +89,6 @@
 .swarm-graph-item[data-edge='true']:focus-visible .swarm-graph-hit,
 .swarm-graph-item[data-edge='true'][aria-pressed='true'] .swarm-graph-hit {
   stroke: color-mix(in srgb, var(--ring) 30%, transparent);
-}
-
-.swarm-graph-timeline {
-  width: 100%;
-  min-width: 6rem;
-  min-height: 1.75rem;
-  accent-color: var(--primary);
-}
-
-.swarm-graph-filter {
-  accent-color: var(--primary);
 }
 
 .swarm-graph-legend-done {

@@ -1,15 +1,18 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Check, Clock3, Download, Hexagon, Network, Pause, Play, Send, SkipBack, SkipForward, X } from 'lucide-react'
-import type { SwarmEvent, SwarmSnapshot } from '@pi-meme/contracts/swarm'
+import type { SwarmSnapshot } from '@pi-meme/contracts/swarm'
 import { Button, buttonVariants } from '@pi-meme/ui/components/ui/button'
+import { Slider } from '@pi-meme/ui/components/ui/slider'
+import { Switch } from '@pi-meme/ui/components/ui/switch'
 import { useReducedMotion } from '../layout/pane-motion'
+import { SwarmSelect } from './swarm-controls'
 import { buildSwarmGif, readSwarmGifPalette } from './swarm-gif'
 import { buildSwarmGraph, type SwarmGraphOptions, type SwarmGraphView } from './swarm-graph-data'
 import { SwarmGraphDetails } from './swarm-graph-details'
 import { graphTargetKey, type GraphTarget } from './swarm-graph-layout'
 import { SwarmGraphScene } from './swarm-graph-scene'
 import {
-  createReplayTimeline,
+  type ReplayTimeline,
   liveGraphState,
   projectReplayFrame,
   replayIntervalMs,
@@ -18,9 +21,12 @@ import {
 } from './swarm-replay'
 import './swarm-graphs.css'
 
+export type SwarmReplayRequest = { seq?: number }
+
 type SwarmGraphsProps = {
   snapshot: SwarmSnapshot
-  history?: readonly SwarmEvent[]
+  timeline: ReplayTimeline
+  replayRequest?: SwarmReplayRequest
   historyLoading?: boolean
   connected?: boolean
   visible?: boolean
@@ -35,7 +41,7 @@ type GifExport =
   | { status: 'error'; text: string }
 
 const viewNames = { hive: '蜂巢', mentions: '提及图' } satisfies Record<SwarmGraphView, string>
-const selectStyle = 'min-h-8 max-w-full rounded-md border border-border bg-background px-2 text-xs text-foreground'
+const speedOptions = replaySpeeds.map((value) => ({ value: String(value), label: `${value}×` }))
 
 export function SwarmGraphs(props: SwarmGraphsProps) {
   return <SwarmGraphsContent key={props.snapshot.team.teamId} {...props} />
@@ -43,7 +49,8 @@ export function SwarmGraphs(props: SwarmGraphsProps) {
 
 function SwarmGraphsContent({
   snapshot,
-  history,
+  timeline,
+  replayRequest,
   historyLoading = false,
   connected = true,
   visible = true,
@@ -60,11 +67,17 @@ function SwarmGraphsContent({
   const [selection, setSelection] = useState<GraphTarget>()
   const [gif, setGif] = useState<GifExport>()
   const root = useRef<HTMLElement>(null)
-  const locator = useRef<HTMLSelectElement>(null)
+  const locator = useRef<HTMLButtonElement>(null)
   const exportJob = useRef<AbortController>(null)
   const detailsId = useId()
   const reducedMotion = useReducedMotion()
-  const timeline = useMemo(() => createReplayTimeline(snapshot.team.teamId, history), [snapshot.team.teamId, history])
+  const [lastRequest, setLastRequest] = useState<SwarmReplayRequest>()
+  if (replayRequest && replayRequest !== lastRequest) {
+    setLastRequest(replayRequest)
+    setOptions((current) => ({ ...current, view: 'hive' }))
+    setSelection(undefined)
+    setCursor(replayRequest.seq === undefined ? { mode: 'live' } : { mode: 'paused', seq: replayRequest.seq })
+  }
   const frames = timeline.frames
   const lastFrame = frames.at(-1)
   const live = cursor.mode === 'live'
@@ -195,7 +208,10 @@ function SwarmGraphsContent({
   const positionLabel = [replayTimeLabel, postSeq === undefined ? '尚无帖子' : `#${postSeq}`]
     .filter(Boolean)
     .join(' · ')
-  const graphTargets = model.scene.items.filter((item) => item.target)
+  const graphTargets = model.scene.items.flatMap((item) => {
+    const value = graphTargetKey(item.target)
+    return item.target && value ? [{ value, label: item.label ?? item.key, target: item.target }] : []
+  })
   const openMember = onOpenMember
     ? (memberId: string) => {
         pausePlayback()
@@ -266,18 +282,14 @@ function SwarmGraphsContent({
           >
             <SkipForward aria-hidden="true" />
           </Button>
-          <select
-            aria-label="回放速度"
-            className={selectStyle}
-            value={speed}
-            onChange={(event) => setSpeed(Number(event.target.value))}
-          >
-            {replaySpeeds.map((value) => (
-              <option key={value} value={value}>
-                {value}×
-              </option>
-            ))}
-          </select>
+          <SwarmSelect
+            compact
+            label="回放速度"
+            className="w-auto"
+            value={String(speed)}
+            options={speedOptions}
+            onValueChange={(value) => setSpeed(Number(value))}
+          />
           <Button
             type="button"
             size="sm"
@@ -291,9 +303,8 @@ function SwarmGraphsContent({
             {live ? '实时跟随' : '回到实时'}
           </Button>
         </div>
-        <input
-          type="range"
-          className="swarm-graph-timeline"
+        <Slider
+          className="w-full"
           min={0}
           max={Math.max(0, frames.length - 1)}
           value={Math.max(0, frameIndex)}
@@ -330,25 +341,23 @@ function SwarmGraphsContent({
       </div>
 
       {options.view === 'mentions' ? (
-        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              className="swarm-graph-filter"
-              aria-description="只保留当前图中发出或收到提及的节点"
-              checked={options.hideInactive}
-              onChange={(event) => setOptions((current) => ({ ...current, hideInactive: event.target.checked }))}
-            />
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+          <label className="inline-flex min-h-8 cursor-pointer items-center gap-2">
             隐藏非活跃
-          </label>
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              className="swarm-graph-filter"
-              checked={options.expandBroadcast}
-              onChange={(event) => setOptions((current) => ({ ...current, expandBroadcast: event.target.checked }))}
+            <Switch
+              label="隐藏非活跃"
+              description="只保留当前图中发出或收到提及的节点"
+              checked={options.hideInactive}
+              onChange={(hideInactive) => setOptions((current) => ({ ...current, hideInactive }))}
             />
+          </label>
+          <label className="inline-flex min-h-8 cursor-pointer items-center gap-2">
             展开 @all
+            <Switch
+              label="展开 @all"
+              checked={options.expandBroadcast}
+              onChange={(expandBroadcast) => setOptions((current) => ({ ...current, expandBroadcast }))}
+            />
           </label>
         </div>
       ) : null}
@@ -374,24 +383,19 @@ function SwarmGraphsContent({
           <p>{model.edges.length ? '箭头指向被提及者，线宽表示帖子数' : '此时没有定向提及'}</p>
         )}
         {graphTargets.length ? (
-          <select
+          <SwarmSelect
+            compact
             ref={locator}
-            aria-label="定位图中节点或连线"
-            className={`${selectStyle} min-w-0 [width:min(100%,13rem)]`}
+            label="定位图中节点或连线"
+            className="max-w-52"
             value={graphTargetKey(selected) ?? ''}
-            onChange={(event) => {
-              const item = graphTargets.find((entry) => graphTargetKey(entry.target) === event.target.value)
-              if (item?.target) select(item.target)
+            options={[{ value: '', label: '定位节点或连线' }, ...graphTargets]}
+            onValueChange={(value) => {
+              const item = graphTargets.find((entry) => entry.value === value)
+              if (item) select(item.target)
               else setSelection(undefined)
             }}
-          >
-            <option value="">定位节点或连线</option>
-            {graphTargets.map((item) => (
-              <option key={item.key} value={graphTargetKey(item.target)}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+          />
         ) : null}
       </div>
 

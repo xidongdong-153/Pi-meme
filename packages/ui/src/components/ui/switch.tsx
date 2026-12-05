@@ -2,11 +2,13 @@ import { cn } from '../../lib/utils'
 
 export function Switch({
   label,
+  description,
   checked,
   disabled,
   onChange,
 }: {
   label: string
+  description?: string
   checked: boolean
   disabled?: boolean
   onChange?: (checked: boolean) => void
@@ -16,6 +18,7 @@ export function Switch({
       type="button"
       role="switch"
       aria-label={label}
+      aria-description={description}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange?.(!checked)}

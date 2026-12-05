@@ -36,6 +36,7 @@ type TextMark = {
   size: number
   weight?: number
   align?: 'start' | 'middle' | 'end'
+  maxWidth?: number
 }
 
 export type GraphMark = PathMark | DotMark | TextMark
@@ -169,7 +170,11 @@ function hiveCell(cell: HiveCell, at: Point, coordinator = false): GraphItem {
   } else {
     marks.push({ shape: 'dot', at: { x: at.x, y: iconY }, radius: 2.9, fill: color })
   }
-  marks.push(label({ x: at.x, y: at.y + 10 }, shorten(cell.name, coordinator ? 10 : 8), coordinator ? 11 : 10))
+  const name = coordinator && cell.name === 'coordinator' ? '协调者' : shorten(cell.name, coordinator ? 10 : 8)
+  marks.push({
+    ...label({ x: at.x, y: at.y + 10 }, name, coordinator ? 11 : 10),
+    maxWidth: coordinator ? 46 : 36,
+  })
   return {
     key: `${cell.target.kind}:${cell.target.id}`,
     marks,
@@ -213,24 +218,25 @@ function placeHiveGroup(group: HiveGroup, x: number, y: number): GraphItem[] {
 
 export function layoutHive(coordinator: HiveCell | undefined, groups: HiveGroup[]): GraphScene {
   if (groups.length < 2) {
-    const width = 400
-    const at = { x: width / 2, y: 47 }
     const group = groups[0]
-    const y = coordinator ? 107 : 20
+    const groupX = coordinator ? 100 : 16
+    const width = group ? groupX + groupWidth + 16 : 160
+    const height = group ? Math.max(96, hiveGroupHeight(group) + 32) : 100
+    const at = { x: group ? 45 : width / 2, y: height / 2 }
     const items: GraphItem[] = []
     if (group) {
       if (coordinator) {
         items.push({
           key: 'stem',
-          marks: [{ shape: 'path', d: `M${at.x} ${at.y}V${y}`, stroke: 'line', width: 2 }],
+          marks: [{ shape: 'path', d: `M${at.x} ${at.y}H${groupX}`, stroke: 'line', width: 2 }],
         })
       }
-      items.push(...placeHiveGroup(group, (width - groupWidth) / 2, y))
+      items.push(...placeHiveGroup(group, groupX, (height - hiveGroupHeight(group)) / 2))
     }
     if (coordinator) items.push(hiveCell(coordinator, at, true))
     return {
       width,
-      height: group ? y + hiveGroupHeight(group) + 20 : 95,
+      height,
       items,
       empty: items.length ? undefined : '此时还没有成员或任务',
     }
