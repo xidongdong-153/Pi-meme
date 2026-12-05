@@ -138,6 +138,7 @@ export class HostClient {
   private readonly controlSubscriptions = new Set<{
     suspend: () => void
     resume: () => Promise<void>
+    rebind: () => void
     close: () => void
   }>()
   readonly bridge: DesktopBridge
@@ -764,6 +765,7 @@ export class HostClient {
     let stopped = false
     let after: EventCursor | undefined = input.after
     let socket: WebSocket | undefined
+    let socketConnectionId: string | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let connecting: Promise<void> | undefined
     const active = () => !stopped && !this.closed && !this.suspended
@@ -801,9 +803,12 @@ export class HostClient {
         const url = this.endpoint('/api/control/events')
         url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
         url.searchParams.set('clientId', this.clientId)
+        const connectionId = this.connectionId
+        url.searchParams.set('connectionId', connectionId)
         url.searchParams.set('subscription', JSON.stringify({ ...input, after }))
         const current = (this.options.createSocket ?? ((address) => new WebSocket(address)))(url.href)
         socket = current
+        socketConnectionId = connectionId
         const isCurrent = () => active() && socket === current && epoch === this.networkEpoch
         current.addEventListener('open', () => {
           if (isCurrent()) connection('connected')
@@ -857,6 +862,11 @@ export class HostClient {
           connection('disconnected')
           schedule(connect)
         }
+      },
+      rebind: () => {
+        if (!socket || socketConnectionId === this.connectionId) return
+        subscription.suspend()
+        void subscription.resume()
       },
       close: () => {
         stopped = true
@@ -1046,6 +1056,7 @@ export class HostClient {
     socket.addEventListener('open', () => {
       if (!isCurrent()) return
       this.reconnectAttempts = 0
+      for (const subscription of this.controlSubscriptions) subscription.rebind()
       const sync = this.syncSystemCapabilities()
       if (sync?.registration.reconnecting) {
         void sync.pending
@@ -1679,7 +1690,8 @@ export class HostClient {
         for (const callback of this.sessionsListeners) callback()
         return result
       },
-      newSession: () => this.selection('pi:new-session'),
+      newSession: (input) => this.selection('pi:new-session', input ? [input] : []),
+      restoreSession: (ref, window) => this.selection('pi:restore-session', window ? [ref, window] : [ref], null),
       switchSession: (path, window) => this.selection('pi:switch-session', window ? [path, window] : [path]),
       readSessionHistory: (path, window) => rpc('session:history', window ? [path, window] : [path]),
       searchSessions: (query, paths) => rpc('session:search', [query, paths], null),

@@ -122,5 +122,6 @@ export function readPanelLayout(raw: string | null): PanelLayoutState {
 function migratePanelId(id: string) {
   if (['@pi-meme/file-directory:directory', '@pi-meme/file-directory:preview'].includes(id)) return 'builtin:files'
   if (id === '@pi-meme/terminal:terminal') return 'builtin:terminal'
+  if (id === 'builtin:subagents') return 'builtin:swarm'
   return id
 }

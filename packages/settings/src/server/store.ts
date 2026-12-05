@@ -41,10 +41,10 @@ function normalizeEnabledSubagents(value: unknown): string[] {
 }
 
 function parseSubagentDefaults(value: unknown, partial = false): Partial<SubagentDefaults> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('子代理默认设置无效')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Swarm 成员的默认设置无效')
   const input = value as Record<string, unknown>
   if (Object.keys(input).some((key) => key !== 'model' && key !== 'thinkingLevel'))
-    throw new Error('子代理默认设置包含未知字段')
+    throw new Error('Swarm 成员的默认设置包含未知字段')
   const result: Partial<SubagentDefaults> = {}
   if ('model' in input) {
     const model = input.model as Record<string, unknown> | null
@@ -59,13 +59,13 @@ function parseSubagentDefaults(value: unknown, partial = false): Partial<Subagen
         typeof model.id !== 'string' ||
         !model.id.trim())
     )
-      throw new Error('子代理默认模型无效')
+      throw new Error('Swarm 成员的默认模型无效')
     result.model =
       model === null ? null : { provider: (model.provider as string).trim(), id: (model.id as string).trim() }
   } else if (!partial) result.model = null
   if ('thinkingLevel' in input) {
     if (input.thinkingLevel !== null && !thinkingLevels.includes(input.thinkingLevel as never))
-      throw new Error('子代理默认思考强度无效')
+      throw new Error('Swarm 成员的默认思考强度无效')
     result.thinkingLevel = input.thinkingLevel as SubagentDefaults['thinkingLevel']
   } else if (!partial) result.thinkingLevel = null
   return result

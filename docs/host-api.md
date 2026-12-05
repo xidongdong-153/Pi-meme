@@ -3,6 +3,7 @@ description: 'HostApi 的稳定目标、HTTP 控制、幂等提交、回执、�
 status: implemented
 paths:
   - 'packages/contracts/src/app-host.ts'
+  - 'packages/contracts/src/swarm.ts'
   - 'packages/contracts/src/model-config.ts'
   - 'packages/models/src/server/model-service.ts'
   - 'packages/contracts/src/image-generation.ts'
@@ -39,25 +40,26 @@ paths:
 
 读取已有会话时使用现有运行态或保存历史，不调用会话恢复、同步目录或 Worker 初始化。无运行时的会话摘要保留冷态；读历史的前台索引仅在内存建立，不持久化索引或执行资源快照。Agent 当前临时执行会话按 Host 绑定的 reader 授权，其他窗口临时会话仍拒绝。`attention`、队列、交互和协作只读不确认、不消费。目录与会话绑定的刷新属于 Host 启动或已有生命周期，不由读取入口补写。
 
-| 接口组            | 已实现操作                                                                                                                                                                                                                                                  |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities()`  | Host 身份、功能及可选文件操作能力                                                                                                                                                                                                                           |
-| `models`          | `list`，查询当前 Host 可用模型，仅读取                                                                                                                                                                                                                      |
-| `imageLibrary`    | `list`、`get`、`read`、`import`、`rename`、`remove`；二进制传输客户端另提供可选 `upload`                                                                                                                                                                    |
-| `imageGeneration` | `getConfig`、`saveModel`、`deleteModel`、`setDefault`、`test`，图片模型配置与显式生图测试                                                                                                                                                                   |
-| `plugins`         | `getDefaultAgentPlugins`、`setDefaultAgentPlugins`                                                                                                                                                                                                          |
-| `projects`        | `list`、`get`、`register`、`create`、`rename`、`setPinned`、`deletePreview`、`delete`                                                                                                                                                                       |
-| `sessions`        | `create`、`list`、`get`、`rename`、`setPinned`、`delete`、`attention`、`markRead`、`snapshot`、`history`、`messages`、`message`、`configure`、`submit`、`stop`、`stopTask`、`continueTask`、`pause`、`resume`、`receipt`、`submissions`、`cancelSubmission` |
-| `files`           | `list`、`read`、`preview`、`search`、`write`                                                                                                                                                                                                                |
-| `terminal`        | `open`、`attach`、`input`、`resize`、`close`                                                                                                                                                                                                                |
-| `git`             | `availability`（可选）、`environment`、`snapshot`、`diff`、`review`、`reviewFile`、`reviewOptions`、`turnChangeSummaries`、`turnFile` 只读；`undoTurn` 写入                                                                                                 |
-| `interaction`     | `respond`，按根会话或子任务来源回答                                                                                                                                                                                                                         |
-| `agents`          | `list`、`get`、`stop`                                                                                                                                                                                                                                       |
-| `goals`           | `get`、`start`、`edit`、`pause`、`resume`、`clear`                                                                                                                                                                                                          |
-| `schedules`       | `list`、`get`、`create`、`update`、`pause`、`resume`、`delete`、`runNow`、`stopRun`、`runs`、`markRead`、`resetSession`                                                                                                                                     |
-| `activities`      | `list`、`logs`、`stop`，查看和停止 Agent 启动的项目服务                                                                                                                                                                                                     |
-| `plans`           | `list`，读取已保存计划                                                                                                                                                                                                                                      |
-| `events`          | `read`、`subscribe`                                                                                                                                                                                                                                         |
+| 接口组                     | 已实现操作                                                                                                                                                                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities()`           | Host 身份、功能及可选文件操作能力                                                                                                                                                                                                                           |
+| `models`                   | `list`，查询当前 Host 可用模型，仅读取                                                                                                                                                                                                                      |
+| `imageLibrary`             | `list`、`get`、`read`、`import`、`rename`、`remove`；二进制传输客户端另提供可选 `upload`                                                                                                                                                                    |
+| `imageGeneration`          | `getConfig`、`saveModel`、`deleteModel`、`setDefault`、`test`，图片模型配置与显式生图测试                                                                                                                                                                   |
+| `plugins`                  | `getDefaultAgentPlugins`、`setDefaultAgentPlugins`                                                                                                                                                                                                          |
+| `projects`                 | `list`、`get`、`register`、`create`、`rename`、`setPinned`、`deletePreview`、`delete`                                                                                                                                                                       |
+| `sessions`                 | `create`、`list`、`get`、`rename`、`setPinned`、`delete`、`attention`、`markRead`、`snapshot`、`history`、`messages`、`message`、`configure`、`submit`、`stop`、`stopTask`、`continueTask`、`pause`、`resume`、`receipt`、`submissions`、`cancelSubmission` |
+| `files`                    | `list`、`read`、`preview`、`search`、`write`                                                                                                                                                                                                                |
+| `terminal`                 | `open`、`attach`、`input`、`resize`、`close`                                                                                                                                                                                                                |
+| `git`                      | `availability`（可选）、`environment`、`snapshot`、`diff`、`review`、`reviewFile`、`reviewOptions`、`turnChangeSummaries`、`turnFile` 只读；`undoTurn` 写入                                                                                                 |
+| `interaction`              | `respond`，按根会话或子任务来源回答                                                                                                                                                                                                                         |
+| [`swarm`](#swarm-蜂群协作) | `get`、`read`、`create`、`post`、`manage`、`memberHistory`                                                                                                                                                                                                  |
+| `agents`                   | `list`、`get`、`stop`                                                                                                                                                                                                                                       |
+| `goals`                    | `get`、`start`、`edit`、`pause`、`resume`、`clear`                                                                                                                                                                                                          |
+| `schedules`                | `list`、`get`、`create`、`update`、`pause`、`resume`、`delete`、`runNow`、`stopRun`、`runs`、`markRead`、`resetSession`                                                                                                                                     |
+| `activities`               | `list`、`logs`、`stop`，查看和停止 Agent 启动的项目服务                                                                                                                                                                                                     |
+| `plans`                    | `list`，读取已保存计划                                                                                                                                                                                                                                      |
+| `events`                   | `read`、`subscribe`                                                                                                                                                                                                                                         |
 
 `sessions.history` 使用 `offset/limit`，默认 100 条、最大 500 条，返回 `totalMessages/nextOffset`。`sessions.configure` 可修改空闲会话的配置。`accessMode` 和 `mode` 可以一起调整。如果还要改变模型、思考档位、速度或 `agentPlugins`，请另行提交这些变更。携带未变化的字段不受此限制。权限切换还会检查等待、排队中的子任务和更高权限后台服务，失败保留原选择。[HostApi 契约](../packages/contracts/src/app-host.ts) · [思考强度与 Ultra](sessions.md#思考强度与-ultra)
 
@@ -304,9 +306,24 @@ try {
 
 定时任务通过 `capabilities().features` 中的 `schedules` 协商能力，使用 `{ hostId, taskId }` 定位。写操作沿用幂等键，变化通过 `schedule` 控制事件推送；运行执行复用显式会话接口。规则、恢复和接口参数见 [定时任务](schedules.md)。
 
+## Swarm 蜂群协作
+
+`capabilities().features` 包含 `swarm` 时，`HostApi.swarm` 可用。所有方法都绑定请求中的根会话 `SessionRef`，团队及成员 ID 必须属于该根。调用端可通过 `sessions.submit(ref, { delivery: 'start', text: '/swarm 目标' }, options)` 发起协作。需要提交附件、显式模式或权限修订时，沿用提交接口的字段和回执。
+
+| `swarm` 方法                                                         | 用途                                                                                   |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `get(ref, teamId?)`                                                  | 读取当前团队或指定团队的快照。快照含成员、组、线程、任务、帖子、投递记录及团队事件游标 |
+| `read(ref, {teamId,afterSeq?,limit?})`                               | 按团队事件游标补读。按返回事件的最后一个 `seq` 继续分页，直到 `hasMore` 为 `false`     |
+| `memberHistory(ref, teamId, memberId)`                               | 读取指定成员的原生运行记录                                                             |
+| `create(ref, {goal,title?}, options)`                                | 按会话启动目标并返回团队快照，目标执行与 `/swarm` 正常提交使用同一 Host 流程           |
+| `post(ref, teamId, {text,mentions?,references?,threadId?}, options)` | 按已认证的用户身份发帖。Host 解析同队收件人和引用，返回含稳定帖号的帖子                |
+| `manage(ref, teamId, input, options)`                                | 按 `action` 管理成员、模型、工作组、任务或团队状态，并返回团队快照                     |
+
+写操作通过 `options.idempotencyKey` 去重。同一业务启动选择一种入口。`type: 'swarm'` 控制事件依照 `sessionId` 过滤，`value` 含 `teamId` 和 `latestSeq`。客户端据此读取快照、补齐事件或恢复断线后的面板。`latestSeq` 追踪团队状态变化，消息引用使用 `SwarmPost.seq` 的公开帖号；两者与 Host 控制事件游标各自独立。[Swarm 契约](../packages/contracts/src/swarm.ts) · [用户入口](sessions.md#swarm-蜂群协作)
+
 ## 会话上下文窗口
 
-`capabilities().features` 包含 `context-window` 时提供可选的 `contextWindow`。`list/get` 读取真实请求摘要，`item/reply` 返回正文索引元数据，`piece/image` 显式读取分页文本或受限内联位图。首个参数使用主会话的 `SessionRef`，可附 `agentId` 查看指定子代理。主会话的 `list` 响应附带有快照的子代理列表 `subagents`。所有读取复用根会话的临时会话授权及删除校验。`context-window` 控制事件只携带请求 ID 和修订，客户端重新读取摘要，不在事件中传输正文。读取、缓存未知值、容量来源和归档限制见[会话上下文窗口](context-window.md)，契约见[context-window.ts](../packages/contracts/src/context-window.ts)。
+`capabilities().features` 包含 `context-window` 时提供可选的 `contextWindow`。`list/get` 读取真实请求摘要，`item/reply` 返回正文索引元数据，`piece/image` 显式读取分页文本或受限内联位图。首个参数使用主会话的 `SessionRef`，可附 `agentId` 查看指定 Swarm 成员。主会话的 `list` 响应以兼容字段 `subagents` 返回具有快照的成员。所有读取复用根会话的临时会话授权及删除校验。`context-window` 控制事件只携带请求 ID 和修订，客户端重新读取摘要，不在事件中传输正文。读取、缓存未知值、容量来源和归档限制见[会话上下文窗口](context-window.md)，契约见[context-window.ts](../packages/contracts/src/context-window.ts)。
 
 ## 图像库
 

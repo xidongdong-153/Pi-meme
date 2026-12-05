@@ -35,7 +35,7 @@ import { GoalControl } from '@pi-meme/goals/ui/goal-control'
 import { GitMenu } from '@pi-meme/git/ui/git-menu'
 import { LocationSelector } from './shell/location-selector'
 import { serviceAddress, serviceLabel, serviceStatus, type ServiceUI } from './shell/service-ui'
-import { SubagentsPanel } from './panels/subagents-panel'
+import { SwarmPanel } from './panels/subagents-panel'
 import { createResourceClient } from '@pi-meme/client/resource-client'
 import { appendSkillInvocation, invokeSkillInNewSession } from './settings/invoke-skill'
 import { AccessSettings } from '@pi-meme/permissions/ui/access-settings'
@@ -312,12 +312,14 @@ function AppContent({
     }
   }, [host])
   const [planRequest, setPlanRequest] = useState<{ sessionKey?: string; id: string; revision: number }>()
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0)
   const [agentRequest, setAgentRequest] = useState<{ sessionKey: string; agentId: string; revision: number }>()
   const agentRequestRevision = useRef(0)
   const chat = useAppSession(bridge, {
     host,
     hostId: hostId ?? hostAddress,
     foreground: serviceUI?.active ?? true,
+    onSwarmStarted: openSwarm,
   })
   const [sideChat, setSideChat] = useState<{
     open: boolean
@@ -546,6 +548,7 @@ function AppContent({
     revision: number
   }>()
   const [mobileWorkSheetOpen, setMobileWorkSheetOpen] = useState(false)
+  const mobileSwarmDraftFocus = useRef(false)
   const [mobileWorkSheetTab, setMobileWorkSheetTab] = useState<MobileWorkSheetTab>('plan')
   const [mobileLinkedFile, setMobileLinkedFile] = useState<LinkedFileTab | null>(null)
   const latestUserEntry = chat.chat.messages.findLast((message) => message.role === 'user')?.sourceEntry?.id
@@ -1310,6 +1313,23 @@ function AppContent({
     chat.editing ||
     chat.editingQueue !== null ||
     chat.goal?.status === 'active'
+  const swarmStartDisabled =
+    !ready ||
+    remoteOffline ||
+    chat.busy ||
+    chat.editing ||
+    chat.editingQueue !== null ||
+    chat.chat.paused ||
+    chat.chat.queuePaused ||
+    chat.chat.compacting?.active ||
+    chat.goal?.status === 'active'
+  function prepareSwarm() {
+    if (swarmStartDisabled || !chat.activateSwarm()) return
+    if (mobileWeb) {
+      mobileSwarmDraftFocus.current = true
+      setMobileWorkSheetOpen(false)
+    } else setComposerFocusRequest((value) => value + 1)
+  }
   const composerProps: ComponentProps<typeof Composer> = {
     mobile: mobileWeb,
     renderMobilePlusMenu: mobileWeb
@@ -1352,6 +1372,20 @@ function AppContent({
                 {chat.mode === 'plan' ? '已开启' : '未开启'}
               </span>
             </button>
+
+            {chat.swarmSupported && (
+              <button
+                type="button"
+                disabled={swarmStartDisabled}
+                onClick={() => {
+                  if (!swarmStartDisabled && chat.activateSwarm()) close(chat.focusDraft)
+                }}
+                className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-foreground transition-colors active:bg-secondary disabled:opacity-45"
+              >
+                <Network className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 font-medium">发起 Swarm</span>
+              </button>
+            )}
 
             <div className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3">
               <span className="text-sm font-medium text-foreground">访问权限</span>
@@ -2044,17 +2078,25 @@ function AppContent({
   function openTool(id: string) {
     setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
   }
-  function openAgent(agentId: string) {
-    if (!runtimeSessionKey) return
-    const revision = Math.max(Date.now(), agentRequestRevision.current + 1)
-    agentRequestRevision.current = revision
-    setAgentRequest({ sessionKey: runtimeSessionKey, agentId, revision })
+  function openSwarm(session: SessionRef, revision = Date.now(), agentId?: string) {
+    if (!active || !chatVisible) return
+    const target = pluginProps.target
+    if (!target.session || session.hostId !== target.session.hostId || session.sessionId !== target.session.sessionId)
+      return
+    setAgentRequest(agentId && runtimeSessionKey ? { sessionKey: runtimeSessionKey, agentId, revision } : undefined)
     if (mobileWeb) {
-      setMobileWorkSheetTab('subagents')
+      setMobileWorkSheetTab('swarm')
       setMobileWorkSheetOpen(true)
       return
     }
-    setSystemRequest({ id: 'builtin:subagents', revision, target: pluginProps.target, intent: 'message' })
+    setSystemRequest({ id: 'builtin:swarm', revision, target, intent: agentId ? 'message' : 'manual' })
+  }
+  function openAgent(agentId: string) {
+    const session = pluginProps.target.session
+    if (!runtimeSessionKey || !session) return
+    const revision = Math.max(Date.now(), agentRequestRevision.current + 1)
+    agentRequestRevision.current = revision
+    openSwarm(session, revision, agentId)
   }
   const historyPanels = historyPanelsAvailable(chat.chat, chat.historyDetailsDeferred, sources.length)
   const hasHistory = (chat.chat.totalMessages ?? 0) > 0 || chat.chat.messages.length > 0
@@ -2092,7 +2134,6 @@ function AppContent({
     if (appSession) void activities.store.refresh(appSession)
     void chat.refreshSnapshot()
   }, [gitAvailability.retry, contextState.retry, visualize.retry, appSession, activities.store, chat.refreshSnapshot])
-  const [browserFocus, setBrowserFocus] = useState(0)
   const [browserSettingsTarget, setBrowserSettingsTarget] = useState<'general' | 'history' | 'downloads' | 'clear'>(
     'general',
   )
@@ -2126,9 +2167,9 @@ function AppContent({
           : [...items, annotationAttachment(annotation)],
       )
     },
-    onFocusChat: () => setBrowserFocus((value) => value + 1),
+    onFocusChat: () => setComposerFocusRequest((value) => value + 1),
     onSubmit: () => {
-      setBrowserFocus((value) => value + 1)
+      setComposerFocusRequest((value) => value + 1)
       requestAnimationFrame(() => {
         if (browserCurrentOwner.current === browserOwner) void chat.send()
       })
@@ -2370,20 +2411,27 @@ function AppContent({
       ),
     },
     {
-      id: 'builtin:subagents',
-      requirements: ['agents'],
-      title: '子代理',
+      id: 'builtin:swarm',
+      title: 'Swarm',
       icon: <Network />,
       location: 'right',
       scope: 'session',
+      launcher: chat.swarmSupported || subagents.length > 0 ? 'auto' : 'hidden',
       render: (props) => (
-        <SubagentsPanel
-          key={chat.connection.sessionKey}
+        <SwarmPanel
           bridge={bridge}
-          sessionKey={chat.connection.sessionKey}
-          openRequest={agentRequest?.sessionKey === chat.connection.sessionKey ? agentRequest : undefined}
+          sessionKey={runtimeSessionKey}
+          openRequest={agentRequest?.sessionKey === runtimeSessionKey ? agentRequest : undefined}
           files={host.files}
           fileSession={props.target.session}
+          swarm={chat.swarmSupported ? host.swarm : undefined}
+          capabilityPending={chat.swarmSupported === undefined}
+          models={host.models}
+          events={host.events}
+          gitAvailability={host.git.availability}
+          connected={ready && !remoteOffline}
+          visible={props.visible}
+          onStartSwarm={chat.swarmSupported && !swarmStartDisabled ? prepareSwarm : undefined}
         />
       ),
     },
@@ -2919,23 +2967,28 @@ function AppContent({
               },
             ]
           : []),
-        ...(subagents.length > 0
+        ...(chat.swarmSupported || subagents.length > 0
           ? [
               {
-                id: 'subagents' as const,
-                label: '子代理',
+                id: 'swarm' as const,
+                label: 'Swarm',
                 badge: subagents.length,
-                content: (
-                  <SubagentsPanel
+                content: (visible: boolean) => (
+                  <SwarmPanel
+                    key={appSession?.sessionId ?? runtimeSessionKey}
                     bridge={bridge}
                     files={host.files}
                     fileSession={appSession}
                     sessionKey={runtimeSessionKey}
-                    openRequest={
-                      agentRequest && agentRequest.sessionKey === runtimeSessionKey
-                        ? { agentId: agentRequest.agentId, revision: agentRequest.revision }
-                        : undefined
-                    }
+                    swarm={chat.swarmSupported ? host.swarm : undefined}
+                    capabilityPending={chat.swarmSupported === undefined}
+                    models={host.models}
+                    events={host.events}
+                    gitAvailability={host.git.availability}
+                    connected={ready && !remoteOffline}
+                    visible={visible}
+                    onStartSwarm={chat.swarmSupported && !swarmStartDisabled ? prepareSwarm : undefined}
+                    openRequest={agentRequest?.sessionKey === runtimeSessionKey ? agentRequest : undefined}
                   />
                 ),
               },
@@ -3389,6 +3442,12 @@ function AppContent({
         <MobileWorkSheet
           open={mobileWorkSheetOpen}
           onOpenChange={setMobileWorkSheetOpen}
+          onCloseAutoFocus={(event) => {
+            if (!mobileSwarmDraftFocus.current) return
+            mobileSwarmDraftFocus.current = false
+            event.preventDefault()
+            chat.focusDraft()
+          }}
           activeTab={mobileWorkSheetTab}
           onTabChange={setMobileWorkSheetTab}
           sections={mobileWorkSections}
@@ -3535,7 +3594,7 @@ function AppContent({
             onSideChatVisibilityChange={setSideChatVisible}
             closingPanelIds={sideChat.closing ? [sideChatTabId] : undefined}
             chatAnnotationCount={browser.workspace?.annotations.length ?? 0}
-            focusComposerRequest={browserFocus}
+            focusComposerRequest={composerFocusRequest}
             onFocusComposer={
               !sideChatFocused && !chat.inputDisabled && !chat.editing
                 ? () => chat.composerStore.editor?.focus()

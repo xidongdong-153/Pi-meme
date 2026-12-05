@@ -10,6 +10,7 @@ import {
 import { computerOperations } from '@pi-meme/contracts/computer-use'
 import type { HostApi, ProjectRef, SessionRef, WorkspaceRef, MutationOptions } from '@pi-meme/contracts/app-host'
 import type { SystemOperation, SystemToolRequest, SystemOperationAvailability } from '@pi-meme/contracts/system-tools'
+import type { SwarmBoardInput, SwarmManageInput, SwarmPostInput, SwarmWorkerInvocation } from '@pi-meme/contracts/swarm'
 import {
   readInteger,
   readPage,
@@ -121,6 +122,7 @@ export type SystemOperationContext = {
   terminal: TerminalService
   canWrite: boolean
   identity: string
+  swarm?: (request: SwarmWorkerInvocation) => Promise<unknown>
   results: SystemReadResults
   clientAvailable: (operation: string) => boolean
   clientUnavailableReason?: () => 'not-supported' | 'disconnected'
@@ -397,7 +399,7 @@ export function createSystemOperations(context: SystemOperationContext) {
       register(
         `contextWindow.${name}`,
         name === 'list' || name === 'get'
-          ? '读取指定主会话或子代理的请求摘要，默认仅列主请求'
+          ? '读取指定主会话、Swarm 成员或历史成员的请求摘要，默认仅列主请求'
           : name === 'piece'
             ? '显式分页读取上下文正文，每页最多20000字符且JSON文本不超过48KiB'
             : name === 'image'
@@ -571,9 +573,74 @@ export function createSystemOperations(context: SystemOperationContext) {
   register('activities.stop', '停止后台服务', '[serviceId,SessionRef?]', true, 'session', ([id, ref], mutation) =>
     api.activities.stop(target(ref), id as string, mutation),
   )
-  register('agents.list', '查询会话的子代理', '[SessionRef?]', false, 'session', ([ref]) =>
+  register('agents.list', '兼容读取会话成员与历史执行记录', '[SessionRef?]', false, 'session', ([ref]) =>
     api.agents.list(target(ref)),
   )
+  const invokeSwarm = context.swarm
+  if (invokeSwarm) {
+    register(
+      'swarm.status',
+      '读取当前执行所属的 Swarm 团队',
+      '[teamId?]',
+      false,
+      'session',
+      async ([teamId]) =>
+        (await invokeSwarm({ method: 'swarm', params: { action: 'status', teamId: teamId as string | undefined } })) ??
+        null,
+    )
+    register(
+      'swarm.readBoard',
+      '分页读取当前 Swarm 团队的公开消息，afterSeq 和 seqs 使用帖号',
+      '[{afterSeq?,seqs?,limit?}?]',
+      false,
+      'session',
+      ([input]) => invokeSwarm({ method: 'read_board', params: (input ?? {}) as SwarmBoardInput }),
+    )
+    register(
+      'swarm.create',
+      '为当前执行的根会话创建 Swarm 团队',
+      '[{goal,title?}]',
+      true,
+      'session',
+      ([input], mutation) => {
+        const { goal, title } = readRecord(input, ['goal', 'title'])
+        return invokeSwarm({
+          method: 'swarm',
+          toolCallId: mutation.idempotencyKey,
+          params: {
+            action: 'create',
+            goal: readString(goal, 'Swarm 目标', 32768),
+            title: title === undefined ? undefined : readString(title, 'Swarm 名称', 128),
+          },
+        })
+      },
+    )
+    register(
+      'swarm.post',
+      '由当前成员向团队公开发帖，可点名同队成员并引用已有帖号',
+      '[{text,mentions?,references?,threadId?}]',
+      true,
+      'session',
+      ([input], mutation) =>
+        invokeSwarm({ method: 'post_message', toolCallId: mutation.idempotencyKey, params: input as SwarmPostInput }),
+    )
+    register(
+      'swarm.manage',
+      '管理当前团队的成员、任务、分组和生命周期',
+      '[SwarmManageInput]',
+      true,
+      'session',
+      ([input], mutation) => {
+        const action = (input as { action?: string } | undefined)?.action
+        if (
+          !action ||
+          !['title', 'add', 'model', 'stop', 'remove', 'group', 'task', 'finishTask', 'close'].includes(action)
+        )
+          throw new SystemReadError('invalid-input', 'Swarm 管理动作无效')
+        return invokeSwarm({ method: 'swarm', toolCallId: mutation.idempotencyKey, params: input as SwarmManageInput })
+      },
+    )
+  }
   register('goals.get', '读取会话目标', '[SessionRef?]', false, 'session', ([ref]) => api.goals.get(target(ref)))
   for (const [name, description, parameters] of [
     ['profile.get', '读取个人资料摘要和修订，头像通过 profile.avatar 单独读取', '[]'],

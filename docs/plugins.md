@@ -147,7 +147,7 @@ export function activate(context: AgentPluginContext) {
 
 `interaction.request(questions, signal)` 使用图形多题表单；问题格式见 `packages/contracts/src/user-input.ts`。通知使用 `notify`，状态使用 `setStatus`。`messages.emit({ type, text, data? })` 保存自定义消息；内部类型包含插件身份，图形投影恢复插件声明的类型。
 
-新会话默认选择空 Agent 插件列表；Host 可通过 `plugins.setDefaultAgentPlugins(ids, options)` 修改后续会话的默认列表。输入 `/` 后，顶部保留命令，下面分“技能”“插件”；插件分类只列当前项目可用且具有 Agent 入口的已安装插件。选择插件通过 `sessions.configure(ref, { agentPlugins }, options)` 保存到当前会话，成功后在编辑器内显示图标与名称，不显示额外启用说明或插件管理区。同一草稿内重复选择不重复插入，删除未发送的行内引用取消会话选择。发送后清空输入框中的插件引用，但不清除会话配置；后续消息持续使用所选插件，不重新渲染旧引用。待发送引用只以插件 ID 随本地草稿保存，发送失败随草稿恢复，不写入消息正文，也不能通过恢复草稿自动启用插件。运行中不能修改插件选择，保存期间阻止发送但允许继续编辑正文。子代理继承父任务的插件代次与权限。安装 UI 或主题插件不要求选择 Agent。
+新会话默认选择空 Agent 插件列表；Host 可通过 `plugins.setDefaultAgentPlugins(ids, options)` 修改后续会话的默认列表。输入 `/` 后，顶部保留命令，下面分“技能”“插件”；插件分类只列当前项目可用且具有 Agent 入口的已安装插件。选择插件通过 `sessions.configure(ref, { agentPlugins }, options)` 保存到当前会话，成功后在编辑器内显示图标与名称，不显示额外启用说明或插件管理区。同一草稿内重复选择不重复插入，删除未发送的行内引用取消会话选择。发送后清空输入框中的插件引用，但不清除会话配置；后续消息持续使用所选插件，不重新渲染旧引用。待发送引用只以插件 ID 随本地草稿保存，发送失败随草稿恢复，不写入消息正文，也不能通过恢复草稿自动启用插件。运行中不能修改插件选择，保存期间阻止发送但允许继续编辑正文。Swarm 成员继承协调会话的插件代次与权限。安装 UI 或主题插件不要求选择 Agent。
 
 安装、项目可用策略、会话选择和能力授权分别校验。所有插件 Agent（包括 `agent.trusted` 和 `agent.restricted`）仅在有效权限为完全权限的普通任务中装配。Plan、read-only 和 workspace-write 在导入、初始化和工具发现前排除外部 Agent，也不连接 MCP；已保存的插件选择保留并标记暂不可用，不能因此阻止受限会话启动。切回完全权限后恢复选择，仍需核对安装与既有授权；普通完全权限任务中选择的插件不可用时明确报错。restricted-only 插件在完全权限任务中仍受插件上限约束，不会自动成为可信 Node。插件安装不会提升任务权限，独立 Server 与 UI 保留自身隔离及授权。
 
@@ -201,7 +201,7 @@ flowchart LR
   Tabs --> Picker["＋ 工具选择页"]
   Picker --> Files["文件目录与预览"]
   Picker --> Terminal["终端"]
-  Picker --> Git["Git、子代理与计划"]
+  Picker --> Git["Git、Swarm 与计划"]
   Picker --> Plugin["其他插件面板"]
 ```
 
@@ -302,7 +302,7 @@ ID、默认页和菜单引用必须属于本插件。activate 完成后统一校
 
 Server 源码入口导出 `create(context)`。可用字段见 [server.ts](../packages/plugin-sdk/src/server.ts)：
 
-- `host`：显式 ProjectRef/SessionRef 的 HostApi。
+- `host` 提供显式 ProjectRef/SessionRef 的 HostApi。读取或管理 Swarm 前先检查对应 Host 能力，并传入团队所属根会话的 `SessionRef`。[Swarm HostApi](host-api.md#swarm-蜂群协作)
 - `dataDirectory`：插件自己的持久数据目录，卸载默认保留。
 - `registerOperations`：登记本插件局部操作名、输入/输出 schema、audience、effect 和 capabilities。
 - `sharedData.publish(key, value, { scope?, expectedRevision })`：显式发布有修订的命名 JSON 数据。
@@ -389,7 +389,7 @@ flowchart LR
 PluginManager 使用 Chord 1.6.0，按 `requires/provides` 组装连通依赖组，每组持有独立 `createHost` 实例和释放作用域。插件模块由 `buildFacet` 构建、`evaluateFacet` 加载并贡献到模块 registry；每个插件对应一个无参数本地对象，`self.get` 声明服务依赖、等待提供者就绪，`self.open` 负责 Server 初始化和资源释放。安装、卸载和依赖变化通过重建组作用域完成：
 
 - 纯 Agent 版本可共存，新任务使用新代次，旧任务持有原租约直到结束。
-- 共享 Server 组切换先阻止新调用，等待相关任务、工具、子代理和未答交互释放，再释放旧资源并创建新版。
+- 共享 Server 组切换先阻止新调用，等待相关任务、工具、Swarm 成员运行和未答交互释放，再释放旧资源并创建新版。
 - 服务调用单独持有引用；Git、历史查询等服务更新不等待无关 Agent 会话。
 - UI 贡献绑定插件来源与代次，无关服务组和 UI 贡献继续使用现有版本。
 - 初始化失败重建上一版作用域；普通更新的代次预留或持久化失败不先销毁旧服务、释放活租约。撤权、停用与卸载仍先立即拒绝旧调用，不等待普通更新排空；必需服务的唯一提供者不能直接停用。

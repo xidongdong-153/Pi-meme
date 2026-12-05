@@ -11,6 +11,7 @@ import type {
 import { PluginScope } from '@pi-meme/plugin-sdk/scope'
 import type { PluginServerClient } from '@pi-meme/plugin-sdk/rpc'
 import type { UserInputQuestion, UserInputResult } from '@pi-meme/contracts/user-input'
+import { swarmToolNames } from '@pi-meme/contracts/swarm'
 
 const reservedTools = new Set([
   'read',
@@ -22,6 +23,7 @@ const reservedTools = new Set([
   'ls',
   'codemode',
   'tool_search',
+  ...swarmToolNames,
   'spawn_agent',
   'followup_task',
   'send_message',

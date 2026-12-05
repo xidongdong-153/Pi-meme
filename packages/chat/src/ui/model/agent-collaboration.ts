@@ -337,7 +337,7 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
           item.type === 'thinking' ||
           item.type === 'narration' ||
           item.type === 'model_request_failure' ||
-          item.name !== 'finish_agent'
+          (item.name !== 'finish_agent' && !(item.name === 'swarm' && object(item.args).action === 'finish'))
         )
           continue
         const result = results.get(item.id)

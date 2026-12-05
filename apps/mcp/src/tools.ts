@@ -645,7 +645,7 @@ export function createMcpServer(registry: HostRegistry) {
 
   register(
     'agents_list',
-    '列出指定会话的子 Agent、任务、报告和状态，不返回内部 sessionKey/JSONL 路径。',
+    '列出指定会话中的 Swarm 成员运行、任务、报告和状态，也可读取旧会话的成员记录。',
     { session: sessionRef },
     async (input, ctx) => {
       await ctx.session(input.session)
@@ -665,7 +665,7 @@ export function createMcpServer(registry: HostRegistry) {
   )
   register(
     'agents_stop',
-    '停止指定会话所属的子 Agent；拒绝跨会话 agentId。',
+    '停止指定会话所属成员的运行。agentId 必须属于该会话。',
     { session: sessionRef, agentId: id, ...mutation },
     async (input, ctx) => {
       await ctx.agent(input.session, input.agentId)
@@ -728,7 +728,7 @@ export function createMcpServer(registry: HostRegistry) {
   ])
   register(
     'interaction_respond',
-    '回答 sessions_snapshot 返回的真实交互 requestId；子 Agent 交互需要传其 agentId。跳过或取消不是批准。',
+    '用 sessions_snapshot 返回的 requestId 回答交互。Swarm 成员的交互还需传该成员的 agentId。跳过或取消会保持未批准状态。',
     { session: sessionRef, requestId: id, response: answer, agentId: id.optional(), ...mutation },
     async (input, ctx) => {
       await ctx.session(input.session)

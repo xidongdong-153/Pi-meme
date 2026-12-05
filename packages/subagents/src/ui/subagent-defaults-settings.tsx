@@ -46,8 +46,8 @@ export function SubagentDefaultsSettings({
   const selectedModel = value.model && models.find((model) => modelKey(model) === modelKey(value.model!))
   const unavailable = value.model && !models.some((model) => modelKey(model) === modelKey(value.model!))
   const fields = [
-    { field: 'model' as const, title: '默认模型' },
-    { field: 'thinkingLevel' as const, title: '默认思考强度' },
+    { field: 'model' as const, title: '成员默认模型' },
+    { field: 'thinkingLevel' as const, title: '成员默认思考强度' },
   ]
   return (
     <div className="space-y-6">

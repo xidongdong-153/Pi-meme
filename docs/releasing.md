@@ -123,7 +123,7 @@ tar -xzf "out/release/pi-meme-host-${release_version}-macos-arm64.tar.gz" -C "$b
 
 解压后人工核对版本、commit、平台、包内 Node、许可与软链接。运行时使用临时 HOME，PATH 不带开发环境的 Node，不传 NODE_PATH/NODE_OPTIONS。
 
-人工验收检查静态页面与脚本、未认证请求拒绝、原生 PTY、Worker、JSONL、插件、MCP、codemode、子代理、计划、默认受限权限、只读与重启恢复，以及 SIGTERM 正常退出。Linux 必须真实通过 bubblewrap 探测，不能以跳过或完全权限绕过。
+人工验收检查静态页面与脚本、未认证请求拒绝、原生 PTY、Worker、JSONL、插件、MCP、codemode、Swarm、计划、默认受限权限、只读与重启恢复，以及 SIGTERM 正常退出。Linux 必须真实通过 bubblewrap 探测，不能以跳过或完全权限绕过。
 
 ### Desktop
 

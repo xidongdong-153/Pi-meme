@@ -13,7 +13,7 @@ export function AgentStatusRow({
   onOpenAgent?: (agentId: string) => void
 }) {
   return (
-    <p aria-label="子代理状态" className="conversation-event flex items-start gap-2 text-muted-foreground">
+    <p aria-label="Swarm 成员状态" className="conversation-event flex items-start gap-2 text-muted-foreground">
       <span className="flex max-w-[40%] shrink-0 flex-wrap gap-1 pt-[0.16em]">
         {agents.map((agent) => (
           <AgentAvatar
@@ -33,7 +33,7 @@ export function AgentStatusRow({
               <button
                 type="button"
                 className="conversation-agent-link"
-                aria-label={`查看子代理：${formatAgentName(agent.name)}`}
+                aria-label={`查看 Swarm 成员：${formatAgentName(agent.name)}`}
                 onClick={() => onOpenAgent(agent.agentId)}
               >
                 {formatAgentName(agent.name)}

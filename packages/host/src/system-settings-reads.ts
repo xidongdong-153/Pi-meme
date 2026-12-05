@@ -35,7 +35,7 @@ export type SettingsReadContext = {
 
 const definitions: Array<[string, string, string, SystemOperation['scope']?]> = [
   ['settings.general', '读取 Host 常规设置的字段白名单及配置来源', '[]'],
-  ['settings.agent', '读取默认 Agent、子代理和工具配置，不重载执行', '[]'],
+  ['settings.agent', '读取默认 Agent、Swarm 和工具配置，不重载执行', '[]'],
   ['tools.execution', '区分保存的工具开关、本轮捕获设置和有效权限', '[]', 'session'],
   ['permissions.status', '读取默认与本轮有效访问权限及沙箱可用性', '[]', 'session'],
   ['sandbox.status', '读取 Host 启动时已缓存的沙箱能力，不重新探测', '[]'],
@@ -50,8 +50,8 @@ const definitions: Array<[string, string, string, SystemOperation['scope']?]> = 
   ['models.defaults', '读取已保存默认模型和思考等级，不创建 SDK 运行时', '[]'],
   ['models.authStatus', '分页读取提供商凭据存在性与认证类型，不刷新或验证凭据', '[{cursor?,limit?}?]'],
   ['imageGeneration.config', '读取图片模型配置与默认选择，不生图或测试连接', '[{cursor?,limit?}?]'],
-  ['subagents.settings', '读取子代理总开关、默认模型、思考等级和选择的定义', '[]'],
-  ['subagents.catalog', '分页读取子代理定义与安全诊断，不重载定义', '[{cursor?,limit?}?]'],
+  ['subagents.settings', '读取 Swarm 工具开关、成员默认模型与思考等级，以及启用的成员定义', '[]'],
+  ['subagents.catalog', '分页读取兼容的成员定义与安全诊断，不重载定义', '[{cursor?,limit?}?]'],
   ['plugins.list', '分页读取安装插件的状态与能力摘要，不加载插件', '[{cursor?,limit?}?]'],
   ['plugins.get', '读取插件安全详情；长字段可显式分片读取', '[pluginId,{piece?:{field,offset?,limit?}}?]'],
   ['plugins.status', '分页读取已安装插件的启用、代次与切换状态', '[{cursor?,limit?}?]'],

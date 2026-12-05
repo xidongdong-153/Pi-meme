@@ -268,7 +268,8 @@ export interface WorkspaceBridge {
     observed: import('./sessions').SessionReadObservation,
   ) => Promise<import('./sessions').SessionAttention>
   onSessionsChanged: (callback: () => void) => () => void
-  newSession: () => Promise<SessionSelectionResult>
+  newSession: (input?: SelectWorkspace) => Promise<SessionSelectionResult>
+  restoreSession: (ref: import('./app-host').SessionRef, window?: SessionWindow) => Promise<SessionSelectionResult>
   switchSession: (sessionPath: string, window?: SessionWindow) => Promise<SessionSelectionResult>
   readSessionHistory: (sessionPath: string, window?: SessionWindow) => Promise<SessionHistoryData>
   searchSessions: (query: string, paths: string[]) => Promise<SessionSearchMatch[]>

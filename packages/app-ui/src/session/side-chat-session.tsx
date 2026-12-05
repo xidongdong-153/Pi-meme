@@ -22,7 +22,7 @@ import { PlanCard } from '../panels/plan-card'
 import { PlanDecision } from '../panels/plan-decision'
 import { PlanPanel } from '../panels/plan-panel'
 import { SideChatPanel } from '../panels/side-chat-panel'
-import { SubagentsPanel } from '../panels/subagents-panel'
+import { SwarmPanel } from '../panels/subagents-panel'
 import { useAgentPluginSelection } from '../plugins/use-agent-plugin-selection'
 import { usePluginComposerController } from '../plugins/plugin-composer-adapter'
 import { beforeSendHookAvailable, pluginUiGranted, type UiPluginRegistry } from '../plugins/plugin-registry'
@@ -74,10 +74,21 @@ export function SideChatSession({
   onFocusState: (focused: boolean) => void
   onOpenMcpSettings: (location: import('@pi-meme/mcp/ui/mcp-settings').McpSettingsLocation) => void
 }) {
-  const chat = useAppSession(bridge, { host, hostId, workspaceEnabled: false, persistDrafts: false })
-  const session = chat.appSession
-  const [view, setView] = useState<'chat' | 'plan' | 'agents'>('chat')
+  const [view, setView] = useState<'chat' | 'plan' | 'swarm'>('chat')
   const [agentRequest, setAgentRequest] = useState<{ sessionKey: string; agentId: string; revision: number }>()
+  const chat = useAppSession(bridge, {
+    host,
+    hostId,
+    workspaceEnabled: false,
+    persistDrafts: false,
+    onSwarmStarted: () => {
+      if (target && !closing) {
+        setAgentRequest(undefined)
+        setView('swarm')
+      }
+    },
+  })
+  const session = chat.appSession
   const agentRequestRevision = useRef(0)
   const [focused, setFocused] = useState(false)
   const [openModelsVersion, setOpenModelsVersion] = useState(0)
@@ -93,6 +104,23 @@ export function SideChatSession({
   const currentPlan = chat.planDocuments[0]
   const ready = chat.connection.status === 'idle' || chat.connection.status === 'ready'
   const locked = closing || Boolean(closeError)
+  const canStartSwarm =
+    chat.swarmSupported &&
+    ready &&
+    !locked &&
+    !chat.busy &&
+    !chat.editing &&
+    chat.editingQueue === null &&
+    !chat.chat.paused &&
+    !chat.chat.queuePaused &&
+    !chat.chat.compacting?.active &&
+    chat.goal?.status !== 'active'
+  function prepareSwarm() {
+    if (canStartSwarm && chat.activateSwarm()) {
+      setView('chat')
+      chat.focusDraft()
+    }
+  }
   const focusDraft = useRef(chat.focusDraft)
   const leaveComposer = useRef(onLeaveComposer)
   const reportFocus = useRef(onFocusState)
@@ -378,7 +406,7 @@ export function SideChatSession({
         if (!chat.connection.sessionKey) return
         const revision = ++agentRequestRevision.current
         setAgentRequest({ sessionKey: chat.connection.sessionKey, agentId, revision })
-        setView('agents')
+        setView('swarm')
       }}
       editor={editor}
       sessionKey={chat.connection.sessionKey}
@@ -433,12 +461,12 @@ export function SideChatSession({
   const hasConversation = Boolean(
     chat.chat.messages.length || chat.chat.live || chat.chat.running || chat.pendingPrompt,
   )
-  const hasAgents = chat.chat.agents?.some(
-    (agent) => agent.parentAgentId && agent.rootSessionKey === chat.connection.sessionKey,
-  )
+  const hasSwarm =
+    chat.swarmSupported ||
+    chat.chat.agents?.some((agent) => agent.parentAgentId && agent.rootSessionKey === chat.connection.sessionKey)
   const notice = (
     <>
-      {(currentPlan || hasAgents || view !== 'chat') && (
+      {(currentPlan || hasSwarm || view !== 'chat') && (
         <div className="flex shrink-0 items-center gap-1 px-2 py-1">
           {view !== 'chat' && (
             <Button size="sm" variant="ghost" onClick={() => setView('chat')}>
@@ -450,9 +478,9 @@ export function SideChatSession({
               计划
             </Button>
           )}
-          {hasAgents && view !== 'agents' && (
-            <Button size="sm" variant="ghost" onClick={() => setView('agents')}>
-              子代理
+          {hasSwarm && view !== 'swarm' && (
+            <Button size="sm" variant="ghost" onClick={() => setView('swarm')}>
+              Swarm
             </Button>
           )}
         </div>
@@ -532,13 +560,21 @@ export function SideChatSession({
             conversation={
               view === 'plan' ? (
                 <PlanPanel documents={chat.planDocuments} />
-              ) : view === 'agents' ? (
-                <SubagentsPanel
+              ) : view === 'swarm' ? (
+                <SwarmPanel
                   bridge={bridge}
                   sessionKey={chat.connection.sessionKey}
                   openRequest={agentRequest?.sessionKey === chat.connection.sessionKey ? agentRequest : undefined}
                   files={host.files}
                   fileSession={session ?? undefined}
+                  swarm={chat.swarmSupported ? host.swarm : undefined}
+                  capabilityPending={chat.swarmSupported === undefined}
+                  models={host.models}
+                  events={host.events}
+                  gitAvailability={host.git.availability}
+                  connected={ready}
+                  visible={Boolean(target) && !closing}
+                  onStartSwarm={canStartSwarm ? prepareSwarm : undefined}
                 />
               ) : (
                 conversation

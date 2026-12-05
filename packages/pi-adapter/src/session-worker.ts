@@ -19,7 +19,7 @@ import {
 } from './worker-protocol'
 import { parentPort, workerData } from 'node:worker_threads'
 import { randomUUID } from 'node:crypto'
-import type { CollaborationRequest, CollaborationResults } from '@pi-meme/contracts/collaboration'
+import type { SwarmResults, SwarmWorkerInvocation } from '@pi-meme/contracts/swarm'
 import type { PlanDocument, PlanState, SavePlanInput } from '@pi-meme/contracts/plan'
 import type { InlineExtension, ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { DesktopSettings } from '@pi-meme/contracts/settings'
@@ -48,10 +48,8 @@ export type SessionWorkerContext = {
   accessMode: () => AgentAccessMode
   requestImageGeneration: (request: ImageGenerationRequest, signal?: AbortSignal) => Promise<ImageGenerationReply>
   taskMode: () => import('@pi-meme/contracts/plan').TaskMode
-  requestCollaboration: (
-    request: Omit<CollaborationRequest, 'id'>,
-    signal?: AbortSignal,
-  ) => Promise<CollaborationResults[keyof CollaborationResults]>
+  isSwarmMember: () => boolean
+  requestSwarm: (request: SwarmWorkerInvocation, signal?: AbortSignal) => Promise<SwarmResults[keyof SwarmResults]>
   requestGoal: (request: GoalRequest, signal?: AbortSignal) => Promise<Goal | undefined>
   currentGoalRun: () => GoalRun | undefined
   requestActivity: (request: ServiceActivityRequest, signal?: AbortSignal) => Promise<ServiceActivityResult>
@@ -176,7 +174,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
       | 'contextCapture'
       | 'mcpRefresh'
       | 'turnChange'
-      | 'collaboration'
+      | 'swarm'
       | 'savePlan'
       | 'resolvePlan'
       | 'syncPlan'
@@ -241,8 +239,9 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
             hostRequest('visualize', { visualizationRequest }, signal) as Promise<VisualizationDocument>,
           requestImageGeneration: (imageRequest, signal) =>
             hostRequest('image-generation', { imageRequest }, signal) as Promise<ImageGenerationReply>,
-          requestCollaboration: (request, signal) =>
-            hostRequest('collaboration', request, signal) as Promise<CollaborationResults[keyof CollaborationResults]>,
+          isSwarmMember: () => session.isDelegatedAgent(),
+          requestSwarm: (swarmInvocation, signal) =>
+            hostRequest('swarm', { swarmInvocation }, signal) as Promise<SwarmResults[keyof SwarmResults]>,
           requestActivity: (activityRequest, signal) =>
             hostRequest('activity', { activityRequest }, signal) as Promise<ServiceActivityResult>,
           requestGoal: (goalRequest, signal) =>

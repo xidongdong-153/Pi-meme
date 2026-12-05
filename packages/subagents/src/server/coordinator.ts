@@ -18,9 +18,29 @@ import {
   type PendingInteraction,
 } from '@pi-meme/contracts/collaboration'
 import type { PlanCheckpoint, PlanDocument, PlanState, PlanRef, SavePlanInput, TaskMode } from '@pi-meme/contracts/plan'
-import { resolveModelThinkingLevel, resolveThinkingLevel, thinkingLevels, type PiState } from '@pi-meme/contracts/pi'
+import {
+  resolveModelThinkingLevel,
+  resolveThinkingLevel,
+  thinkingLevels,
+  type PiModel,
+  type PiState,
+} from '@pi-meme/contracts/pi'
 import type { RuntimeSdkSession } from '@pi-meme/pi-runtime/session-pool'
-import { effectiveAgentAccess, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import {
+  effectiveAgentAccess,
+  type AgentAccessMode,
+  type SessionExecutionPolicy,
+} from '@pi-meme/contracts/agent-access'
+import type { SessionRef } from '@pi-meme/contracts/app-host'
+import type {
+  SwarmChange,
+  SwarmCreateInput,
+  SwarmEventInput,
+  SwarmManageInput,
+  SwarmModelSelection,
+  SwarmPostInput,
+  SwarmRequest,
+} from '@pi-meme/contracts/swarm'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
 import { readSessionHistory } from '@pi-meme/pi-runtime/session-history'
 import { inferAgentConversationOrigin, readAgentConversation } from '@pi-meme/pi-runtime/agent-conversation'
@@ -34,6 +54,8 @@ import {
   saveCollaborationPlans,
   type CollaborationRootPartition,
 } from './collaboration-store'
+import { SwarmDispatch, type SwarmUserOperation } from './swarm-dispatch'
+import type { SwarmExecutionRequest, SwarmScope, SwarmWorkspace } from './swarm-execution'
 
 type RootBinding = {
   sessionKey: string
@@ -44,6 +66,7 @@ type RootBinding = {
   accessMode: AgentAccessMode
   session: RuntimeSdkSession
   temporary?: boolean
+  executionPolicy?: SessionExecutionPolicy
 }
 type RunPolicy = Pick<AgentSummary, 'mode' | 'accessMode' | 'model' | 'thinkingLevel'>
 type ChangeOwner = { sessionFile: string; entryId: string }
@@ -83,6 +106,10 @@ type Record = {
   replies?: Array<{ id: string; result: CollaborationResults[keyof CollaborationResults] }>
   lastAssistant?: { text: string; error?: string }
   cleaning?: boolean
+  swarmWorkspace?: SwarmWorkspace
+  swarmRef?: SessionRef
+  swarmParked?: boolean
+  accessRevision?: number
 }
 export type HostCollaborationOptions = {
   getSubagentDefaults?: () => SubagentDefaults | undefined
@@ -92,6 +119,10 @@ export type HostCollaborationOptions = {
   plansDataDirectory?: string
   assertCheckoutAvailable?: (cwd: string) => void
   stopServicesForRun?: (run: AgentRunRef) => Promise<void>
+  resolveSwarmRoot?: (sessionKey: string) => Promise<SessionRef>
+  prepareSwarmRuntime?: (sessionKey: string, accessRevision?: number) => Promise<void>
+  listSwarmModels?: () => Promise<PiModel[]>
+  onSwarmChange?: (root: SessionRef, notice: SwarmChange) => void
   createSession: (
     cwd: string,
     notify: ConstructorParameters<typeof import('@pi-meme/pi-runtime/sdk/session').SdkSession>[1],
@@ -152,7 +183,10 @@ export class HostCollaborationBridge {
     await this.ready
     const root = this.roots.get(sessionKey)
     if (!root) return
+    if (await this.swarm.hasPending(root.summary.agentId))
+      throw new Error('Swarm 仍有等待派发或结算的任务，结束后才能切换权限或任务模式')
     if (
+      !this.swarm.canChangePolicy(root.summary.agentId) ||
       this.tree(root).some(
         (record) =>
           this.busy(record) ||
@@ -191,7 +225,38 @@ export class HostCollaborationBridge {
   private planWrites: Promise<void> = Promise.resolve()
   private stopping = false
   private ready: Promise<void>
+  private readonly swarm: SwarmDispatch
   constructor(private readonly options: Options) {
+    this.swarm = new SwarmDispatch(options.dataRoot, {
+      root: (rootId) => this.swarmRootState(rootId),
+      agents: (rootId) => this.recordsForRoot(rootId).map((record) => this.swarmAgentState(record)),
+      resolveRef: async (key) => {
+        if (!this.options.resolveSwarmRoot) throw new Error('当前 Host 尚未绑定 Swarm 根会话')
+        const ref = await this.options.resolveSwarmRoot(key)
+        await this.linkSwarmRoot(this.root(key), ref)
+        return ref
+      },
+      resolvePolicy: (rootId, parentId, selection, scope, prepareForExecution) =>
+        this.swarmPolicy(rootId, parentId, selection, scope, prepareForExecution),
+      models: async (rootId, agentId) => {
+        const session = this.swarmRecord(rootId, agentId).session ?? this.swarmRecord(rootId, rootId).session
+        if (!session) throw new Error('Swarm 会话尚未连接')
+        const snapshot = await session.snapshot()
+        return {
+          models: snapshot.models,
+          thinkingLevels: snapshot.thinkingLevels ?? [...thinkingLevels],
+          current: { model: snapshot.state.model, thinkingLevel: snapshot.state.thinkingLevel },
+        }
+      },
+      start: (rootId, request) => this.startSwarmExecution(rootId, request),
+      stop: (rootId, agentId) => this.stopSwarmExecution(rootId, agentId),
+      park: (rootId, agentId, parked) => {
+        const record = this.swarmRecord(rootId, agentId)
+        record.swarmParked = parked
+        this.changed(record)
+      },
+      change: (ref, notice) => this.options.onSwarmChange?.(ref, notice),
+    })
     this.ready = this.load()
   }
   get rootsDirectory(): string {
@@ -255,6 +320,11 @@ export class HostCollaborationBridge {
           if (loadedRecord.summary.depth === 0) this.roots.set(loadedRecord.summary.rootSessionKey, loadedRecord)
         }
       }
+      for (const root of this.roots.values()) {
+        if (!root.swarmRef) continue
+        this.swarm.attach(root.summary.agentId, root.swarmRef)
+        await this.swarm.recover(root.summary.agentId)
+      }
       if (interruptedRoots.size > 0) {
         await this.persist([...interruptedRoots])
         for (const record of interruptedRecords) await this.publishResult(record)
@@ -301,6 +371,8 @@ export class HostCollaborationBridge {
             waitingMessages: _waitingMessages,
             delivering: _delivering,
             cleaning: _cleaning,
+            swarmParked: _swarmParked,
+            accessRevision: _accessRevision,
             events: _events,
             ...record
           }) => structuredClone({ ...record, summary: { ...record.summary, isPaused: undefined } }),
@@ -373,12 +445,14 @@ export class HostCollaborationBridge {
     record.summary.updatedAt = new Date().toISOString()
     this.emit(record, { type: 'agents_update', agents: this.tree(record).map((entry) => ({ ...entry.summary })) })
     for (const listener of this.listeners) listener()
+    this.swarm.changed(record.summary.rootAgentId, record.summary.agentId)
   }
-  async bindRoot(binding: RootBinding) {
+  async bindRoot(binding: RootBinding, ref?: SessionRef) {
     await this.ready
-    let record = this.roots.get(binding.sessionKey)
+    let record = (ref && this.findSwarmRoot(ref.sessionId)) ?? this.roots.get(binding.sessionKey)
     if (!record && binding.sessionFile)
       record = [...this.roots.values()].find((entry) => entry.summary.sessionFile === binding.sessionFile)
+    if (ref && record?.swarmRef && !this.sameSwarmRoot(record.swarmRef, ref)) throw new Error('Swarm 根会话身份不匹配')
     if (!record) {
       const agentId = randomUUID()
       record = {
@@ -424,8 +498,14 @@ export class HostCollaborationBridge {
       model: binding.state.model,
       thinkingLevel: binding.state.thinkingLevel,
     })
+    if (!activeStatuses.has(record.summary.status)) record.summary.mode = binding.state.mode
+    record.accessRevision = binding.executionPolicy?.accessRevision
     record.session = binding.session
-    if (
+    if (binding.temporary === false && binding.sessionFile) {
+      this.temporaryRoots.delete(record.summary.rootAgentId)
+      this.temporarySessions.delete(binding.sessionKey)
+      if (binding.sessionId) this.temporarySessions.delete(binding.sessionId)
+    } else if (
       binding.temporary ||
       (binding.session as { temporary?: boolean }).temporary === true ||
       this.temporarySessions.has(binding.sessionKey) ||
@@ -446,11 +526,14 @@ export class HostCollaborationBridge {
       binding.accessMode,
       binding.state.model,
       binding.state.thinkingLevel,
+      binding.executionPolicy,
+      binding.temporary,
     ])
     if (this.rootBindings.get(record.summary.agentId) !== signature) {
       await this.persist(record)
       this.rootBindings.set(record.summary.agentId, signature)
     }
+    if (record.swarmRef) await this.swarm.bind(record.summary.agentId)
     return { ...record.summary }
   }
   private forkSelection(sessionKey: string, agentIds: readonly string[]) {
@@ -718,27 +801,43 @@ export class HostCollaborationBridge {
     if (this.stopping) throw new Error('服务正在停止')
     if (root.cleaning || (root.summary.cleanup && root.summary.cleanup.state !== 'completed'))
       throw new Error('子树清理尚未完成，不能开始新任务')
-    this.userSteering.delete(root)
-    root.waitingMessages = undefined
-    root.delivering = undefined
-    root.settled = false
-    root.summary.epoch += 1
-    root.summary.rootTaskId = randomUUID()
-    for (const record of this.tree(root)) record.queued = []
-    Object.assign(root.summary, {
-      runId: randomUUID(),
-      status: 'running',
-      mode: input.mode,
-      task: input.message,
-      runStartedAt: new Date().toISOString(),
-      runCompletedAt: undefined,
-      report: undefined,
-      error: undefined,
-      cleanup: undefined,
-    })
-    await this.persist(root)
-    this.changed(root)
-    return { ...root.summary }
+    const rootId = root.summary.agentId
+    await this.swarm.fence(rootId, '主会话开启了新轮次，旧任务需要重新派发')
+    try {
+      const tree = this.tree(root)
+      const activeMembers = tree.filter(
+        (record) =>
+          record.swarmWorkspace &&
+          record.summary.depth === 1 &&
+          tree.some(
+            (entry) => (entry === record || this.descendant(record, entry)) && activeStatuses.has(entry.summary.status),
+          ),
+      )
+      for (const member of activeMembers) await this.interrupt(member, true)
+      this.userSteering.delete(root)
+      root.waitingMessages = undefined
+      root.delivering = undefined
+      root.settled = false
+      root.summary.epoch += 1
+      root.summary.rootTaskId = randomUUID()
+      for (const record of tree) record.queued = []
+      Object.assign(root.summary, {
+        runId: randomUUID(),
+        status: 'running',
+        mode: input.mode,
+        task: input.message,
+        runStartedAt: new Date().toISOString(),
+        runCompletedAt: undefined,
+        report: undefined,
+        error: undefined,
+        cleanup: undefined,
+      })
+      await this.persist(root)
+      this.changed(root)
+      return { ...root.summary }
+    } finally {
+      this.swarm.releaseFence(rootId)
+    }
   }
   async admit(
     actualSession: RuntimeSdkSession,
@@ -786,6 +885,8 @@ export class HostCollaborationBridge {
     if (root.summary.status === 'failed') return
     await this.settlePlan(root)
     root.summary.status = 'failed'
+    await this.swarm.fence(root.summary.agentId, '根运行失败，旧任务需要重新派发')
+    this.swarm.releaseFence(root.summary.agentId)
     root.summary.error = String(cause)
     root.summary.runCompletedAt = new Date().toISOString()
     root.summary.cleanup = root.summary.runId
@@ -844,8 +945,8 @@ export class HostCollaborationBridge {
     const saved = recordFileChange(change.sessionFile, change.entryId, change.cwd, change.target, before, after)
     const owner = record.changeOwner
     let aggregated: Promise<void> | undefined
-    if (record.summary.depth > 0 && owner) {
-      const root = this.root(record.summary.rootSessionKey)
+    const root = this.root(record.summary.rootSessionKey)
+    if (record.summary.depth > 0 && owner && path.resolve(record.summary.cwd) === path.resolve(root.summary.cwd)) {
       // 与子记录同步入队，避免等待子记录落盘期间被主 Worker 的下一次写入超越。
       aggregated = recordFileChange(
         owner.sessionFile,
@@ -861,18 +962,382 @@ export class HostCollaborationBridge {
     const [revision] = await Promise.all([saved, aggregated])
     return revision
   }
+  private async readNativeEntries(file: string, cwd: string) {
+    const sdk = await loadPiSdk()
+    const manager = sdk.SessionManager.open(file, path.dirname(file), cwd)
+    return { entries: manager.getEntries(), leafId: manager.getLeafId() }
+  }
+
   private async changeOwner(record: Record): Promise<ChangeOwner | undefined> {
     const root = this.root(record.summary.rootSessionKey)
-    const session = root.session
-    if (!session) return
-    const { entries, leafId } = await session.getEntries()
+    const session = root.session?.connection().status === 'ready' ? root.session : undefined
+    const sessionFile = session?.getActiveSession().sessionFile ?? root.summary.sessionFile
+    if (!sessionFile) return
+    const { entries, leafId } = session
+      ? await session.getEntries()
+      : await this.readNativeEntries(sessionFile, root.summary.cwd)
     const byId = new Map(entries.map((entry) => [entry.id, entry]))
     let entry = leafId ? byId.get(leafId) : undefined
     while (entry && !(entry.type === 'message' && entry.message.role === 'user'))
       entry = entry.parentId ? byId.get(entry.parentId) : undefined
-    const sessionFile = session.getActiveSession().sessionFile
-    return entry && sessionFile ? { sessionFile, entryId: entry.id } : undefined
+    return entry ? { sessionFile, entryId: entry.id } : undefined
   }
+  private swarmRecord(rootId: string, agentId: string) {
+    const record = this.records.get(agentId)
+    if (!record || record.summary.rootAgentId !== rootId) throw new Error('Swarm 成员不属于当前根会话')
+    return record
+  }
+
+  private swarmAgentState(record: Record) {
+    return {
+      summary: { ...record.summary },
+      settled: record.settled === true,
+      parked: record.swarmParked === true,
+      cleanupPending: Boolean(
+        record.cleaning || (record.summary.cleanup && record.summary.cleanup.state !== 'completed'),
+      ),
+    }
+  }
+
+  private swarmRootState(rootId: string) {
+    const root = this.records.get(rootId)
+    if (!root || root.summary.depth !== 0) return
+    const mode =
+      activeStatuses.has(root.summary.status) && !root.settled
+        ? root.summary.mode
+        : (root.nextMode ?? root.summary.mode)
+    return {
+      ...this.swarmAgentState(root),
+      bound: Boolean(root.session) && this.roots.get(root.summary.rootSessionKey) === root,
+      paused: Boolean(root.pauseRequested) || this.stopping,
+      temporary: this.temporaryRoots.has(rootId),
+      scope: {
+        epoch: root.summary.epoch,
+        rootTaskId: root.summary.rootTaskId,
+        mode,
+        accessMode: effectiveAgentAccess(root.summary.accessMode, mode),
+        accessRevision: root.accessRevision,
+      } satisfies SwarmScope,
+    }
+  }
+
+  private async connectedSwarmRoot(root: Record, accessRevision?: number) {
+    const session = root.session
+    if (!session || this.stopping) throw new Error('Swarm 根会话尚未连接')
+    if (session.connection().status !== 'ready') {
+      await this.options.prepareSwarmRuntime?.(root.summary.sessionKey, accessRevision)
+      if (this.stopping || root.session !== session || session.connection().status !== 'ready')
+        throw new Error('Swarm 根会话尚未连接')
+    }
+    return session
+  }
+
+  private async swarmPolicy(
+    rootId: string,
+    parentId: string,
+    selection: SwarmModelSelection,
+    scope: SwarmScope,
+    prepareForExecution = true,
+  ) {
+    const root = this.swarmRecord(rootId, rootId)
+    const parent = this.swarmRecord(rootId, parentId)
+    let session = parent.session?.connection().status === 'ready' ? parent.session : undefined
+    if (!session && root.session?.connection().status === 'ready') session = root.session
+    if (!session && prepareForExecution) session = await this.connectedSwarmRoot(root, scope.accessRevision)
+    const snapshot = await session?.snapshot()
+    const models = snapshot?.models ?? (await this.options.listSwarmModels?.()) ?? []
+    const defaults = this.options.getSubagentDefaults?.()
+    const chosenModel = selection.model ?? (parent === root ? defaults?.model : undefined)
+    const inheritedModel = parent.summary.model ?? snapshot?.state.model ?? root.summary.model
+    const model = chosenModel
+      ? models.find((entry) => entry.provider === chosenModel.provider && entry.id === chosenModel.id)
+      : inheritedModel &&
+        models.find((entry) => entry.provider === inheritedModel.provider && entry.id === inheritedModel.id)
+    if (!model)
+      throw new Error(
+        chosenModel ? `Swarm 成员模型不可用：${chosenModel.provider}/${chosenModel.id}` : 'Swarm 成员没有可继承的模型',
+      )
+    const inheritedThinking =
+      parent.summary.thinkingLevel ?? snapshot?.state.thinkingLevel ?? root.summary.thinkingLevel
+    const thinking =
+      selection.thinkingLevel ??
+      (parent === root ? defaults?.thinkingLevel : undefined) ??
+      (inheritedThinking === undefined ? undefined : resolveModelThinkingLevel(inheritedModel, inheritedThinking))
+    if (thinking !== undefined && !thinkingLevels.includes(thinking)) throw new Error(`思考强度不可用：${thinking}`)
+    const parentMode = parent === root ? scope.mode : parent.summary.mode
+    const mode = parentMode === 'plan' ? 'plan' : scope.mode
+    return {
+      mode,
+      accessMode: effectiveAgentAccess(
+        scope.accessMode,
+        mode,
+        effectiveAgentAccess(parent.summary.accessMode, parentMode),
+      ),
+      model,
+      thinkingLevel: thinking === undefined ? undefined : resolveThinkingLevel(model, thinking),
+    } satisfies RunPolicy
+  }
+
+  private async startSwarmExecution(rootId: string, request: SwarmExecutionRequest) {
+    const root = this.swarmRecord(rootId, rootId)
+    const parent = request.parentAgentId ? this.swarmRecord(rootId, request.parentAgentId) : root
+    const { run, policy, workspace } = request
+    this.options.assertCheckoutAvailable?.(root.summary.cwd)
+    this.options.assertCheckoutAvailable?.(workspace.cwd)
+    request.assertCurrent()
+    if (request.agentId === rootId) {
+      if (!request.continuation || (activeStatuses.has(root.summary.status) && !root.settled))
+        throw new Error('当前根会话不能继续 Swarm 任务')
+      const session = await this.connectedSwarmRoot(root, request.scope.accessRevision)
+      request.assertCurrent()
+      const previousStatus = root.summary.status
+      const previousRun = root.summary.runId
+      try {
+        for (const message of request.messages) {
+          const ack = await session.deliverCollaborationMessage(message)
+          if (!ack?.persisted) throw new Error('Swarm 消息尚未写入根会话')
+          request.assertCurrent()
+        }
+        root.settled = false
+        Object.assign(root.summary, {
+          runId: run.runId,
+          status: 'running',
+          mode: policy.mode,
+          runStartedAt: new Date().toISOString(),
+          runCompletedAt: undefined,
+          error: undefined,
+        })
+        await this.persist(root)
+        request.assertCurrent()
+        this.changed(root)
+        await session.continueCollaborationTask(request.message, policy.mode)
+      } catch (cause) {
+        if (root.summary.runId === run.runId) {
+          root.settled = true
+          root.summary.status = previousStatus
+          root.summary.runId = previousRun
+          await this.persist(root)
+          this.changed(root)
+        }
+        throw cause
+      }
+      return
+    }
+    let record = this.records.get(request.agentId)
+    if (record && (record.summary.rootAgentId !== rootId || record.summary.parentAgentId !== parent.summary.agentId))
+      throw new Error('Swarm 成员工作区或归属已变化')
+    if (!record) {
+      const changeOwner =
+        workspace.mode === 'inherit' && path.resolve(workspace.cwd) === path.resolve(root.summary.cwd)
+          ? await this.changeOwner(root)
+          : undefined
+      request.assertCurrent()
+      record = {
+        sourceEntryId: changeOwner?.entryId,
+        changeOwner,
+        summary: {
+          ...policy,
+          agentId: request.agentId,
+          rootAgentId: rootId,
+          parentAgentId: parent.summary.agentId,
+          name: request.name,
+          avatar: request.avatar,
+          taskPath: `${parent.summary.taskPath}/${request.name}`,
+          depth: parent.summary.depth + 1,
+          rootSessionKey: root.summary.sessionKey,
+          sessionKey: `agent:${request.agentId}`,
+          rootTaskId: run.rootTaskId,
+          epoch: run.epoch,
+          executionGeneration: 0,
+          cwd: workspace.cwd,
+          status: 'idle',
+          updatedAt: new Date().toISOString(),
+          conversationOrigin: { parentAgentId: parent.summary.agentId, inheritedLeafId: null, inheritedEntryIds: [] },
+        },
+        swarmWorkspace: workspace,
+        mailbox: [],
+        consumed: [],
+        queued: [],
+        interactions: [],
+        sequence: 0,
+      }
+      if (request.fork) await this.forkSwarmConversation(parent, record)
+      try {
+        request.assertCurrent()
+      } catch (cause) {
+        if (record.summary.sessionFile) await rm(record.summary.sessionFile, { force: true })
+        throw cause
+      }
+      this.records.set(request.agentId, record)
+    }
+    if (
+      record.swarmWorkspace?.mode !== workspace.mode ||
+      path.resolve(record.summary.cwd) !== path.resolve(workspace.cwd)
+    )
+      throw new Error('Swarm 成员工作区与已建立的会话不符')
+    const owner =
+      path.resolve(workspace.cwd) === path.resolve(root.summary.cwd) ? await this.changeOwner(root) : undefined
+    request.assertCurrent()
+    try {
+      await this.start(
+        record,
+        request.message,
+        run.rootTaskId,
+        run.epoch,
+        policy,
+        run.runId,
+        request.delegation,
+        false,
+        owner,
+        request,
+      )
+    } catch (cause) {
+      if (this.sameRun(record, run) && activeStatuses.has(record.summary.status)) {
+        record.summary.error = cause instanceof Error ? cause.message : String(cause)
+        if (record.session) await this.settle(record, false)
+        else {
+          record.summary.status = 'failed'
+          record.summary.runCompletedAt = new Date().toISOString()
+          record.settled = true
+          await this.persist(record)
+          this.changed(record)
+        }
+      }
+      throw cause
+    }
+  }
+
+  private async forkSwarmConversation(parent: Record, child: Record) {
+    const session = parent.session?.connection().status === 'ready' ? parent.session : undefined
+    const source = session?.getActiveSession().sessionFile ?? parent.summary.sessionFile
+    if (!source) return
+    const sdk = await loadPiSdk()
+    const manager = sdk.SessionManager.open(source, path.dirname(source), child.summary.cwd)
+    const snapshot = session
+      ? await session.getEntries()
+      : { entries: manager.getEntries(), leafId: manager.getLeafId() }
+    const leaf = safeBranchLeaf(snapshot.entries, snapshot.leafId)
+    if (!leaf) return
+    const fork = manager.createBranchedSession(leaf)
+    if (!fork) throw new Error('无法复制父会话的历史')
+    const entries = manager.getEntries()
+    const nativeEntries = stripUltraFromForkEntries(entries)
+    if (nativeEntries.length !== entries.length || nativeEntries.some((entry, index) => entry !== entries[index])) {
+      const header = manager.getHeader()
+      if (!header) throw new Error('Swarm 分支缺少会话头部')
+      await writeFile(fork, `${[header, ...nativeEntries].map((entry) => JSON.stringify(entry)).join('\n')}\n`, {
+        encoding: 'utf8',
+        mode: 0o600,
+      })
+    }
+    child.summary.sessionFile = fork
+    child.summary.conversationOrigin = {
+      parentAgentId: parent.summary.agentId,
+      inheritedLeafId: manager.getLeafId(),
+      inheritedEntryIds: nativeEntries.map((entry) => entry.id),
+    }
+  }
+
+  private sameSwarmRoot(left: SessionRef, right: SessionRef) {
+    return left.sessionId === right.sessionId && left.hostId === right.hostId
+  }
+
+  private async linkSwarmRoot(root: Record, ref: SessionRef) {
+    if (root.swarmRef && !this.sameSwarmRoot(root.swarmRef, ref)) throw new Error('Swarm 根会话身份不匹配')
+    if (!root.swarmRef) {
+      root.swarmRef = ref
+      try {
+        await this.persist(root)
+      } catch (cause) {
+        root.swarmRef = undefined
+        throw cause
+      }
+    }
+    this.swarm.attach(root.summary.agentId, ref)
+  }
+
+  private async stopSwarmExecution(rootId: string, agentId: string) {
+    const record = this.swarmRecord(rootId, agentId)
+    await this.interrupt(record)
+    if (!this.busy(record) && record.session) {
+      const session = record.session
+      await session.stopAndWait()
+      this.callers.delete(session)
+      if (record.session === session) record.session = undefined
+    }
+  }
+
+  private findSwarmRoot(sessionId: string) {
+    return [...this.roots.values()].find((entry) => entry.swarmRef?.sessionId === sessionId)
+  }
+
+  async swarmSnapshot(sessionId: string, teamId?: string) {
+    await this.ready
+    return this.swarm.read(sessionId, teamId)
+  }
+
+  async swarmEvents(sessionId: string, input: SwarmEventInput) {
+    await this.ready
+    return this.swarm.events(sessionId, input)
+  }
+
+  async ensureSwarm(sessionKey: string, ref: SessionRef, input: SwarmCreateInput, operation: SwarmUserOperation) {
+    await this.ready
+    const root = this.root(sessionKey)
+    await this.linkSwarmRoot(root, ref)
+    return this.swarm.ensure(root.summary.agentId, ref, input, operation)
+  }
+
+  async postSwarm(sessionKey: string, teamId: string, input: SwarmPostInput, operation: SwarmUserOperation) {
+    await this.ready
+    return this.swarm.postUser(this.root(sessionKey).summary.agentId, teamId, input, operation)
+  }
+
+  async manageSwarm(sessionKey: string, teamId: string, input: SwarmManageInput, operation: SwarmUserOperation) {
+    await this.ready
+    return this.swarm.manageUser(this.root(sessionKey).summary.agentId, teamId, input, operation)
+  }
+
+  async swarmMemberHistory(sessionId: string, teamId: string, memberId: string) {
+    const board = await this.swarmSnapshot(sessionId, teamId)
+    const member = board?.members.find((entry) => entry.memberId === memberId)
+    if (!member?.agentId) throw new Error('Swarm 成员尚未生成会话历史')
+    const root = this.findSwarmRoot(sessionId)
+    if (!root || this.records.get(member.agentId)?.summary.rootAgentId !== root.summary.agentId)
+      throw new Error('Swarm 成员尚未生成会话历史')
+    return this.peekAgentSnapshot(member.agentId)
+  }
+
+  async dispatchSwarm(
+    actualSession: RuntimeSdkSession,
+    request: SwarmRequest,
+    signal: AbortSignal,
+    options?: { peekBoard?: boolean },
+  ) {
+    await this.ready
+    signal.throwIfAborted()
+    const caller = this.caller(actualSession)
+    const run = this.runRef(caller)
+    if (!run) throw new Error('Swarm 请求缺少当前运行身份')
+    const root = this.root(caller.summary.rootSessionKey)
+    const assertCurrent = () => {
+      signal.throwIfAborted()
+      if (
+        this.stopping ||
+        root.pauseRequested ||
+        caller.session !== actualSession ||
+        !this.sameRun(caller, run) ||
+        !activeStatuses.has(caller.summary.status) ||
+        run.rootTaskId !== root.summary.rootTaskId ||
+        run.epoch !== root.summary.epoch
+      )
+        throw new Error('Swarm 调用所属运行已结束、暂停或更换')
+    }
+    assertCurrent()
+    if (options?.peekBoard) return this.swarm.peek(root.summary.agentId, request)
+    return this.swarm.invoke(root.summary.agentId, run, request, signal, assertCurrent)
+  }
+
   activityCaller(session: RuntimeSdkSession) {
     const record = this.caller(session)
     if (this.stopping || this.paused(record)) throw new Error('当前任务已暂停或正在结束')
@@ -887,6 +1352,7 @@ export class HostCollaborationBridge {
     await this.ready
     const root = this.root(key)
     if (!completion && (!root.settled || root.summary.status !== 'completed')) return false
+    if (await this.swarm.hasPending(root.summary.agentId)) return false
     return (
       !this.paused(root) &&
       !root.cleaning &&
@@ -1209,9 +1675,13 @@ export class HostCollaborationBridge {
   }
   private inheritedPolicy(record: Record, policy: RunPolicy): RunPolicy {
     const parent = this.records.get(record.summary.parentAgentId ?? '')
-    if (!parent || !parent.session) throw new Error('父 Agent 已不可用，不能启动子任务')
-    if (path.resolve(record.summary.cwd) !== path.resolve(parent.summary.cwd))
-      throw new Error('子 Agent 必须继承父级工作区，不能通过更换目录扩大写入范围')
+    if (!parent || (!parent.session && !record.swarmWorkspace)) throw new Error('父 Agent 已不可用，不能启动子任务')
+    const cwd = path.resolve(record.summary.cwd)
+    if (
+      cwd !== path.resolve(record.swarmWorkspace?.cwd ?? parent.summary.cwd) ||
+      (record.swarmWorkspace?.mode === 'inherit' && cwd !== path.resolve(parent.summary.cwd))
+    )
+      throw new Error('成员工作区必须继承父级目录或使用经 Host 分配的副本')
     const parentMode = activeStatuses.has(parent.summary.status)
       ? parent.summary.mode
       : (parent.nextMode ?? parent.summary.mode)
@@ -1235,6 +1705,7 @@ export class HostCollaborationBridge {
     delegation?: AgentRunRef[],
     allowCleaning = false,
     changeOwner = record.changeOwner,
+    swarmStart?: SwarmExecutionRequest,
   ) {
     if (this.stopping) throw new Error('服务正在停止')
     if ((record.cleaning && !allowCleaning) || (record.summary.cleanup && record.summary.cleanup.state !== 'completed'))
@@ -1247,6 +1718,7 @@ export class HostCollaborationBridge {
     const assertStarting = () => {
       if (this.stopping || record.summary.runId !== runId || !['starting', 'running'].includes(record.summary.status))
         throw new Error('子 Agent 启动已取消或轮次更换')
+      swarmStart?.assertCurrent()
       const currentPolicy = this.inheritedPolicy(record, policy)
       if (currentPolicy.mode !== policy.mode || currentPolicy.accessMode !== policy.accessMode)
         throw new Error('父级权限或任务模式已收窄，请重新派发子任务')
@@ -1273,7 +1745,7 @@ export class HostCollaborationBridge {
       runCompletedAt: undefined,
     })
     record.summary.isPaused = this.paused(record)
-    if (this.paused(record)) {
+    if (this.paused(record) && !swarmStart) {
       record.pendingStart = task
       await this.persist(record)
       this.changed(record)
@@ -1332,7 +1804,9 @@ export class HostCollaborationBridge {
           },
         },
         record.summary.sessionKey,
-        this.records.get(record.summary.parentAgentId ?? '')?.summary.sessionKey ?? record.summary.rootSessionKey,
+        (this.records.get(record.summary.parentAgentId ?? '')?.session
+          ? this.records.get(record.summary.parentAgentId ?? '')?.summary.sessionKey
+          : undefined) ?? record.summary.rootSessionKey,
       )
       record.session = boundSession
       this.callers.set(record.session, record)
@@ -1358,7 +1832,7 @@ export class HostCollaborationBridge {
     if (record.summary.model) await record.session.setModel(record.summary.model)
     if (record.summary.thinkingLevel) await record.session.setThinkingLevel(record.summary.thinkingLevel)
     assertStarting()
-    if (this.paused(record)) {
+    if (this.paused(record) && !swarmStart) {
       record.pendingStart = task
       await this.persist(record)
       this.changed(record)
@@ -1367,7 +1841,20 @@ export class HostCollaborationBridge {
     record.settled = false
     record.summary.status = 'running'
     this.changed(record)
-    await record.session.prompt(message, undefined, [], { mode: record.summary.mode })
+    if (swarmStart?.continuation) {
+      for (const message of swarmStart.messages) {
+        const ack = await record.session.deliverCollaborationMessage(message)
+        if (!ack?.persisted) throw new Error('Swarm 消息尚未写入成员会话')
+        assertStarting()
+      }
+      await record.session.continueCollaborationTask(message, record.summary.mode)
+    } else {
+      const receipt = await record.session.prompt(message, undefined, [], {
+        mode: record.summary.mode,
+        promptRequestId: swarmStart?.run.runId,
+      })
+      if (swarmStart && !receipt?.entryId) throw new Error('Pi 未保存 Swarm 派发消息')
+    }
     await this.deliver(record).catch((cause: unknown) => {
       record.summary.error = String(cause)
       this.changed(record)
@@ -1375,9 +1862,23 @@ export class HostCollaborationBridge {
   }
   private taskContext(record: Record, message: string) {
     const parent = this.records.get(record.summary.parentAgentId ?? '')
+    if (record.swarmWorkspace)
+      return `${message}\nSwarm 成员 @${record.summary.name}。上级 @${parent?.summary.depth ? parent.summary.name : 'coordinator'}。使用 Swarm 消息板协作。`
     return `${message}\nCurrent agent: ${record.summary.taskPath}. Delegating agent: ${parent?.summary.taskPath ?? '/root'}. Root agent: /root. Address collaborators by these full paths, direct-child short names, or sibling short names.`
   }
   private acknowledge(record: Record, event: DesktopEvent['event']) {
+    if (
+      event.type === 'message_end' &&
+      event.message.role === 'toolResult' &&
+      event.message.sourceEntry?.type === 'message' &&
+      !event.message.isError &&
+      (event.message.toolName === 'swarm_wait' || event.message.toolName === 'read_board')
+    ) {
+      const run = this.runRef(record)
+      const details = event.message.details as { posts?: unknown; reason?: unknown } | undefined
+      if (run && Array.isArray(details?.posts))
+        this.swarm.acknowledge(record.summary.rootAgentId, run, details.posts, event.message.toolName === 'swarm_wait')
+    }
     if (event.type !== 'message_end') return
     const message = event.message
     let ids: string[] = []
@@ -1403,8 +1904,10 @@ export class HostCollaborationBridge {
   }
   private observeSteering(record: Record, event: DesktopEvent['event']) {
     if (event.type !== 'queue_update') return
-    if (event.steering.some((input) => input.submitted)) this.userSteering.add(record)
-    else this.userSteering.delete(record)
+    if (event.steering.some((input) => input.submitted)) {
+      this.userSteering.add(record)
+      this.swarm.userSteering(record.summary.rootAgentId, record.summary.agentId)
+    } else this.userSteering.delete(record)
     for (const listener of this.listeners) listener()
   }
   private event(record: Record, event: DesktopEvent) {
@@ -1513,6 +2016,7 @@ export class HostCollaborationBridge {
         ? last.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
         : '')
     if (
+      !record.swarmWorkspace &&
       !aborted &&
       !record.summary.error &&
       (!record.completion ||
@@ -1726,6 +2230,11 @@ export class HostCollaborationBridge {
     }
   }
   private async publishResult(record: Record) {
+    if (record.swarmWorkspace) {
+      await this.persist(record)
+      this.changed(record)
+      return
+    }
     const runId = record.summary.runId
     if (!runId) return
     const critical = record.summary.status === 'failed' || record.summary.status === 'interrupted'
@@ -2130,7 +2639,7 @@ export class HostCollaborationBridge {
       this.changed(record)
     }
   }
-  private async interrupt(record: Record, wholeTree = false) {
+  private async interrupt(record: Record, wholeTree = false, preserveSettledRoot = false) {
     if (!wholeTree && record.summary.status === 'failed' && record.summary.cleanup?.state === 'blocked') {
       record.summary.cleanup = { ...record.summary.cleanup, state: 'running', error: undefined }
       await this.persist(record)
@@ -2162,11 +2671,12 @@ export class HostCollaborationBridge {
       child.summary.isPaused = false
       const wasPaused = child.pauseApplied
       child.pauseApplied = false
-      if (!activeStatuses.has(child.summary.status) && !(wholeTree && child === record)) {
+      const stopTarget = wholeTree && child === record
+      if (!activeStatuses.has(child.summary.status) && (!stopTarget || preserveSettledRoot)) {
         if (wasPaused) await child.session?.abort().catch(() => {})
         continue
       }
-      child.summary.status = wholeTree && child === record ? 'stopped' : 'interrupted'
+      child.summary.status = stopTarget ? 'stopped' : 'interrupted'
       child.summary.runCompletedAt = new Date().toISOString()
       child.summary.cleanup = {
         state: 'running',
@@ -2217,20 +2727,39 @@ export class HostCollaborationBridge {
   }
   async stopRoot(sessionKey: string) {
     await this.ready
-    const root = this.root(sessionKey)
+    await this.stopRootTree(this.root(sessionKey))
+  }
+
+  private async stopRootTree(root: Record, shuttingDown = false) {
+    const rootId = root.summary.agentId
+    const wasPaused = root.pauseRequested
     root.pauseRequested = true
     root.pauseRevision = (root.pauseRevision ?? 0) + 1
-    await this.interrupt(root, true)
-    root.pauseRequested = false
-    root.summary.status = 'stopped'
-    await this.settlePlan(root)
-    await this.persist(root)
-    this.changed(root)
+    try {
+      await this.swarm.fence(
+        rootId,
+        shuttingDown ? 'Host 正在关闭，旧任务需要重新派发' : '根会话已停止，旧任务需要重新派发',
+      )
+      const preserveSettledRoot =
+        shuttingDown &&
+        !wasPaused &&
+        (root.summary.status === 'idle' || root.summary.status === 'completed') &&
+        !this.tree(root).some((entry) => this.busy(entry))
+      await this.interrupt(root, true, preserveSettledRoot)
+      if (!preserveSettledRoot) root.summary.status = 'stopped'
+      await this.settlePlan(root)
+      await this.persist(root)
+      this.changed(root)
+    } finally {
+      root.pauseRequested = false
+      this.swarm.releaseFence(rootId)
+    }
   }
   async interruptAgent(agentId: string) {
     await this.ready
     const record = this.records.get(agentId)
     if (!record) throw new Error('Agent 不存在')
+    if (record.swarmWorkspace && (await this.swarm.stopAgent(record.summary.rootAgentId, agentId))) return
     await this.interrupt(record)
   }
   async snapshot(sessionKey: string) {
@@ -2299,6 +2828,7 @@ export class HostCollaborationBridge {
     const removed = this.tree(root).filter(
       (record) =>
         record !== root &&
+        !record.swarmWorkspace &&
         (record.sourceEntryId
           ? !retained.has(record.sourceEntryId)
           : !agents.has(record.importedAgentId ?? record.summary.agentId)),
@@ -2343,9 +2873,12 @@ export class HostCollaborationBridge {
   }
   activityBySession() {
     const activity = new Map<string, { runningChild: boolean; inputRequestIds: string[] }>()
-    for (const { summary, interactions } of this.records.values()) {
+    for (const { summary, interactions, swarmParked } of this.records.values()) {
       const runningChild =
-        summary.depth > 0 && !summary.isPaused && (summary.status === 'running' || summary.status === 'starting')
+        summary.depth > 0 &&
+        !swarmParked &&
+        !summary.isPaused &&
+        (summary.status === 'running' || summary.status === 'starting')
       if (!interactions.length && !runningChild) continue
       const key = summary.rootSessionKey
       const current = activity.get(key) ?? { runningChild: false, inputRequestIds: [] }
@@ -2754,9 +3287,10 @@ export class HostCollaborationBridge {
       this.tree(record).some(
         (entry) => entry !== record && (activeStatuses.has(entry.summary.status) || entry.queued.length > 0),
       ) ||
-      this.pending(record).some((message) => message.kind === 'result')
+      this.pending(record).some((message) => message.kind === 'result') ||
+      (await this.swarm.hasPending(record.summary.agentId, true))
     )
-      throw new Error('子 Agent 尚未全部结束或结果尚未读取，请先调用 wait_agent')
+      throw new Error('Swarm 任务尚未全部结束或结果尚未读取，请先用 read_board 或 swarm_wait 处理消息')
     const sessionId = actualSession.getActiveSession().sessionId
     if (!sessionId || !/^[\w-]+$/.test(sessionId)) throw new Error('Pi 会话身份尚未保存')
     if (!input.title.trim() || !input.markdown.trim()) throw new Error('计划标题和正文不能为空')
@@ -2907,7 +3441,9 @@ export class HostCollaborationBridge {
       const rootSessionId = root.summary.sessionId
       const rootSessionFile = root.summary.sessionFile
       const rootAgentId = root.summary.rootAgentId
-      const matchesSessionId = Boolean(rootSessionId && targetSessionIds.has(rootSessionId))
+      const matchesSessionId =
+        (rootSessionId !== undefined && targetSessionIds.has(rootSessionId)) ||
+        (root.swarmRef !== undefined && targetSessionIds.has(root.swarmRef.sessionId))
       const matchesSessionFile = Boolean(rootSessionFile && targetSessionFiles.has(rootSessionFile))
       const matchesSessionKey =
         targetSessionKeys.has(root.summary.sessionKey) ||
@@ -2938,6 +3474,7 @@ export class HostCollaborationBridge {
           this.callers.delete(entry.session)
         }
       }
+      await this.swarm.remove(rootAgentId)
       this.roots.delete(key)
       if (root.summary.rootSessionKey) {
         this.roots.delete(root.summary.rootSessionKey)
@@ -2995,7 +3532,9 @@ export class HostCollaborationBridge {
     for (const [key, root] of [...this.roots.entries()]) {
       const rootSessionId = root.summary.sessionId
       const rootSessionFile = root.summary.sessionFile
-      const matchesSessionId = Boolean(rootSessionId && targetSessionIds.has(rootSessionId))
+      const matchesSessionId =
+        (rootSessionId !== undefined && targetSessionIds.has(rootSessionId)) ||
+        (root.swarmRef !== undefined && targetSessionIds.has(root.swarmRef.sessionId))
       const matchesSessionFile = Boolean(rootSessionFile && targetSessionFiles.has(rootSessionFile))
       const matchesSessionKey =
         targets.sessionIds.includes(root.summary.sessionKey) || targets.sessionFiles.includes(root.summary.sessionKey)
@@ -3026,6 +3565,7 @@ export class HostCollaborationBridge {
 
       // 无保留引用的整根：停止运行、清理内存记录、删除分片文件
       await this.stopRoot(root.summary.rootSessionKey)
+      await this.swarm.remove(root.summary.agentId)
       for (const entry of tree) {
         this.records.delete(entry.summary.agentId)
         if (entry.session) {
@@ -3045,13 +3585,15 @@ export class HostCollaborationBridge {
   async stopAndWait() {
     this.stopping = true
     await this.ready
-    for (const root of this.roots.values()) await this.stopRoot(root.summary.rootSessionKey)
+    const stopSwarm = this.swarm.stop()
+    for (const root of this.roots.values()) await this.stopRootTree(root, true)
     await Promise.all(
       [...this.records.values()]
         .filter((record) => record.summary.depth > 0)
         .map((record) => record.session?.stopAndWait()),
     )
     await Promise.allSettled([
+      stopSwarm,
       ...this.inFlight.values(),
       this.planWrites,
       this.planIndexWrites,

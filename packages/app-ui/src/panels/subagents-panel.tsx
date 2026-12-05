@@ -1,300 +1,764 @@
-import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import type { HostApi, SessionRef } from '@pi-meme/contracts/app-host'
-import { ArrowLeft } from 'lucide-react'
-import type { AgentSummary, AgentStatus } from '@pi-meme/contracts/collaboration'
-import type { DesktopBridge } from '@pi-meme/contracts/desktop'
+import { memo, useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
+import { ArrowLeft, Ellipsis, Hexagon, Plus } from 'lucide-react'
+import type { HostApi, MutationOptions, SessionRef } from '@pi-meme/contracts/app-host'
+import type { AgentSummary } from '@pi-meme/contracts/collaboration'
+import type { DesktopBridge, Snapshot } from '@pi-meme/contracts/desktop'
+import type { SwarmApi, SwarmManageInput, SwarmMember, SwarmPostInput, SwarmSnapshot } from '@pi-meme/contracts/swarm'
 import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
 import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@pi-meme/ui/components/ui/dropdown-menu'
 import { formatAgentName } from '@pi-meme/ui/lib/agent-name'
+import { cn } from '@pi-meme/ui/lib/utils'
 import { AgentConversationStore } from './agent-conversation-store'
+import type { SwarmPostRequest } from './swarm-board'
+import { SwarmBoard } from './swarm-board'
+import { useSwarmConnection, useSwarmFeed, useSwarmHistory } from './swarm-data'
+import { SwarmGraphs } from './swarm-graphs'
+import type { SwarmManagementRequest } from './swarm-management'
+import { SwarmManagement } from './swarm-management'
+import type { SwarmMemberRequest } from './swarm-members'
+import { memberStatuses, SwarmMembers } from './swarm-members'
+import { SwarmOverview } from './swarm-overview'
 
-const labels: Record<AgentStatus, string> = {
-  idle: '空闲',
-  starting: '启动中',
-  running: '运行中',
-  waiting_children: '等待反馈',
-  waiting_input: '等待回答',
-  completed: '已完成',
-  failed: '失败',
-  interrupted: '已中断',
-  stopped: '已停止',
-}
-export function agentStatusLabel(agent: AgentSummary) {
-  return agent.isPaused ? '已暂停' : labels[agent.status]
-}
-export function agentRunning(agent: AgentSummary) {
-  return ['idle', 'starting', 'running', 'waiting_children', 'waiting_input'].includes(agent.status)
-}
-export function agentElapsed(agent: AgentSummary, now: number) {
-  if (!agent.runStartedAt) return '尚未运行'
-  const end = agent.runCompletedAt ? Date.parse(agent.runCompletedAt) : now
-  const seconds = Math.max(0, Math.floor((end - Date.parse(agent.runStartedAt)) / 1000))
-  return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
-}
-export function agentFinishedAgo(agent: AgentSummary, now: number) {
-  const seconds = Math.max(0, Math.floor((now - Date.parse(agent.runCompletedAt || agent.updatedAt)) / 1000))
-  if (seconds < 60) return '刚刚'
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分前`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} 小时前`
-  return `${Math.floor(seconds / 86400)} 天前`
-}
-export function orderAgents(agents: AgentSummary[], opened: boolean) {
-  const group = agents.filter((agent) => agentRunning(agent) === opened)
-  const ids = new Set(group.map((agent) => agent.agentId))
-  const children = new Map<string, AgentSummary[]>()
-  const roots: AgentSummary[] = []
-  for (const agent of group) {
-    if (agent.parentAgentId && ids.has(agent.parentAgentId)) {
-      const siblings = children.get(agent.parentAgentId) || []
-      siblings.push(agent)
-      children.set(agent.parentAgentId, siblings)
-    } else roots.push(agent)
-  }
-  const completedAt = (agent: AgentSummary): number =>
-    Math.max(
-      Date.parse(agent.runCompletedAt || agent.updatedAt),
-      ...(children.get(agent.agentId) || []).map(completedAt),
-    )
-  const sort = (entries: AgentSummary[]) =>
-    entries.sort((a, b) => (opened ? 0 : completedAt(b) - completedAt(a)) || a.taskPath.localeCompare(b.taskPath))
-  const ordered: AgentSummary[] = []
-  const visit = (agent: AgentSummary) => {
-    ordered.push(agent)
-    for (const child of sort(children.get(agent.agentId) || [])) visit(child)
-  }
-  for (const agent of sort(roots)) visit(agent)
-  return ordered
-}
-function noop() {}
+const tabs = [
+  { id: 'overview', label: '概览' },
+  { id: 'board', label: '消息板' },
+  { id: 'members', label: '成员' },
+  { id: 'graphs', label: '关系图' },
+] as const
+type Tab = (typeof tabs)[number]['id']
 
 type FileScope = { files: HostApi['files']; fileSession?: SessionRef }
-type AgentConversationProps = FileScope & {
-  bridge: DesktopBridge
-  id: string
-  onBack: () => void
-  onOpenAgent: (agentId: string) => void
-}
-type SubagentsPanelProps = FileScope & {
+export type SwarmPanelProps = FileScope & {
   bridge: DesktopBridge
   sessionKey?: string
+  swarm?: HostApi['swarm']
+  capabilityPending?: boolean
+  events?: HostApi['events']
+  models?: HostApi['models']
+  gitAvailability?: HostApi['git']['availability']
+  visible?: boolean
+  connected?: boolean
+  onStartSwarm?: () => void
   openRequest?: { agentId: string; revision: number }
 }
 
-const AgentConversation = memo(({ bridge, id, onBack, onOpenAgent, files, fileSession }: AgentConversationProps) => {
-  const [store] = useState(() => new AgentConversationStore(bridge, id))
-  const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-  const [copyError, setCopyError] = useState('')
+type ConversationTarget = { agentId: string; memberId?: string }
+
+type ReadOnlyConversationProps = FileScope & {
+  bridge: DesktopBridge
+  agentId: string
+  name?: string
+  read?: () => Promise<Snapshot>
+  rootCwd?: string | null
+  onBack: () => void
+  onOpenAgent: (agentId: string) => void
+}
+
+function noop() {}
+
+export function agentStatusLabel(agent: AgentSummary) {
+  return agent.isPaused ? '已暂停' : memberStatuses[agent.status]
+}
+
+const ReadOnlyConversation = memo(
+  ({ bridge, agentId, name, read, rootCwd, onBack, onOpenAgent, files, fileSession }: ReadOnlyConversationProps) => {
+    const [store] = useState(
+      () =>
+        new AgentConversationStore(
+          {
+            getAgentSnapshot: read ?? ((id) => bridge.getAgentSnapshot(id)),
+            onEvent: (listener) => bridge.onEvent(listener),
+            onConnection: (listener) => bridge.onConnection(listener),
+          },
+          agentId,
+        ),
+    )
+    const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+    const [copyError, setCopyError] = useState('')
+    useEffect(() => {
+      void store.start()
+      return () => store.close()
+    }, [store])
+    // undefined 表示旧会话，null 表示尚无可核对的 Swarm 根目录。
+    const sharedFileSession =
+      rootCwd === undefined || (rootCwd && rootCwd === view.agent?.cwd) ? fileSession : undefined
+    const loadImage = useMemo(
+      () => (sharedFileSession ? (path: string) => files.preview(sharedFileSession, path) : undefined),
+      [files, sharedFileSession],
+    )
+    const displayName = view.agent ? formatAgentName(view.agent.name) : name || '成员对话'
+    const status = view.agent ? agentStatusLabel(view.agent) : undefined
+    const model = view.agent?.model?.name || view.agent?.model?.id
+    const thinking = view.agent?.thinkingLevel ? THINKING_LEVEL_LABELS[view.agent.thinkingLevel] : undefined
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <header className="pi-content flex min-h-12 min-w-0 shrink-0 items-center gap-2 border-b border-border px-2 py-2 text-xs">
+          <Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onBack} aria-label="返回 Swarm 成员">
+            <ArrowLeft />
+          </Button>
+          <AgentAvatar
+            seed={agentId}
+            name={view.agent?.name || name}
+            avatar={view.agent?.avatar}
+            className="size-6 shrink-0"
+          />
+          <div className="min-w-0 flex-1 leading-relaxed">
+            <p className="font-medium [overflow-wrap:anywhere]">{displayName}</p>
+            <p className="flex flex-wrap gap-x-2 text-muted-foreground">
+              {status && (
+                <span role="status" className={view.agent?.status === 'failed' ? 'text-destructive' : undefined}>
+                  {status}
+                </span>
+              )}
+              {model && (
+                <span className="[overflow-wrap:anywhere]">
+                  {model}
+                  {thinking ? ` · ${thinking}` : ''}
+                </span>
+              )}
+              <span>只读</span>
+            </p>
+          </div>
+        </header>
+        {view.loading && (
+          <p role="status" className="ui-loading-delayed p-3 text-xs text-muted-foreground">
+            正在读取对话…
+          </p>
+        )}
+        {(view.error || copyError) && (
+          <ErrorLine
+            message={view.error || copyError}
+            className="p-2"
+            actions={
+              view.error ? (
+                <Button size="xs" variant="ghost" onClick={() => void store.refresh()}>
+                  重试
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
+        <Conversation
+          chat={view.chat}
+          agent={view.agent}
+          sessionKey={view.agent?.sessionKey}
+          cwd={view.agent?.cwd}
+          fileSession={sharedFileSession}
+          loadImage={loadImage}
+          readOnly
+          agentOnly
+          canEditMessages={false}
+          onEditMessage={noop}
+          onForkReply={noop}
+          onCopyError={setCopyError}
+          onOpenAgent={(id) => {
+            if (
+              view.chat.agents?.some(
+                (candidate) =>
+                  candidate.agentId === id &&
+                  candidate.parentAgentId &&
+                  candidate.rootSessionKey === view.agent?.rootSessionKey,
+              )
+            ) {
+              onOpenAgent(id)
+            }
+          }}
+        />
+      </div>
+    )
+  },
+)
+
+function useLegacyRoster(bridge: DesktopBridge, sessionKey: string | undefined, visible: boolean, connected: boolean) {
+  const [view, setView] = useState<{ agents: AgentSummary[]; error: string; loaded: boolean }>({
+    agents: [],
+    error: '',
+    loaded: false,
+  })
   useEffect(() => {
-    void store.start()
-    return () => store.close()
-  }, [store])
-  const hostId = fileSession?.hostId
-  const sessionId = fileSession?.sessionId
-  const loadImage = useMemo(() => {
-    if (!hostId || !sessionId) return undefined
-    // 子代理与根会话共享工作目录；原生 Agent sessionId 不是 Host 的稳定 SessionRef。
-    const ref = { hostId, sessionId }
-    return (relativePath: string) => files.preview(ref, relativePath)
-  }, [files, hostId, sessionId])
-  const name = view.agent ? formatAgentName(view.agent.name) : '子代理'
-  const status = view.agent ? agentStatusLabel(view.agent) : '读取中'
-  const model = view.agent?.model?.name || view.agent?.model?.id || '模型未知'
-  const thinking = view.agent?.thinkingLevel ? THINKING_LEVEL_LABELS[view.agent.thinkingLevel] : '强度未知'
+    if (!sessionKey || !visible || !connected) {
+      return
+    }
+    let active = true
+    let hasEvent = false
+    const update = (agents: AgentSummary[]) =>
+      setView({
+        agents: agents.filter((agent) => agent.parentAgentId && agent.rootSessionKey === sessionKey),
+        error: '',
+        loaded: true,
+      })
+    const off = bridge.onEvent((record) => {
+      if (
+        active &&
+        record.event.type === 'agents_update' &&
+        (record.sessionKey === sessionKey || record.event.agents.some((agent) => agent.rootSessionKey === sessionKey))
+      ) {
+        hasEvent = true
+        update(record.event.agents)
+      }
+    })
+    void bridge.getAgents(sessionKey).then(
+      (agents) => {
+        if (active && !hasEvent) {
+          update(agents)
+        }
+      },
+      (cause) => {
+        if (active && !hasEvent) {
+          setView((current) => ({ ...current, error: String(cause), loaded: true }))
+        }
+      },
+    )
+    return () => {
+      active = false
+      off()
+    }
+  }, [bridge, sessionKey, visible, connected])
+  return { ...view, loaded: !sessionKey || view.loaded }
+}
+
+function RuntimeMemberList({
+  title,
+  agents,
+  error,
+  onOpen,
+}: {
+  title: string
+  agents: AgentSummary[]
+  error: string
+  onOpen: (id: string) => void
+}) {
+  if (!agents.length && !error) {
+    return null
+  }
+  return (
+    <section aria-label={title} className="space-y-2">
+      <h3 className="font-medium text-muted-foreground">
+        {title} · {agents.length}
+      </h3>
+      {error && <ErrorLine message={error} />}
+      {agents.length > 0 && (
+        <ul className="divide-y divide-border rounded-lg border border-border">
+          {agents
+            .toSorted((a, b) => a.taskPath.localeCompare(b.taskPath))
+            .map((agent) => (
+              <li key={agent.agentId}>
+                <button
+                  type="button"
+                  className="flex w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-2.5 text-left hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onOpen(agent.agentId)}
+                >
+                  <AgentAvatar
+                    seed={agent.agentId}
+                    name={agent.name}
+                    avatar={agent.avatar}
+                    className="size-6 shrink-0"
+                  />
+                  <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="block font-medium [overflow-wrap:anywhere]">{formatAgentName(agent.name)}</span>
+                    {agent.model && (
+                      <span className="block text-muted-foreground [overflow-wrap:anywhere]">
+                        {agent.model.name || agent.model.id}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">{agentStatusLabel(agent)}</span>
+                </button>
+              </li>
+            ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function GraphsView({
+  api,
+  session,
+  snapshot,
+  connected,
+  visible,
+  onOpenMember,
+  onOpenPost,
+}: {
+  api: SwarmApi
+  session: SessionRef
+  snapshot: SwarmSnapshot
+  connected: boolean
+  visible: boolean
+  onOpenMember: (memberId: string) => void
+  onOpenPost: (seq: number) => void
+}) {
+  const history = useSwarmHistory({
+    api,
+    session,
+    teamId: snapshot.team.teamId,
+    latestSeq: snapshot.latestSeq,
+    enabled: visible && connected,
+  })
   return (
     <>
-      <header className="pi-content flex min-h-12 min-w-0 shrink-0 items-center gap-2 border-b border-border px-2 py-2 text-[length:calc(var(--text-ui)*0.92)] leading-[1.5]">
-        <Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onBack} aria-label="返回子代理列表">
-          <ArrowLeft />
-        </Button>
-        <AgentAvatar seed={id} name={view.agent?.name} avatar={view.agent?.avatar} className="size-6 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <p className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{name}</p>
-            <div className="ml-auto flex min-w-0 max-w-[55%] items-center gap-1 text-muted-foreground">
-              <span className="min-w-0 [overflow-wrap:anywhere]">{model}</span>
-              <span aria-hidden="true" className="shrink-0">
-                ·
-              </span>
-              <span className="shrink-0">{thinking}</span>
-            </div>
-          </div>
-          <p className="mt-0.5 flex flex-wrap gap-x-2 text-muted-foreground">
-            <span role="status" className={view.agent?.status === 'failed' ? 'text-destructive' : undefined}>
-              {status}
-            </span>
-            {view.agent && !agentRunning(view.agent) && view.agent.runStartedAt && (
-              <span className="tabular-nums">用时 {agentElapsed(view.agent, Date.now())}</span>
-            )}
-          </p>
-        </div>
-      </header>
-      {view.loading && (
-        <p role="status" className="pi-content p-3 text-[length:var(--text-ui)] leading-[1.72]">
-          正在读取对话…
-        </p>
+      {history.error && (
+        <ErrorLine
+          className="m-2 shrink-0"
+          message={history.error}
+          actions={
+            <Button size="xs" variant="ghost" disabled={!connected} onClick={history.retry}>
+              重试
+            </Button>
+          }
+        />
       )}
-      {(view.error || copyError) && (
-        <ErrorLine message={view.error || copyError} className="pi-content p-3 text-[length:var(--text-ui)]" />
-      )}
-      <Conversation
-        chat={view.chat}
-        agent={view.agent}
-        sessionKey={view.agent?.sessionKey}
-        cwd={view.agent?.cwd}
-        fileSession={fileSession}
-        loadImage={loadImage}
-        readOnly
-        agentOnly
-        canEditMessages={false}
-        onEditMessage={noop}
-        onForkReply={noop}
-        onCopyError={setCopyError}
-        onOpenAgent={(agentId) => {
-          if (
-            agentId !== view.agent?.rootAgentId &&
-            view.chat.agents?.some(
-              (candidate) =>
-                candidate.agentId === agentId &&
-                candidate.parentAgentId &&
-                candidate.rootSessionKey === view.agent?.rootSessionKey,
-            )
-          )
-            onOpenAgent(agentId)
-        }}
+      <SwarmGraphs
+        snapshot={snapshot}
+        history={history.history}
+        historyLoading={history.loading}
+        connected={connected}
+        visible={visible}
+        onOpenPost={onOpenPost}
+        onOpenMember={onOpenMember}
       />
     </>
   )
-})
+}
 
-const SubagentsContent = memo(({ bridge, sessionKey, openRequest, files, fileSession }: SubagentsPanelProps) => {
-  const [agents, setAgents] = useState<AgentSummary[]>([])
-  const [selection, setSelection] = useState(() => ({
-    revision: openRequest?.revision,
-    agentId: openRequest?.agentId,
-  }))
-  const pendingRequest = openRequest && openRequest.revision !== selection.revision
-  if (pendingRequest) setSelection({ revision: openRequest.revision, agentId: openRequest.agentId })
-  const selected = pendingRequest ? openRequest.agentId : selection.agentId
-  const selectAgent = (agentId?: string) => setSelection({ revision: openRequest?.revision, agentId })
-  const [error, setError] = useState('')
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    let active = true
-    let revision = 0
-    const refresh = () => {
-      if (!active || !sessionKey) return
-      const readingRevision = ++revision
-      void bridge
-        .getAgents(sessionKey)
-        .then((value) => {
-          if (!active || readingRevision !== revision) return
-          setAgents(value.filter((agent) => agent.parentAgentId && agent.rootSessionKey === sessionKey))
-          setNow(Date.now())
-          setError('')
-        })
-        .catch((cause) => {
-          if (active && readingRevision === revision) setError(String(cause))
-        })
-    }
-    refresh()
-    const offEvent = bridge.onEvent((record) => {
-      if (
-        !active ||
-        record.event.type !== 'agents_update' ||
-        (!record.event.agents.some((agent) => agent.rootSessionKey === sessionKey) && record.sessionKey !== sessionKey)
-      )
-        return
-      revision++
-      setAgents(record.event.agents.filter((agent) => agent.parentAgentId && agent.rootSessionKey === sessionKey))
-      setNow(Date.now())
-      setError('')
-    })
-    const offConnection = bridge.onConnection((connection) => {
-      if (connection.status === 'ready' || connection.status === 'idle') refresh()
-    })
-    return () => {
-      active = false
-      offEvent()
-      offConnection()
-    }
-  }, [bridge, sessionKey])
-  const ticking = agents.some((agent) => agentRunning(agent) && agent.status !== 'idle' && !agent.isPaused)
-  const interval = ticking ? 1000 : agents.some((agent) => !agentRunning(agent)) ? 60000 : 0
-  useEffect(() => {
-    if (!interval) return
-    const timer = setInterval(() => setNow(Date.now()), interval)
-    return () => clearInterval(timer)
-  }, [interval])
-  if (selected)
-    return (
-      <AgentConversation
-        key={selected}
-        bridge={bridge}
-        id={selected}
-        files={files}
-        fileSession={fileSession}
-        onBack={() => selectAgent()}
-        onOpenAgent={selectAgent}
-      />
-    )
+function SwarmTabContent({
+  id,
+  tab,
+  active,
+  children,
+}: {
+  id: string
+  tab: Tab
+  active: boolean
+  children: ReactNode
+}) {
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-3 py-4 text-xs">
-      {error && <ErrorLine message={error} className="mb-2 text-xs" />}
-      {[true, false].map((opened) => {
-        const group = orderAgents(agents, opened)
-        return (
-          <section
-            key={String(opened)}
-            className="mb-6 space-y-2"
-            aria-label={opened ? '运行中子代理' : '已结束子代理'}
-          >
-            <h3 className="mb-3 px-2 font-medium text-muted-foreground">
-              {opened ? '已开启' : '已结束'} · {group.length}
-            </h3>
-            {!group.length && (
-              <p className="px-2 py-2 text-muted-foreground">{opened ? '没有已开启的子代理' : '没有已结束的子代理'}</p>
-            )}
-            {group.map((agent) => (
-              <button
-                key={agent.agentId}
-                type="button"
-                className="flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                style={{
-                  marginLeft: Math.max(0, agent.depth - 1) * 8,
-                  width: `calc(100% - ${Math.max(0, agent.depth - 1) * 8}px)`,
-                }}
-                onClick={() => selectAgent(agent.agentId)}
-              >
-                <AgentAvatar seed={agent.agentId} name={agent.name} avatar={agent.avatar} className="size-6 shrink-0" />
-                <span className="min-w-0 flex-1 truncate font-medium">{formatAgentName(agent.name)}</span>
-                <span className="shrink-0 text-right tabular-nums text-muted-foreground">
-                  {opened
-                    ? agent.isPaused
-                      ? '已暂停'
-                      : agent.status === 'idle'
-                        ? labels[agent.status]
-                        : `${labels[agent.status]} · ${agentElapsed(agent, now)}`
-                    : `${agent.status === 'completed' ? '' : `${labels[agent.status]} · `}${agentFinishedAgo(agent, now)}`}
-                </span>
-              </button>
-            ))}
-          </section>
-        )
-      })}
+    <div
+      role="tabpanel"
+      id={`${id}-panel-${tab}`}
+      aria-labelledby={`${id}-tab-${tab}`}
+      hidden={!active}
+      className={active ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+    >
+      {children}
     </div>
   )
+}
+
+function SwarmContent({
+  bridge,
+  sessionKey,
+  openRequest,
+  files,
+  fileSession,
+  swarm,
+  capabilityPending = false,
+  events,
+  models,
+  gitAvailability,
+  connected: hostConnected,
+  visible = true,
+  onStartSwarm,
+}: SwarmPanelProps) {
+  const id = useId()
+  const connection = useSwarmConnection(bridge)
+  const connected = hostConnected ?? (connection?.status !== 'connecting' && connection?.status !== 'disconnected')
+  const feed = useSwarmFeed({ api: swarm, events, session: fileSession, connected, visible })
+  const snapshot = swarm && fileSession ? feed.snapshot : undefined
+  const teamId = snapshot?.team.teamId
+  const historyConfirmed = !capabilityPending && (!swarm || (feed.resolved && !feed.error))
+  const loadingNotice = capabilityPending
+    ? '正在确认 Swarm 能力…'
+    : swarm && (fileSession || sessionKey) && !feed.resolved && !feed.error
+      ? fileSession
+        ? '正在读取 Swarm…'
+        : '正在等待会话就绪…'
+      : undefined
+  const emptyNotice = !connected
+    ? connection?.status === 'connecting' || capabilityPending
+      ? '正在连接 Host…'
+      : '连接已断开。'
+    : loadingNotice
+  const legacy = useLegacyRoster(bridge, sessionKey, visible, connected)
+  const [tab, setTab] = useState<Tab>(openRequest ? 'members' : 'overview')
+  const [lastOpen, setLastOpen] = useState(openRequest?.revision)
+  const [conversation, setConversation] = useState<ConversationTarget | undefined>(() =>
+    openRequest ? { agentId: openRequest.agentId } : undefined,
+  )
+  const [postRequest, setPostRequest] = useState<SwarmPostRequest>()
+  const [memberRequest, setMemberRequest] = useState<SwarmMemberRequest>()
+  const [graphOpened, setGraphOpened] = useState(false)
+  const [management, setManagement] = useState<SwarmManagementRequest>()
+  const [feedback, setFeedback] = useState('')
+  if (openRequest && lastOpen !== openRequest.revision) {
+    setLastOpen(openRequest.revision)
+    setTab('members')
+    setConversation({ agentId: openRequest.agentId })
+  }
+
+  const selectTab = (next: Tab) => {
+    setTab(next)
+    if (next === 'graphs') {
+      setGraphOpened(true)
+    }
+  }
+  const openPost = (seq: number) => {
+    setPostRequest((current) => ({ seq, revision: (current?.revision ?? 0) + 1 }))
+    setTab('board')
+  }
+  const openMember = (memberId: string) => {
+    setConversation(undefined)
+    setMemberRequest((current) => ({ memberId, revision: (current?.revision ?? 0) + 1 }))
+    setTab('members')
+  }
+  const openAgent = (agentId: string) => {
+    setConversation({ agentId })
+    setTab('members')
+  }
+  const openConversation = (member: SwarmMember) => {
+    if (member.agentId) {
+      setConversation({ agentId: member.agentId, memberId: member.memberId })
+    }
+  }
+
+  const member = snapshot?.members.find(
+    (entry) => entry.memberId === conversation?.memberId || (entry.agentId && entry.agentId === conversation?.agentId),
+  )
+  const memberId = member?.memberId
+  const rootCwd = snapshot
+    ? (snapshot.members.find((entry) => entry.memberId === snapshot.team.coordinatorMemberId)?.cwd ?? null)
+    : historyConfirmed
+      ? undefined
+      : null
+  const readMember = useCallback(() => {
+    if (swarm && fileSession && teamId && memberId) {
+      return swarm.memberHistory(fileSession, teamId, memberId)
+    }
+    throw new Error('成员对话暂不可读取。')
+  }, [swarm, fileSession, teamId, memberId])
+  const legacyAgents = useMemo(() => {
+    const enrolled = new Set(snapshot?.members.map((entry) => entry.agentId))
+    return legacy.agents.filter((agent) => !enrolled.has(agent.agentId))
+  }, [legacy.agents, snapshot?.members])
+  const rosterTitle = snapshot ? '其他成员对话' : historyConfirmed ? '历史成员' : '成员'
+  const legacyList = (
+    <RuntimeMemberList title={rosterTitle} agents={legacyAgents} error={legacy.error} onOpen={openAgent} />
+  )
+  const disabledReason = !connected
+    ? '连接已断开。'
+    : snapshot?.team.status === 'closed'
+      ? '该 Swarm 已结束。'
+      : undefined
+  const hasPermissions =
+    connection?.sessionKey === sessionKey &&
+    (connection?.accessMode === 'workspace-write' || connection?.accessMode === 'full-access') &&
+    connection.taskMode !== 'plan' &&
+    !connection.accessChanging
+  const workspaceCheck = useMemo(
+    () =>
+      hasPermissions && connection?.sessionFile && fileSession && gitAvailability
+        ? async () => {
+            const result = await gitAvailability(fileSession)
+            return result.workspace.status === 'ready' && Boolean(result.workspace.root)
+          }
+        : undefined,
+    [hasPermissions, connection?.sessionFile, fileSession, gitAvailability],
+  )
+  const workspaceUnavailableReason =
+    connection?.taskMode === 'plan' || connection?.accessMode === 'read-only'
+      ? '当前会话为只读权限。'
+      : !connection?.sessionFile
+        ? '保存会话后可创建独立工作副本。'
+        : '当前 Host 无法检查 Git 工作区。'
+
+  const post = async (input: SwarmPostInput, options: MutationOptions) => {
+    if (!swarm || !fileSession || !teamId) {
+      throw new Error('Swarm 尚未就绪。')
+    }
+    const published = await swarm.post(fileSession, teamId, input, options)
+    feed.acceptPost(teamId, published)
+    feed.refresh()
+    return published
+  }
+  const manage = async (input: SwarmManageInput, options: MutationOptions) => {
+    if (!swarm || !fileSession || !teamId) {
+      throw new Error('Swarm 尚未就绪。')
+    }
+    setFeedback('')
+    const updated = await swarm.manage(fileSession, teamId, input, options)
+    feed.accept(updated)
+    feed.refresh()
+    if (input.action === 'add') {
+      const member = updated.members.find((entry) => entry.name === input.name && entry.status !== 'removed')
+      const interrupted =
+        member && updated.tasks.some((task) => task.memberId === member.memberId && task.status === 'interrupted')
+      setTab(interrupted ? 'overview' : 'members')
+      setConversation(undefined)
+      setFeedback(interrupted ? '已登记成员和任务。' : '已添加成员，运行状态见成员列表。')
+    } else if (input.action === 'task') {
+      setTab('overview')
+      setFeedback(input.memberId ? '已登记任务分派。' : '已保存任务。')
+    } else {
+      setFeedback('已更新 Swarm。')
+    }
+    return updated
+  }
+
+  return (
+    <section aria-label="Swarm" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-1.5">
+        <div role="tablist" aria-label="Swarm 视图" className="grid min-w-0 flex-1 grid-cols-4 gap-0.5">
+          {tabs.map(({ id: key, label }, index) => {
+            const selected = tab === key
+            const count =
+              key === 'board'
+                ? (snapshot?.posts.length ?? 0)
+                : key === 'members'
+                  ? (snapshot?.members.length ?? 0) + legacyAgents.length
+                  : 0
+            return (
+              <button
+                type="button"
+                key={key}
+                id={`${id}-tab-${key}`}
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`${id}-panel-${key}`}
+                tabIndex={selected ? 0 : -1}
+                className={cn(
+                  'flex min-h-10 min-w-0 cursor-pointer flex-wrap items-center justify-center gap-x-1 border-b-2 px-0.5 text-xs leading-tight focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  selected
+                    ? 'border-primary font-semibold text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                )}
+                onClick={() => selectTab(key)}
+                onKeyDown={(event) => {
+                  const count = tabs.length
+                  const next =
+                    event.key === 'Home'
+                      ? 0
+                      : event.key === 'End'
+                        ? count - 1
+                        : event.key === 'ArrowLeft'
+                          ? (index + count - 1) % count
+                          : event.key === 'ArrowRight'
+                            ? (index + 1) % count
+                            : undefined
+                  if (next !== undefined) {
+                    event.preventDefault()
+                    selectTab(tabs[next].id)
+                    document.getElementById(`${id}-tab-${tabs[next].id}`)?.focus()
+                  }
+                }}
+              >
+                <span>{label}</span>
+                {count > 0 && <span className="text-muted-foreground tabular-nums">{count}</span>}
+              </button>
+            )
+          })}
+        </div>
+        {snapshot && !disabledReason && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="icon-sm" variant="ghost" aria-label="管理 Swarm">
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setManagement({ kind: 'title' })}>更改名称</DropdownMenuItem>
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onSelect={() => setManagement({ kind: 'close' })}
+              >
+                结束 Swarm
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      {feed.error && (
+        <ErrorLine
+          className="m-2 shrink-0"
+          message={feed.error}
+          actions={
+            <Button size="xs" variant="ghost" disabled={!connected} onClick={feed.refresh}>
+              重试
+            </Button>
+          }
+        />
+      )}
+      {feedback && (
+        <p role="status" className="border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
+          {feedback}
+        </p>
+      )}
+      <SwarmTabContent id={id} tab="overview" active={tab === 'overview'}>
+        {snapshot ? (
+          <>
+            {snapshot.team.status === 'closed' && connected && onStartSwarm && (
+              <Button size="sm" variant="outline" className="mx-3 mt-3 self-start" onClick={onStartSwarm}>
+                <Plus /> 发起新目标
+              </Button>
+            )}
+            <SwarmOverview
+              snapshot={snapshot}
+              disabledReason={disabledReason}
+              onOpenMember={openMember}
+              onAddMember={() => setManagement({ kind: 'add' })}
+              onAddGroup={() => setManagement({ kind: 'group' })}
+              onAddTask={() => setManagement({ kind: 'task' })}
+              onEditTask={(task) => setManagement({ kind: 'task', task })}
+            />
+          </>
+        ) : (
+          <div
+            className="min-h-0 flex-1 space-y-2 overflow-auto px-3 py-4 text-xs"
+            aria-busy={connected && Boolean(loadingNotice)}
+          >
+            {emptyNotice ? (
+              <p role="status" className={cn('text-muted-foreground', connected && 'ui-loading-delayed')}>
+                {emptyNotice}
+              </p>
+            ) : (
+              !feed.error && (
+                <>
+                  <h3 className="flex items-center gap-2 text-sm font-medium">
+                    <Hexagon aria-hidden="true" className="size-4" />
+                    {historyConfirmed && legacyAgents.length ? '历史记录' : '尚未发起 Swarm'}
+                  </h3>
+                  {historyConfirmed && legacyAgents.length > 0 && (
+                    <p className="text-muted-foreground">成员标签可查看已有的对话。</p>
+                  )}
+                  {onStartSwarm && (
+                    <Button size="sm" variant="outline" onClick={onStartSwarm}>
+                      <Plus /> 发起 Swarm
+                    </Button>
+                  )}
+                </>
+              )
+            )}
+          </div>
+        )}
+      </SwarmTabContent>
+      <SwarmTabContent id={id} tab="board" active={tab === 'board'}>
+        {snapshot ? (
+          <SwarmBoard
+            key={teamId}
+            snapshot={snapshot}
+            visible={visible && tab === 'board'}
+            postRequest={postRequest}
+            disabledReason={disabledReason}
+            onOpenPost={openPost}
+            onOpenMember={openMember}
+            onPost={post}
+          />
+        ) : (
+          <p role="status" className="p-3 text-xs text-muted-foreground">
+            {emptyNotice ??
+              (feed.error
+                ? '消息板暂不可用。'
+                : historyConfirmed && legacyAgents.length
+                  ? '此会话可查看历史成员对话。'
+                  : '发起 Swarm 后可发布消息。')}
+          </p>
+        )}
+      </SwarmTabContent>
+      <SwarmTabContent id={id} tab="members" active={tab === 'members'}>
+        <div hidden={Boolean(conversation)} className={conversation ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+          {snapshot ? (
+            <SwarmMembers
+              key={teamId}
+              snapshot={snapshot}
+              visible={visible && tab === 'members' && !conversation}
+              memberRequest={memberRequest}
+              disabledReason={disabledReason}
+              history={legacyList}
+              onOpenPost={openPost}
+              onOpenConversation={openConversation}
+              onAdd={() => setManagement({ kind: 'add' })}
+              onAction={(kind, entry) =>
+                setManagement(kind === 'assign' ? { kind: 'task', memberId: entry.memberId } : { kind, member: entry })
+              }
+            />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto p-3 text-xs">
+              {legacyAgents.length || legacy.error ? (
+                legacyList
+              ) : (
+                <p role="status" className="text-muted-foreground">
+                  {emptyNotice ?? (feed.error ? '成员列表暂不可用。' : !legacy.loaded ? '正在读取成员…' : '暂无成员。')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+        {conversation && tab === 'members' && visible && (
+          <ReadOnlyConversation
+            key={`${conversation.agentId}:${memberId ?? 'history'}`}
+            bridge={bridge}
+            files={files}
+            fileSession={fileSession}
+            rootCwd={rootCwd}
+            agentId={conversation.agentId}
+            name={member?.name}
+            read={memberId && teamId ? readMember : undefined}
+            onOpenAgent={openAgent}
+            onBack={() => setConversation(undefined)}
+          />
+        )}
+      </SwarmTabContent>
+      <SwarmTabContent id={id} tab="graphs" active={tab === 'graphs'}>
+        {snapshot && swarm && fileSession ? (
+          graphOpened && (
+            <GraphsView
+              key={teamId}
+              api={swarm}
+              session={fileSession}
+              snapshot={snapshot}
+              connected={connected}
+              visible={visible && tab === 'graphs'}
+              onOpenMember={openMember}
+              onOpenPost={openPost}
+            />
+          )
+        ) : (
+          <p role="status" className="p-3 text-xs text-muted-foreground">
+            {emptyNotice ?? (feed.error ? '关系图暂不可用。' : '暂无可回放的 Swarm 记录。')}
+          </p>
+        )}
+      </SwarmTabContent>
+      {management && snapshot && (
+        <SwarmManagement
+          request={management}
+          snapshot={snapshot}
+          models={models}
+          workspaceCheck={workspaceCheck}
+          workspaceUnavailableReason={workspaceUnavailableReason}
+          disabledReason={disabledReason}
+          visible={visible}
+          onClose={() => setManagement(undefined)}
+          onManage={manage}
+        />
+      )}
+    </section>
+  )
+}
+
+export const SwarmPanel = memo((props: SwarmPanelProps) => {
+  const { hostId, sessionId } = props.fileSession ?? {}
+  const session = useMemo(() => (hostId && sessionId ? { hostId, sessionId } : undefined), [hostId, sessionId])
+  return <SwarmContent key={JSON.stringify([hostId, sessionId ?? props.sessionKey])} {...props} fileSession={session} />
 })
 
-export const SubagentsPanel = memo(({ bridge, sessionKey, openRequest, files, fileSession }: SubagentsPanelProps) => (
-  <SubagentsContent
-    key={JSON.stringify([fileSession?.hostId, sessionKey])}
-    bridge={bridge}
-    sessionKey={sessionKey}
-    openRequest={openRequest}
-    files={files}
-    fileSession={fileSession}
-  />
-))
+export const SubagentsPanel = SwarmPanel

@@ -42,7 +42,7 @@ export function AgentCollaborationRow({
                   key={`${part.agentId}-${index}`}
                   type="button"
                   className="conversation-agent-link"
-                  aria-label={`查看子代理：${part.text}`}
+                  aria-label={`查看 Swarm 成员：${part.text}`}
                   onClick={() => onOpenAgent(part.agentId)}
                 >
                   {part.text}

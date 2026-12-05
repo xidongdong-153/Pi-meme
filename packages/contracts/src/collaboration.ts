@@ -130,6 +130,7 @@ export type AgentModelSelection = {
   model?: Pick<PiModel, 'provider' | 'id'> | null
   thinking_level?: ThinkingLevel | null
 }
+/** 协调器的内部执行请求。对模型开放的工具契约在 swarm.ts。 */
 export type CollaborationRequests = {
   spawn_agent: AgentModelSelection & {
     task_name: string

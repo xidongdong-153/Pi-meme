@@ -41,7 +41,8 @@ Agent 使用 `system_read` 和 `system_write` 操作工作台。先调用 `syste
 | 记忆         | `memory.status`、`memory.list`、`memory.search`、`memory.get`                            | `memory.remember`、`memory.update`、`memory.forget`；响应用户明确请求，不提供主开关或全 Host 清空                                                                                                                                                                        |
 | 用量与模型   | `usage.get`、`models.list`                                                               | 模型凭据不通过此目录返回                                                                                                                                                                                                                                                 |
 | 项目与会话   | `projects.list/get/deletePreview`、`sessions.list/get/messages/attention`                | `projects.create/rename/setPinned/delete`、`sessions.create/rename/configure/setPinned/delete/markRead`                                                                                                                                                                  |
-| Agent 与目标 | `agents.list`、`goals.get`                                                               | 沿用已有协作和目标工具                                                                                                                                                                                                                                                   |
+| Swarm        | `swarm.status`、`swarm.readBoard`                                                        | `swarm.create`、`swarm.post`、`swarm.manage`。协作执行中也可使用专用 Swarm 工具                                                                                                                                                                                          |
+| Agent 与目标 | `agents.list`、`goals.get`                                                               | 沿用已登记的执行读取和目标工具                                                                                                                                                                                                                                           |
 | Desktop 网页 | `browser.list`、`read`、`query`、`waitFor`、`screenshot`、`console.list`、`network.list` | `browser.open`、`navigate`、`back`、`forward`、`reload`、`activate`、`keepAlive`、`click`、`dblclick`、`hover`、`drag`、`input`、`paste`、`press`、`select`、`scroll`、`dialog`、`upload`、`downloads.saveToWorkspace`、`batch`、`evaluate`、`fetch`、`handOff`、`close` |
 
 短名称沿用该行前缀，例如定时任务的 `get` 完整名称为 `schedules.get`。
@@ -79,9 +80,15 @@ PNG 需要该版本已挂载、就绪且可见的预览，否则返回 `not-load
 
 标题、放大、设计参数、反馈、PNG 复制/下载与 HTML 导出由宿主提供，iframe 只有状态、环境和声明的图表能力，没有业务、聊天、剪贴板或下载 API。图内选择不发起对话；用户提交宿主反馈才聊天。没有客户端、断线、不支持或执行过期时明确失败，不借其他窗口，不用默认状态冒充用户选择。先查能力目录；已支持当前 HostApi、但缺少 `visualize-runtime` 的 Host 只使用基础预览，不向它发送新增操作。改造前的 Host 须先升级才能连接。完整运行时和示例见 [可视化](visualize.md)。
 
+### Swarm 蜂群协作
+
+与同队成员合作时使用 `swarm`、`post_message`、`read_board`、`swarm_wait`。Host 根据当前 Worker 与执行批次绑定身份。同队操作仍按协调会话与成员的有效权限和任务模式执行。[协作工具](sessions.md#swarm-蜂群协作)
+
+工作台公开 `swarm.status`、`swarm.readBoard` 读取当前执行团队和公开帖，也登记 `swarm.create`、`swarm.post`、`swarm.manage`。操作范围为 `session`，目标根据执行绑定确定。写操作需普通模式和完全权限。调用前用 `capabilities.describe` 读取入参、可用性及结果范围。界面与已认证客户端通过显式 `SessionRef` 调用 [HostApi](host-api.md#swarm-蜂群协作)。
+
 ### 上下文窗口
 
-`contextWindow.*` 使用 `[query-or-requestId, {hostId,sessionId,agentId?}?]`，缺省目标为执行所在的主会话。读取子代理时使用主会话引用和子代理 ID，后续正文读取沿用相同目标。`list/get` 返回请求摘要，`item/reply` 返回项目和 piece 元数据；只有 `piece/image` 显式读取正文或内联位图。列表最多100条、文本最多20000字符且序列化文本限48 KiB。所有方法都是会话范围只读操作，临时会话仍校验归属，不会打开或切换客户端面板。完整参数、估算与保留语义见[会话上下文窗口](context-window.md)。
+`contextWindow.*` 使用 `[query-or-requestId, {hostId,sessionId,agentId?}?]`，缺省目标为执行所在的主会话。读取 Swarm 成员时使用主会话引用和成员的 `agentId`，后续正文读取沿用相同目标。`list/get` 返回请求摘要，`item/reply` 返回项目和 piece 元数据；只有 `piece/image` 显式读取正文或内联位图。列表最多100条、文本最多20000字符且序列化文本限48 KiB。所有方法都是会话范围只读操作，临时会话仍校验归属，不会打开或切换客户端面板。完整参数、估算与保留语义见[会话上下文窗口](context-window.md)。
 
 ### Git 可用性摘要
 
@@ -117,7 +124,7 @@ Agent 不能删除当前执行根会话或其所属项目，避免工具执行�
 
 ### 完整读取与配置状态
 
-会话读取新增 `sessions.snapshot/history/tree/entry/message/events/queue/interactions/stats/sources/image`，以及主机范围 `sessions.query/search`。历史只使用已有快照或保存 JSONL，不恢复冷会话、不写历史索引。条目与事件返回公共白名单投影，隐藏思考、原始 Pi/provider 对象和原始错误不返回。子代理消息、事件、邮箱与保存计划版本分别通过 `agents.*`、`plans.history/get` 查询；读取不恢复任务、消费邮件或确认交互。
+会话读取新增 `sessions.snapshot/history/tree/entry/message/events/queue/interactions/stats/sources/image`，以及主机范围 `sessions.query/search`。历史只使用已有快照或保存 JSONL，不恢复冷会话、不写历史索引。条目与事件返回公共白名单投影，隐藏思考、原始 Pi/provider 对象和原始错误不返回。成员运行的消息、事件、邮件和保存计划版本分别通过 `agents.*`、`plans.history/get` 查询。读取保持原有运行、邮件和交互状态。
 
 大目录使用 `files.listPage`，大 UTF-8 文件使用 `files.readPiece`。后者支持超过预览上限的文件，`offset/nextOffset` 为 UTF-8 字节偏移，须携带返回的文件修订续读。通用正文分片使用 JavaScript 字符串偏移；两者都拒绝字符中间偏移。超过最终 48 KiB 文本预算的结果使用返回的 `results.read` 参数续读完整 JSON，不用预览摘要替代正文。图片单独按真实 MIME 返回。
 

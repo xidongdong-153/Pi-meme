@@ -34,6 +34,9 @@ import type { PluginCallRequest, PluginCallContext } from '@pi-meme/plugin-sdk/r
 import type { PluginGrantUpdate } from '@pi-meme/plugin-sdk/permissions'
 import { isLiveServiceActivity } from '@pi-meme/contracts/service-activity'
 import { parseGoalCommand, type GoalRun } from '@pi-meme/contracts/goal'
+import { messageOptions as parseMessageOptions } from '@pi-meme/contracts/ipc'
+import type { PromptReceipt } from '@pi-meme/contracts/plan'
+import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
 import { PluginManager, type PluginDescriptor } from '@pi-meme/plugin-runtime/manager'
 import { fileURLToPath } from 'node:url'
 import { createHostCollaborationBridge } from './collaboration-bridge'
@@ -225,6 +228,7 @@ const reads = new Set([
 const selections = new Set([
   'pi:fork-reply',
   'pi:new-session',
+  'pi:restore-session',
   'pi:switch-session',
   'workspace:select',
   'pi:directory',
@@ -372,6 +376,7 @@ export async function createHost(options: HostOptions = {}) {
     let terminal: TerminalService
     let pi: PiSessionPool
     let models: ModelConfigStore
+    let modelService: ModelService
     let appControl: Awaited<ReturnType<typeof createAppControl>> | undefined
     let memory: MemoryService | undefined
     let memorySourceChanges: Promise<void> = Promise.resolve()
@@ -1216,6 +1221,18 @@ export async function createHost(options: HostOptions = {}) {
               terminal,
               canWrite: isBuiltinAgentToolAllowed('system_write', effectiveAgentAccess(actor.accessMode, actor.mode)),
               identity: JSON.stringify([ref, actor.rootTaskId, actor.runId, actor.epoch, actor.executionGeneration]),
+              swarm:
+                settings.settings.subagentsEnabled === false
+                  ? undefined
+                  : (invocation) => {
+                      assertActive()
+                      return collaboration.dispatchSwarm(
+                        session,
+                        { ...invocation, id: randomUUID() },
+                        signal,
+                        request.write ? undefined : { peekBoard: true },
+                      )
+                    },
               results: readResults,
               browserFiles: {
                 prepareUpload: async (paths) => {
@@ -1519,7 +1536,7 @@ export async function createHost(options: HostOptions = {}) {
           },
           recordTurnChange: (change) => collaboration.recordTurnChange(session, change),
           activity: (request, signal) => activityBridge.dispatch(session, request, signal),
-          collaboration: (request, signal) => collaboration.dispatch(session, request, signal),
+          swarm: (request, signal) => collaboration.dispatchSwarm(session, request, signal),
           savePlan: (input, signal) => collaboration.savePlan(session, input, signal),
           syncPlan: (force) => collaboration.syncPlan(session, force),
           historyEdited: async () => {
@@ -1603,6 +1620,16 @@ export async function createHost(options: HostOptions = {}) {
     pi.configureCheckoutGate(assertCheckoutAvailable)
     collaboration = createHostCollaborationBridge({
       getSubagentDefaults: () => settings.snapshot().settings.subagentDefaults,
+      listSwarmModels: () => modelService.list(),
+      prepareSwarmRuntime: (key, revision) => {
+        if (closing) throw new Error('服务正在退出，操作未执行')
+        return pi.prepareSwarmRuntime(key, revision)
+      },
+      resolveSwarmRoot: async (key) => {
+        const { hostId, sessionId } = await appControl!.sessionForRuntime(key)
+        return { hostId, sessionId }
+      },
+      onSwarmChange: (ref, change) => appControl?.publishSwarmChange(ref, change),
       dataRoot: root,
       collaborationRootsDirectory: storagePaths.collaborationRootsDirectory,
       collaborationPlansFile: storagePaths.collaborationPlansFile,
@@ -1628,7 +1655,7 @@ export async function createHost(options: HostOptions = {}) {
           emit('sessions-changed')
       },
     })
-    const bindRoot = async (key: string) => collaboration.bindRoot(pi.readSessionBinding(key))
+    const bindRoot = async (key: string, ref?: SessionRef) => collaboration.bindRoot(pi.readSessionBinding(key), ref)
     pi.configureCollaboration({
       activityBySession: () => collaboration.activityBySession(),
       pause: async (key) => {
@@ -1832,7 +1859,7 @@ export async function createHost(options: HostOptions = {}) {
     if (settings.settings.defaultAccessMode) await pi.configureDefaultAccessMode(settings.settings.defaultAccessMode)
     models = new ModelConfigStore(path.join(paths.agentDir, 'models.json'), credentials, paths.agentDir)
     await models.migratePlaintextCredentials()
-    const modelService = new ModelService(pi, models)
+    modelService = new ModelService(pi, models)
     await modelService.refreshCatalog()
     mcp = new McpConfigStore(storagePaths.agentMcpFile, credentials, (provider, origin) =>
       modelService.providerAllowsOrigin(provider, origin),
@@ -1968,6 +1995,20 @@ export async function createHost(options: HostOptions = {}) {
         projects: groups,
       }
     }
+    const selectWorkspace = async (input: unknown, newSession = false) => {
+      const value = input as SelectWorkspace | undefined
+      if (!value || !['project', 'standalone'].includes(value.kind)) throw new Error('工作环境参数无效')
+      if (newSession) {
+        const { cwd, workspaceKind, sessionKey } = pi.connection()
+        if (sessionKey && workspaceKind === value.kind && (value.kind === 'standalone' || cwd === value.cwd))
+          return pi.newSession()
+      }
+      const cwd =
+        value.kind === 'project'
+          ? (await projects.register(await projects.validateDirectory(value.cwd))).cwd
+          : await projects.createStandaloneDirectory()
+      return pi.selectWorkspaceDirectory(cwd, newSession)
+    }
     const workspaceHandlers: Record<string, Action> = {
       'pi:directory': async (input: unknown) => {
         if (typeof input !== 'string' || !input.trim()) throw new Error('项目目录参数无效')
@@ -1978,15 +2019,14 @@ export async function createHost(options: HostOptions = {}) {
         } else await projects.register(cwd)
         return pi.selectWorkspaceDirectory(cwd)
       },
-      'workspace:select': async (input: unknown) => {
-        const value = input as SelectWorkspace | undefined
-        if (!value || !['project', 'standalone'].includes(value.kind)) throw new Error('工作环境参数无效')
-        const cwd =
-          value.kind === 'project'
-            ? (await projects.register(await projects.validateDirectory(value.cwd))).cwd
-            : await projects.createStandaloneDirectory()
-        return pi.selectWorkspaceDirectory(cwd)
-      },
+      'pi:new-session': (input: unknown) => (input === undefined ? pi.newSession() : selectWorkspace(input, true)),
+      'pi:restore-session': (ref: unknown, window?: unknown) =>
+        appControl!.restoreSessionSelection(
+          ref as SessionRef,
+          pluginClient.getStore()!,
+          window as import('@pi-meme/contracts/sessions').SessionWindow | undefined,
+        ),
+      'workspace:select': (input: unknown) => selectWorkspace(input),
       'project:register': async (input: unknown) => {
         if (typeof input !== 'string') throw new Error('项目目录参数无效')
         const value = await projects.register(await projects.validateDirectory(input))
@@ -2729,6 +2769,7 @@ export async function createHost(options: HostOptions = {}) {
       projects,
       sessions,
       collaboration,
+      swarmEnabled: () => settings.settings.subagentsEnabled !== false,
       bindRoot,
       snapshot,
       onError: (cause) => emit('error', { generation: 0, message: `服务控制事件处理失败：${String(cause)}` }),
@@ -2914,14 +2955,15 @@ export async function createHost(options: HostOptions = {}) {
       )
         throw new Error('发送回执参数无效')
       const response = await registry.promptResult(request.clientId, request.sessionId, id)
-      if (response && !response.error) return response.result
-      // Host 重启、结果缓存淘汰或提交后的操作失败时，以分支上的原生消息为准。
+      const receipt = response?.error ? undefined : (response?.result as PromptReceipt | undefined)
+      if (receipt?.entryId) return receipt
+      // 正式提交可能先接纳请求，再写入 Pi 原生用户消息。
       const snapshot =
         typeof sessionId === 'string' && !pi.hasSession(request.sessionId)
           ? await appControl!.apiFor(request.clientId).sessions.snapshot({ hostId, sessionId })
           : await pi.snapshot()
       const message = snapshot.messages.find((item) => item.role === 'user' && item.sourceEntry?.promptRequestId === id)
-      return message?.sourceEntry ? { entryId: message.sourceEntry.id } : null
+      return message?.sourceEntry ? { entryId: message.sourceEntry.id } : (receipt ?? null)
     }
     const client = async (clientId: string) => {
       let view = views.get(clientId)
@@ -3043,6 +3085,22 @@ export async function createHost(options: HostOptions = {}) {
       app: appControl.api,
       control: {
         ...appControl,
+        subscribe: (
+          input: import('@pi-meme/contracts/app-host').EventSubscription,
+          callback: (event: import('@pi-meme/contracts/app-host').HostControlEvent) => void,
+          clientId: string,
+          connectionId?: string,
+        ) => {
+          if (clientId === 'host-internal') throw new Error('客户端标识无效')
+          const allowed = () => {
+            const identity = systemClients.identity(clientId)
+            return !identity || connectionId === identity.connectionId
+          }
+          if (!allowed()) throw new Error('事件订阅来自其他客户端连接')
+          return appControl!.apiFor(clientId).events.subscribe(input, (event) => {
+            if (allowed()) callback(event)
+          })
+        },
         dispatch: async (request: import('@pi-meme/contracts/app-host').HostControlRequest) => {
           if (!request || typeof request !== 'object' || Array.isArray(request)) return appControl!.dispatch(request)
           const identity = systemClients.identity(request.clientId)
@@ -3275,6 +3333,7 @@ export async function createHost(options: HostOptions = {}) {
                 const sendsMessage = sends.includes(request.method)
                 const command =
                   sendsMessage && typeof request.args[1] === 'string' ? parseGoalCommand(request.args[1]) : undefined
+                const swarm = sendsMessage && typeof request.args[1] === 'string' && parseSwarmCommand(request.args[1])
                 const messageOptions = sendsMessage
                   ? request.args[4]
                   : request.method === 'pi:edit-and-prompt'
@@ -3287,7 +3346,24 @@ export async function createHost(options: HostOptions = {}) {
                 if (key && (command || request.method === 'pi:edit-and-prompt'))
                   pi.assertExecutionPolicyRevision(key, accessRevision)
                 let result: unknown
-                if (request.method.startsWith('goal:') && key) {
+                if (swarm) {
+                  if (request.method !== 'pi:prompt' || !request.sessionId || key !== request.sessionId)
+                    throw new Error('Swarm 目标只能向指定会话直接发送')
+                  const ref = await appControl!.sessionForRuntime(key)
+                  const submissionOptions = parseMessageOptions(messageOptions)
+                  await appControl!.apiFor(request.clientId).sessions.submit(
+                    ref,
+                    {
+                      ...submissionOptions,
+                      text: request.args[1] as string,
+                      delivery: 'start',
+                      images: request.args[2] as import('@pi-meme/contracts/pi').PiImage[] | undefined,
+                      skills: request.args[3] as import('@pi-meme/contracts/skills').SkillReference[] | undefined,
+                    },
+                    { idempotencyKey: request.requestId },
+                  )
+                  if (submissionOptions?.promptRequestId) result = { entryId: null }
+                } else if (request.method.startsWith('goal:') && key) {
                   const ref = await appControl!.sessionForRuntime(key)
                   const method = request.method.slice(5) as 'start' | 'edit' | 'pause' | 'resume' | 'clear'
                   const operation = appControl!.apiFor(request.clientId).goals[method] as (

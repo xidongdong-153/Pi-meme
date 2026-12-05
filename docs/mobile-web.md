@@ -71,7 +71,7 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
   - 已有对话态：显示单行截断的会话标题（归属项目时前置文件夹图标）。点击弹出快捷操作浮层，展示完整标题、所属项目，并提供「重命名会话」「置顶／取消置顶」「查看工作区产出」。
   - 设置态与一级子页态：左对齐紧邻 `PanelLeft` 显示当前分区或页面标题。
 - **右侧**：
-  - 已有对话态：提供「工作区产出」按钮（存在计划、变更、来源或子代理时显示数量角标）与「新聊天」按钮。
+  - 已有对话态：提供「工作区产出」按钮（存在计划、变更、来源或 Swarm 时显示数量角标）与「新聊天」按钮。
   - 设置态：提供「完成」按钮返回聊天（存在未保存修改时触发离开确认）。
   - 一级子页态：提供「返回聊天」按钮。
   - 新聊天首页：留空保持视觉平衡。
@@ -97,13 +97,13 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
 
 - **首页与全宽阅读**：首页去除重复品牌图标，仅展示居中标题（项目态支持点击项目名切换项目）。对话流在 `[data-mobile-web]` 下占满全宽并保留左右 `16px` 内边距；用户消息右对齐气泡，代码块与表格容器内横向滚动，并提供一键全屏弹窗阅读（[code-block.tsx](../packages/chat/src/ui/content/code-block.tsx)、[markdown-components.tsx](../packages/chat/src/ui/content/markdown-components.tsx)）。
 - **显式移动端消息操作栏**：[ChatMessage](../packages/chat/src/ui/conversation/chat-message.tsx)、[AssistantTurnView](../packages/chat/src/ui/conversation/assistant-turn.tsx) 与 [MessageActions](../packages/chat/src/ui/conversation/message-actions.tsx) 在 `mobile = true` 时直接渲染常驻触控操作栏（用户消息保留「复制」与时间；AI 回复保留「复制」并将「从此处分叉」收口至 `···` 菜单），不再依赖 Hover。
-- **轻量工作区产出 Sheet**：点击对话顶栏右侧产出按钮、[PlanCard](../packages/app-ui/src/panels/plan-card.tsx) 打开按钮、本轮变更卡片、子代理状态行、正文项目文件链接或 `+` 菜单「上下文用量」时，拉起上滑 [MobileWorkSheet](../packages/app-ui/src/layout/mobile-work-sheet.tsx)，动态呈现「计划 / 变更 / 子代理 / 来源 / 文件 / 上下文」Tab；其中 [GitPanel](../packages/git/src/ui/git-panel.tsx) 在 `mobile = true` 时强制单栏 Unified Diff、隐藏布局切换并提供顶部快速文件跳转下拉。
+- **轻量工作区产出 Sheet**：点击对话顶栏右侧产出按钮、[PlanCard](../packages/app-ui/src/panels/plan-card.tsx) 打开按钮、本轮变更卡片、Swarm 成员状态行、正文项目文件链接或 `+` 菜单「上下文用量」时，拉起上滑 [MobileWorkSheet](../packages/app-ui/src/layout/mobile-work-sheet.tsx)，动态呈现「计划 / 变更 / Swarm / 来源 / 文件 / 上下文」Tab；其中 [GitPanel](../packages/git/src/ui/git-panel.tsx) 在 `mobile = true` 时强制单栏 Unified Diff、隐藏布局切换并提供顶部快速文件跳转下拉。
 
 ### 4. 底部输入卡、嵌套肩条与 `+` 动作菜单
 
 - **统一吸底与软键盘避让**：无论首页还是已有对话态，输入卡固定吸附视口底部并适配 `env(safe-area-inset-bottom)`；`useVisualViewportHeight` 同步软键盘可视高度，运行中交互卡片（`UserInputPanel`、`PlanDecision`、`ComposerQueues`）在 `[data-mobile-web]` 下约束 `max-height: 42dvh` 内滚，防止软键盘弹起后挤出输入框。
 - **首页嵌套肩条**：新聊天首页在悬浮输入卡正上方呈现左右内缩的嵌套肩条，承载 [ProjectSelector](../packages/workspace/src/ui/project-selector.tsx)（`mobile = true`）、计划模式快切、[AgentAccessSelector](../packages/permissions/src/ui/agent-access-selector.tsx)（`mobile = true`，保留完全权限确认与 Plan 只读锁定）及按需展示的技能选择；对话开始后肩条自动退场。
-- **卡内状态芯片与 `+` 动作浮层**：[Composer](../packages/chat/src/ui/composer/composer.tsx) 与 [ComposerToolbar](../packages/chat/src/ui/composer/composer-toolbar.tsx) 在移动端开启计划模式或选择技能时，于输入框顶部展示可一键移除的胶囊芯片；点击左侧 `+` 展开向上动作菜单，统一收口「添加图片和文件」「计划模式」「访问权限」「选择技能」「上下文用量与压缩」。
+- **卡内状态芯片与 `+` 动作浮层**：[Composer](../packages/chat/src/ui/composer/composer.tsx) 与 [ComposerToolbar](../packages/chat/src/ui/composer/composer-toolbar.tsx) 在移动端开启计划模式或选择技能时，于输入框顶部展示可一键移除的胶囊芯片；点击左侧 `+` 展开向上动作菜单，统一收口「添加图片和文件」「计划模式」「发起 Swarm」「访问权限」「选择技能」「上下文用量与压缩」。
 - **回车换行、输入防缩放与去胶囊模型触发**：`ComposerEditor` 在 `mobile = true` 时 `Enter` 换行且字号固定 `16px`；[ModelPickerPopover](../packages/models/src/ui/model-picker-popover.tsx) 移动端触发器采用去胶囊轻触态，展示模型名、思考强度与 Fast 闪电标，点击弹出触屏滑块与 `44px` 行高列表。
 
 ### 5. 全页化设置与窄屏精修

@@ -1,4 +1,5 @@
 import type { MessageConfiguration, PlanDocument, TaskMode } from '@pi-meme/contracts/plan'
+import type { HostApi, SessionRef, SubmissionInput } from '@pi-meme/contracts/app-host'
 import { projectVisiblePlan } from '@pi-meme/chat/ui/model/plan-view'
 import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
@@ -65,7 +66,7 @@ function modelIsAvailable(models: PiModel[], model?: PiModel) {
   return Boolean(model && models.some((entry) => entry.provider === model.provider && entry.id === model.id))
 }
 
-/** 主对话事件订阅；选择事务和快照读取分别隔离过期结果，子代理对话独立订阅。 */
+/** 主对话事件订阅；选择事务和快照读取分别隔离过期结果，Swarm 成员对话独立订阅。 */
 export function useAppSession(
   bridge: DesktopBridge,
   {
@@ -74,14 +75,16 @@ export function useAppSession(
     hostId = '',
     host,
     onPlanSaved,
+    onSwarmStarted,
     persistDrafts = true,
     foreground = true,
   }: {
     chatEnabled?: boolean
     workspaceEnabled?: boolean
     hostId?: string
-    host?: import('@pi-meme/contracts/app-host').HostApi
+    host?: HostApi
     onPlanSaved?: (document: PlanDocument, sessionKey: string | undefined) => void
+    onSwarmStarted?: (session: SessionRef) => void
     persistDrafts?: boolean
     foreground?: boolean
   } = {},
@@ -98,6 +101,24 @@ export function useAppSession(
   const [sessionStats, setSessionStats] = useState<PiSessionStats | null>(null)
   const statsRequest = useRef(0)
   const [commands, setCommands] = useState<PiSlashCommand[]>([])
+  const [swarmCapability, setSwarmCapability] = useState<{ host: HostApi; supported: boolean }>()
+  const swarmSupported = host?.swarm ? (swarmCapability?.host === host ? swarmCapability.supported : undefined) : false
+  const connected = connection.status === 'ready' || connection.status === 'idle'
+  useEffect(() => {
+    if (!host?.swarm || !connected || !foreground) return
+    let active = true
+    void host.capabilities().then(
+      (capabilities) => {
+        if (active) setSwarmCapability({ host, supported: capabilities.features.includes('swarm') })
+      },
+      () => {
+        // 保留当前 Host 最后确认的能力，连接恢复时重新读取。
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [host, connected, foreground])
   const [uiPlugins, setUiPlugins] = useState<Snapshot['uiPlugins']>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -140,7 +161,13 @@ export function useAppSession(
   const speedSaveError = useRef<unknown>(undefined)
   const thinkingRequest = useRef(0)
   const selection = useRef(new SessionSelection())
-  const preview = useRef<{ transaction: SelectionTransaction; draftKey: string; input?: SelectWorkspace } | null>(null)
+  const preview = useRef<{
+    transaction: SelectionTransaction
+    draftKey: string
+    input?: SelectWorkspace
+    restoreRef?: SessionRef
+  } | null>(null)
+  const restoreDisconnectedDraft = useRef<((connection: Connection) => Promise<boolean>) | undefined>(undefined)
   const pendingSwitch = useRef<{ target: string; promise: Promise<boolean> } | null>(null)
   const pendingCreations = useRef(
     new Map<string, { promise: Promise<boolean>; transaction: SelectionTransaction | null }>(),
@@ -368,6 +395,7 @@ export function useAppSession(
     if (selection.current.current || preview.current) return
     const modeRevision = chatRef.current?.captureModeRevision()
     const read = synchronization.current.begin(current.current)
+    const ownsRead = () => mounted.current && synchronization.current.owns(read, current.current)
     const pluginRevision = pluginSynchronization.current.begin()
     const request = ++commandRequest.current
     const ownsCommands = () =>
@@ -389,8 +417,7 @@ export function useAppSession(
     try {
       const snapshot = await bridge.getSnapshot(snapshotWindow(read.connection.sessionKey))
       if (
-        !mounted.current ||
-        !synchronization.current.owns(read, current.current) ||
+        !ownsRead() ||
         snapshot.connection.generation !== current.current.generation ||
         snapshot.connection.sessionKey !== current.current.sessionKey
       )
@@ -399,7 +426,15 @@ export function useAppSession(
     } catch (cause) {
       // 读取失败时清掉已提交标记，下一次 ready/idle 连接事件可以重试。
       synced.current = undefined
-      if (mounted.current && synchronization.current.owns(read, current.current)) {
+      if (
+        ownsRead() &&
+        read.connection.status === 'disconnected' &&
+        cause instanceof Error &&
+        cause.message === '当前查看的会话已更换' &&
+        (await restoreDisconnectedDraft.current?.(read.connection))
+      )
+        return
+      if (ownsRead()) {
         setError(String(cause))
         setLoading(false)
       }
@@ -512,24 +547,26 @@ export function useAppSession(
     thinkingLevel: state?.thinkingLevel,
     serviceTier: state?.model?.supportsFastMode || currentTier !== 'inherit' ? currentTier : undefined,
   }
+  async function submitHostInput(sessionKey: string, input: SubmissionInput, idempotencyKey: string) {
+    if (!host) throw new Error('当前没有连接的服务')
+    const pending = modelSelection.current
+    if (pending && !(await pending)) throw modelSaveError.current ?? new Error('模型切换失败，消息尚未发送')
+    await Promise.all([thinkingSelection.current, speedSelection.current])
+    if (speedSaveError.current) throw speedSaveError.current
+    if (thinkingSaveError.current) throw thinkingSaveError.current
+    const { hostId, sessionId } = await bridge.resolveAppSession(sessionKey)
+    return host.sessions.submit({ hostId, sessionId }, input, { idempotencyKey })
+  }
   const chat = useChatSession({
     submitPlan: host
       ? async (sessionKey, text, options, idempotencyKey) => {
-          const pending = modelSelection.current
-          if (pending && !(await pending)) throw modelSaveError.current ?? new Error('模型切换失败，计划尚未发送')
-          await Promise.all([thinkingSelection.current, speedSelection.current])
-          if (speedSaveError.current) throw speedSaveError.current
-          if (thinkingSaveError.current) throw thinkingSaveError.current
-          const session = await bridge.resolveAppSession(sessionKey)
-          const receipt = await host.sessions.submit(
-            { hostId: session.hostId, sessionId: session.sessionId },
-            { delivery: 'start', text, ...options },
-            { idempotencyKey },
-          )
+          const receipt = await submitHostInput(sessionKey, { delivery: 'start', text, ...options }, idempotencyKey)
           if (receipt.status === 'failed' || receipt.status === 'cancelled')
             throw new Error(receipt.error ?? '计划提交失败')
         }
       : undefined,
+    submitSwarm: swarmSupported ? submitHostInput : undefined,
+    onSwarmStarted,
     bridge: chatBridge,
     configuration: () => activeConfiguration,
     refresh,
@@ -844,7 +881,7 @@ export function useAppSession(
             source: source
               ? { agentId: source.agentId, name: source.name, rootSessionKey: source.rootSessionKey }
               : belongsToRoot && record.agentId && record.sessionKey !== current.current.sessionKey
-                ? { agentId: record.agentId, name: '子代理', rootSessionKey: current.current.sessionKey ?? '' }
+                ? { agentId: record.agentId, name: 'Swarm 成员', rootSessionKey: current.current.sessionKey ?? '' }
                 : undefined,
           })
         }
@@ -1009,8 +1046,9 @@ export function useAppSession(
     carryDraft = false,
     refreshCommands = true,
     replaceable = false,
-    previewInput?: SelectWorkspace,
+    draftSelection?: { input: SelectWorkspace; restoreRef?: SessionRef },
   ) => {
+    const previewInput = draftSelection?.input
     if (
       actionLock.current ||
       current.current.accessChanging ||
@@ -1093,7 +1131,7 @@ export function useAppSession(
         ? newChatDraftKey
         : (cached?.snapshot.connection.sessionKey ?? `draft:${transaction.id}`)
       previewDraftKey = draftKey
-      preview.current = { transaction, draftKey, input: previewInput }
+      preview.current = { transaction, draftKey, input: previewInput, restoreRef: draftSelection?.restoreRef }
       const nextState: PiState = cached?.snapshot.state ?? {
         mode: newChatView.current?.mode ?? 'default',
         model: state?.model,
@@ -1318,10 +1356,15 @@ export function useAppSession(
     return succeeded
   }
 
-  const createSession = (input: SelectWorkspace, carryDraft = false, refreshCommands = true) => {
+  const createSession = (
+    input: SelectWorkspace,
+    { refreshCommands = true, restoreRef }: { refreshCommands?: boolean; restoreRef?: SessionRef } = {},
+  ) => {
     if (actionLock.current || current.current.accessChanging || chatRef.current?.editSubmitting)
       return Promise.resolve(false)
     if (
+      !restoreRef &&
+      (current.current.status === 'idle' || current.current.status === 'ready') &&
       newChat.current &&
       !chat.editing &&
       !selection.current.current &&
@@ -1334,21 +1377,17 @@ export function useAppSession(
         (input.kind === 'project' && input.cwd === current.current.cwd))
     )
       return Promise.resolve(true)
-    const identity = JSON.stringify([input, carryDraft, refreshCommands])
+    const identity = JSON.stringify([input, refreshCommands, restoreRef])
     const existing = pendingCreations.current.get(identity)
     if (existing && selection.current.current === existing.transaction) return existing.promise
-    const pending = select(
-      () =>
+    const work = () => {
+      if (restoreRef) return bridge.restoreSession(restoreRef, snapshotWindow())
+      const sameWorkspace =
         (input.kind === 'project' && input.cwd === current.current.cwd) ||
         (input.kind === 'standalone' && current.current.workspaceKind === 'standalone')
-          ? bridge.newSession()
-          : bridge.selectWorkspace(input),
-      undefined,
-      carryDraft,
-      refreshCommands,
-      true,
-      input,
-    )
+      return sameWorkspace ? bridge.newSession(input) : bridge.selectWorkspace(input)
+    }
+    const pending = select(work, undefined, Boolean(restoreRef), refreshCommands, true, { input, restoreRef })
     const creation = { promise: pending, transaction: selection.current.current }
     pendingCreations.current.set(identity, creation)
     const release = () => {
@@ -1356,6 +1395,29 @@ export function useAppSession(
     }
     void pending.then(release, release)
     return pending
+  }
+  restoreDisconnectedDraft.current = async (expected) => {
+    const saved = newChatView.current
+    if (
+      !foregroundRef.current ||
+      !expected.sessionKey ||
+      !newChat.current ||
+      !saved?.active ||
+      chat.editing ||
+      chat.chat.running ||
+      chat.chat.messages.length ||
+      chat.pendingPrompts.some((prompt) => prompt.sessionKey === expected.sessionKey)
+    )
+      return false
+    const session = views.current.get(expected.sessionKey)?.snapshot.appSession
+    if (session && (session.temporary || session.sessionFile || session.hostId !== hostId)) return false
+    const restoreRef = session && { hostId: session.hostId, sessionId: session.sessionId }
+    const restored = await createSession(saved.target, { restoreRef })
+    return restored || Boolean(preview.current?.input)
+  }
+  const retryDraft = () => {
+    const pending = preview.current
+    return pending?.input ? createSession(pending.input, { restoreRef: pending.restoreRef }) : Promise.resolve(false)
   }
   useEffect(() => {
     if (loading || !initializedDraft.current || !restoreNewChat.current) return
@@ -1485,8 +1547,13 @@ export function useAppSession(
     Boolean(connection.accessChanging)
   const supportedCommands = useMemo(
     () =>
-      commands.filter((command) => command.name !== 'goal' || command.source !== 'builtin' || chat.chat.goalsSupported),
-    [commands, chat.chat.goalsSupported],
+      commands.filter((command) => {
+        if (command.source !== 'builtin') return true
+        if (command.name === 'goal') return chat.chat.goalsSupported
+        if (command.name === 'swarm') return swarmSupported
+        return true
+      }),
+    [commands, chat.chat.goalsSupported, swarmSupported],
   )
 
   const { document: visiblePlan } = projectVisiblePlan(chat.chat, chat.editingEntryId)
@@ -1552,7 +1619,7 @@ export function useAppSession(
       input: SelectWorkspace,
       incoming?: { composer: ComposerSnapshot; mode: import('@pi-meme/contracts/plan').TaskMode },
     ) => {
-      const changed = await createSession(input, false, !incoming)
+      const changed = await createSession(input, { refreshCommands: !incoming })
       if (changed && incoming) {
         const expected = { ...current.current }
         const commands = await bridge.getCommands().catch(() => [] as PiSlashCommand[])
@@ -1660,6 +1727,8 @@ export function useAppSession(
     changeMode: chat.changeMode,
     activatePlan: chat.activatePlan,
     activateGoal: chat.activateGoal,
+    activateSwarm: chat.activateSwarm,
+    swarmSupported,
     compactNow: chat.compactNow,
     goal: chat.chat.goal,
     goalsSupported: chat.chat.goalsSupported,
@@ -1715,10 +1784,7 @@ export function useAppSession(
     historyDetailsDeferred: Boolean(
       connection.sessionKey && views.current.get(connection.sessionKey)?.snapshot.historyDetails === 'deferred',
     ),
-    retryNewChat:
-      newChat.current && preview.current?.input && !switching
-        ? () => createSession(preview.current!.input!)
-        : undefined,
+    retryNewChat: newChat.current && preview.current?.input && !switching ? retryDraft : undefined,
     retrySwitch: failedSwitchPath ? () => switchSession(failedSwitchPath) : undefined,
     isNewChat: newChat.current,
     workspaceUiKey: preview.current?.draftKey ?? connection.sessionKey ?? 'new',

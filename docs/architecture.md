@@ -117,7 +117,7 @@ stateDiagram-v2
 
 | 状态             | 唯一写入点                                                                                                                               | 对外投影                                                                                                                                                                                                                                                                        |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 根执行与会话摘要 | `PiSessionPool.setExecutionPhase` 接纳当前执行的变化。每次运行持有自己的序号                                                             | `projectSessionActivity` 组合根执行、子代理、暂停和待答请求，供侧栏、`sessions.list` 和 `sessions.get` 使用。待答提醒的已读状态另由 Host 查看服务保存。[会话摘要](../packages/contracts/src/sessions.ts)                                                                        |
+| 根执行与会话摘要 | `PiSessionPool.setExecutionPhase` 接纳当前执行的变化。每次运行持有自己的序号                                                             | `projectSessionActivity` 组合根执行、Swarm 成员、暂停和待答请求，供侧栏、`sessions.list` 和 `sessions.get` 使用。待答提醒的已读状态另由 Host 查看服务保存。[会话摘要](../packages/contracts/src/sessions.ts)                                                                    |
 | 任务进度         | Worker 的 `update_plan` 把一次成功的完整清单提交为原生工具结果。`taskId` 标识任务，`userEntryId` 标识本次更新所属轮次                    | `projectTaskProgress` 用分支结果、运行区间和停止状态计算完成数与阶段。任务卡与 `taskProgress.list` 调用同一函数。[任务投影](../packages/contracts/src/task-progress.ts)                                                                                                         |
 | 会话权限         | `PiSessionPool.commitExecutionPolicy` 提交权限与任务模式。首次恢复从存储读取，修改前校验执行状态、沙箱和客户端提供的 `accessRevision`    | 权限和任务模式在同一回执、事件和快照中使用同一修订。Plan 的有效权限由共享规则计算。新会话默认值由 `SettingsStore` 按变更字段保存。[权限规则](../packages/contracts/src/agent-access.ts) · [会话权限存储](../packages/pi-runtime/src/access-store.ts)                            |
 | 远端连接         | SSH 由 `SshConnections.transition` 推进，HTTPS 由 `RemoteServices.httpsStatus` 接纳当前登记和当前结果。Host 发布 `status` 和 SSH `phase` | `HostServiceRegistry` 单独记录本窗口的 `clientStatus`。一个窗口离线时，其他窗口仍能读取 Host 对远端的观察。[SSH 连接](../packages/host/src/ssh-connections.ts) · [远端服务](../packages/host/src/remote-services.ts) · [客户端连接](../packages/client/src/service-registry.ts) |
@@ -148,7 +148,7 @@ stateDiagram-v2
 | `settings`                                            | [偏好、外观、主题和指令](../packages/settings/src/)                                                                                          |
 | `resources`                                           | [技能导入、策略、编辑与资源快照](../packages/resources/src/)                                                                                 |
 | `interaction`                                         | [Agent 提问、通知、状态与图形交互](../packages/interaction/src/)                                                                             |
-| `subagents`                                           | [持续身份、任务树、邮箱、调度与计划元数据](../packages/subagents/src/)                                                                       |
+| `subagents`                                           | [Swarm 团队、消息板、成员调度与计划元数据](../packages/subagents/src/)                                                                       |
 | `mcp`                                                 | [服务配置、逐服务授权、诊断和 Pi MCP 扩展](../packages/mcp/src/)                                                                             |
 | `codemode`                                            | [Pi codemode 扩展与工具执行设置](../packages/codemode/src/)                                                                                  |
 | `permissions`                                         | [三档权限与 Agent 权限扩展工厂](../packages/permissions/src/)                                                                                |
@@ -156,7 +156,7 @@ stateDiagram-v2
 | `usage`                                               | [原生会话用量与活动展示](../packages/usage/src/)                                                                                             |
 | `git`                                                 | [工作区、提交与分支 review，保存的轮次差异及文件撤销入口](../packages/git/src/)                                                              |
 
-Git 工作区 review 读取本地仓库；轮次差异使用会话及所属子代理保存的 `edit/write` 前后快照，不覆盖任意命令造成的文件修改。轮次撤销通过正式 HostApi 写回文件。接口和权限见 [HostApi](host-api.md#git-查看与轮次撤销)，记录归属与撤销边界见[本轮文件变更](sessions.md#本轮文件变更)。
+Git 工作区 review 读取本地仓库；轮次差异使用会话及所属 Swarm 成员保存的 `edit/write` 前后快照，不覆盖任意命令造成的文件修改。轮次撤销通过正式 HostApi 写回文件。接口和权限见 [HostApi](host-api.md#git-查看与轮次撤销)，记录归属与撤销边界见[本轮文件变更](sessions.md#本轮文件变更)。
 
 “系统插件”是插件页面中的工具展示分类，不是全部内置服务的启停清单。[system-plugins.ts](../packages/plugin-sdk/src/system-plugins.ts) 只列出变更、文件、终端，始终启用。文件和终端的 UI 分别在 [file-directory](../packages/file-directory/src/ui/) 和 [terminal](../packages/terminal/src/ui/)，底层操作由 HostApi 提供。
 

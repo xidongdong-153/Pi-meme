@@ -1,4 +1,6 @@
 import type { SessionExecutionPolicy } from '@pi-meme/contracts/agent-access'
+import type { SessionRef, SubmissionInput, SubmissionReceipt } from '@pi-meme/contracts/app-host'
+import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
 import type { VisualizationMessageContext } from '@pi-meme/contracts/visualize'
 import { restoreAnnotationAttachments } from './composer/image-attachment'
 import { parseGoalCommand, validateGoalInput, type GoalEdit } from '@pi-meme/contracts/goal'
@@ -105,6 +107,8 @@ export type ComposerSnapshot = {
 
 export type ChatSessionOptions = {
   submitPlan?: (sessionKey: string, text: string, options: MessageOptions, idempotencyKey: string) => Promise<void>
+  submitSwarm?: (sessionKey: string, input: SubmissionInput, idempotencyKey: string) => Promise<SubmissionReceipt>
+  onSwarmStarted?: (session: SessionRef) => void
   bridge: ChatBridge
   configuration?: () => MessageConfiguration
   commands: PiSlashCommand[]
@@ -174,6 +178,7 @@ export function useChatSession(options: ChatSessionOptions) {
   } | null>(null)
   const preparingSubmission = useRef(false)
   const planSubmissions = useRef(new Map<string, { fingerprint: string; id: string; options: MessageOptions }>())
+  const swarmSubmissions = useRef(new Map<string, { fingerprint: string; id: string; input: SubmissionInput }>())
   const [sendingAttachments, setSendingAttachments] = useState<Attachment[]>([])
   const [failedDrafts, setFailedDrafts] = useState<Array<{ sessionKey: string; composer: ComposerSnapshot }>>([])
   const [planDraft, setPlanDraft] = useState('')
@@ -499,6 +504,29 @@ export function useChatSession(options: ChatSessionOptions) {
     [chatStream, changeMode, goalAction, editingEntryId, editingQueue],
   )
 
+  const activateSwarm = useCallback(() => {
+    const { draft, composing, selection, pluginAnchors } = composerStore.getSnapshot()
+    if (!optionsRef.current.submitSwarm || composing || editingEntryId !== null || queueEdit.current) return false
+    const command = parseSwarmCommand(draft)
+    const prefix = '/swarm '
+    if (!command) {
+      const caret = selection ?? { anchor: draft.length, focus: draft.length }
+      composerStore.applyEdit(
+        {
+          draft: prefix + draft,
+          pluginAnchors: Object.fromEntries(
+            Object.entries(pluginAnchors).map(([id, offset]) => [id, offset + prefix.length]),
+          ),
+        },
+        { anchor: caret.anchor + prefix.length, focus: caret.focus + prefix.length },
+      )
+    } else if (!command.goal && draft !== prefix) {
+      composerStore.applyEdit({ draft: prefix }, { anchor: prefix.length, focus: prefix.length })
+    }
+    setGoalDraft(undefined)
+    return true
+  }, [composerStore, editingEntryId])
+
   const activatePlan = useCallback(
     (value: string) => {
       const key = optionsRef.current.currentSessionKey()
@@ -586,10 +614,11 @@ export function useChatSession(options: ChatSessionOptions) {
       feedback = false,
       visualization?: VisualizationMessageContext,
     ) => {
-      const sourceRevision = composerStore.getSnapshot().revision
+      const source = composerStore.getSnapshot()
+      const sourceRevision = source.revision
       const planAction = prepared?.plan
-      const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } =
-        prepared ?? composerStore.getSnapshot()
+      const startingSwarm = !feedback && !planAction && Boolean(parseSwarmCommand(source.draft)?.goal)
+      const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } = prepared ?? source
       const {
         bridge,
         canSend,
@@ -599,6 +628,7 @@ export function useChatSession(options: ChatSessionOptions) {
         currentExecutionPolicy,
         onError,
         onSendFailed,
+        submitSwarm,
       } = optionsRef.current
       const selectedGeneration = currentGeneration()
       const selectedKey = optionsRef.current.currentSessionKey()
@@ -612,7 +642,8 @@ export function useChatSession(options: ChatSessionOptions) {
       const selectedMode = readMode()
       let accessRevision = currentExecutionPolicy()?.accessRevision
       await awaitPendingSwitch()
-      const goalCommand = !planAction && chatStream.getSnapshot().goalsSupported ? parseGoalCommand(draft) : undefined
+      const goalCommand =
+        !startingSwarm && !planAction && chatStream.getSnapshot().goalsSupported ? parseGoalCommand(draft) : undefined
       const controlOnly = goalCommand && goalCommand.action !== 'start'
       if (
         isSwitching() ||
@@ -643,17 +674,20 @@ export function useChatSession(options: ChatSessionOptions) {
         }
         return false
       }
-      const startingGoal = !feedback && !planAction && (!!goalDraft || goalCommand?.action === 'start')
+      const startingGoal =
+        !startingSwarm && !feedback && !planAction && (!!goalDraft || goalCommand?.action === 'start')
       const normalized = planAction
         ? {
             text: draft,
             mode: planAction.intent === 'execute' ? ('default' as const) : ('plan' as const),
             commandOnly: false,
           }
-        : prepareComposerMessage(
-            goalCommand?.action === 'start' ? goalCommand.objective : draft,
-            startingGoal ? 'default' : selectedMode,
-          )
+        : startingSwarm
+          ? { text: draft, mode: selectedMode, commandOnly: false }
+          : prepareComposerMessage(
+              goalCommand?.action === 'start' ? goalCommand.objective : draft,
+              startingGoal ? 'default' : selectedMode,
+            )
       const messageMode = normalized.mode
       if (!planAction && messageMode !== selectedMode) {
         if (!(await changeMode(messageMode))) return false
@@ -672,7 +706,11 @@ export function useChatSession(options: ChatSessionOptions) {
         setDraft(normalized.text)
         return false
       }
-      const slashCommand = planAction ? undefined : builtinCommand(normalized.text)
+      if (!startingSwarm && !planAction && !feedback && parseSwarmCommand(normalized.text)) {
+        onError('请在输入框中确认 Swarm 目标后发送')
+        return false
+      }
+      const slashCommand = planAction || startingSwarm ? undefined : builtinCommand(normalized.text)
       if (slashCommand) {
         const currentChat = chatStream.getSnapshot()
         if (!currentChat.messages.length && !currentChat.live) {
@@ -711,6 +749,30 @@ export function useChatSession(options: ChatSessionOptions) {
       }
       if ((!message && !images.length && !skills.length) || !canSend()) return false
       const currentChat = chatStream.getSnapshot()
+      if (startingSwarm) {
+        if (!submitSwarm) {
+          onError('当前服务不支持 Swarm')
+          return false
+        }
+        if (!draft.replaceAll(skillMarker, '').trim()) {
+          onError('请填写 Swarm 目标')
+          return false
+        }
+        if (
+          currentChat.running ||
+          currentChat.paused ||
+          currentChat.queuePaused ||
+          currentChat.compacting?.active ||
+          currentChat.goal?.status === 'active' ||
+          promptPending.current ||
+          sendingPrompt.current ||
+          editingEntryId !== null ||
+          queueEdit.current
+        ) {
+          onError('请等当前任务结束后再发起 Swarm')
+          return false
+        }
+      }
       if (startingGoal) {
         try {
           validateGoalInput({
@@ -846,10 +908,23 @@ export function useChatSession(options: ChatSessionOptions) {
         (!currentChat.stopped &&
           (currentChat.running || currentChat.paused || currentChat.queuePaused || promptPending.current))
       if (planAction && (running || editingEntryId !== null || queueEdit.current)) return false
+      if (startingSwarm && running) {
+        onError('请等当前任务结束后再发起 Swarm')
+        return false
+      }
       const sendMode = running ? 'followUp' : 'prompt'
       const generation = currentGeneration()
       setScrollRequest((previous) => ({ sessionKey, version: (previous?.version ?? 0) + 1 }))
-      const submittedDraft = { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode }
+      const submittedDraft = startingSwarm
+        ? {
+            draft: source.draft,
+            selectedSkills: source.selectedSkills,
+            pluginMentions: source.pluginMentions,
+            pluginAnchors: source.pluginAnchors,
+            attachments: source.attachments,
+            queueMode: source.queueMode,
+          }
+        : { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode }
       const finishSend =
         !feedback && !planAction ? optionsRef.current.onSendStarted?.(sessionKey, submittedDraft) : undefined
       const commandName = message.match(/^\/(\S+)/)?.[1]
@@ -861,6 +936,7 @@ export function useChatSession(options: ChatSessionOptions) {
         !planAction &&
         !feedback &&
         !startingGoal &&
+        !startingSwarm &&
         !slashCommand &&
         !extensionCommand &&
         promptReceiptsSupported.current
@@ -901,6 +977,43 @@ export function useChatSession(options: ChatSessionOptions) {
           }
           await optionsRef.current.submitPlan(sessionKey, message, attempt.options, attempt.id)
           planSubmissions.current.delete(key)
+        } else if (startingSwarm && submitSwarm) {
+          const text = `/swarm ${message}`
+          const fingerprint = JSON.stringify([
+            text,
+            attachments.map(({ id }) => id),
+            skills,
+            messageMode,
+            accessRevision,
+            submittedConfiguration.model?.provider,
+            submittedConfiguration.model?.id,
+            submittedConfiguration.thinkingLevel,
+            submittedConfiguration.serviceTier,
+          ])
+          const attempts = swarmSubmissions.current
+          let attempt = attempts.get(sessionKey)
+          if (attempt?.fingerprint !== fingerprint) {
+            attempt = {
+              fingerprint,
+              id: crypto.randomUUID(),
+              input: { delivery: 'start', text, images, skills, ...messageOptions, ...submittedConfiguration },
+            }
+            attempts.delete(sessionKey)
+            attempts.set(sessionKey, attempt)
+            if (attempts.size > 20) attempts.delete(attempts.keys().next().value!)
+          }
+          const receipt = await submitSwarm(sessionKey, attempt.input, attempt.id)
+          if (!receipt.outcomeUncertain) attempts.delete(sessionKey)
+          if (receipt.status === 'failed' || receipt.status === 'cancelled' || receipt.status === 'interrupted')
+            throw new Error(receipt.error ?? 'Swarm 提交失败')
+          if (
+            mounted.current &&
+            sessionKey === optionsRef.current.currentSessionKey() &&
+            generation === currentGeneration()
+          ) {
+            setGoalDraft((current) => (current === goalDraft ? undefined : current))
+            optionsRef.current.onSwarmStarted?.(receipt.session)
+          }
         } else if (startingGoal) {
           if (!bridge.startGoal) throw new Error('当前服务不支持目标')
           const result = await bridge.startGoal(sessionKey, {
@@ -1035,6 +1148,29 @@ export function useChatSession(options: ChatSessionOptions) {
       const initialPolicyRevision = optionsRef.current.currentExecutionPolicy()?.accessRevision
       const integration = submissionIntegration.current
       if (source.composing || composerFiles.isUploading() || integration?.blocked()) return false
+      const swarmCommand = !plan && !feedback ? parseSwarmCommand(source.draft) : undefined
+      if (swarmCommand && !optionsRef.current.submitSwarm) {
+        optionsRef.current.onError('当前服务不支持 Swarm')
+        return false
+      }
+      if (swarmCommand && (editingEntryId !== null || queueEdit.current)) {
+        optionsRef.current.onError('请先完成或取消当前编辑，再发起 Swarm')
+        return false
+      }
+      if (swarmCommand && !swarmCommand.goal) {
+        activateSwarm()
+        return false
+      }
+      const goalOffset = swarmCommand ? source.draft.trimEnd().length - swarmCommand.goal.length : 0
+      const composerInput = swarmCommand
+        ? {
+            ...source,
+            draft: swarmCommand.goal,
+            pluginAnchors: Object.fromEntries(
+              Object.entries(source.pluginAnchors).map(([id, offset]) => [id, Math.max(0, offset - goalOffset)]),
+            ),
+          }
+        : source
       const controller = new AbortController()
       const unsubscribe = composerStore.subscribe(() => {
         if (composerStore.getSnapshot().revision !== source.revision || composerStore.getSnapshot().composing)
@@ -1044,20 +1180,22 @@ export function useChatSession(options: ChatSessionOptions) {
       let ownsPreparation = true
       try {
         const goalCommand =
-          !plan && !feedback && chatStream.getSnapshot().goalsSupported ? parseGoalCommand(source.draft) : undefined
+          !swarmCommand && !plan && !feedback && chatStream.getSnapshot().goalsSupported
+            ? parseGoalCommand(source.draft)
+            : undefined
         const controlOnly = goalCommand && goalCommand.action !== 'start'
         const intent: ComposerIntent =
           editingEntryId !== null
             ? 'edit-message'
             : queueEdit.current
               ? 'edit-queue'
-              : !plan && !feedback && (goalDraft || goalCommand?.action === 'start')
+              : !swarmCommand && !plan && !feedback && (goalDraft || goalCommand?.action === 'start')
                 ? 'start-goal'
                 : 'message'
         const prepared =
           integration && !controlOnly
-            ? await integration.prepare(source, intent, controller.signal)
-            : { composer: source, records: [] }
+            ? await integration.prepare(composerInput, intent, controller.signal)
+            : { composer: composerInput, records: [] }
         if (!prepared || controller.signal.aborted || source.revision !== composerStore.getSnapshot().revision)
           return false
         if (!controlOnly && composerReferences(prepared.composer.draft).some((reference) => reference.computer)) {
@@ -1098,7 +1236,7 @@ export function useChatSession(options: ChatSessionOptions) {
         if (ownsPreparation) preparingSubmission.current = false
       }
     },
-    [composerStore, chatStream, editingEntryId, goalDraft, dispatchComposer],
+    [composerStore, chatStream, editingEntryId, goalDraft, dispatchComposer, activateSwarm],
   )
 
   const send = useCallback(async () => {
@@ -1463,6 +1601,7 @@ export function useChatSession(options: ChatSessionOptions) {
     changeMode,
     activatePlan,
     activateGoal,
+    activateSwarm,
     compactNow,
     goalDraft,
     setGoalDraft,

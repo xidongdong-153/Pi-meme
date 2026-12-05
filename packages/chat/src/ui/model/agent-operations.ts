@@ -1,4 +1,5 @@
 import { resolveAgentTarget, type AgentSummary } from '@pi-meme/contracts/collaboration'
+import type { SwarmToolAction } from '@pi-meme/contracts/swarm'
 import { formatAgentName } from '@pi-meme/ui/lib/agent-name'
 import { formatDetailValue } from './tool-details'
 import type { ActivityItem } from './types'
@@ -9,11 +10,31 @@ export type AgentOperationItem = Exclude<ActivityItem, { type: 'thinking' | 'nar
 export type AgentOperationTarget = Pick<AgentSummary, 'name' | 'avatar'> & { agentId?: string }
 
 const operationLabels = {
-  spawn_agent: { action: '创建子代理', running: '正在创建子代理…', complete: '已创建 1 个子代理' },
-  send_message: { action: '发送消息', running: '正在向子代理发送消息…', complete: '已向 1 个子代理发送消息' },
-  followup_task: { action: '继续子代理任务', running: '正在恢复子代理…', complete: '已恢复 1 个子代理' },
-  interrupt_agent: { action: '关闭子代理', running: '正在关闭子代理…', complete: '已关闭 1 个子代理' },
+  spawn_agent: { action: '创建成员', running: '正在创建成员…', complete: '已创建 1 个成员' },
+  send_message: { action: '发送消息', running: '正在向成员发送消息…', complete: '已向 1 个成员发送消息' },
+  followup_task: { action: '继续成员任务', running: '正在恢复成员…', complete: '已恢复 1 个成员' },
+  interrupt_agent: { action: '关闭成员', running: '正在关闭成员…', complete: '已关闭 1 个成员' },
+  swarm: { action: '更新 Swarm', running: '正在更新 Swarm…', complete: '已更新 Swarm' },
+  post_message: { action: '发布消息', running: '正在发布消息…', complete: '已发布消息' },
+  read_board: { action: '读取消息板', running: '正在读取消息板…', complete: '已读取消息板' },
+  swarm_wait: { action: '等待 Swarm 消息', running: '正在等待 Swarm 消息…', complete: '等待已结束' },
 } as const
+
+const swarmActions = {
+  create: '建立 Swarm',
+  status: '查看 Swarm 状态',
+  models: '读取成员模型',
+  title: '更新 Swarm 名称',
+  add: '添加成员',
+  model: '更改成员模型',
+  stop: '停止成员',
+  remove: '移除成员',
+  group: '更新工作组',
+  task: '更新任务',
+  finishTask: '确认任务完成',
+  finish: '提交成员报告',
+  close: '结束 Swarm',
+} satisfies Record<SwarmToolAction['action'], string>
 
 export function isAgentInteraction(item: ActivityItem): item is AgentOperationItem {
   return item.type !== 'thinking' && item.type !== 'narration' && Object.hasOwn(operationLabels, item.name ?? '')
@@ -30,11 +51,25 @@ export function agentOperation(
   isLive: boolean,
   isPaused: boolean,
 ) {
-  const labels = operationLabels[item.name as keyof typeof operationLabels]
   const args = object(item.args)
+  const action =
+    item.name === 'swarm' && typeof args.action === 'string' && Object.hasOwn(swarmActions, args.action)
+      ? swarmActions[args.action as keyof typeof swarmActions]
+      : undefined
+  const labels = action ? { action, running: `正在${action}…`, complete: `已${action}` } : operationLabels[item.name]
   const result = object(item.result)
   const details = object(result.details ?? item.result)
-  const returned = object(item.name === 'spawn_agent' ? details : details.agent)
+  const swarmMember =
+    item.name === 'swarm' && Array.isArray(details.members)
+      ? details.members
+          .map(object)
+          .find((member) =>
+            args.action === 'add'
+              ? typeof args.name === 'string' && member.name === args.name
+              : typeof args.member_id === 'string' && member.memberId === args.member_id,
+          )
+      : undefined
+  const returned = swarmMember ?? object(item.name === 'spawn_agent' ? details : details.agent)
   const target =
     typeof returned.agentId === 'string'
       ? agents.find((agent) => agent.agentId === returned.agentId)
@@ -44,18 +79,27 @@ export function agentOperation(
   const identity = target ?? returned
   const isRoot = target && !target.parentAgentId
   const name = isRoot
-    ? '主代理'
+    ? '协调者'
     : formatAgentName(
         typeof identity.name === 'string'
           ? identity.name
           : typeof args.task_name === 'string'
             ? args.task_name
-            : '子代理',
+            : '成员',
       )
-  const recipient: AgentOperationTarget = {
-    name,
-    ...(target?.parentAgentId ? { agentId: target.agentId, avatar: target.avatar } : {}),
-  }
+  const newSwarmTool =
+    item.name === 'swarm' || item.name === 'post_message' || item.name === 'read_board' || item.name === 'swarm_wait'
+  const recipient: AgentOperationTarget | undefined =
+    !newSwarmTool || target || swarmMember
+      ? {
+          name,
+          ...(target?.parentAgentId
+            ? { agentId: target.agentId, avatar: target.avatar }
+            : swarmMember?.role === 'member' && typeof swarmMember.agentId === 'string'
+              ? { agentId: swarmMember.agentId }
+              : {}),
+        }
+      : undefined
   const hasResult = item.result !== undefined && item.result !== null
   const running = isLive && item.status === 'running'
   const status =
@@ -77,13 +121,15 @@ export function agentOperation(
       item.name === 'send_message'
         ? '消息操作已完成'
         : item.name === 'followup_task'
-          ? '子代理任务已提交'
+          ? '成员任务已提交'
           : item.name === 'interrupt_agent'
             ? '关闭操作已完成'
             : labels.complete
-  else if (queued) summary = '已排队 1 个子代理任务'
-  else if (historyOnly) summary = '已保存发往 1 个子代理的消息'
-  else if (isRoot && item.name === 'send_message') summary = '已向主代理发送消息'
+  else if (queued) summary = '已排队 1 个成员任务'
+  else if (historyOnly) summary = '已保存发往 1 个成员的消息'
+  else if (isRoot && item.name === 'send_message') summary = '已向协调者发送消息'
+  else if (item.name === 'post_message' && typeof details.seq === 'number') summary = `已发布消息 #${details.seq}`
+  else if (item.name === 'swarm_wait' && details.reason === 'message') summary = '已收到 Swarm 消息'
   const note =
     status === 'inactive'
       ? running
@@ -98,7 +144,8 @@ export function agentOperation(
             : item.name === 'send_message' && details.delivered === false
               ? '消息已保存，等待接收'
               : undefined
-  const message = typeof args.message === 'string' ? args.message : undefined
+  const operationText = item.name === 'post_message' ? args.text : args.message
+  const message = typeof operationText === 'string' ? operationText : undefined
   return {
     summary,
     status,

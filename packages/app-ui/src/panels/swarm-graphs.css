@@ -1,0 +1,115 @@
+.swarm-graphs {
+  --swarm-graph-paper: var(--color-background);
+  --swarm-graph-ink: var(--color-text);
+  --swarm-graph-muted: var(--color-muted);
+  --swarm-graph-line: color-mix(in srgb, var(--color-border), var(--color-text) 19%);
+  --swarm-graph-panel: var(--color-surface);
+  --swarm-graph-amber: #d4ae62;
+  --swarm-graph-teal: #6fcbbd;
+  --swarm-graph-green: #78b693;
+  --swarm-graph-red: #e88b91;
+  min-width: 0;
+}
+
+:root[data-appearance='light'] .swarm-graphs {
+  --swarm-graph-amber: #8c641e;
+  --swarm-graph-teal: #176f65;
+  --swarm-graph-green: #357254;
+  --swarm-graph-red: #a43442;
+}
+
+.swarm-graph-viewport,
+.swarm-graph-empty {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background-color: var(--swarm-graph-paper);
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    color-mix(in srgb, var(--swarm-graph-line) 38%, transparent) 0.75px,
+    transparent 0.75px
+  );
+  background-size: 16px 16px;
+}
+
+.swarm-graph-viewport {
+  max-height: min(54dvh, 36rem);
+  overflow: auto;
+}
+
+.swarm-graph-empty {
+  display: grid;
+  min-height: 9rem;
+  place-items: center;
+  padding: 1rem;
+  color: var(--muted-foreground);
+}
+
+.swarm-graph-viewport:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.swarm-graph-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.swarm-graph-item {
+  cursor: pointer;
+  outline: none;
+}
+
+.swarm-graph-item[data-dimmed='true'] {
+  opacity: 0.43;
+}
+
+.swarm-graph-item .swarm-graph-hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.swarm-graph-item[data-edge='true'] .swarm-graph-hit {
+  fill: none;
+  stroke-width: 15;
+  pointer-events: stroke;
+}
+
+.swarm-graph-item:hover .swarm-graph-hit,
+.swarm-graph-item:focus-visible .swarm-graph-hit,
+.swarm-graph-item[aria-pressed='true'] .swarm-graph-hit {
+  stroke: var(--ring);
+}
+
+.swarm-graph-item[data-edge='true']:hover .swarm-graph-hit,
+.swarm-graph-item[data-edge='true']:focus-visible .swarm-graph-hit,
+.swarm-graph-item[data-edge='true'][aria-pressed='true'] .swarm-graph-hit {
+  stroke: color-mix(in srgb, var(--ring) 30%, transparent);
+}
+
+.swarm-graph-timeline {
+  width: 100%;
+  min-width: 6rem;
+  min-height: 1.75rem;
+  accent-color: var(--primary);
+}
+
+.swarm-graph-filter {
+  accent-color: var(--primary);
+}
+
+.swarm-graph-legend-done {
+  color: var(--swarm-graph-green);
+}
+
+.swarm-graph-legend-message {
+  color: var(--swarm-graph-teal);
+}
+
+.swarm-graph-legend-waiting {
+  color: var(--swarm-graph-amber);
+}

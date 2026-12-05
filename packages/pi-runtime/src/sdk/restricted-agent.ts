@@ -2,6 +2,7 @@ import type { ExtensionContext, InlineExtension, ToolDefinition } from '@earendi
 import type { AgentPluginEntry } from '@pi-meme/plugin-sdk/agent'
 import type { PluginRuntimeRequest, PluginUiRequest, RestrictedRegistration } from '@pi-meme/contracts/plugin-call'
 import type { UserInputQuestion, UserInputResult } from '@pi-meme/contracts/user-input'
+import { swarmToolNames } from '@pi-meme/contracts/swarm'
 
 export type ExternalToolPolicy = Map<string, { pluginId: string; generation: number; effect: string }>
 export function createRestrictedAgent(options: {
@@ -71,6 +72,7 @@ export function createRestrictedAgent(options: {
         'ls',
         'codemode',
         'tool_search',
+        ...swarmToolNames,
         'request_user_input',
         'save_visualization',
         'read_visualization',

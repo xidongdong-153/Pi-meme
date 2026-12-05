@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { ArrowUp, Check, CornerDownLeft, LoaderCircle, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
 import type { TaskMode } from '@pi-meme/contracts/plan'
 import type { PiState } from '@pi-meme/contracts/pi'
@@ -7,7 +7,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 
 export type ComposerToolbarProps = {
   mobile?: boolean
-  renderMobilePlusMenu?: (actions: { onAddFiles: () => void; close: () => void }) => ReactNode
+  renderMobilePlusMenu?: (actions: { onAddFiles: () => void; close: (onClosed?: () => void) => void }) => ReactNode
   goalControl?: ReactNode
   compact?: boolean
   mode?: TaskMode
@@ -71,6 +71,7 @@ export function ComposerToolbar({
   editing,
 }: ComposerToolbarProps) {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
+  const afterPlusMenuClose = useRef<(() => void) | undefined>(undefined)
   const hasInput = Boolean(draft.trim()) || hasAttachments
   const canSend = !disabled && hasInput
   const canRecover = !hasInput && !editing && !editingQueue && !running && !paused && Boolean(recovery && onRecover)
@@ -145,6 +146,13 @@ export function ComposerToolbar({
               align="start"
               sideOffset={10}
               collisionPadding={14}
+              onCloseAutoFocus={(event) => {
+                const onClosed = afterPlusMenuClose.current
+                afterPlusMenuClose.current = undefined
+                if (!onClosed) return
+                event.preventDefault()
+                onClosed()
+              }}
               className="w-[min(calc(100vw-28px),320px)] max-h-[min(60dvh,420px)] overflow-y-auto overscroll-contain rounded-2xl border-border/80 bg-popover p-1.5 shadow-xl"
             >
               {renderMobilePlusMenu({
@@ -152,7 +160,10 @@ export function ComposerToolbar({
                   setPlusMenuOpen(false)
                   onAddFiles?.()
                 },
-                close: () => setPlusMenuOpen(false),
+                close: (onClosed) => {
+                  afterPlusMenuClose.current = onClosed
+                  setPlusMenuOpen(false)
+                },
               })}
             </PopoverContent>
           </Popover>

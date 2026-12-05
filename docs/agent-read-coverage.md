@@ -52,7 +52,7 @@ system_read({ operation: 'capabilities.describe', args: ['sessions.history'] })
 | 会话输入与附件        | `sessions.queue/interactions/sources/image`                                                               | 已保存或排队输入、待答交互、附件元信息；图片显式读，不取出队列或确认交互                 |
 | 会话统计与查看        | `sessions.stats/attention`                                                                                | 已有统计、估算和提醒；未观察到的统计明确不可用，不标记已读                               |
 | 提交与事件            | `sessions.receipt/submissions`、`events.read`、`sessions.events`                                          | 回执与原生队列分别读取；保留事件游标，不新建订阅                                         |
-| 子代理与协作          | `agents.list/get/messages/events/mailbox`                                                                 | 限所属根会话；只查看已有快照，不恢复任务或消费邮件                                       |
+| Swarm 团队与成员运行  | `swarm.status/readBoard`、`agents.list/get/messages/events/mailbox`                                       | 限所属根会话，读取公开板、成员执行或旧邮件，保持原有运行和投递状态                       |
 | 保存计划与目标        | `plans.list/history/get`、`goals.get`                                                                     | 当前分支计划版本与持久目标；正文可按版本分片                                             |
 | 文件与目录            | `files.list/listPage/read/readPiece/preview/search`                                                       | 会话或项目 WorkspaceRef；工作区授权、路径校验、修订和有界读取                            |
 | Git                   | `git.availability/snapshot/environment/diff/review/reviewFile/reviewOptions/turnChangeSummaries/turnFile` | 本地仓库与保存轮次，不 fetch；读取关闭可选索引锁及 fsmonitor，差异关闭外部 diff/textconv |
@@ -64,7 +64,7 @@ system_read({ operation: 'capabilities.describe', args: ['sessions.history'] })
 | 指令与记忆            | `instructions.get/configured/captured/effective`、`memory.status/list/search/get/sources`                 | 区分保存与本轮捕获；记忆限当前项目和通用范围，关闭时不读正文                             |
 | 模型、插件、Host 配置 | 见下表                                                                                                    | 配置读取与已有运行状态分别报告；不认证、不连接、不探测                                   |
 
-`sessions.entry`、会话和子代理事件只返回公共白名单投影；隐藏思考、sealed、原始 Pi/provider 对象和原始错误正文不返回。内部 custom/context_edit 等条目保留稳定身份与允许的元信息，受保护的内部正文不伪装成空正文。
+`sessions.entry`、会话和成员运行事件只返回公共白名单投影；隐藏思考、sealed、原始 Pi/provider 对象和原始错误正文不返回。内部 custom/context_edit 等条目保留稳定身份与允许的元信息，受保护的内部正文不伪装成空正文。
 
 旧预览接口保留原有小文件语义。大目录使用 `files.listPage`；大 UTF-8 文件使用 `files.readPiece([{relativePath,offset?,limit?,revision?},WorkspaceRef?])`，不受旧 1 MiB 文本预览限制。保持返回的文件修订与字节偏移；文件变化、非 UTF-8、字符中间偏移及非法路径会被拒绝。
 
@@ -81,7 +81,7 @@ ID 与标题以 [settings-page.tsx](../packages/app-ui/src/settings/settings-pag
 | `profile` 用量              | `usage.get/summary/details`                                                                               | Host 本地统计、每日 Token、已知费用与不完整状态；不读取提供商远程账单                        |
 | `models` 模型               | `models.list/providers/defaults/authStatus`                                                               | 可用目录、保存提供商、默认选择和凭据存在性；不返回地址、头、Key 或刷新认证                   |
 | `image-generation` 图片生成 | `imageGeneration.config`                                                                                  | 图片模型与默认选择、配置存在性；不生图或调用测试连接                                         |
-| `subagents` 子代理          | `settings.agent`、`subagents.settings/catalog`                                                            | 默认配置、定义目录和安全诊断；不启动子任务                                                   |
+| `subagents` Swarm           | `settings.agent`、`subagents.settings/catalog`                                                            | 默认模型、思考档位、旧定义目录和安全诊断                                                     |
 | `instructions` 指令         | `instructions.get/configured/captured/effective`                                                          | 保存来源、本轮捕获与生效范围；正文显式分片，捕获缺失为 unknown                               |
 | `memory` 记忆               | `memory.status/list/search/get/sources`                                                                   | 开关、预算、当前项目任务及可见条目/来源；不向 Agent 提供其他项目正文                         |
 | `skills` 技能               | `resources.catalog/detail/readSkill/files/file`                                                           | 技能策略、SKILL.md 和包内文件；大字段/目录分片，不创建资源快照                               |

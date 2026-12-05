@@ -1,15 +1,15 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { Blocks, FileCode2, FileDiff, Lightbulb, Maximize2, Minimize2, Paperclip, Users } from 'lucide-react'
+import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Blocks, FileCode2, FileDiff, Lightbulb, Maximize2, Minimize2, Network, Paperclip } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
 
-export type MobileWorkSheetTab = 'plan' | 'changes' | 'sources' | 'file' | 'subagents' | 'context'
+export type MobileWorkSheetTab = 'plan' | 'changes' | 'sources' | 'file' | 'swarm' | 'context'
 
 export type MobileWorkSheetSection = {
   id: MobileWorkSheetTab
   label: string
   badge?: number
-  content: ReactNode
+  content: ReactNode | ((visible: boolean) => ReactNode)
 }
 
 const TAB_ICONS: Record<MobileWorkSheetTab, typeof Lightbulb> = {
@@ -17,23 +17,26 @@ const TAB_ICONS: Record<MobileWorkSheetTab, typeof Lightbulb> = {
   changes: FileDiff,
   sources: Paperclip,
   file: FileCode2,
-  subagents: Users,
+  swarm: Network,
   context: Blocks,
 }
 
 export function MobileWorkSheet({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   activeTab,
   onTabChange,
   sections,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: ComponentProps<typeof DialogContent>['onCloseAutoFocus']
   activeTab: MobileWorkSheetTab
   onTabChange: (tab: MobileWorkSheetTab) => void
   sections: readonly MobileWorkSheetSection[]
 }) {
+  const tabsId = useId()
   const [expanded, setExpanded] = useState(false)
   const [dragOffsetY, setDragOffsetY] = useState(0)
   const dragRef = useRef<{ startY: number } | null>(null)
@@ -78,6 +81,7 @@ export function MobileWorkSheet({
     >
       <DialogContent
         aria-describedby={undefined}
+        onCloseAutoFocus={onCloseAutoFocus}
         overlayClassName="bg-black/50 backdrop-blur-[1px]"
         closeButtonProps={{
           'aria-label': '关闭工作区产出',
@@ -133,6 +137,8 @@ export function MobileWorkSheet({
                   key={section.id}
                   type="button"
                   role="tab"
+                  id={`${tabsId}-${section.id}`}
+                  aria-controls={`${tabsId}-${section.id}-panel`}
                   aria-selected={selected}
                   onClick={() => onTabChange(section.id)}
                   className={cn(
@@ -155,19 +161,32 @@ export function MobileWorkSheet({
           </div>
         )}
 
-        {/* 主内容区 */}
-        <div
-          role="tabpanel"
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain pb-[env(safe-area-inset-bottom)]"
-        >
-          {resolved ? (
-            resolved.content
-          ) : (
-            <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              当前会话暂无计划、变更或来源附件
+        {sections.map((section) => {
+          const selected = section.id === resolved?.id
+          return (
+            <div
+              key={section.id}
+              id={`${tabsId}-${section.id}-panel`}
+              role="tabpanel"
+              aria-labelledby={sections.length > 1 ? `${tabsId}-${section.id}` : undefined}
+              aria-label={sections.length === 1 ? section.label : undefined}
+              hidden={!selected}
+              inert={!selected}
+              className={cn(
+                'min-h-0 min-w-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)] [&:not([hidden])]:flex',
+                section.id === 'swarm' ? 'overflow-hidden' : 'overflow-y-auto overscroll-y-contain',
+              )}
+            >
+              {(selected || section.id === 'swarm') &&
+                (typeof section.content === 'function' ? section.content(open && selected) : section.content)}
             </div>
-          )}
-        </div>
+          )
+        })}
+        {!resolved && (
+          <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
+            当前会话暂无工作区产出
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   )

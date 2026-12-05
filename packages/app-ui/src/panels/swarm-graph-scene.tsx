@@ -1,0 +1,116 @@
+import type { KeyboardEvent } from 'react'
+import {
+  graphTargetKey,
+  type GraphColor,
+  type GraphMark,
+  type GraphScene,
+  type GraphTarget,
+} from './swarm-graph-layout'
+
+function graphColor(color: GraphColor | undefined) {
+  return color ? `var(--swarm-graph-${color})` : 'none'
+}
+
+function GraphShape({ mark }: { mark: GraphMark }) {
+  switch (mark.shape) {
+    case 'path':
+      return (
+        <path
+          d={mark.d}
+          fill={graphColor(mark.fill)}
+          stroke={graphColor(mark.stroke)}
+          strokeWidth={mark.width}
+          strokeDasharray={mark.dash?.join(' ')}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={mark.opacity}
+        />
+      )
+    case 'dot':
+      return (
+        <circle
+          cx={mark.at.x}
+          cy={mark.at.y}
+          r={mark.radius}
+          fill={graphColor(mark.fill)}
+          stroke={graphColor(mark.stroke)}
+          strokeWidth={1.6}
+        />
+      )
+    case 'text':
+      return (
+        <text
+          x={mark.at.x}
+          y={mark.at.y}
+          fill={graphColor(mark.color)}
+          fontSize={mark.size}
+          fontWeight={mark.weight}
+          textAnchor={mark.align}
+        >
+          {mark.text}
+        </text>
+      )
+  }
+}
+
+function selectWithKeyboard(event: KeyboardEvent<SVGGElement>, onSelect: () => void) {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  onSelect()
+}
+
+export function SwarmGraphScene({
+  scene,
+  title,
+  selected,
+  onSelect,
+}: {
+  scene: GraphScene
+  title: string
+  selected?: GraphTarget
+  onSelect: (target: GraphTarget) => void
+}) {
+  if (scene.empty) return <p className="swarm-graph-empty">{scene.empty}</p>
+  const selectedKey = graphTargetKey(selected)
+  return (
+    <div className="swarm-graph-viewport" role="region" aria-label={title} tabIndex={0}>
+      <svg
+        className="swarm-graph-svg"
+        role="group"
+        aria-label={title}
+        viewBox={`0 0 ${scene.width} ${scene.height}`}
+        width={scene.width}
+        height={scene.height}
+        style={{ minWidth: scene.width * 0.82 }}
+      >
+        {scene.items.map((item) => {
+          const { target, hit } = item
+          const pressed = target && graphTargetKey(target) === selectedKey
+          const select = target ? () => onSelect(target) : undefined
+          return (
+            <g
+              key={item.key}
+              className={target ? 'swarm-graph-item' : undefined}
+              role={target ? 'button' : undefined}
+              tabIndex={target ? 0 : undefined}
+              aria-label={item.label}
+              aria-pressed={pressed}
+              aria-hidden={target ? undefined : true}
+              data-edge={hit?.edge}
+              data-dimmed={selected?.kind === 'edge' && target?.kind === 'edge' && !pressed ? 'true' : undefined}
+              onClick={select}
+              onKeyDown={select ? (event) => selectWithKeyboard(event, select) : undefined}
+            >
+              <g aria-hidden="true" pointerEvents="none">
+                {item.marks.map((mark, i) => (
+                  <GraphShape key={i} mark={mark} />
+                ))}
+              </g>
+              {hit ? <path className="swarm-graph-hit" d={hit.path} aria-hidden="true" /> : null}
+            </g>
+          )
+        })}
+      </svg>
+    </div>
+  )
+}

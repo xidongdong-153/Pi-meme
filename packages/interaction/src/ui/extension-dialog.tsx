@@ -62,7 +62,7 @@ export function ExtensionDialog({
             <DialogTitle className="text-base font-semibold leading-snug break-words">{title}</DialogTitle>
           </div>
           <DialogDescription className="text-xs text-muted-foreground">
-            {sourceName ? `来自子代理「${sourceName}」的交互请求。` : '来自当前 Agent 的交互请求。'}
+            {sourceName ? `来自 Swarm 成员「${sourceName}」的交互请求。` : '来自当前 Agent 的交互请求。'}
           </DialogDescription>
         </DialogHeader>
 

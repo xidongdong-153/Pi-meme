@@ -47,6 +47,8 @@ export type PiNestedInteraction = {
 export const piNestedInteractionEntryType = 'pi-meme.nested-interaction'
 export const piNestedInteractionToolNames = [
   'request_user_input',
+  'swarm',
+  'post_message',
   'spawn_agent',
   'send_message',
   'followup_task',
@@ -146,6 +148,13 @@ export const builtinCommands: PiSlashCommand[] = [
     name: 'goal',
     displayName: '目标',
     description: '设置要持续推进的目标',
+    source: 'builtin',
+    sourceInfo: { path: '', source: 'desktop', scope: 'temporary', origin: 'top-level' },
+  },
+  {
+    name: 'swarm',
+    displayName: 'Swarm',
+    description: '发起 Swarm 并输入协作目标',
     source: 'builtin',
     sourceInfo: { path: '', source: 'desktop', scope: 'temporary', origin: 'top-level' },
   },

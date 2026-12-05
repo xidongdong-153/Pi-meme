@@ -9,7 +9,7 @@ import type { VisualizationRequest, VisualizationDocument } from '@pi-meme/contr
 import type { Goal, GoalControl, GoalRequest, GoalRun, PromptOrigin } from '@pi-meme/contracts/goal'
 import type { ImageGenerationRequest, ImageGenerationReply } from '@pi-meme/contracts/image-generation'
 import type { ServiceActivityRequest, ServiceActivityResult } from '@pi-meme/contracts/service-activity'
-import type { CollaborationRequest, CollaborationResults } from '@pi-meme/contracts/collaboration'
+import type { SwarmRequest, SwarmResults, SwarmWorkerInvocation } from '@pi-meme/contracts/swarm'
 import type { PlanDocument, PlanRef, PlanState, SavePlanInput, TaskMode } from '@pi-meme/contracts/plan'
 import { Worker } from 'node:worker_threads'
 import path from 'node:path'
@@ -43,10 +43,7 @@ export type WorkerOptions = {
     sourceClientId?: string,
     selectedModel?: { provider: string; id: string },
   ) => Promise<WorkerAdmission>
-  collaboration?: (
-    request: CollaborationRequest,
-    signal: AbortSignal,
-  ) => Promise<CollaborationResults[keyof CollaborationResults]>
+  swarm?: (request: SwarmRequest, signal: AbortSignal) => Promise<SwarmResults[keyof SwarmResults]>
   savePlan?: (input: SavePlanInput, signal: AbortSignal) => Promise<PlanDocument>
   syncPlan?: (force: boolean) => Promise<PlanState>
   historyEdited?: () => Promise<void>
@@ -168,7 +165,7 @@ export function createWorkerSession(
               | 'contextCapture'
               | 'mcpRefresh'
               | 'turnChange'
-              | 'collaboration'
+              | 'swarm'
               | 'savePlan'
               | 'resolvePlan'
               | 'syncPlan'
@@ -193,6 +190,7 @@ export function createWorkerSession(
             imageRequest?: ImageGenerationRequest
             activityRequest?: ServiceActivityRequest
             memoryRequest?: MemoryRuntimeRequest
+            swarmInvocation?: SwarmWorkerInvocation
             message?: string
             mode?: TaskMode
             continuation?: boolean
@@ -208,7 +206,7 @@ export function createWorkerSession(
             id: string
             force?: boolean
             input?: SavePlanInput
-          } & CollaborationRequest
+          }
           credential?: { id: number; key: string; value?: string; previous?: string }
         },
       ) => {
@@ -317,8 +315,9 @@ export function createWorkerSession(
                 if (!options.resolvePlan || !request.reference) throw new Error('计划引用桥未配置')
                 return options.resolvePlan(request.reference, controller.signal)
               }
-              if (!options.collaboration) throw new Error('协作桥未配置')
-              return options.collaboration(request, controller.signal)
+              if (request.kind !== 'swarm' || !options.swarm || !request.swarmInvocation)
+                throw new Error('Swarm 协作桥未配置')
+              return options.swarm({ ...request.swarmInvocation, id: request.id }, controller.signal)
             })
             .then((result) => {
               if (worker === current && !controller.signal.aborted) send({ hostReply: request.id, result })
@@ -554,7 +553,8 @@ export function createWorkerSession(
   void paths
   return new Proxy(sync, {
     get: (target, property) => {
-      if (typeof property !== 'string') return undefined
+      // 异步准备完成时，Promise 会读取返回对象的 then 属性。
+      if (typeof property !== 'string' || property === 'then') return undefined
       return property in target ? target[property] : (...args: unknown[]) => call(property, args)
     },
   }) as unknown as RuntimeSdkSession

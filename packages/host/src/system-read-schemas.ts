@@ -111,6 +111,15 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
   if (name === 'git.reviewFile')
     return tuple([record({ query: record(gitQuery, ['scope']), path: text(4096) }, ['query', 'path']), workspace], 1)
   if (name === 'git.reviewOptions') return tuple([record({ search: text(256, 0), offset: integer() }), workspace], 1)
+  if (name === 'swarm.status') return tuple([text(128)])
+  if (name === 'swarm.readBoard')
+    return tuple([
+      record({
+        afterSeq: integer(),
+        seqs: { type: 'array', items: integer(undefined, 1), maxItems: 100 },
+        limit: integer(100, 1),
+      }),
+    ])
   if (name === 'activities.logs') return tuple([text(128), session], 1)
   if (name === 'events.read')
     return tuple([

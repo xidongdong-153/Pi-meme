@@ -1,4 +1,5 @@
 import type { TaskMode, QueuedInput } from '@pi-meme/contracts/plan'
+import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
 import * as React from 'react'
 import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
 import { Lightbulb, X } from 'lucide-react'
@@ -34,7 +35,7 @@ export type ComposerAgentPlugins = {
 
 export type ComposerProps = {
   mobile?: boolean
-  renderMobilePlusMenu?: (actions: { onAddFiles: () => void; close: () => void }) => ReactNode
+  renderMobilePlusMenu?: (actions: { onAddFiles: () => void; close: (onClosed?: () => void) => void }) => ReactNode
   placeholder?: string
   compact?: boolean
   composerStore?: ComposerDraftStore
@@ -395,6 +396,9 @@ export function Composer({
           <p role="status" className="mb-2 text-xs text-muted-foreground">
             正在添加附件（剩余 {files.pending} 个）…
           </p>
+        )}
+        {parseSwarmCommand(draft)?.goal === '' && (
+          <p className="mb-1.5 px-1 text-xs text-muted-foreground">输入 Swarm 目标后发送</p>
         )}
         <div className="composer-layout">
           <ComposerEditor

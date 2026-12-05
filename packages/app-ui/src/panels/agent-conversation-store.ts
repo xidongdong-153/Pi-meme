@@ -100,7 +100,7 @@ export class AgentConversationStore {
           )
         const fingerprint = `${generation}:${snapshot.eventSequence ?? 0}`
         if (this.pending.length && this.recoveryFingerprint === fingerprint) {
-          this.publish({ ...this.value, loading: false, error: '子代理快照尚未包含缺失事件，请重新打开此对话。' })
+          this.publish({ ...this.value, loading: false, error: '成员会话快照尚未包含缺失事件，请重新打开此对话。' })
           return
         }
         this.recoveryFingerprint = this.pending.length ? fingerprint : undefined
@@ -123,7 +123,7 @@ export class AgentConversationStore {
         }
       })
       .catch((cause) => {
-        if (!this.closed) this.publish({ ...this.value, loading: false, error: `无法读取子代理对话：${String(cause)}` })
+        if (!this.closed) this.publish({ ...this.value, loading: false, error: `无法读取成员对话：${String(cause)}` })
       })
       .finally(() => {
         this.reading = undefined

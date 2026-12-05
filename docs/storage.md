@@ -8,6 +8,8 @@ paths:
   - 'apps/desktop/src/main/storage-process.ts'
   - 'packages/contracts/src/storage.ts'
   - 'packages/host/src/data-root.ts'
+  - 'packages/subagents/src/server/swarm-ledger.ts'
+  - 'packages/subagents/src/server/swarm-workspace.ts'
   - 'packages/host/src/ssh-connections.ts'
   - 'packages/host/src/connection-credentials.ts'
   - 'packages/host/src/remote-services.ts'
@@ -23,7 +25,7 @@ paths:
 
 Host 的应用配置、持久状态、执行数据与内部管理的工作区文件保存在其数据根目录（默认 `~/.pi-meme`，开发版默认 `~/.pi-meme-dev`）。Desktop 按 `PI_MEME_DATA_ROOT`、已保存的自定义目录、默认目录依次选择；独立 Server 只读取环境变量或默认目录。数据根由 Host 独占写入，使用 `storage.json` 标识布局版本；同目录与端口的入口可[复用 Host](getting-started.md#desktop-与-server-共享-host)。
 
-外部项目的工作区文件保留在用户本机的项目目录中，数据根仅保存外部项目的配置覆盖（`config/workspaces/<cwd-hash>/`）与原生会话记录（`data/sessions/<cwd-hash>/`）；只有无外部项目的独立会话目录（`workspaces/standalone/<id>`）与应用创建的 Git Worktree 检出目录（`workspaces/worktrees/<id>`）才位于数据根内部。
+外部项目的源码保留在其项目目录，数据根保存配置覆盖（`config/workspaces/<cwd-hash>/`）和原生会话记录（`data/sessions/<cwd-hash>/`）。Host 内部的工作目录包括独立会话（`workspaces/standalone/<id>`）、应用创建的 Git Worktree（`workspaces/worktrees/<id>`）以及受管的 Swarm 成员副本（`workspaces/standalone/swarm/`）。
 
 工作区分组使用规范化真实路径的 SHA-256，见 [runtime-paths.ts](../packages/pi-runtime/src/runtime-paths.ts)。Linux 拒绝将 Host 数据放在识别到的 Windows 驱动器挂载中。路径定义见 [storage-paths.ts](../packages/contracts/src/storage-paths.ts)。
 
@@ -40,7 +42,7 @@ Host 的应用配置、持久状态、执行数据与内部管理的工作区文
 │   ├── app.json                         # 应用偏好与新会话默认值（原 settings.json）
 │   ├── ssh-connections.json             # SSH 连接资料与已确认 Host 身份，不含令牌
 │   ├── profile/                         # 用户资料与头像图片
-│   ├── agent/                           # Pi SDK 设置、模型、MCP、指令与子代理
+│   ├── agent/                           # Pi SDK 设置、模型、MCP、指令与成员默认值
 │   │   ├── settings.json
 │   │   ├── image-generation.json        # 图片模型元数据和连接引用
 │   │   ├── models.json
@@ -63,7 +65,8 @@ Host 的应用配置、持久状态、执行数据与内部管理的工作区文
 │   ├── plugins.json                     # 已安装插件清单（版本化 envelope）
 │   ├── requests.jsonl                   # RPC 请求接纳追加日志（永久防重放）
 │   ├── control/                         # 控制状态（snapshot.json, events.jsonl, operations.jsonl）
-│   ├── collaboration/                   # 协作根分片（roots/<rootAgentId>.json, plans.json）
+│   ├── collaboration/                   # 成员运行身份、旧邮件和计划索引
+│   ├── swarm/                           # 团队账本及受管工作副本的归属
 │   ├── modules/<encoded-plugin-id>/     # 内置服务模块私有数据（含 memory/memory-state.json）
 │   ├── usage/background-usage.jsonl     # 记忆后台调用用量，不含聊天正文
 │   └── maintenance/                     # 维护账本与升级历史报告
@@ -82,6 +85,7 @@ Host 的应用配置、持久状态、执行数据与内部管理的工作区文
 │   └── data/<encoded-plugin-id>/        # 外部插件持久私有数据
 ├── workspaces/
 │   ├── standalone/<id>/                 # 无外部项目会话的真实工作目录
+│   ├── standalone/swarm/                # 受管的 Swarm 成员工作副本
 │   └── worktrees/<id>/                  # 应用创建的 Git Worktree 检出目录
 ├── cache/
 │   ├── sessions.json                    # 会话索引缓存（可重建）
@@ -115,7 +119,9 @@ Host 的应用配置、持久状态、执行数据与内部管理的工作区文
 | `state/plugins.json`                 | 插件安装记录与代次高水位                 | `PluginManager`                                           | 否                 | 卸载插件时更新                                          |
 | `state/requests.jsonl`               | 请求去重日志                             | `RequestRegistry`                                         | 否（防重放）       | 永久追加，不加 TTL                                      |
 | `state/control/`                     | 快照与操作、事件日志                     | `ControlStore`                                            | 否                 | 事件保留 4096 条窗口，快照增量压缩                      |
-| `state/collaboration/`               | 子代理根分片与计划索引                   | `Coordinator`                                             | 否                 | 依 rootAgentId 分片保存，不自动删除历史                 |
+| `state/collaboration/`               | 运行身份、旧邮件与计划索引               | `Coordinator`                                             | 否                 | 依 rootAgentId 保存                                     |
+| `state/swarm/roots/`                 | 团队事件、投递、派发和幂等回执的追加账本 | `SwarmLedger`                                             | 否                 | 按正式根会话的 `sessionId` 哈希分片                     |
+| `state/swarm/workspaces/`            | 成员工作副本的归属和基点                 | `SwarmWorkspaceManager`                                   | 否                 | 随受管副本回收                                          |
 | `state/modules/`                     | 内置服务模块持久数据                     | 内置模块（如 memory、schedules 等）                       | 否（服务数据）     | 依各内置模块业务规则管理                                |
 | `state/usage/background-usage.jsonl` | 记忆后台调用用量及未知结果               | `BackgroundUsageJournal`、`UsageService`                  | 否（用量事实）     | 记忆关闭、条目清空和会话删除不清除此日志                |
 | `data/sessions/`                     | Pi 原生 JSONL 会话历史                   | Pi Worker, `SessionPool`                                  | 否（用户历史）     | 用户显式删除会话时物理删除                              |
@@ -127,6 +133,7 @@ Host 的应用配置、持久状态、执行数据与内部管理的工作区文
 | `plugins/data/`                      | 外部插件持久私有数据                     | 已安装外部 App 插件                                       | 否（插件私有资产） | 插件卸载默认保留，不自动删除                            |
 | `workspaces/standalone/`             | 独立会话的工作目录                       | Host 进程与会话 Worker                                    | 否（用户代码）     | 仅在无任何会话引用的空目录可安全回收                    |
 | `workspaces/worktrees/`              | Git Worktree 检出目录                    | `GitService`                                              | 否（工作树）       | 显式关闭/删除 Worktree 时清理                           |
+| `workspaces/standalone/swarm/`       | Swarm 成员的独立 worktree 或本地克隆     | Host 与成员 Worker                                        | 否（用户代码）     | 移除成员时检查副本，保留未交接的改动                    |
 | `cache/`                             | 会话索引、远程摘要与 SSH 部署包缓存      | `SessionService`, `RemoteServices`                        | 是                 | 仅清理下文白名单，SSH 部署包缓存不在其中                |
 | `logs/mcp.log`                       | MCP 服务运行日志                         | `McpConfigStore`                                          | 是                 | 正常日志输出                                            |
 | `backups/`                           | 升级历史与旧内容归档                     | `upgradeStorageLayout`                                    | 否（恢复备份）     | 用户手动管理，不自动删除                                |

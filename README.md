@@ -42,7 +42,7 @@
       <a href="docs/context-window.md"><img src="docs/assets/feature-context-window.png" alt="会话上下文窗口透视" width="100%" /></a>
       <br />
       <strong><a href="docs/context-window.md">上下文窗口透视</a></strong><br />
-      实时查看主会话与子代理的 Token 构成、缓存命中率与历史趋势。
+      实时查看主会话与 Swarm 成员的 Token 构成、缓存命中率与历史趋势。
     </td>
     <td width="50%" valign="top">
       <a href="docs/schedules.md"><img src="docs/assets/feature-schedules.png" alt="定时任务" width="100%" /></a>
@@ -56,7 +56,7 @@
 | 更多能力           | 说明                                                                                                           | 文档                                                                           |
 | ------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | **规划与执行**     | `/plan` 先规划后动手，`/goal` 推进长程目标；支持插话、排队、分叉与本轮文件变更一键撤销                         | [会话与协作](docs/sessions.md)                                                 |
-| **持续子代理**     | 派发独立子任务并行协作，在右侧面板查看各自进程、模型配置与结果                                                 | [持续子代理](docs/sessions.md#持续子代理)                                      |
+| **Swarm 蜂群**     | 用 `/swarm` 发起协作，在同一面板派工、点名、查看成员运行与回放交接                                             | [Swarm 蜂群协作](docs/sessions.md#swarm-蜂群协作)                              |
 | **记忆与资料空间** | 按项目自动沉淀记忆并支持手工锁定；同屏管理文件、Git、终端、受管服务与图片素材                                  | [记忆](docs/memory.md) · [资料空间](docs/configuration.md#资料空间)            |
 | **多端与开放扩展** | 支持 HTTPS / SSH 远程 Host、移动端 Web、本机常驻 MCP，以及 `SKILL.md`、MCP 与 App SDK 3 插件（工具/页面/主题） | [Remote](docs/remote.md) · [MCP](apps/mcp/README.md) · [插件](docs/plugins.md) |
 

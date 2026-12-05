@@ -25,15 +25,21 @@ export function AgentOperationRow({
   const detailsId = React.useId()
   const operation = agentOperation(item, agents, caller, isLive, isPaused)
   const { recipient } = operation
+  const hasDetails = Boolean(recipient || operation.error || operation.message || operation.note)
+  const Trigger = hasDetails ? 'button' : 'div'
   return (
     <div className="conversation-event min-w-0">
-      <button
-        type="button"
-        aria-label={`子代理操作：${operation.summary}`}
-        aria-expanded={open}
-        aria-controls={detailsId}
-        onClick={() => setOpen((value) => !value)}
-        className="conversation-activity-toggle group/agent-operation flex min-h-6 min-w-0 w-fit max-w-full items-start gap-2 rounded-sm pr-1 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+      <Trigger
+        type={hasDetails ? 'button' : undefined}
+        aria-label={hasDetails ? `Swarm 操作：${operation.summary}` : undefined}
+        aria-expanded={hasDetails ? open : undefined}
+        aria-controls={hasDetails ? detailsId : undefined}
+        onClick={hasDetails ? () => setOpen((value) => !value) : undefined}
+        className={cn(
+          'flex min-h-6 w-fit max-w-full min-w-0 items-start gap-2 rounded-sm pr-1 text-left text-muted-foreground',
+          hasDetails &&
+            'conversation-activity-toggle cursor-pointer transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+        )}
       >
         <span aria-hidden="true" className="mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center">
           <Bot className="size-[1.15em]" />
@@ -41,16 +47,18 @@ export function AgentOperationRow({
         <span className={cn('min-w-0 [overflow-wrap:anywhere]', operation.status === 'running' && 'thought-shimmer')}>
           {operation.summary}
         </span>
-        <span
-          aria-hidden="true"
-          className={cn(
-            'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center text-muted-foreground/70 transition-transform duration-200 ease-out motion-reduce:transition-none',
-            !open && '-rotate-90',
-          )}
-        >
-          <ChevronDown className="size-3.5" />
-        </span>
-      </button>
+        {hasDetails && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center text-muted-foreground/70 transition-transform duration-200 ease-out motion-reduce:transition-none',
+              !open && '-rotate-90',
+            )}
+          >
+            <ChevronDown className="size-3.5" />
+          </span>
+        )}
+      </Trigger>
       <RetainedDisclosure
         open={open}
         id={detailsId}
@@ -68,28 +76,30 @@ export function AgentOperationRow({
                 {operation.error}
               </p>
             )}
-            <div className="flex min-w-0 items-start gap-2 text-muted-foreground">
-              {recipient.agentId && (
-                <AgentAvatar
-                  seed={recipient.agentId}
-                  name={recipient.name}
-                  avatar={recipient.avatar}
-                  className="mt-[0.16em] size-[1.4em] shrink-0"
-                />
-              )}
-              {recipient.agentId && onOpenAgent ? (
-                <button
-                  type="button"
-                  className="conversation-agent-link min-w-0"
-                  aria-label={`查看子代理：${recipient.name}`}
-                  onClick={() => onOpenAgent(recipient.agentId!)}
-                >
-                  {recipient.name}
-                </button>
-              ) : (
-                <span className="min-w-0 [overflow-wrap:anywhere]">{recipient.name}</span>
-              )}
-            </div>
+            {recipient && (
+              <div className="flex min-w-0 items-start gap-2 text-muted-foreground">
+                {recipient.agentId && (
+                  <AgentAvatar
+                    seed={recipient.agentId}
+                    name={recipient.name}
+                    avatar={recipient.avatar}
+                    className="mt-[0.16em] size-[1.4em] shrink-0"
+                  />
+                )}
+                {recipient.agentId && onOpenAgent ? (
+                  <button
+                    type="button"
+                    className="conversation-agent-link min-w-0"
+                    aria-label={`查看 Swarm 成员：${recipient.name}`}
+                    onClick={() => onOpenAgent(recipient.agentId!)}
+                  >
+                    {recipient.name}
+                  </button>
+                ) : (
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{recipient.name}</span>
+                )}
+              </div>
+            )}
             {operation.message && (
               <div className="max-h-80 overflow-auto whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
                 {operation.message}

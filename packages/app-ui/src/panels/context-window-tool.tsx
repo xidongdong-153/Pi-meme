@@ -144,11 +144,11 @@ export function ContextWindowTool({
                   size="xs"
                   variant={selected ? 'secondary' : 'outline'}
                   className="min-w-0"
-                  aria-label={selected ? `切换子代理，当前为${formatAgentName(selected.name)}` : '选择子代理'}
+                  aria-label={selected ? `切换 Swarm 成员，当前为${formatAgentName(selected.name)}` : '选择 Swarm 成员'}
                 >
                   <GitFork />
                   <span className="truncate">
-                    {selected ? formatAgentName(selected.name) : `子代理 · ${choices.length}`}
+                    {selected ? formatAgentName(selected.name) : `Swarm 成员 · ${choices.length}`}
                   </span>
                   <ChevronDown />
                 </Button>
@@ -158,7 +158,7 @@ export function ContextWindowTool({
                 align="end"
                 sideOffset={4}
                 className="max-w-[min(22rem,calc(100vw-1.5rem))]"
-                aria-label="选择子代理"
+                aria-label="选择 Swarm 成员"
               >
                 <DropdownMenuRadioGroup value={selected?.agentId ?? ''} onValueChange={setAgentId}>
                   {choices.map((agent) => (

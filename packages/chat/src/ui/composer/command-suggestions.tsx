@@ -10,6 +10,7 @@ import { useSuggestionPlacement } from './use-suggestion-placement'
 const builtinCommandLabels: Record<string, string> = {
   plan: '计划',
   goal: '目标',
+  swarm: '发起 Swarm',
   compact: '压缩',
   name: '命名',
 }

@@ -34,6 +34,7 @@
     "./plan": "./src/plan.ts",
     "./task-progress": "./src/task-progress.ts",
     "./collaboration": "./src/collaboration.ts",
+    "./swarm": "./src/swarm.ts",
     "./user-input": "./src/user-input.ts",
     "./resources": "./src/resources.ts",
     "./app-host": "./src/app-host.ts",

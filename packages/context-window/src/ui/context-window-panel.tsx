@@ -907,7 +907,7 @@ function SessionPanel({
                 : pinned
                   ? '此请求的上下文不可用。'
                   : session.agentId
-                    ? '此子代理尚无上下文快照。'
+                    ? '此 Swarm 成员尚无上下文快照。'
                     : '此会话尚无上下文快照。'}
           </p>
           {pinned ? (

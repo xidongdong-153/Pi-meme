@@ -18,7 +18,7 @@ export function createSystemTools(
           label: write ? '操作工作台' : '读取工作台',
           description: write
             ? '操作 Host 内置工具和发起对话的客户端。先用 system_read 的 capabilities 操作查询参数；完全权限下可创建聊天、管理项目与会话（命名、配置、置顶、删除），以及终端、定时任务、素材、资料、MCP、指令、外观和 Desktop 网页。不能用当前界面选择代替会话目标。'
-            : '读取 Pi meme 的真实配置、状态和保存内容。用 capabilities 查询分页目录，再用 capabilities.describe 查询参数和示例，可传 {format:"summary"} 看速查。覆盖项目、会话历史与树、队列、子代理、Git、文件、任务、素材、上下文、设置、插件状态和发起客户端。默认绑定执行会话。长结果通过 results.read 续读。',
+            : '读取 Pi meme 的真实配置、状态和保存内容。用 capabilities 查询分页目录，再用 capabilities.describe 查询参数和示例，可传 {format:"summary"} 看速查。覆盖项目、会话历史与树、队列、Swarm 协作、Git、文件、任务、素材、上下文、设置、插件状态和发起客户端。默认绑定执行会话。长结果通过 results.read 续读。',
           promptGuidelines: [
             '任务需要操作本机应用时，先调用 system_read({"operation":"capabilities","args":[{"domain":"computer"}]}) 获取电脑操作。普通任务完全权限可用。目录中 write: true 的操作用 system_write，write: false 的操作用 system_read。',
             '任务需要操作内置网页时，先调用 system_read({"operation":"capabilities","args":[{"domain":"browser","group":"page"}]}) 获取网页交互能力（档案/历史/下载/批注在 group:"profile"）。',

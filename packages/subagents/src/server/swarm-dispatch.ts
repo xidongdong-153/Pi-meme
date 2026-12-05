@@ -1,0 +1,1669 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { agentAccessRank, effectiveAgentAccess } from '@pi-meme/contracts/agent-access'
+import type { SessionRef } from '@pi-meme/contracts/app-host'
+import {
+  activeAgentStatuses,
+  agentAvatarScenes,
+  collaborationLimits,
+  type AgentMailboxMessage,
+  type AgentRunRef,
+  type AgentSummary,
+} from '@pi-meme/contracts/collaboration'
+import type {
+  SwarmActor,
+  SwarmAddInput,
+  SwarmBoardInput,
+  SwarmBoardPage,
+  SwarmChange,
+  SwarmCreateInput,
+  SwarmDelivery,
+  SwarmEventInput,
+  SwarmManageInput,
+  SwarmMember,
+  SwarmModelSelection,
+  SwarmPost,
+  SwarmPostInput,
+  SwarmRequest,
+  SwarmResults,
+  SwarmSnapshot,
+  SwarmTask,
+  SwarmTaskInput,
+  SwarmTeam,
+  SwarmWaitInput,
+  SwarmWaitResult,
+} from '@pi-meme/contracts/swarm'
+import { SwarmLedger, type SwarmDispatch as DispatchEntry, type SwarmLedgerTransaction } from './swarm-ledger'
+import { SwarmWorkspaceManager } from './swarm-workspace'
+import type { SwarmExecutionRequest, SwarmRunPolicy, SwarmScope } from './swarm-execution'
+
+export type SwarmUserOperation = { clientId: string; idempotencyKey: string }
+
+type AgentState = {
+  summary: AgentSummary
+  settled: boolean
+  parked: boolean
+  cleanupPending: boolean
+}
+type RootState = AgentState & { bound: boolean; paused: boolean; temporary: boolean; scope: SwarmScope }
+type Runtime = {
+  root: (rootId: string) => RootState | undefined
+  agents: (rootId: string) => AgentState[]
+  resolveRef: (key: string) => Promise<SessionRef>
+  resolvePolicy: (
+    rootId: string,
+    parentId: string,
+    selection: SwarmModelSelection,
+    scope: SwarmScope,
+    prepareForExecution?: boolean,
+  ) => Promise<SwarmRunPolicy>
+  models: (rootId: string, agentId: string) => Promise<SwarmResults['swarm']>
+  start: (rootId: string, request: SwarmExecutionRequest) => Promise<void>
+  stop: (rootId: string, agentId: string) => Promise<void>
+  park: (rootId: string, agentId: string, parked: boolean) => void
+  change: (ref: SessionRef, notice: SwarmChange) => void
+}
+type Operation = {
+  actor: SwarmActor
+  agentId: string
+  key: string
+  guard: () => void
+}
+type Waiter = {
+  run: AgentRunRef
+  memberId: string
+  afterSeq: number
+  mentionsOnly: boolean
+  timeout: boolean
+  sequence: number
+  finish: (result: SwarmWaitResult) => void
+}
+type Launch = {
+  entry: DispatchEntry
+  member: SwarmMember
+  parent?: SwarmMember
+  posts: SwarmPost[]
+  deliveryIds: string[]
+  task?: SwarmTask
+}
+
+const identityLimit = collaborationLimits.identities
+const depthLimit = 3
+function scopeFields({ rootTaskId, epoch, mode, accessMode, accessRevision }: SwarmScope) {
+  return { rootTaskId, epoch, mode, accessMode, accessRevision }
+}
+
+function liveMember(member: SwarmMember) {
+  return member.status !== 'removed'
+}
+
+function latestPost(snapshot: SwarmSnapshot) {
+  return snapshot.posts.at(-1)?.seq ?? 0
+}
+
+function time() {
+  return new Date().toISOString()
+}
+
+function scoped(entry: DispatchEntry, root: RootState) {
+  return (
+    entry.rootTaskId === root.scope.rootTaskId &&
+    entry.epoch === root.scope.epoch &&
+    entry.accessRevision === root.scope.accessRevision &&
+    agentAccessRank(entry.accessMode) <= agentAccessRank(root.scope.accessMode) &&
+    (root.scope.mode !== 'plan' || entry.mode === 'plan')
+  )
+}
+
+function permitsWake(entry: DispatchEntry, target: Pick<AgentSummary, 'mode' | 'accessMode'>) {
+  return (
+    (entry.mode !== 'plan' || target.mode === 'plan') &&
+    agentAccessRank(entry.accessMode) >= agentAccessRank(effectiveAgentAccess(target.accessMode, target.mode))
+  )
+}
+
+function boardPage(snapshot: SwarmSnapshot, input: SwarmBoardInput): SwarmBoardPage {
+  const afterSeq = input.afterSeq ?? 0
+  const limit = input.limit ?? 50
+  if (!Number.isSafeInteger(afterSeq) || afterSeq < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+    throw new Error('Swarm 帖子游标或读取条数无效')
+  if (
+    input.seqs &&
+    (!Array.isArray(input.seqs) ||
+      input.seqs.length > 100 ||
+      input.seqs.some((seq) => !Number.isSafeInteger(seq) || seq < 1))
+  )
+    throw new Error('Swarm 帖号无效')
+  const selected = input.seqs ? new Set(input.seqs) : undefined
+  const posts = snapshot.posts.filter((post) => (selected ? selected.has(post.seq) : post.seq > afterSeq))
+  return { posts: posts.slice(0, limit), latestSeq: latestPost(snapshot), hasMore: posts.length > limit }
+}
+
+function requireBoard(tx: SwarmLedgerTransaction, teamId?: string) {
+  const board = tx.snapshot
+  if (!board || (teamId !== undefined && board.team.teamId !== teamId)) throw new Error('Swarm 不存在')
+  return board
+}
+
+function memberOf(board: SwarmSnapshot, memberId: string) {
+  const member = board.members.find((entry) => entry.memberId === memberId)
+  if (!member) throw new Error('Swarm 成员不存在')
+  return member
+}
+
+function taskOf(board: SwarmSnapshot, taskId: string) {
+  const task = board.tasks.find((item) => item.taskId === taskId)
+  if (!task) throw new Error('Swarm 任务不存在')
+  return task
+}
+
+function requiredText(value: string, name: string, limit: number) {
+  if (typeof value !== 'string' || !value.trim() || value.length > limit)
+    throw new Error(`${name}必须为 1–${limit} 字符`)
+  return value.trim()
+}
+
+function fingerprint(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+}
+
+function delegationGoal(prompt: string | undefined, brief: string) {
+  return prompt?.replace(/^\/swarm\s+/, '').trim() || brief
+}
+
+function canReopenTeam(team: SwarmTeam, root: RootState, operation: Operation) {
+  const run = operation.actor.kind === 'member' ? operation.actor.run : undefined
+  if (!run || run.agentId !== root.summary.agentId || run.rootTaskId !== root.scope.rootTaskId) return false
+  if (team.closedRootTaskId !== undefined) return team.closedRootTaskId !== run.rootTaskId
+  // Boards closed before the root task was recorded still have the closing time.
+  return root.summary.runStartedAt !== undefined && root.summary.runStartedAt > team.updatedAt
+}
+
+export class SwarmDispatch {
+  private readonly ledger: SwarmLedger
+  private readonly workspaces: SwarmWorkspaceManager
+  private readonly waiters = new Map<string, Map<string, Waiter>>()
+  private readonly launching = new Map<string, Map<string, string>>()
+  private readonly turning = new Set<string>()
+  private readonly scheduled = new Set<string>()
+  private readonly changedAgents = new Map<string, Set<string>>()
+  private readonly stoppingMembers = new Set<string>()
+  private readonly activeDrains = new Map<string, Promise<void>>()
+  private readonly rootRefs = new Map<string, SessionRef>()
+  private readonly pendingWork = new Set<Promise<void>>()
+  private readonly formalRoots = new Map<string, string>()
+  private readonly cancelledRuns = new Set<string>()
+  private waitSequence = 0
+  private shutdown = false
+
+  constructor(
+    dataRoot: string,
+    private readonly runtime: Runtime,
+  ) {
+    this.ledger = new SwarmLedger(dataRoot)
+    this.workspaces = new SwarmWorkspaceManager(dataRoot)
+    this.ledger.subscribe((rootKey, events) => {
+      const rootId = this.formalRoots.get(rootKey) ?? rootKey
+      const last = events.at(-1)
+      if (!last) return
+      const teamEvent = events.findLast((event) => event.type === 'team_updated')
+      if (teamEvent?.type === 'team_updated') this.attach(rootId, teamEvent.team.root)
+      const ref = this.rootRefs.get(rootId)
+      if (ref) this.runtime.change(ref, { teamId: last.teamId, latestSeq: last.seq })
+      this.schedule(rootId)
+    })
+  }
+
+  private key(rootId: string) {
+    return this.rootRefs.get(rootId)?.sessionId ?? rootId
+  }
+
+  read(rootId: string, teamId?: string) {
+    return this.ledger.read(this.key(rootId)).then((board) => {
+      if (teamId !== undefined && board?.team.teamId !== teamId) throw new Error('Swarm 不存在')
+      return board
+    })
+  }
+
+  async events(rootId: string, input: SwarmEventInput) {
+    const result = await this.ledger.readEvents(this.key(rootId), input)
+    if (!result || result.teamId !== input.teamId) throw new Error('Swarm 不存在')
+    return result
+  }
+
+  private root(rootId: string) {
+    const root = this.runtime.root(rootId)
+    if (!root?.bound) throw new Error('Swarm 根会话尚未绑定')
+    return root
+  }
+
+  private user(rootId: string, input: SwarmUserOperation): Operation {
+    if (!input.clientId || !input.idempotencyKey || input.idempotencyKey.length > 256)
+      throw new Error('Swarm 操作缺少有效请求身份')
+    return {
+      actor: { kind: 'user' },
+      agentId: rootId,
+      key: fingerprint([input.clientId, input.idempotencyKey]),
+      guard: () => {
+        if (this.shutdown || this.turning.has(rootId)) throw new Error('Swarm 当前正在切换运行轮次')
+      },
+    }
+  }
+
+  private mutate<T>(
+    rootId: string,
+    operation: Operation,
+    command: unknown,
+    callback: (tx: SwarmLedgerTransaction) => T,
+  ) {
+    return this.ledger.transact(
+      this.key(rootId),
+      {
+        temporary: this.root(rootId).temporary,
+        idempotencyKey: operation.key,
+        actor: `${operation.actor.kind}:${operation.agentId}`,
+        fingerprint: command,
+      },
+      (tx) => {
+        operation.guard()
+        return callback(tx)
+      },
+    )
+  }
+
+  private system<T>(rootId: string, callback: (tx: SwarmLedgerTransaction) => T) {
+    return this.ledger.transact(this.key(rootId), { temporary: this.runtime.root(rootId)?.temporary }, callback)
+  }
+
+  ensure(rootId: string, ref: SessionRef, input: SwarmCreateInput, operation: SwarmUserOperation) {
+    return this.ensureTeam(rootId, ref, input, this.user(rootId, operation))
+  }
+
+  private ensureTeam(rootId: string, ref: SessionRef, input: SwarmCreateInput, operation: Operation) {
+    const goal = requiredText(input.goal, 'Swarm 目标', 32_000)
+    const title = input.title === undefined ? undefined : requiredText(input.title, 'Swarm 名称', 120)
+    this.attach(rootId, ref)
+    return this.mutate(rootId, operation, ['create', ref, goal, title], (tx) => {
+      const root = this.root(rootId)
+      const current = tx.snapshot
+      const now = time()
+      if (current) {
+        if (operation.actor.kind === 'member') {
+          if (current.team.status === 'active') return current
+          if (!canReopenTeam(current.team, root, operation)) throw new Error('Swarm 已在当前轮次关闭')
+        }
+        tx.append({
+          type: 'team_updated',
+          team: {
+            ...current.team,
+            root: ref,
+            goal,
+            title: title ?? current.team.title,
+            status: 'active',
+            updatedAt: now,
+            closedRootTaskId: undefined,
+          },
+        })
+        return requireBoard(tx)
+      }
+      const coordinatorMemberId = randomUUID()
+      tx.append({
+        type: 'team_updated',
+        team: {
+          teamId: randomUUID(),
+          root: ref,
+          goal,
+          title,
+          coordinatorMemberId,
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        },
+      })
+      const { summary } = root
+      tx.append({
+        type: 'member_updated',
+        member: {
+          memberId: coordinatorMemberId,
+          agentId: rootId,
+          name: 'coordinator',
+          role: 'coordinator',
+          status: summary.status,
+          workspace: 'inherit',
+          cwd: summary.cwd,
+          model: summary.model,
+          thinkingLevel: summary.thinkingLevel,
+          run: this.ref(summary),
+          createdAt: now,
+          updatedAt: now,
+        },
+      })
+      return requireBoard(tx)
+    })
+  }
+
+  async bind(rootId: string) {
+    const root = this.root(rootId)
+    if (!this.rootRefs.has(rootId)) return
+    const board = await this.read(rootId)
+    if (!board) return
+    if (!root.temporary) await this.ledger.promote(this.key(rootId))
+    this.changed(rootId, rootId)
+  }
+
+  private actorMember(board: SwarmSnapshot, operation: Operation) {
+    return memberOf(
+      board,
+      operation.actor.kind === 'member' ? operation.actor.memberId : board.team.coordinatorMemberId,
+    )
+  }
+
+  private ref(summary: AgentSummary): AgentRunRef | undefined {
+    const { agentId, rootTaskId, epoch, runId } = summary
+    return runId ? { agentId, rootTaskId, epoch, runId } : undefined
+  }
+
+  private scope(rootId: string, operation: Operation): SwarmScope {
+    const { scope } = this.root(rootId)
+    if (operation.agentId === rootId) return scope
+    const sender = this.runtime.agents(rootId).find((entry) => entry.summary.agentId === operation.agentId)?.summary
+    if (!sender) throw new Error('Swarm 发送者已离开')
+    const mode = scope.mode === 'plan' || sender.mode === 'plan' ? 'plan' : 'default'
+    return { ...scope, mode, accessMode: effectiveAgentAccess(sender.accessMode, mode, scope.accessMode) }
+  }
+
+  private rootAvailable(root: RootState) {
+    return root.bound && !root.cleanupPending && !['failed', 'interrupted', 'stopped'].includes(root.summary.status)
+  }
+
+  postUser(rootId: string, teamId: string, input: SwarmPostInput, operation: SwarmUserOperation) {
+    return this.post(rootId, teamId, input, this.user(rootId, operation))
+  }
+
+  private post(rootId: string, teamId: string, input: SwarmPostInput, operation: Operation) {
+    const text = requiredText(input.text, '消息', 32_000)
+    const postInput = { ...input, text }
+    return this.mutate(rootId, operation, ['post', teamId, postInput], (tx) => {
+      const board = requireBoard(tx, teamId)
+      if (board.team.status !== 'active') throw new Error('Swarm 已关闭')
+      if (!liveMember(this.actorMember(board, operation))) throw new Error('Swarm 成员已移除')
+      const post = tx.post(operation.actor, postInput)
+      this.route(tx, rootId, post, operation.agentId, this.scope(rootId, operation))
+      return post
+    })
+  }
+
+  private route(
+    tx: SwarmLedgerTransaction,
+    rootId: string,
+    post: SwarmPost,
+    actorAgentId: string,
+    scope: SwarmScope,
+    except?: string,
+  ) {
+    const board = requireBoard(tx)
+    const root = this.root(rootId)
+    for (const memberId of post.recipientMemberIds) {
+      if (memberId === except) continue
+      const member = memberOf(board, memberId)
+      const available =
+        this.rootAvailable(root) &&
+        liveMember(member) &&
+        !['stopped', 'failed', 'interrupted'].includes(member.status) &&
+        (member.role !== 'coordinator' || Boolean(root.summary.runId))
+      if (!available) {
+        this.updateDelivery(tx, post.postId, memberId, 'blocked', undefined, '成员或根运行已停止，等待明确派发')
+        continue
+      }
+      tx.setDispatch({
+        runId: randomUUID(),
+        memberId,
+        postId: post.postId,
+        agentId: member.agentId,
+        actorAgentId,
+        ...scopeFields(scope),
+        status: 'pending',
+      })
+      const executing = tx.dispatches.find(
+        (entry) => entry.memberId === memberId && entry.status === 'claimed' && entry.completion,
+      )
+      if (
+        executing &&
+        scoped(executing, root) &&
+        agentAccessRank(scope.accessMode) >= agentAccessRank(executing.accessMode)
+      )
+        tx.setDispatch({ ...executing, completion: undefined })
+    }
+  }
+
+  private updateDelivery(
+    tx: SwarmLedgerTransaction,
+    postId: string,
+    memberId: string,
+    state: SwarmDelivery['state'],
+    run?: AgentRunRef,
+    error?: string,
+  ) {
+    const delivery = requireBoard(tx).deliveries.find((value) => value.postId === postId && value.memberId === memberId)
+    if (!delivery || delivery.state === 'delivered') return
+    tx.append({
+      type: 'delivery_updated',
+      delivery: {
+        ...delivery,
+        state,
+        run,
+        error,
+        updatedAt: time(),
+        deliveredAt: state === 'delivered' ? time() : undefined,
+      },
+    })
+  }
+
+  manageUser(rootId: string, teamId: string, input: SwarmManageInput, operation: SwarmUserOperation) {
+    return this.manage(rootId, teamId, input, this.user(rootId, operation))
+  }
+
+  private owns(board: SwarmSnapshot, owner: SwarmMember, member: SwarmMember) {
+    for (let current = member.parentMemberId; current;) {
+      if (current === owner.memberId) return true
+      current = memberOf(board, current).parentMemberId
+    }
+    return owner.role === 'coordinator' && member.role !== 'coordinator'
+  }
+
+  private canManage(board: SwarmSnapshot, owner: SwarmMember, member?: SwarmMember) {
+    if (member ? !this.owns(board, owner, member) : owner.role !== 'coordinator')
+      throw new Error('此操作需要协调者或该成员的上级')
+  }
+
+  private async manage(rootId: string, teamId: string, input: SwarmManageInput, operation: Operation) {
+    const initial = await this.read(rootId, teamId)
+    if (!initial) throw new Error('Swarm 不存在')
+    let validatedPolicy: SwarmRunPolicy | undefined
+    if (input.action === 'add' || input.action === 'model') {
+      const actor = this.actorMember(initial, operation)
+      const target = input.action === 'model' ? memberOf(initial, input.memberId) : undefined
+      if (target) this.canManage(initial, actor, target)
+      const parent = target?.parentMemberId ? memberOf(initial, target.parentMemberId) : actor
+      if (input.model || input.thinkingLevel) {
+        validatedPolicy = await this.runtime.resolvePolicy(
+          rootId,
+          parent.agentId ?? rootId,
+          input,
+          this.scope(rootId, operation),
+          false,
+        )
+      }
+    }
+    const result = await this.mutate(rootId, operation, ['manage', teamId, input], (tx) => {
+      const board = requireBoard(tx, teamId)
+      const actor = this.actorMember(board, operation)
+      if (!liveMember(actor)) throw new Error('Swarm 成员已移除')
+      if (board.team.status === 'closed' && input.action !== 'remove' && input.action !== 'close') {
+        const root = this.root(rootId)
+        if (input.action !== 'add' || !canReopenTeam(board.team, root, operation)) throw new Error('Swarm 已关闭')
+        tx.append({
+          type: 'team_updated',
+          team: {
+            ...board.team,
+            goal: requiredText(delegationGoal(root.summary.task, input.brief), 'Swarm 目标', 32_000),
+            status: 'active',
+            updatedAt: time(),
+            closedRootTaskId: undefined,
+          },
+        })
+      }
+      switch (input.action) {
+        case 'title':
+          this.canManage(board, actor)
+          tx.append({
+            type: 'team_updated',
+            team: { ...board.team, title: requiredText(input.title, 'Swarm 名称', 120), updatedAt: time() },
+          })
+          break
+        case 'add':
+          this.add(tx, rootId, input, operation, actor, validatedPolicy)
+          break
+        case 'model': {
+          const target = memberOf(board, input.memberId)
+          this.canManage(board, actor, target)
+          if (!liveMember(target)) throw new Error('成员已移除')
+          if (tx.dispatches.some((entry) => entry.memberId === target.memberId && entry.status === 'claimed'))
+            throw new Error('请先结束此成员当前运行，再切换模型')
+          tx.append({
+            type: 'member_updated',
+            member: {
+              ...target,
+              modelSelection: { model: input.model, thinkingLevel: input.thinkingLevel },
+              model: validatedPolicy?.model,
+              thinkingLevel: validatedPolicy?.thinkingLevel,
+              updatedAt: time(),
+            },
+          })
+          break
+        }
+        case 'stop':
+        case 'remove': {
+          const member = memberOf(board, input.memberId)
+          this.canManage(board, actor, member)
+          this.endMembers(
+            tx,
+            board.members.filter((entry) => entry === member || this.owns(board, member, entry)),
+            input.action,
+          )
+          break
+        }
+        case 'group': {
+          this.canManage(board, actor)
+          const name = requiredText(input.name, '工作组名称', 80)
+          const current = input.groupId ? board.groups.find((group) => group.groupId === input.groupId) : undefined
+          if (input.groupId && !current) throw new Error('工作组不存在')
+          if (
+            board.groups.some((group) => group !== current && group.name.toLowerCase() === name.toLowerCase()) ||
+            board.members.some((member) => member.name.toLowerCase() === name.toLowerCase()) ||
+            name.toLowerCase() === 'all'
+          )
+            throw new Error('工作组名称与已有名称冲突')
+          tx.append({
+            type: 'group_updated',
+            group: { groupId: current?.groupId ?? randomUUID(), name, createdAt: current?.createdAt ?? time() },
+          })
+          break
+        }
+        case 'task':
+          this.upsertTask(tx, rootId, input, operation, actor)
+          break
+        case 'finishTask':
+          this.finishTask(tx, input.taskId, input.report, operation, actor)
+          break
+        case 'close': {
+          this.canManage(board, actor)
+          const closedRootTaskId = this.root(rootId).scope.rootTaskId
+          if (board.team.status === 'closed' && board.team.closedRootTaskId === closedRootTaskId) break
+          tx.append({
+            type: 'team_updated',
+            team: { ...board.team, status: 'closed', updatedAt: time(), closedRootTaskId },
+          })
+          if (board.team.status === 'closed') break
+          this.endMembers(
+            tx,
+            board.members.filter((member) => member.role === 'member'),
+            'stop',
+          )
+          this.blockEntries(tx, (entry) => entry.memberId === board.team.coordinatorMemberId, 'Swarm 已关闭')
+          break
+        }
+        default:
+          throw new Error('Swarm 操作无效')
+      }
+      return requireBoard(tx)
+    })
+    if (input.action === 'stop' || input.action === 'remove' || input.action === 'close') {
+      const current = await this.read(rootId, teamId)
+      if (!current) return result
+      const target = input.action === 'close' ? undefined : memberOf(current, input.memberId)
+      const status = input.action === 'remove' ? 'removed' : 'stopped'
+      const members = current.members.filter(
+        (member) =>
+          member.role === 'member' &&
+          member.status === status &&
+          (!target || member.memberId === target.memberId || this.owns(current, target, member)),
+      )
+      await this.stopMembers(rootId, current.team.teamId, members, input.action === 'remove')
+      return (await this.read(rootId, teamId)) ?? result
+    }
+    return result
+  }
+
+  private add(
+    tx: SwarmLedgerTransaction,
+    rootId: string,
+    input: SwarmAddInput,
+    operation: Operation,
+    actor: SwarmMember,
+    policy?: SwarmRunPolicy,
+  ) {
+    const board = requireBoard(tx)
+    const name = input.name
+    if (
+      typeof name !== 'string' ||
+      !/^[a-z][a-z0-9_-]{0,63}$/.test(name) ||
+      ['all', 'root', 'coordinator'].includes(name)
+    )
+      throw new Error('成员名称须以小写字母开头，由小写字母、数字、连字符或下划线组成')
+    const brief = requiredText(input.brief, '成员分工', 32_000)
+    if (input.avatar !== undefined && !agentAvatarScenes.includes(input.avatar)) throw new Error('Swarm 成员头像无效')
+    if (input.fork && input.fork !== 'all' && input.fork !== 'none') throw new Error('Swarm 上下文复制方式无效')
+    if (
+      board.members.some((member) => liveMember(member) && member.name === name) ||
+      board.groups.some((group) => group.name.toLowerCase() === name)
+    )
+      throw new Error('Swarm 名称已被占用')
+    if (board.members.filter(liveMember).length - 1 >= identityLimit)
+      throw new Error(`团队最多可保留 ${identityLimit} 名在列成员`)
+    let depth = 0
+    for (let current = actor.parentMemberId; current; current = memberOf(board, current).parentMemberId) depth += 1
+    if (depth >= depthLimit) throw new Error(`Swarm 成员嵌套不能超过 ${depthLimit} 层`)
+    const workspace = input.workspace ?? 'inherit'
+    const scope = this.scope(rootId, operation)
+    if (workspace !== 'inherit' && workspace !== 'share' && workspace !== 'branch')
+      throw new Error('成员工作区类型无效')
+    if (workspace !== 'inherit' && (scope.accessMode === 'read-only' || this.root(rootId).temporary))
+      throw new Error('独立工作副本需要持久会话和工作区写入权限')
+    const previous = input.taskId ? taskOf(board, input.taskId) : undefined
+    if (previous?.memberId) this.canManage(board, actor, memberOf(board, previous.memberId))
+    if (previous && ['completed', 'running', 'waiting', 'queued'].includes(previous.status))
+      throw new Error('该任务已有派发或已完成')
+    const groupId = input.groupId ?? previous?.groupId
+    if (groupId && !board.groups.some((group) => group.groupId === groupId)) throw new Error('工作组不存在')
+    const now = time()
+    const memberId = randomUUID()
+    const member: SwarmMember = {
+      memberId,
+      agentId: randomUUID(),
+      name,
+      role: 'member',
+      parentMemberId: actor.memberId,
+      duty: input.duty?.trim() || undefined,
+      groupId,
+      avatar: input.avatar,
+      status: 'queued',
+      workspace,
+      modelSelection: { model: input.model, thinkingLevel: input.thinkingLevel },
+      model: policy?.model,
+      thinkingLevel: policy?.thinkingLevel,
+      readThroughSeq: latestPost(board),
+      createdAt: now,
+      updatedAt: now,
+    }
+    const threadId = previous?.threadId ?? randomUUID()
+    tx.append({ type: 'member_updated', member })
+    if (!previous)
+      tx.append({ type: 'thread_updated', thread: { threadId, title: member.duty ?? name, groupId, createdAt: now } })
+    const task: SwarmTask = {
+      taskId: previous?.taskId ?? randomUUID(),
+      threadId,
+      groupId,
+      memberId,
+      title: previous?.title ?? member.duty ?? name,
+      description: previous?.description ?? brief,
+      status: 'queued',
+      createdAt: previous?.createdAt ?? now,
+      updatedAt: now,
+    }
+    this.queueTask(tx, rootId, task, member, operation, brief, input.fork)
+  }
+
+  private upsertTask(
+    tx: SwarmLedgerTransaction,
+    rootId: string,
+    input: SwarmTaskInput,
+    operation: Operation,
+    actor: SwarmMember,
+  ) {
+    const board = requireBoard(tx)
+    const existing = input.taskId ? taskOf(board, input.taskId) : undefined
+    const memberId = input.memberId === null ? undefined : (input.memberId ?? existing?.memberId)
+    const member = memberId ? memberOf(board, memberId) : undefined
+    if (existing?.memberId) this.canManage(board, actor, memberOf(board, existing.memberId))
+    this.canManage(board, actor, member)
+    if (member && !liveMember(member)) throw new Error('成员已移除')
+    if (input.status && !['pending', 'in_review', 'cancelled'].includes(input.status)) throw new Error('任务状态无效')
+    if (existing?.status === 'completed') throw new Error('已完成任务不能重新派发，请建立新任务')
+    if (existing?.status === 'running' || existing?.status === 'waiting') throw new Error('请先结束此任务当前运行')
+    const title = requiredText(input.title ?? existing?.title ?? '', '任务名称', 160)
+    const description =
+      input.description === undefined ? existing?.description : requiredText(input.description, '任务描述', 32_000)
+    const groupId = input.groupId === null ? undefined : (input.groupId ?? existing?.groupId ?? member?.groupId)
+    if (groupId && !board.groups.some((group) => group.groupId === groupId)) throw new Error('工作组不存在')
+    const now = time()
+    const threadId = input.threadId ?? existing?.threadId ?? randomUUID()
+    if (input.threadId && !board.threads.some((thread) => thread.threadId === threadId))
+      throw new Error('任务线程不存在')
+    if (!existing && !input.threadId)
+      tx.append({ type: 'thread_updated', thread: { threadId, title, groupId, createdAt: now } })
+    const task: SwarmTask = {
+      taskId: existing?.taskId ?? randomUUID(),
+      threadId,
+      groupId,
+      memberId,
+      title,
+      description,
+      status: input.status ?? existing?.status ?? 'pending',
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    }
+    const reassign = Boolean(member && (input.memberId !== undefined || input.status === 'pending'))
+    if (reassign || input.status === 'cancelled' || input.status === 'in_review' || input.memberId === null)
+      this.blockEntries(tx, (entry) => entry.taskId === task.taskId, '原派发已由新的任务操作取代')
+    if (member && (reassign || !existing) && input.status !== 'in_review' && input.status !== 'cancelled')
+      this.queueTask(tx, rootId, task, member, operation, description ?? title)
+    else
+      tx.append({
+        type: 'task_updated',
+        task: {
+          ...task,
+          run: existing?.run,
+          report: existing?.report,
+          error: existing?.error,
+          status: member ? task.status : (input.status ?? 'pending'),
+        },
+      })
+  }
+
+  private queueTask(
+    tx: SwarmLedgerTransaction,
+    rootId: string,
+    task: SwarmTask,
+    member: SwarmMember,
+    operation: Operation,
+    brief: string,
+    fork?: 'all' | 'none',
+  ) {
+    const root = this.root(rootId)
+    const scope = this.scope(rootId, operation)
+    const post = tx.post(
+      operation.actor,
+      { text: brief, mentions: [member.memberId], threadId: task.threadId },
+      { literalMentions: true },
+    )
+    const enabled = this.rootAvailable(root)
+    const taskStatus = enabled ? 'queued' : 'interrupted'
+    const reason = enabled ? undefined : '根运行已停止，等待重新派发'
+    tx.append({ type: 'task_updated', task: { ...task, status: taskStatus, error: reason } })
+    if (!tx.dispatches.some((entry) => entry.memberId === member.memberId && entry.status === 'claimed')) {
+      tx.append({
+        type: 'member_updated',
+        member: { ...member, status: enabled ? 'queued' : 'interrupted', updatedAt: time() },
+      })
+    }
+    tx.setDispatch({
+      runId: randomUUID(),
+      memberId: member.memberId,
+      taskId: task.taskId,
+      postId: post.postId,
+      agentId: member.agentId,
+      actorAgentId: operation.agentId,
+      ...scopeFields(scope),
+      fork,
+      status: enabled ? 'pending' : 'blocked',
+      reason,
+    })
+    if (reason) this.updateDelivery(tx, post.postId, member.memberId, 'blocked', undefined, reason)
+    this.route(tx, rootId, post, operation.agentId, scope, member.memberId)
+  }
+
+  private finishTask(
+    tx: SwarmLedgerTransaction,
+    taskId: string,
+    report: string | undefined,
+    operation: Operation,
+    actor: SwarmMember,
+  ) {
+    const board = requireBoard(tx)
+    const task = taskOf(board, taskId)
+    const text = report === undefined ? task.report : requiredText(report, '完成报告', 32_000)
+    if (operation.actor.kind === 'member' && task.memberId === actor.memberId && actor.role !== 'coordinator') {
+      if (!text) throw new Error('完成时需要提供报告')
+      this.finishMember(tx, actor, operation, text, taskId, true)
+      return
+    }
+    this.canManage(board, actor, task.memberId ? memberOf(board, task.memberId) : undefined)
+    if (task.status === 'completed') return
+    if (['running', 'waiting', 'queued', 'cancelled'].includes(task.status)) throw new Error('该任务当前不能确认完成')
+    const now = time()
+    tx.append({
+      type: 'task_updated',
+      task: { ...task, status: 'completed', report: text, error: undefined, updatedAt: now, completedAt: now },
+    })
+  }
+
+  private finishMember(
+    tx: SwarmLedgerTransaction,
+    actor: SwarmMember,
+    operation: Operation,
+    report: string,
+    taskId?: string,
+    completeTask = false,
+  ) {
+    const runId = operation.actor.kind === 'member' ? operation.actor.run?.runId : undefined
+    const entry = tx.dispatches.find(
+      (value) => value.runId === runId && value.memberId === actor.memberId && value.status === 'claimed',
+    )
+    if (actor.role === 'coordinator' && !taskId) return { accepted: true } as const
+    if (!entry) throw new Error('当前成员没有可结束的 Swarm 运行')
+    const board = requireBoard(tx)
+    if (taskId && entry.taskId !== taskId) {
+      const task = taskOf(board, taskId)
+      if (entry.taskId || task.memberId !== actor.memberId || task.status !== 'in_review')
+        throw new Error('只能结束自己当前执行或待复核的任务')
+    }
+    if (
+      tx.dispatches.some(
+        (candidate) =>
+          ['pending', 'claimed'].includes(candidate.status) &&
+          this.owns(board, actor, memberOf(board, candidate.memberId)),
+      )
+    )
+      throw new Error('请先等待下级成员结算')
+    tx.setDispatch({ ...entry, completion: { taskId: taskId ?? entry.taskId, report, completeTask } })
+    return { accepted: true } as const
+  }
+
+  private blockEntries(tx: SwarmLedgerTransaction, matches: (entry: DispatchEntry) => boolean, reason: string) {
+    for (const entry of tx.dispatches) {
+      if (!['claimed', 'pending'].includes(entry.status) || !matches(entry)) continue
+      tx.setDispatch({ ...entry, status: entry.status === 'claimed' ? 'interrupted' : 'blocked', reason })
+      if (entry.postId) this.updateDelivery(tx, entry.postId, entry.memberId, 'blocked', undefined, reason)
+      if (entry.taskId) {
+        const task = taskOf(requireBoard(tx), entry.taskId)
+        if (task.status !== 'completed')
+          tx.append({
+            type: 'task_updated',
+            task: { ...task, status: 'interrupted', error: reason, updatedAt: time() },
+          })
+      }
+    }
+  }
+
+  private endMembers(tx: SwarmLedgerTransaction, members: SwarmMember[], action: 'stop' | 'remove') {
+    const ids = new Set(members.map(({ memberId }) => memberId))
+    this.blockEntries(tx, (entry) => ids.has(entry.memberId), action === 'remove' ? '成员已移除' : '成员已停止')
+    for (const member of members) {
+      if (!liveMember(member)) continue
+      const now = time()
+      tx.append({
+        type: 'member_updated',
+        member: {
+          ...member,
+          status: action === 'remove' ? 'removed' : 'stopped',
+          removedAt: action === 'remove' ? now : undefined,
+          updatedAt: now,
+        },
+      })
+    }
+  }
+
+  private async stopMembers(rootId: string, teamId: string, members: SwarmMember[], remove: boolean) {
+    for (const member of [...members].reverse()) {
+      const agentId = member.agentId
+      if (!agentId || this.stoppingMembers.has(agentId)) continue
+      this.stoppingMembers.add(agentId)
+      const runId = this.launching.get(rootId)?.get(agentId)
+      if (runId) this.cancelledRuns.add(runId)
+      try {
+        const actual = this.runtime.agents(rootId).find(({ summary }) => summary.agentId === agentId)
+        if (actual) await this.runtime.stop(rootId, agentId)
+        this.finishWait(rootId, agentId, 'stopped')
+        if (remove && member.workspace !== 'inherit') {
+          const settled = this.runtime.agents(rootId).find(({ summary }) => summary.agentId === agentId)
+          const cleanup = settled?.cleanupPending
+            ? { state: 'retained' as const, reason: '执行清理尚未完成', cwd: member.cwd }
+            : await this.workspaces.release({ swarmId: teamId, memberId: member.memberId })
+          await this.system(rootId, (tx) => {
+            const current = memberOf(requireBoard(tx, teamId), member.memberId)
+            tx.append({
+              type: 'member_updated',
+              member: {
+                ...current,
+                workspaceNotice:
+                  cleanup.state === 'retained' ? [cleanup.reason, cleanup.cwd].filter(Boolean).join(' · ') : undefined,
+                updatedAt: time(),
+              },
+            })
+          })
+        }
+      } finally {
+        this.stoppingMembers.delete(agentId)
+        this.schedule(rootId)
+      }
+    }
+  }
+
+  async peek(rootId: string, request: SwarmRequest) {
+    const board = await this.read(rootId)
+    if (request.method === 'swarm' && request.params.action === 'status') {
+      if (request.params.teamId && request.params.teamId !== board?.team.teamId) throw new Error('Swarm 不存在')
+      return board
+    }
+    if (request.method === 'read_board')
+      return board ? boardPage(board, request.params) : { posts: [], latestSeq: 0, hasMore: false }
+    throw new Error('当前入口仅支持读取 Swarm')
+  }
+
+  async invoke(
+    rootId: string,
+    run: AgentRunRef,
+    request: SwarmRequest,
+    signal: AbortSignal,
+    guard: () => void,
+  ): Promise<SwarmResults[keyof SwarmResults]> {
+    if (
+      !request.id ||
+      request.id.length > 256 ||
+      (request.toolCallId !== undefined && (!request.toolCallId || request.toolCallId.length > 256))
+    )
+      throw new Error('Swarm 工具请求身份无效')
+    const key = fingerprint([run.runId, request.toolCallId ?? request.id])
+    if (request.method === 'swarm' && request.params.action === 'models')
+      return this.runtime.models(rootId, run.agentId)
+    let board = await this.read(rootId)
+    if (request.method === 'swarm' && request.params.action === 'status') {
+      guard()
+      if (request.params.teamId && request.params.teamId !== board?.team.teamId) throw new Error('Swarm 不存在')
+      return board
+    }
+    const operation: Operation = {
+      actor: {
+        kind: 'member',
+        memberId: board?.members.find((member) => member.agentId === run.agentId)?.memberId ?? run.agentId,
+        run,
+      },
+      key,
+      agentId: run.agentId,
+      guard: () => {
+        guard()
+        if (this.turning.has(rootId)) throw new Error('Swarm 当前正在切换运行轮次')
+      },
+    }
+    if (request.method === 'swarm' && request.params.action === 'create') {
+      if (run.agentId !== rootId) throw new Error('只有协调者可以创建 Swarm')
+      const root = this.root(rootId)
+      return this.ensureTeam(rootId, await this.runtime.resolveRef(root.summary.sessionKey), request.params, operation)
+    }
+    if (!board && request.method === 'swarm' && request.params.action === 'add' && run.agentId === rootId) {
+      const root = this.root(rootId)
+      const goal = delegationGoal(root.summary.task, request.params.brief)
+      board = await this.ensureTeam(
+        rootId,
+        await this.runtime.resolveRef(root.summary.sessionKey),
+        { goal },
+        { ...operation, key: `${key}:team` },
+      )
+      operation.actor = { kind: 'member', memberId: board.team.coordinatorMemberId, run }
+    }
+    if (!board) {
+      if (request.method === 'read_board') return { posts: [], latestSeq: 0, hasMore: false }
+      throw new Error('当前会话尚未开启 Swarm')
+    }
+    const member = this.actorMember(board, operation)
+    if (!liveMember(member)) throw new Error('Swarm 成员已移除')
+    const teamId = board.team.teamId
+    switch (request.method) {
+      case 'post_message':
+        return this.post(rootId, teamId, request.params, operation)
+      case 'read_board':
+        return this.mutate(rootId, operation, ['board', request.params], (tx) => {
+          const current = requireBoard(tx, teamId)
+          return boardPage(current, request.params)
+        })
+      case 'swarm_wait':
+        return this.wait(rootId, board, member, run, request.params, signal, guard)
+      case 'swarm': {
+        const input = request.params
+        if (input.action === 'status' || input.action === 'models' || input.action === 'create')
+          throw new Error('Swarm 操作无效')
+        if (input.action === 'finish')
+          return this.mutate(rootId, operation, ['finish', input], (tx) => {
+            return this.finishMember(
+              tx,
+              this.actorMember(requireBoard(tx, teamId), operation),
+              operation,
+              requiredText(input.report, '运行报告', 32_000),
+              input.taskId,
+              Boolean(input.taskId),
+            )
+          })
+        return this.manage(rootId, teamId, input, operation)
+      }
+    }
+  }
+
+  private async wait(
+    rootId: string,
+    board: SwarmSnapshot,
+    member: SwarmMember,
+    run: AgentRunRef,
+    input: SwarmWaitInput,
+    signal: AbortSignal,
+    guard: () => void,
+  ) {
+    const afterSeq = input.afterSeq ?? member.readThroughSeq ?? latestPost(board)
+    const timeout = input.timeoutMs
+    if (
+      !Number.isSafeInteger(afterSeq) ||
+      afterSeq < 0 ||
+      afterSeq > latestPost(board) ||
+      (timeout !== undefined && (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 2_147_483_647))
+    )
+      throw new Error('Swarm 等待游标或超时无效')
+    if (board.team.status !== 'active') return { ...boardPage(board, { afterSeq }), reason: 'stopped' as const }
+    guard()
+    let waiters = this.waiters.get(rootId)
+    if (!waiters) this.waiters.set(rootId, (waiters = new Map()))
+    if (waiters.has(run.agentId)) throw new Error('该成员已经在等待消息')
+    return new Promise<SwarmWaitResult>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const abort = () => this.finishWait(rootId, run.agentId, 'stopped')
+      const waiter: Waiter = {
+        run,
+        memberId: member.memberId,
+        afterSeq,
+        mentionsOnly: input.mentionsOnly ?? true,
+        timeout: false,
+        sequence: ++this.waitSequence,
+        finish: (result) => {
+          clearTimeout(timer)
+          signal.removeEventListener('abort', abort)
+          resolve(result)
+        },
+      }
+      waiters.set(run.agentId, waiter)
+      signal.addEventListener('abort', abort, { once: true })
+      if (signal.aborted) {
+        abort()
+        return
+      }
+      if (timeout !== undefined)
+        timer = setTimeout(() => {
+          waiter.timeout = true
+          this.schedule(rootId)
+        }, timeout)
+      this.runtime.park(rootId, run.agentId, true)
+      this.schedule(rootId)
+    })
+  }
+
+  private finishWait(rootId: string, agentId: string, reason: SwarmWaitResult['reason'], page?: SwarmBoardPage) {
+    const waiters = this.waiters.get(rootId)
+    const waiter = waiters?.get(agentId)
+    if (!waiter) return
+    waiters?.delete(agentId)
+    if (!waiters?.size) this.waiters.delete(rootId)
+    this.runtime.park(rootId, agentId, false)
+    waiter.finish({ ...(page ?? { posts: [], latestSeq: waiter.afterSeq, hasMore: false }), reason })
+  }
+
+  userSteering(rootId: string, agentId: string) {
+    if (agentId === rootId) this.finishWait(rootId, agentId, 'user_steering')
+  }
+
+  changed(rootId: string, agentId: string) {
+    if (!this.rootRefs.has(rootId)) return
+    let agents = this.changedAgents.get(rootId)
+    if (!agents) this.changedAgents.set(rootId, (agents = new Set()))
+    agents.add(agentId)
+    this.schedule(rootId)
+  }
+
+  private schedule(rootId: string) {
+    if (this.shutdown || this.scheduled.has(rootId)) return
+    this.scheduled.add(rootId)
+    if (this.activeDrains.has(rootId)) return
+    const work = Promise.resolve()
+      .then(async () => {
+        while (this.scheduled.delete(rootId) && !this.shutdown) await this.drain(rootId)
+      })
+      .catch((cause: unknown) => {
+        console.error('Swarm 调度失败', cause)
+      })
+      .finally(() => {
+        this.activeDrains.delete(rootId)
+        if (this.scheduled.delete(rootId)) this.schedule(rootId)
+      })
+    this.activeDrains.set(rootId, work)
+  }
+
+  private active(agent: AgentState | undefined) {
+    return Boolean(agent && !agent.settled && activeAgentStatuses.has(agent.summary.status))
+  }
+
+  private capacity(rootId: string, agents: AgentState[]) {
+    const active = new Set(this.launching.get(rootId)?.keys())
+    for (const agent of agents) {
+      if ((this.active(agent) && !agent.parked) || agent.cleanupPending) active.add(agent.summary.agentId)
+    }
+    active.delete(rootId)
+    return active.size < collaborationLimits.activeChildren
+  }
+
+  private async drain(rootId: string) {
+    const changed = this.changedAgents.get(rootId)
+    this.changedAgents.delete(rootId)
+    if (changed?.size) await this.sync(rootId, changed)
+    while (!this.shutdown && !this.turning.has(rootId)) {
+      const root = this.runtime.root(rootId)
+      if (!root || root.paused || !this.rootAvailable(root)) return
+      const outcome = await this.system(rootId, (tx) => this.next(rootId, tx))
+      if (!outcome) return
+      if ('waiter' in outcome) {
+        this.finishWait(rootId, outcome.waiter, outcome.reason, outcome.page)
+        continue
+      }
+      this.launch(rootId, outcome)
+    }
+  }
+
+  private next(
+    rootId: string,
+    tx: SwarmLedgerTransaction,
+  ): Launch | { waiter: string; page: SwarmBoardPage; reason: SwarmWaitResult['reason'] } | undefined {
+    const board = tx.snapshot
+    const root = this.runtime.root(rootId)
+    if (
+      !board ||
+      board.team.status !== 'active' ||
+      !root ||
+      root.paused ||
+      !this.rootAvailable(root) ||
+      this.turning.has(rootId)
+    )
+      return
+    const agents = this.runtime.agents(rootId)
+    const slot = this.capacity(rootId, agents)
+    const waiters = this.waiters.get(rootId)
+    const pending = tx.dispatches.filter((entry) => entry.status === 'pending').sort((a, b) => a.order - b.order)
+    for (const entry of pending) {
+      const member = memberOf(board, entry.memberId)
+      const agentId = member.agentId
+      if (!agentId || !liveMember(member) || !scoped(entry, root)) {
+        this.blockEntries(tx, (value) => value.runId === entry.runId, '所属根轮次或权限已变化，等待重新派发')
+        continue
+      }
+      if (
+        this.stoppingMembers.has(agentId) ||
+        this.launching.get(rootId)?.has(agentId) ||
+        (agentId !== rootId && !slot)
+      )
+        continue
+      const parent = member.parentMemberId ? memberOf(board, member.parentMemberId) : undefined
+      if (
+        parent &&
+        parent.role !== 'coordinator' &&
+        ['stopped', 'interrupted', 'failed', 'removed'].includes(parent.status)
+      ) {
+        this.blockEntries(tx, (value) => value.runId === entry.runId, '上级成员已停用，等待重新派发')
+        continue
+      }
+      const actual = agents.find((value) => value.summary.agentId === agentId)
+      if (actual?.cleanupPending) continue
+      const wait = waiters?.get(agentId)
+      if (wait && entry.postId && !entry.taskId) {
+        const post = board.posts.find((item) => item.postId === entry.postId)
+        if (!post || post.seq <= wait.afterSeq || !actual || !permitsWake(entry, actual.summary)) continue
+        const page = this.takeWaitPosts(rootId, tx, board, wait, pending)
+        if (page) return { waiter: agentId, page, reason: 'message' }
+      }
+      if (this.active(actual) || wait) continue
+      if (agentId === rootId && !permitsWake(entry, root.scope)) {
+        this.blockEntries(tx, (value) => value.runId === entry.runId, '消息权限低于当前根会话，请从板上读取')
+        continue
+      }
+      const post = entry.postId ? board.posts.find((item) => item.postId === entry.postId) : undefined
+      const task = entry.taskId ? taskOf(board, entry.taskId) : undefined
+      const run = { agentId, rootTaskId: entry.rootTaskId, epoch: entry.epoch, runId: entry.runId }
+      const claim = tx.setDispatch({ ...entry, agentId, status: 'claimed' })
+      if (task)
+        tx.append({
+          type: 'task_updated',
+          task: { ...task, run, status: 'running', error: undefined, updatedAt: time() },
+        })
+      tx.append({ type: 'member_updated', member: { ...member, run, status: 'starting', updatedAt: time() } })
+      if (post) this.updateDelivery(tx, post.postId, member.memberId, 'pending', run)
+      return {
+        entry: claim,
+        member,
+        task,
+        parent,
+        posts: post ? [post] : [],
+        deliveryIds: post ? [post.postId] : [],
+      }
+    }
+    for (const [agentId, wait] of [...(waiters ?? [])].sort((a, b) => a[1].sequence - b[1].sequence)) {
+      if (agentId !== rootId && !slot) continue
+      if (!wait.mentionsOnly && latestPost(board) > wait.afterSeq) {
+        const page = this.takeWaitPosts(rootId, tx, board, wait, pending)
+        if (page) return { waiter: agentId, page, reason: 'message' }
+      }
+      if (wait.timeout)
+        return { waiter: agentId, page: { posts: [], latestSeq: latestPost(board), hasMore: false }, reason: 'timeout' }
+    }
+  }
+
+  private takeWaitPosts(
+    rootId: string,
+    tx: SwarmLedgerTransaction,
+    board: SwarmSnapshot,
+    wait: Waiter,
+    pending: DispatchEntry[],
+  ) {
+    const page = boardPage(board, { afterSeq: wait.afterSeq, limit: 100 })
+    if (!page.posts.length) return
+    const ids = new Set(page.posts.map((post) => post.postId))
+    const actual = this.runtime.agents(rootId).find(({ summary }) => summary.agentId === wait.run.agentId)
+    const root = this.root(rootId)
+    for (const entry of pending) {
+      if (
+        entry.memberId !== wait.memberId ||
+        entry.taskId ||
+        !entry.postId ||
+        !ids.has(entry.postId) ||
+        !scoped(entry, root)
+      )
+        continue
+      if (actual && !permitsWake(entry, actual.summary)) continue
+      tx.setDispatch({ ...entry, status: 'claimed' })
+      this.updateDelivery(tx, entry.postId, wait.memberId, 'pending', wait.run)
+    }
+    return page
+  }
+
+  private launch(rootId: string, launch: Launch) {
+    const agentId = launch.member.agentId!
+    let active = this.launching.get(rootId)
+    if (!active) this.launching.set(rootId, (active = new Map()))
+    active.set(agentId, launch.entry.runId)
+    const work = this.execute(rootId, launch)
+      .catch((cause: unknown) => {
+        console.error('Swarm 运行状态写入失败', cause)
+      })
+      .finally(() => {
+        active.delete(agentId)
+        this.cancelledRuns.delete(launch.entry.runId)
+        if (!active.size) this.launching.delete(rootId)
+        this.pendingWork.delete(work)
+        this.changed(rootId, agentId)
+        this.schedule(rootId)
+      })
+    this.pendingWork.add(work)
+  }
+
+  private async execute(rootId: string, launch: Launch) {
+    const { entry, member, parent, posts, task } = launch
+    const agentId = member.agentId!
+    const run = { agentId, rootTaskId: entry.rootTaskId, epoch: entry.epoch, runId: entry.runId }
+    const assertCurrent = () => {
+      const root = this.runtime.root(rootId)
+      if (
+        this.shutdown ||
+        this.turning.has(rootId) ||
+        this.stoppingMembers.has(agentId) ||
+        this.cancelledRuns.has(entry.runId) ||
+        !root ||
+        !this.rootAvailable(root) ||
+        !scoped(entry, root)
+      )
+        throw new Error('Swarm 运行已失去当前轮次或权限授权')
+    }
+    try {
+      assertCurrent()
+      const root = this.root(rootId)
+      const parentId = parent?.agentId ?? rootId
+      const policy: SwarmRunPolicy =
+        agentId === rootId
+          ? {
+              mode: entry.mode,
+              accessMode: entry.accessMode,
+              model: root.summary.model,
+              thinkingLevel: root.summary.thinkingLevel,
+            }
+          : await this.runtime.resolvePolicy(rootId, parentId, member.modelSelection ?? {}, entry)
+      assertCurrent()
+      const base =
+        member.workspace === 'inherit'
+          ? (this.runtime.agents(rootId).find((agent) => agent.summary.agentId === parentId)?.summary.cwd ??
+            root.summary.cwd)
+          : root.summary.cwd
+      const board = await this.read(rootId)
+      if (!board || board.team.status !== 'active') throw new Error('Swarm 已关闭')
+      const workspace = await this.workspaces.prepare({
+        swarmId: board.team.teamId,
+        memberId: member.memberId,
+        sourceCwd: base,
+        mode: member.workspace,
+        accessMode: policy.accessMode,
+      })
+      assertCurrent()
+      const actualStates = this.runtime.agents(rootId)
+      const delegation: AgentRunRef[] = []
+      for (
+        let owner = parent;
+        owner;
+        owner = owner.parentMemberId ? memberOf(board, owner.parentMemberId) : undefined
+      ) {
+        const summary = actualStates.find((state) => state.summary.agentId === owner.agentId)?.summary
+        const ref = summary && this.ref(summary)
+        if (ref) delegation.push(ref)
+      }
+      const continuation = !task
+      const source = posts[0]
+      const context = `Swarm 成员 @${member.name}。${task ? `当前任务 ${task.title}（${task.taskId}）。` : '消息板有新的点名。'}${source ? ` 原帖 #${source.seq}。` : ''}`
+      const messages: AgentMailboxMessage[] = continuation
+        ? posts.map((post) => ({
+            id: `swarm:${post.postId}:${member.memberId}`,
+            fromAgentId:
+              post.author.kind === 'member'
+                ? (board.members.find((target) => target.memberId === post.authorMemberId)?.agentId ?? rootId)
+                : post.author.kind,
+            toAgentId: agentId,
+            rootTaskId: entry.rootTaskId,
+            epoch: entry.epoch,
+            toRunId: entry.runId,
+            runId: post.author.kind === 'member' ? post.author.run?.runId : undefined,
+            kind: 'message',
+            text: `Swarm #${post.seq}\n${post.text}`,
+            createdAt: post.createdAt,
+          }))
+        : []
+      await this.runtime.start(rootId, {
+        run,
+        agentId,
+        parentAgentId: parent?.agentId,
+        name: member.name,
+        avatar: member.avatar,
+        message: continuation
+          ? `${context}\n请读取消息板并处理这次交接。`
+          : `${context}\n\n${source?.text ?? task?.description ?? task?.title ?? ''}`,
+        scope: entry,
+        policy,
+        workspace,
+        fork: entry.fork === 'all',
+        messages,
+        continuation,
+        delegation,
+        assertCurrent,
+      })
+      await this.system(rootId, (tx) => {
+        if (tx.dispatches.find((value) => value.runId === entry.runId)?.status !== 'claimed') return
+        if (workspace.notice) {
+          const current = memberOf(requireBoard(tx), member.memberId)
+          tx.append({
+            type: 'member_updated',
+            member: { ...current, workspaceNotice: workspace.notice, updatedAt: time() },
+          })
+        }
+        for (const postId of launch.deliveryIds) this.updateDelivery(tx, postId, member.memberId, 'delivered', run)
+      })
+    } catch (cause) {
+      await this.system(rootId, (tx) => {
+        const active = tx.dispatches.find((value) => value.runId === entry.runId)
+        if (active?.status !== 'claimed') return
+        const reason = cause instanceof Error ? cause.message : String(cause)
+        tx.setDispatch({ ...active, status: 'interrupted', reason })
+        const board = requireBoard(tx)
+        const current = memberOf(board, member.memberId)
+        if (liveMember(current))
+          tx.append({ type: 'member_updated', member: { ...current, status: 'failed', updatedAt: time() } })
+        if (task)
+          tx.append({
+            type: 'task_updated',
+            task: { ...taskOf(board, task.taskId), status: 'failed', error: reason, updatedAt: time() },
+          })
+        for (const postId of launch.deliveryIds) this.updateDelivery(tx, postId, member.memberId, 'failed', run, reason)
+      })
+    }
+  }
+
+  private async sync(rootId: string, changed: Set<string>) {
+    const root = this.runtime.root(rootId)
+    if (!root) return
+    const states = this.runtime.agents(rootId).filter(({ summary }) => changed.has(summary.agentId))
+    await this.system(rootId, (tx) => {
+      if (!tx.snapshot) return
+      for (const state of states) {
+        const { summary } = state
+        const member = tx.snapshot.members.find((entry) => entry.agentId === summary.agentId)
+        if (!member || !liveMember(member) || (member.status === 'stopped' && summary.agentId !== rootId)) continue
+        const actualRun = this.ref(summary)
+        if (actualRun && !this.active(state)) {
+          const undelivered = new Set(
+            tx.snapshot.deliveries
+              .filter(
+                (delivery) =>
+                  delivery.memberId === member.memberId &&
+                  delivery.state === 'pending' &&
+                  delivery.run?.runId === actualRun.runId,
+              )
+              .map((delivery) => delivery.postId),
+          )
+          this.blockEntries(
+            tx,
+            (value) =>
+              value.memberId === member.memberId &&
+              value.runId !== actualRun.runId &&
+              value.status === 'claimed' &&
+              Boolean(value.postId && undelivered.has(value.postId)),
+            '运行已结束，Pi 尚未确认收到等待结果',
+          )
+        }
+        const entry = tx.dispatches.find(
+          (value) =>
+            value.runId === actualRun?.runId && value.memberId === member.memberId && value.status === 'claimed',
+        )
+        const pending = tx.dispatches.some((value) => value.memberId === member.memberId && value.status === 'pending')
+        if (!entry && !this.active(state) && pending && member.status === 'queued') continue
+        if (this.launching.get(rootId)?.has(summary.agentId) && !entry) continue
+        const status = state.parked ? 'waiting' : summary.status
+        if (
+          member.status !== status ||
+          member.run?.runId !== actualRun?.runId ||
+          member.cwd !== summary.cwd ||
+          member.model?.id !== summary.model?.id ||
+          member.model?.provider !== summary.model?.provider ||
+          member.thinkingLevel !== summary.thinkingLevel
+        ) {
+          tx.append({
+            type: 'member_updated',
+            member: {
+              ...member,
+              status,
+              run: actualRun,
+              cwd: summary.cwd,
+              model: summary.model,
+              thinkingLevel: summary.thinkingLevel,
+              updatedAt: time(),
+            },
+          })
+        }
+        if (!entry || !actualRun) continue
+        const taskId = entry.taskId ?? entry.completion?.taskId
+        const task = taskId ? taskOf(requireBoard(tx), taskId) : undefined
+        if (this.active(state)) {
+          if (task && task.status !== (state.parked ? 'waiting' : 'running'))
+            tx.append({
+              type: 'task_updated',
+              task: { ...task, status: state.parked ? 'waiting' : 'running', updatedAt: time() },
+            })
+          continue
+        }
+        if (!state.settled && summary.status !== 'interrupted' && summary.status !== 'stopped') continue
+        const completed =
+          summary.status === 'completed' ||
+          (summary.depth === 0 && summary.status === 'waiting_children' && state.settled)
+        const failed = summary.status === 'failed'
+        const now = time()
+        const reason = completed ? undefined : (summary.error ?? 'Swarm 运行已中断')
+        const report = entry.completion?.report ?? summary.report
+        tx.setDispatch({ ...entry, status: completed ? 'settled' : 'interrupted', reason })
+        if (task && task.status !== 'completed') {
+          const status = completed
+            ? entry.completion?.completeTask
+              ? 'completed'
+              : 'in_review'
+            : failed
+              ? 'failed'
+              : 'interrupted'
+          tx.append({
+            type: 'task_updated',
+            task: {
+              ...task,
+              run: actualRun,
+              status,
+              updatedAt: now,
+              completedAt: status === 'completed' ? now : undefined,
+              report,
+              error: reason,
+            },
+          })
+        }
+        if (entry.postId && reason)
+          this.updateDelivery(tx, entry.postId, member.memberId, failed ? 'failed' : 'blocked', actualRun, reason)
+        if (entry.postId && completed) this.updateDelivery(tx, entry.postId, member.memberId, 'delivered', actualRun)
+        if (task && (report || reason) && tx.snapshot.team.status === 'active' && scoped(entry, root)) {
+          const recipient = member.parentMemberId ?? tx.snapshot.team.coordinatorMemberId
+          const source = tx.snapshot.posts.find((item) => item.postId === entry.postId)
+          const post = tx.post(
+            { kind: 'member', memberId: member.memberId, run: actualRun },
+            {
+              text: `${task.title}\n\n${(report ?? reason)!.slice(0, 30_000)}`,
+              mentions: [recipient],
+              references: source ? [source.seq] : undefined,
+              threadId: task.threadId,
+            },
+            { literalMentions: true },
+          )
+          this.route(tx, rootId, post, summary.agentId, entry)
+        }
+      }
+    })
+  }
+
+  attach(rootId: string, ref: SessionRef) {
+    this.rootRefs.set(rootId, ref)
+    this.formalRoots.set(ref.sessionId, rootId)
+  }
+
+  async recover(rootId: string) {
+    if (!this.rootRefs.has(rootId)) return
+    await this.system(rootId, (tx) => {
+      if (!tx.snapshot) return
+      const reason = 'Host 已重启，运行和待执行派发需要明确恢复'
+      this.blockEntries(tx, () => true, reason)
+      for (const member of tx.snapshot.members) {
+        if (
+          !liveMember(member) ||
+          !['queued', 'starting', 'running', 'waiting_children', 'waiting_input', 'waiting'].includes(member.status)
+        )
+          continue
+        tx.append({ type: 'member_updated', member: { ...member, status: 'interrupted', updatedAt: time() } })
+      }
+    })
+  }
+
+  async fence(rootId: string, reason: string) {
+    this.turning.add(rootId)
+    try {
+      if (this.rootRefs.has(rootId))
+        await this.system(rootId, (tx) => {
+          if (!tx.snapshot) return
+          this.blockEntries(tx, () => true, reason)
+          for (const member of tx.snapshot.members) {
+            if (!liveMember(member) || member.status !== 'queued') continue
+            tx.append({ type: 'member_updated', member: { ...member, status: 'interrupted', updatedAt: time() } })
+          }
+        })
+      for (const agentId of this.waiters.get(rootId)?.keys() ?? []) this.finishWait(rootId, agentId, 'stopped')
+    } catch (cause) {
+      this.turning.delete(rootId)
+      throw cause
+    }
+  }
+
+  releaseFence(rootId: string) {
+    this.turning.delete(rootId)
+    this.schedule(rootId)
+  }
+
+  async hasPending(rootId: string, includeUnread = false) {
+    if (!this.rootRefs.has(rootId)) return false
+    const entries = await this.ledger.readDispatches(this.key(rootId))
+    if (entries.some((entry) => entry.status === 'pending' || (entry.status === 'claimed' && entry.agentId !== rootId)))
+      return true
+    if (!includeUnread) return false
+    const board = await this.read(rootId)
+    return Boolean(
+      board?.deliveries.some(
+        (delivery) =>
+          delivery.memberId === board.team.coordinatorMemberId &&
+          delivery.state === 'delivered' &&
+          !delivery.readAt &&
+          delivery.run?.rootTaskId === this.runtime.root(rootId)?.scope.rootTaskId,
+      ),
+    )
+  }
+
+  acknowledge(rootId: string, run: AgentRunRef, returnedPosts: unknown[], wait: boolean) {
+    if (!this.rootRefs.has(rootId) || !returnedPosts.length) return
+    const ids = new Set(
+      returnedPosts.flatMap((post) =>
+        post && typeof post === 'object' && 'postId' in post && typeof post.postId === 'string' ? [post.postId] : [],
+      ),
+    )
+    const work = this.system(rootId, (tx) => {
+      const board = tx.snapshot
+      const member = board?.members.find((value) => value.agentId === run.agentId)
+      if (!board || !member || !liveMember(member)) return
+      for (const delivery of board.deliveries) {
+        if (delivery.memberId !== member.memberId || !ids.has(delivery.postId)) continue
+        const receipt = tx.dispatches.find(
+          (entry) =>
+            entry.memberId === member.memberId &&
+            entry.postId === delivery.postId &&
+            !entry.taskId &&
+            ((entry.status === 'claimed' && delivery.run?.runId === run.runId) ||
+              (!wait && entry.status === 'pending')),
+        )
+        if (!receipt) continue
+        tx.setDispatch({ ...receipt, status: 'settled' })
+        this.updateDelivery(tx, delivery.postId, member.memberId, 'delivered', run)
+      }
+      let cursor = member.readThroughSeq ?? 0
+      for (const post of board.posts.slice(cursor)) {
+        if (!ids.has(post.postId)) break
+        cursor = post.seq
+      }
+      const observed = board.posts.filter((post) => ids.has(post.postId)).map((post) => post.seq)
+      if (observed.length > 0) tx.markRead(member.memberId, cursor, observed)
+    })
+      .catch((cause: unknown) => console.error('Swarm 消息回执写入失败', cause))
+      .finally(() => this.pendingWork.delete(work))
+    this.pendingWork.add(work)
+  }
+
+  canChangePolicy(rootId: string) {
+    return !this.turning.has(rootId) && !this.launching.get(rootId)?.size
+  }
+
+  async stopAgent(rootId: string, agentId: string) {
+    const board = await this.read(rootId)
+    const member = board?.members.find((value) => value.agentId === agentId && value.role === 'member')
+    if (!board || !member) return false
+    const members = board.members.filter((entry) => entry === member || this.owns(board, member, entry))
+    await this.system(rootId, (tx) => this.endMembers(tx, members, 'stop'))
+    await this.stopMembers(rootId, board.team.teamId, members, false)
+    return true
+  }
+
+  async remove(rootId: string) {
+    const board = await this.read(rootId)
+    if (board)
+      await this.stopMembers(
+        rootId,
+        board.team.teamId,
+        board.members.filter((entry) => entry.role === 'member'),
+        true,
+      )
+    await this.ledger.remove(this.key(rootId))
+    const ref = this.rootRefs.get(rootId)
+    if (ref) this.formalRoots.delete(ref.sessionId)
+    this.rootRefs.delete(rootId)
+    this.changedAgents.delete(rootId)
+    this.scheduled.delete(rootId)
+  }
+
+  async stop() {
+    this.shutdown = true
+    for (const [rootId, waiters] of this.waiters)
+      for (const agentId of waiters.keys()) this.finishWait(rootId, agentId, 'stopped')
+    await Promise.allSettled([...this.activeDrains.values(), ...this.pendingWork])
+  }
+}

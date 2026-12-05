@@ -20,7 +20,7 @@ export function safeBranchLeaf(entries: PiSessionEntry[], leafId: string | null)
   for (const current of branch) {
     if (current.type === 'message') {
       if (current.message.role === 'user' && pending.size)
-        throw new Error('最新用户消息位于未闭合工具组之后，无法安全继承历史；请使用 fork_turns=none')
+        throw new Error('最新用户消息位于未闭合工具组之后，无法安全继承历史；请选择 fork: none')
       if (current.message.role === 'assistant') {
         for (const content of current.message.content) if (content.type === 'toolCall') pending.add(content.id)
       } else if (current.message.role === 'toolResult') pending.delete(current.message.toolCallId)

@@ -3,6 +3,7 @@ import { validateVisualizationState } from '@pi-meme/contracts/visualize'
 import type { ContextWindowApi, ContextWindowTarget } from '@pi-meme/contracts/context-window'
 import { readSessionOperation } from './session-read-operations'
 import { readPage, readString, SystemReadError, type ReadQuery } from '@pi-meme/contracts/system-read'
+import { parseSwarmCommand, type SwarmChange, type SwarmCreateInput } from '@pi-meme/contracts/swarm'
 import type { GoalService } from '@pi-meme/goals/server/service'
 import type { ActivityService } from '@pi-meme/activities/server/service'
 import { isLiveServiceActivity } from '@pi-meme/contracts/service-activity'
@@ -45,6 +46,7 @@ import {
   type MutationOptions,
 } from '@pi-meme/contracts/app-host'
 import type { HostEvent } from '@pi-meme/contracts/host'
+import type { SessionWindow } from '@pi-meme/contracts/sessions'
 import type { PiSessionPool, ClientView } from '@pi-meme/pi-runtime/session-pool'
 import type { ProjectStore } from '@pi-meme/workspace/server/project-store'
 import type { SessionService } from '@pi-meme/workspace/server/session-service'
@@ -64,6 +66,7 @@ import {
 import type { GitAvailability, GitTurnAvailability } from '@pi-meme/contracts/git-availability'
 import { getGitReview, getGitReviewFile, getGitReviewOptions } from '@pi-meme/git/server/git-review'
 import type { CollaborationBridge } from '@pi-meme/contracts/collaboration'
+import type { HostCollaborationBridge } from './collaboration-bridge'
 import { ControlStore, ControlError, createControlStorePaths, type ControlStorePaths } from './control-store'
 
 type Options = {
@@ -94,27 +97,32 @@ type Options = {
   pi: PiSessionPool
   projects: ProjectStore
   sessions: SessionService
-  collaboration: CollaborationBridge & {
-    runningRootSessionKeys: () => Set<string>
-    peekCollaboration?: (
-      key?: string,
-      file?: string,
-    ) => Promise<
-      Pick<import('@pi-meme/contracts/desktop').Snapshot, 'agents' | 'pendingInteractions' | 'agentMessages'>
-    >
-    peekAgentSnapshot?: (id: string) => Promise<import('@pi-meme/contracts/desktop').Snapshot>
-    resolveSessionPlan?: (
-      key: string,
-      reference: import('@pi-meme/contracts/plan').PlanRef,
-    ) => Promise<import('@pi-meme/contracts/plan').PlanDocument>
-    goalReady: (key: string, completion?: boolean) => Promise<boolean>
-    respondExtensionUI: (
-      key: string,
-      id: string,
-      response: import('@pi-meme/contracts/pi').PiExtensionUIResponse,
-    ) => Promise<unknown>
-  }
-  bindRoot: (key: string) => Promise<unknown>
+  swarmEnabled: () => boolean
+  collaboration: CollaborationBridge &
+    Pick<
+      HostCollaborationBridge,
+      'ensureSwarm' | 'swarmSnapshot' | 'swarmEvents' | 'postSwarm' | 'manageSwarm' | 'swarmMemberHistory'
+    > & {
+      runningRootSessionKeys: () => Set<string>
+      peekCollaboration?: (
+        key?: string,
+        file?: string,
+      ) => Promise<
+        Pick<import('@pi-meme/contracts/desktop').Snapshot, 'agents' | 'pendingInteractions' | 'agentMessages'>
+      >
+      peekAgentSnapshot?: (id: string) => Promise<import('@pi-meme/contracts/desktop').Snapshot>
+      resolveSessionPlan?: (
+        key: string,
+        reference: import('@pi-meme/contracts/plan').PlanRef,
+      ) => Promise<import('@pi-meme/contracts/plan').PlanDocument>
+      goalReady: (key: string, completion?: boolean) => Promise<boolean>
+      respondExtensionUI: (
+        key: string,
+        id: string,
+        response: import('@pi-meme/contracts/pi').PiExtensionUIResponse,
+      ) => Promise<unknown>
+    }
+  bindRoot: (key: string, ref: SessionRef) => Promise<unknown>
   validateAgentPlugins: (ids: string[], restore: boolean) => void
   configureAgentPlugins: (key: string, ids: string[], input?: { restore?: boolean }) => Promise<void>
   defaultAgentPlugins: HostApi['plugins']
@@ -902,7 +910,7 @@ export async function createAppControl(options: Options) {
       pi.withClientView({ ...view, clientId: pending.clientId ?? view.clientId }, async () => {
         try {
           const key = view.sessionKey!
-          await options.bindRoot(key)
+          await options.bindRoot(key, { hostId, sessionId: session.sessionId })
           if (run.cancelled) return
           if (pending.goal) await pi.continueGoalTask(key, input.text, pending.goal)
           else if (input.delivery === 'steer')
@@ -929,6 +937,7 @@ export async function createAppControl(options: Options) {
                 thinkingLevel: input.thinkingLevel,
                 serviceTier: input.serviceTier,
                 clientProcessingAudit: input.clientProcessingAudit,
+                promptRequestId: input.promptRequestId,
               }),
             )
           await sync(session, view)
@@ -980,9 +989,9 @@ export async function createAppControl(options: Options) {
     view: ClientView,
     input: SubmissionInput,
     operationId: string,
-    goal?: GoalControl,
-    clientId?: string,
+    submission: { goal?: GoalControl; clientId?: string; swarm?: SwarmCreateInput } = {},
   ): Promise<SubmissionReceipt> => {
+    const { goal, clientId, swarm } = submission
     const key = view.sessionKey!
     if (typeof input?.text !== 'string' || !input.text.trim() || !['start', 'queue', 'steer'].includes(input.delivery))
       throw new Error('提交正文或投递方式无效')
@@ -998,7 +1007,7 @@ export async function createAppControl(options: Options) {
         clientProcessingAudit: input.clientProcessingAudit,
       })
       if (input.delivery !== 'start') throw new Error('计划操作只能在空闲会话直接开始')
-      await options.bindRoot(key)
+      await options.bindRoot(key, { hostId, sessionId: session.sessionId })
       if (!collaboration.resolveSessionPlan) throw new Error('当前服务不支持计划引用提交')
       await collaboration.resolveSessionPlan(key, input.plan.reference)
       if (input.plan.intent === 'execute' && pi.getSessionContext(key).accessMode === 'read-only')
@@ -1035,6 +1044,21 @@ export async function createAppControl(options: Options) {
     if (input.delivery === 'start' && running) throw new Error('会话正在运行，请使用 queue 或 steer')
     if (input.delivery === 'steer' && !running) throw new Error('会话未运行，不能 steer')
     pi.assertExecutionPolicyRevision(key, input.accessRevision)
+    if (swarm) {
+      if (!clientId) throw new Error('缺少 Swarm 发起客户端')
+      if (!options.swarmEnabled()) throw new Error('请先在设置中启用 Swarm 工具')
+      if (input.delivery !== 'start' || input.plan) throw new Error('Swarm 目标只能在空闲会话直接开始')
+      if (!pi.isSessionIdle(key, true) || treeBusy(key)) throw new Error('请等待当前会话及 Swarm 成员结束后再发送目标')
+      if (paused.has(session.sessionId) && !pi.getSessionContext(key).state.stopped)
+        throw new Error('请恢复当前会话后再发送 Swarm 目标')
+      if (input.promptRequestId !== undefined) messageOptions({ promptRequestId: input.promptRequestId })
+      const root = { hostId, sessionId: session.sessionId }
+      await options.bindRoot(key, root)
+      await collaboration.ensureSwarm(key, root, swarm, {
+        clientId,
+        idempotencyKey: operationId,
+      })
+    }
     const receipt: SubmissionReceipt = {
       operationId,
       submissionId: randomUUID(),
@@ -1075,6 +1099,23 @@ export async function createAppControl(options: Options) {
       }
     }
     return receipt
+  }
+  const startSwarm = (
+    session: AppSession,
+    view: ClientView,
+    input: Omit<SubmissionInput, 'text'> & { text?: string },
+    rawSwarm: SwarmCreateInput,
+    operationId: string,
+    clientId: string,
+  ) => {
+    const fields = record(rawSwarm, ['goal', 'title'], 'Swarm 目标')
+    if (typeof fields.goal !== 'string' || !fields.goal.trim()) throw new Error('请输入 Swarm 目标')
+    const goal = fields.goal.trim()
+    const title = fields.title === undefined ? undefined : readString(fields.title, 'Swarm 名称', 128).trim()
+    return submitInput(session, view, { ...input, text: input.text ?? `/swarm ${goal}` }, operationId, {
+      clientId,
+      swarm: { goal, title },
+    })
   }
   async function createGoalSubmission(
     key: string,
@@ -1136,7 +1177,7 @@ export async function createAppControl(options: Options) {
           delivery: 'start',
         },
         operationId,
-        inputEntryId ? goal : undefined,
+        { goal: inputEntryId ? goal : undefined },
       )
       return { goal, receipt }
     } catch (cause) {
@@ -1171,6 +1212,9 @@ export async function createAppControl(options: Options) {
     'sessions.markRead',
     'sessions.configure',
     'sessions.submit',
+    'swarm.create',
+    'swarm.post',
+    'swarm.manage',
     'sessions.stop',
     'sessions.stopTask',
     'sessions.continueTask',
@@ -1196,6 +1240,7 @@ export async function createAppControl(options: Options) {
     options?: { ephemeral?: boolean; sessionId?: string },
   ) => {
     if (closing) return Promise.reject<T>(new Error('服务正在退出，操作未接纳'))
+    if (method.startsWith('swarm.')) getSession(args[0] as SessionRef, clientId)
     let targetSessionId = options?.sessionId
     if (!targetSessionId) {
       if (sessionTargetMethods.has(method)) {
@@ -1397,6 +1442,7 @@ export async function createAppControl(options: Options) {
         'git-availability',
         'git-branch-switch-in-place',
         'interaction',
+        'swarm',
         'agents',
         'plans',
         'goals',
@@ -1777,7 +1823,9 @@ export async function createAppControl(options: Options) {
                     )
                   ).receipt
                 }
-                return submitInput(session, view, input, operationId, undefined, clientId)
+                const swarm = input.plan ? undefined : parseSwarmCommand(input.text)
+                if (swarm) return startSwarm(session, view, input, swarm, operationId, clientId)
+                return submitInput(session, view, input, operationId, { clientId })
               }),
             clientId,
           )
@@ -2061,6 +2109,85 @@ export async function createAppControl(options: Options) {
           ),
         ),
     },
+    swarm: {
+      get: (ref, teamId) =>
+        readTarget(
+          ref,
+          (_key, session) =>
+            collaboration.swarmSnapshot(
+              session.sessionId,
+              teamId === undefined || teamId === null ? undefined : readString(teamId, '团队 ID', 128),
+            ),
+          clientId,
+          contextReader,
+        ),
+      read: (ref, input) =>
+        readTarget(
+          ref,
+          (_key, session) => collaboration.swarmEvents(session.sessionId, input),
+          clientId,
+          contextReader,
+        ),
+      create: async (ref, input, opts) => {
+        const result = await mutate(clientId, 'swarm.create', [ref, input], opts, (operationId) =>
+          target(
+            ref,
+            (_key, session, view) =>
+              serial(session.sessionId, async () => {
+                const receipt = await startSwarm(session, view, { delivery: 'start' }, input, operationId, clientId)
+                const snapshot = await collaboration.swarmSnapshot(session.sessionId)
+                if (!snapshot) throw new Error('当前会话没有 Swarm 团队')
+                return { receipt, snapshot }
+              }),
+            clientId,
+          ),
+        )
+        // Host 在保存回执后中断时，重试只读取已提交的团队。
+        const snapshot = result.snapshot ?? (await apiFor(clientId, contextReader).swarm?.get(ref))
+        if (!snapshot) throw new Error('当前会话没有 Swarm 团队')
+        return snapshot
+      },
+      post: (ref, teamId, input, opts) =>
+        mutate(clientId, 'swarm.post', [ref, teamId, input], opts, (operationId) =>
+          target(
+            ref,
+            async (key, session) => {
+              await options.bindRoot(key, { hostId, sessionId: session.sessionId })
+              return collaboration.postSwarm(key, readString(teamId, '团队 ID', 128), input, {
+                clientId,
+                idempotencyKey: operationId,
+              })
+            },
+            clientId,
+          ),
+        ),
+      manage: (ref, teamId, input, opts) =>
+        mutate(clientId, 'swarm.manage', [ref, teamId, input], opts, (operationId) =>
+          target(
+            ref,
+            async (key, session) => {
+              await options.bindRoot(key, { hostId, sessionId: session.sessionId })
+              return collaboration.manageSwarm(key, readString(teamId, '团队 ID', 128), input, {
+                clientId,
+                idempotencyKey: operationId,
+              })
+            },
+            clientId,
+          ),
+        ),
+      memberHistory: (ref, teamId, memberId) =>
+        readTarget(
+          ref,
+          (_key, session) =>
+            collaboration.swarmMemberHistory(
+              session.sessionId,
+              readString(teamId, '团队 ID', 128),
+              readString(memberId, '成员 ID', 128),
+            ),
+          clientId,
+          contextReader,
+        ),
+    },
     agents: {
       list: (ref) =>
         readTarget(
@@ -2270,6 +2397,9 @@ export async function createAppControl(options: Options) {
     'sessions.pause',
     'sessions.resume',
     'sessions.cancelSubmission',
+    'swarm.create',
+    'swarm.post',
+    'swarm.manage',
     'terminal.open',
     'terminal.input',
     'terminal.resize',
@@ -2291,6 +2421,7 @@ export async function createAppControl(options: Options) {
         !request ||
         typeof request.clientId !== 'string' ||
         !request.clientId ||
+        request.clientId === 'host-internal' ||
         request.clientId.length > 128 ||
         typeof request.method !== 'string' ||
         !Array.isArray(request.args)
@@ -2308,6 +2439,11 @@ export async function createAppControl(options: Options) {
       }
       if (typeof action !== 'function' || request.method === 'events.subscribe') throw new Error('控制接口不存在')
       const args = [...request.args]
+      if (
+        (['sessions.submit', 'swarm.create'].includes(request.method) && args.length !== 2) ||
+        (['swarm.post', 'swarm.manage'].includes(request.method) && args.length !== 3)
+      )
+        throw new Error('控制请求参数数量无效')
       if (writes.has(request.method)) args.push({ idempotencyKey: request.idempotencyKey })
       return { hostId, result: await (action as (...args: unknown[]) => Promise<unknown>)(...args) }
     } catch (cause) {
@@ -2336,7 +2472,7 @@ export async function createAppControl(options: Options) {
               return
             const goal = goals.get(current)
             if (goal?.status !== 'active') return
-            await options.bindRoot(key)
+            await options.bindRoot(key, { hostId, sessionId: current.sessionId })
             const previousRun = goals.currentRun(current)
             if (previousRun && !(await collaboration.goalReady(key))) return
             if (previousRun) await goals.settled(previousRun)
@@ -2640,6 +2776,13 @@ export async function createAppControl(options: Options) {
           throw new Error('会话仍有排队任务，请先执行或清空队列再切换权限或模式')
     },
     waitForSessionOperations: (sessionId: string) => store.waitForSessionOperations(sessionId),
+    async restoreSessionSelection(ref: SessionRef, clientId: string, window?: SessionWindow) {
+      const session = getSession(ref, clientId)
+      if (session.temporary) throw new Error('请从原窗口恢复临时侧聊')
+      const view = await resolveSession(session)
+      getSession(ref, clientId)
+      return pi.switchSession(view.sessionKey!, window)
+    },
     goalRuntimeKey: (ref: SessionRef) => runtime.get(ref.sessionId)?.sessionKey,
     async admitGoal(key: string, origin: import('@pi-meme/contracts/goal').PromptOrigin, expected?: GoalControl) {
       const session = await this.sessionForRuntime(key)
@@ -2729,6 +2872,14 @@ export async function createAppControl(options: Options) {
         if (sessionFile) session = store.state.sessions.find((item) => sameFile(item.sessionFile, sessionFile))
       }
       return session?.configuration.agentPlugins
+    },
+    publishSwarmChange(ref: SessionRef, value: SwarmChange) {
+      if (closing || ref.hostId !== hostId) return
+      const session = store.state.sessions.find((item) => item.sessionId === ref.sessionId)
+      if (!session) return
+      const notice = { type: 'swarm' as const, sessionId: ref.sessionId, projectId: session.project?.projectId, value }
+      if (session.temporary) store.publishLive(notice)
+      else track(store.publish(notice).catch(options.onError))
     },
     publish: store.publish.bind(store),
     publishLive: store.publishLive.bind(store),

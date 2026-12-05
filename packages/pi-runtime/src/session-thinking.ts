@@ -41,7 +41,12 @@ export function appendSessionThinkingSelection(
   manager.appendCustomEntry(sessionThinkingEntry, { version: 1, ultra })
 }
 
-/** Pi 将命名提示 section 保存为 system 消息；撤销策略时也要剥离历史补丁。 */
+const legacyCollaborationHints: Readonly<Record<string, string>> = {
+  app_collaboration: 'Use send_message for progress, review requests',
+  app_delegation: 'Submit completed work through finish_agent',
+  [ultraPromptSection]: 'inspect list_agents and respect its current capacity',
+}
+
 export function stripUltraSystemMessage<T extends { role: string }>(message: T): T {
   if (message.role !== 'system') return message
   const system = message as T & SystemMessage
@@ -50,13 +55,28 @@ export function stripUltraSystemMessage<T extends { role: string }>(message: T):
   return { ...message, sections }
 }
 
+/** 历史提示保留在原生记录里，从当前模型请求移除已退役的协作指导。 */
+export function projectCollaborationSystemMessage<T extends { role: string }>(message: T, ultraEnabled: boolean): T {
+  const projected = ultraEnabled ? message : stripUltraSystemMessage(message)
+  if (projected.role !== 'system') return projected
+  const system = projected as T & SystemMessage
+  const sections = system.sections
+  if (!sections) return projected
+  const retained = Object.entries(sections).filter(([section, text]) => {
+    const legacyHint = legacyCollaborationHints[section]
+    return !legacyHint || !text?.includes(legacyHint)
+  })
+  if (retained.length === Object.keys(sections).length) return projected
+  return { ...projected, sections: Object.fromEntries(retained) }
+}
+
 export const ultraDelegationPrompt = [
   'Ultra is a root-session strategy for this run, not a model or a provider effort level.',
-  'For substantial work, look early for genuinely independent subtasks and proactively delegate them in parallel when this improves the outcome. Keep simple, tightly coupled, or low-overhead tasks local; do not spawn agents merely to use Ultra.',
-  'Use only collaboration tools actually declared or reachable through the available tool discovery mechanism. Before creating or reusing children, inspect list_agents and respect its current capacity and execution states.',
-  `Across the task tree there are at most ${collaborationLimits.activeChildren} active or queued child identities and ${collaborationLimits.identities} child identities total. Waiting children still occupy capacity. Only the root may create children; the maximum child depth is ${collaborationLimits.depth}. Never ask children to recursively delegate or inherit this Ultra strategy.`,
-  'Give children bounded responsibilities, necessary context, clear ownership and completion criteria, including calling finish_agent. Scope no-tools restrictions to business actions; do not accidentally prohibit collaboration reporting or completion. Avoid conflicting concurrent writes and unnecessary duplicate work. Use send_message for feedback within the same task, followup_task only for a new task on an existing child, and wait_agent to receive results. If wait_agent reports feedbackRequired, review the child reply and send actionable feedback instead of repeatedly waiting.',
-  'Children remain within the current effective permissions, task mode, workspace and tool availability. Do not delegate to bypass read-only or Plan restrictions, user approval, blocked operations, or capacity limits.',
-  'Honor the user’s explicit model and thinking-level choices. Ultra alone is not permission to override child models or native thinking levels: omit overrides or pass null unless the user explicitly requested them, and query list_agent_models before applying requested overrides. When the provider requires these fields, pass null to preserve defaults; never guess a model or native effort to fill required fields. Configured child defaults remain authoritative.',
+  'For substantial work, look early for genuinely independent tasks and start a Swarm when parallel work improves the outcome. Handle simple, tightly coupled, or low-overhead tasks yourself.',
+  'Use Swarm tools declared or discoverable in the current run. Inspect swarm with action status before delegating or reusing a member. The Host reports member and task state.',
+  `The coordinator manages the team and members manage their own descendants. The Host enforces the limit of ${collaborationLimits.identities} member identities. Use swarm_wait to park while another member acts.`,
+  'Give members bounded responsibilities, context, clear ownership, and completion or review criteria. Avoid conflicting concurrent writes. Coordinate progress and feedback with post_message and address the next member by name. Use the swarm task action for a new assignment and wait for reports with swarm_wait.',
+  'Members inherit effective permissions and task mode. Apply read-only, Plan, user approval, and workspace restrictions to delegated work.',
+  'Honor the user’s explicit model and thinking-level choices. Omit overrides or pass null to use configured member defaults. Call swarm with action models before applying requested overrides.',
   'Review delegated results, resolve outstanding work and feedback, and integrate the evidence yourself before presenting the final outcome. Parallelism does not replace correctness or independent acceptance when the project requires it.',
 ].join('\n')

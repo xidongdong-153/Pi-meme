@@ -269,9 +269,20 @@ function registerEvents(app: Hono<TransportEnv>, { host, remotes }: TransportSer
                   input.after.seq < 0))
             )
               throw new Error('事件订阅参数无效')
-            dispose = host.control.subscribe(input, (event) => {
-              if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event))
-            })
+            void host.control
+              .subscribe(
+                input,
+                (event) => {
+                  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event))
+                },
+                clientId,
+                url.searchParams.get('connectionId') ?? undefined,
+              )
+              .then((unsubscribe) => {
+                if (ws.readyState === WebSocket.OPEN) dispose = unsubscribe
+                else unsubscribe()
+              })
+              .catch(() => ws.close(1008, '无权订阅目标会话'))
           } catch {
             ws.close(1008, '事件订阅参数无效')
           }

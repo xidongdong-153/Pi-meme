@@ -34,19 +34,19 @@ export function SubagentsSettings({
       <label className="flex items-center gap-2 text-sm font-medium">
         <input
           type="checkbox"
-          aria-label="启用 SubAgent"
+          aria-label="启用本地成员定义"
           checked={enabled}
           disabled={disabled}
           onChange={(event) => setEnabled(event.target.checked)}
         />
-        启用 SubAgent
+        启用本地成员定义
       </label>
       <p className="text-sm text-muted-foreground">
-        Agent 定义保存在 <code>{catalog?.directory ?? 'Desktop 数据目录/pi/subagents'}</code>。每个 Markdown
-        文件定义一个 Agent。
+        成员定义保存在 <code>{catalog?.directory ?? 'Desktop 数据目录/pi/subagents'}</code>。每个 Markdown
+        文件定义一个成员模板。
       </p>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">Agent 定义</h3>
+        <h3 className="text-sm font-medium">成员定义</h3>
         <Button variant="outline" size="sm" disabled={disabled} onClick={onReload}>
           重新扫描
         </Button>
@@ -57,7 +57,7 @@ export function SubagentsSettings({
             <label key={agent.id} className="flex items-start gap-3 p-4">
               <input
                 type="checkbox"
-                aria-label={`启用 Agent ${agent.id}`}
+                aria-label={`启用成员模板 ${agent.id}`}
                 checked={enabledAgentIds.includes(agent.id)}
                 disabled={disabled}
                 onChange={(event) => toggleAgent(agent.id, event.target.checked)}
@@ -89,7 +89,7 @@ export function SubagentsSettings({
       ) : null}
       <div className="flex justify-end">
         <Button disabled={disabled} onClick={() => onSave(enabled, enabledAgentIds)}>
-          {saving ? '正在保存…' : '保存 SubAgent 设置'}
+          {saving ? '正在保存…' : '保存成员设置'}
         </Button>
       </div>
     </div>

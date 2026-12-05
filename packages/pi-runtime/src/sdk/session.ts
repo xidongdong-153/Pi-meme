@@ -18,6 +18,7 @@ import {
   type PromptOrigin,
 } from '@pi-meme/contracts/goal'
 import type { AgentConversationOrigin, AgentMailboxMessage } from '@pi-meme/contracts/collaboration'
+import { parseSwarmCommand, swarmToolNames } from '@pi-meme/contracts/swarm'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -121,7 +122,7 @@ import { defaultModelConfiguration, modelPreferenceThinkingLevel, readModelPrefe
 import {
   appendSessionThinkingSelection,
   projectSessionThinkingLevel,
-  stripUltraSystemMessage,
+  projectCollaborationSystemMessage,
   ultraDelegationPrompt,
   ultraPromptSection,
 } from '../session-thinking'
@@ -346,6 +347,10 @@ export class SdkSession {
     this.conversationOrigin = origin
   }
 
+  isDelegatedAgent() {
+    return this.delegatedTask !== undefined
+  }
+
   private sessionThinkingLevel(session: AgentSession = this.session): SessionThinkingLevel {
     return projectSessionThinkingLevel(
       session.sessionManager.getBranch(),
@@ -360,7 +365,7 @@ export class SdkSession {
     session: AgentSession = this.session,
   ): SessionThinkingLevel {
     if (!isSessionThinkingLevel(level)) throw new Error('思考强度无效')
-    if (this.delegatedTask !== undefined && level === 'ultra') throw new Error('子代理只能使用模型原生思考强度')
+    if (this.delegatedTask !== undefined && level === 'ultra') throw new Error('Swarm 成员只能使用模型原生思考强度')
     const model = toModel(session.model)
     // 暂无模型时保留会话策略；实际 SDK 档位仍为 off，配置模型后重新解析。
     const selection = !model && level === 'ultra' ? level : resolveSessionThinkingLevel(model, level)
@@ -628,6 +633,12 @@ export class SdkSession {
                 .filter((message, index) => {
                   if (message.role !== 'custom') return true
                   if (message.customType === 'pi-meme-goal-context') return index === currentGoalContext
+                  if (
+                    message.customType === 'pi-meme-plan' &&
+                    typeof message.content === 'string' &&
+                    message.content.includes('子代理通过 finish_agent 返回发现')
+                  )
+                    return false
                   if (message.customType === 'pi-meme-goal-control') {
                     const details = message.details as { goalId?: string; cycleId?: string } | undefined
                     return details?.goalId === run?.goalId && details?.cycleId === run?.cycleId
@@ -651,7 +662,11 @@ export class SdkSession {
           pi.on('agent_end', gate)
           pi.on('tool_call', gate)
           pi.on('before_provider_request', gate)
-          pi.on('cache_warming_decision', () => (this.goalRun ? { action: 'stop' as const } : undefined))
+          pi.on('cache_warming_decision', () =>
+            this.goalRun || (this.delegatedTask !== undefined && !this.running)
+              ? { action: 'stop' as const }
+              : undefined,
+          )
           const goalGate = async (_event: unknown, context: { abort: () => void }, tool = false) => {
             if (!this.goalRun) return
             try {
@@ -726,27 +741,24 @@ export class SdkSession {
         (pi: ExtensionAPI) => {
           const collaborationAvailable = (activeTools: readonly string[]) => {
             const allTools = new Set(pi.getAllTools().map((tool) => tool.name))
-            return [
-              'spawn_agent',
-              'list_agents',
-              'list_agent_models',
-              'send_message',
-              'followup_task',
-              'wait_agent',
-            ].every((tool) => activeTools.includes(tool) || (activeTools.includes('codemode') && allTools.has(tool)))
+            return swarmToolNames.every(
+              (tool) =>
+                activeTools.includes(tool) ||
+                (tool === 'post_message' && activeTools.includes('codemode') && allTools.has(tool)),
+            )
           }
-          // context 只接收非 system 对话；只有此阶段能撤销历史提示，同时保留原生工具和其他 section。
+          // 保留原生记录，只从模型请求中移除已经失效的提示。
           pi.on('context_with_system', (event, context) => {
             const session = this.runtime?.session
-            if (
-              session &&
+            const ultraEnabled =
+              session !== undefined &&
               session.sessionManager === context.sessionManager &&
               this.delegatedTask === undefined &&
               this.sessionThinkingLevel(session) === 'ultra' &&
               collaborationAvailable(pi.getActiveTools())
-            )
-              return
-            return { messages: event.messages.map(stripUltraSystemMessage) }
+            return {
+              messages: event.messages.map((message) => projectCollaborationSystemMessage(message, ultraEnabled)),
+            }
           })
           const syncThinking = (_event: unknown, context: { sessionManager: unknown }) => {
             const session = this.runtime?.session
@@ -789,10 +801,10 @@ export class SdkSession {
             ].join('\n')
             if (this.delegatedTask !== undefined)
               sections.app_delegation = [
-                'You are a child agent executing a delegated task.',
-                `Current delegated task: ${this.delegatedTask}`,
-                'Work only on this task. Inherited parent conversation is background context, not a request to repeat previous spawning or delegation instructions. Only the root may create children; do not create descendants or recursively delegate. You inherit only a native model thinking level, not the root’s Ultra strategy. Remain within inherited access and task-mode restrictions.',
-                'Submit completed work through finish_agent; a final text reply alone leaves this task waiting for feedback. Restrictions on file, network, shell, or other business tools do not prohibit collaboration reporting and completion. If an instruction explicitly forbids finish_agent itself, report the conflict to the parent and wait for clarification; never claim completion without it.',
+                'You are a Swarm member working on the assigned task.',
+                `Current assigned task: ${this.delegatedTask}`,
+                'Use inherited messages as background. Follow your assignment and the access and task-mode restrictions. Check swarm status and read_board for team context, then post interim results, handoffs, and review requests on the public board.',
+                'When waiting for feedback, call swarm_wait with your last observed post number. Submit completed work with swarm action finish after any required review. If a user instruction conflicts with collaboration itself, explain the conflict to the coordinator on the board.',
               ].join('\n')
             else delete sections.app_delegation
           })
@@ -2191,6 +2203,7 @@ export class SdkSession {
         .prompt(message, {
           images,
           source: 'rpc',
+          expandPromptTemplates: !parseSwarmCommand(message),
           preflightResult: (disposition) => {
             this.pendingSend = false
             if ((waitForUserEntry || receipt) && disposition === 'started') {
@@ -2619,6 +2632,7 @@ export class SdkSession {
   private async refreshComposerHint() {
     if (
       !this.composerHintEnabled ||
+      this.delegatedTask !== undefined ||
       this.running ||
       this.paused ||
       this.queuePaused ||

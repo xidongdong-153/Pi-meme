@@ -6,6 +6,7 @@ import type { ServiceActivity, ServiceActivityList, ServiceActivityLogs } from '
 import type { Goal, GoalControl, GoalEdit, GoalInput, GoalResumeControl, GoalStartResult } from './goal'
 import type { AgentAccessMode } from './agent-access'
 import type { AgentSummary } from './collaboration'
+import type { SwarmApi, SwarmChange } from './swarm'
 import type { GitEnvironment, GitSnapshot, GitFileChange, Snapshot, WorkspaceDeletionResult } from './desktop'
 import type { GitReviewQuery, GitReviewSnapshot, GitReviewFileContent, GitReviewOptions } from './git-review'
 import type { ServiceTier, SessionThinkingLevel } from './pi'
@@ -121,6 +122,7 @@ export type AppHostCapabilities = {
     | 'git-branch-switch-in-place'
     | 'interaction'
     | 'agents'
+    | 'swarm'
     | 'plans'
     | 'goals'
     | 'activities'
@@ -155,6 +157,7 @@ export type HostControlEvent = EventCursor & {
     | 'image-library'
     | 'context-window'
     | 'memory'
+    | 'swarm'
     | 'resync'
   value:
     | AppSession
@@ -163,6 +166,7 @@ export type HostControlEvent = EventCursor & {
     | { terminalId: string; data?: string; outputSequence?: number; exitCode?: number }
     | { reason: string }
     | Snapshot['messages'][number]
+    | SwarmChange
     | Record<string, unknown>
 }
 export type EventFilter = { projectId?: string; sessionId?: string; terminalId?: string }
@@ -181,6 +185,7 @@ export type HostApi = {
   models?: ModelsReadonlyApi
   contextWindow?: import('./context-window').ContextWindowApi
   memory?: import('./memory').MemoryApi
+  swarm?: SwarmApi
   schedules: SchedulesApi
   capabilities: () => Promise<AppHostCapabilities>
   plugins: {

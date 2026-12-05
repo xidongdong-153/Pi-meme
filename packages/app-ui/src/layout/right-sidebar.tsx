@@ -9,7 +9,7 @@ export type RightSidebarTab = 'git' | 'session-tree' | 'subagents' | 'plan'
 const tabs: Array<{ id: RightSidebarTab; label: string }> = [
   { id: 'git', label: 'Git 变更' },
   { id: 'session-tree', label: '会话树' },
-  { id: 'subagents', label: '子代理' },
+  { id: 'subagents', label: 'Swarm' },
   { id: 'plan', label: '计划' },
 ]
 

@@ -69,6 +69,14 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
       resetSession: (ref, options) => call('schedules.resetSession', [ref], options.idempotencyKey),
     },
     capabilities: () => call('capabilities', []),
+    swarm: {
+      get: (ref, teamId) => call('swarm.get', [ref, teamId]),
+      read: (ref, input) => call('swarm.read', [ref, input]),
+      create: (ref, input, options) => call('swarm.create', [ref, input], options.idempotencyKey),
+      post: (ref, teamId, input, options) => call('swarm.post', [ref, teamId, input], options.idempotencyKey),
+      manage: (ref, teamId, input, options) => call('swarm.manage', [ref, teamId, input], options.idempotencyKey),
+      memberHistory: (ref, teamId, memberId) => call('swarm.memberHistory', [ref, teamId, memberId]),
+    },
     plugins: {
       getDefaultAgentPlugins: () => call('plugins.getDefaultAgentPlugins', []),
       setDefaultAgentPlugins: (ids, options) => call('plugins.setDefaultAgentPlugins', [ids], options.idempotencyKey),

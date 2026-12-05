@@ -1382,13 +1382,15 @@ export class PiSessionPool implements PiRuntime {
   }
   async newSession(): Promise<SessionSelectionResult> {
     if (this.changing) throw new Error('正在修改运行时配置，请稍后新建会话')
-    this.assertWorkspaceAvailable(this.cwd)
+    const active = this.active
+    if (!active) throw new Error('原会话已断开，请重新选择工作环境后新建会话')
+    this.assertWorkspaceAvailable(active.cwd)
     const selection = ++this.selection
-    if (this.workspaceOptions?.kind(this.cwd) === 'standalone') {
+    if (this.workspaceOptions?.kind(active.cwd) === 'standalone') {
       const cwd = await this.workspaceOptions.createStandaloneDirectory()
       if (selection !== this.selection) return { cancelled: true }
       this.create(cwd)
-    } else if (this.hasContent(this.active)) this.create(this.cwd)
+    } else if (this.hasContent(active)) this.create(active.cwd)
     return this.selectionResult(selection)
   }
   async selectWorkspaceDirectory(cwd: string, forceNew = false): Promise<SessionSelectionResult> {
@@ -1908,6 +1910,17 @@ export class PiSessionPool implements PiRuntime {
       this.signalSettled()
       if (this.sessions.has(record.key)) this.notify.connection(this.withSession(record.key, () => this.connection()))
     })
+  }
+  async prepareSwarmRuntime(sessionKey: string, accessRevision?: number) {
+    this.assertNotEditing(sessionKey)
+    const record = this.target(sessionKey)
+    this.assertExecutionPolicyRevision(sessionKey, accessRevision)
+    if (record.stopping) throw new Error('会话正在停止，请稍后派发 Swarm 任务')
+    await this.ensureRuntime(record)
+    this.assertNotEditing(sessionKey)
+    if (this.target(sessionKey) !== record || record.stopping)
+      throw new Error('会话已更换或停止，请重新派发 Swarm 任务')
+    this.assertExecutionPolicyRevision(sessionKey, accessRevision)
   }
   async idle<T>(action: () => Promise<T>, allowDisconnected = false): Promise<T> {
     if (
@@ -2620,12 +2633,14 @@ export class PiSessionPool implements PiRuntime {
             this.resourceDiscovery ? this.getResources?.(record.cwd) : undefined,
             this.getPromptTemplates?.(),
           ])
-          const prompts = (templates ?? []).map(({ name, description, sourceInfo }): PiSlashCommand => ({
-            name,
-            description,
-            source: 'prompt',
-            sourceInfo,
-          }))
+          const prompts = (templates ?? [])
+            .filter(({ name }) => name !== 'swarm')
+            .map(({ name, description, sourceInfo }): PiSlashCommand => ({
+              name,
+              description,
+              source: 'prompt',
+              sourceInfo,
+            }))
           return [...(snapshot ? readLocalSkills(snapshot) : []), ...prompts]
         })(),
       }
@@ -2639,7 +2654,9 @@ export class PiSessionPool implements PiRuntime {
         if (this.commandReads.get(key) === read) this.commandReads.delete(key)
       }
     }
-    const commands = (await record.session.getCommands()).filter((command) => !command.name.startsWith('pi-desktop-'))
+    const commands = (await record.session.getCommands()).filter(
+      ({ name }) => name !== 'swarm' && !name.startsWith('pi-desktop-'),
+    )
     this.commands.set(key, { value: commands })
     return [...builtinCommands, ...commands]
   }
