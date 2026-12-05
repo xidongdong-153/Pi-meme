@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Circle,
   Clock,
@@ -24,7 +24,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { UserProfile } from '../settings/user-profile'
 import type { RegisteredNavigation } from '@pi-meme/plugin-sdk/navigation'
@@ -80,7 +79,6 @@ export function AppRail({
   className?: string
 }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
-  const restoringUserMenuFocus = useRef(false)
   const openAccount = () => {
     setUserMenuOpen(false)
     onAccount?.()
@@ -99,7 +97,7 @@ export function AppRail({
       <div className="flex min-h-0 w-full flex-col items-center gap-1.5 pt-2">
         <AppRailEntry
           label="首页"
-          hint={homeActive ? '新聊天' : '返回聊天'}
+          description={homeActive ? '新聊天' : '返回聊天'}
           active={homeActive}
           onClick={onHome}
           flyout={sidebarFlyout?.entry === 'home' ? sidebarFlyout.control : undefined}
@@ -119,7 +117,6 @@ export function AppRail({
         </AppRailEntry>
         <AppRailEntry
           label={schedulesUnread ? '定时任务，有未读结果' : '定时任务'}
-          hint="定时任务"
           active={schedulesActive}
           onClick={onSchedules}
           flyout={sidebarFlyout?.entry === 'schedules' ? sidebarFlyout.control : undefined}
@@ -149,7 +146,6 @@ export function AppRail({
                 <AppRailEntry
                   key={entry.pluginId}
                   label={`打开插件页面：${entry.title}`}
-                  hint={entry.title}
                   active={activePluginId === entry.pluginId}
                   onClick={() => onPlugin?.(entry)}
                 >
@@ -164,49 +160,27 @@ export function AppRail({
       {/* 底部个人账户头像与菜单 */}
       <div className="flex flex-col items-center">
         <DropdownMenu open={userMenuOpen} onOpenChange={setUserMenuOpen}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  data-settings-trigger=""
-                  aria-label="用户菜单与设置"
-                  aria-busy={profileLoading}
-                  onFocus={(event) => {
-                    if (restoringUserMenuFocus.current) event.preventDefault()
-                  }}
-                  className="flex size-7 items-center justify-center rounded-full bg-[#e8a838] text-[0.625rem] font-bold text-neutral-900 shadow-xs transition-transform hover:scale-105 active:scale-95 cursor-pointer outline-none overflow-hidden"
-                >
-                  {profileLoading ? (
-                    <span className="size-full animate-pulse rounded-full bg-muted" />
-                  ) : profile.avatarUrl ? (
-                    <img src={profile.avatarUrl} alt={profile.name} className="size-full rounded-full object-cover" />
-                  ) : (
-                    profile.avatarText
-                  )}
-                </button>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent side="right" sideOffset={8}>
-              设置与账户
-            </TooltipContent>
-          </Tooltip>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-settings-trigger=""
+              aria-label="用户菜单与设置"
+              aria-busy={profileLoading}
+              className="flex size-7 items-center justify-center rounded-full bg-[#e8a838] text-[0.625rem] font-bold text-neutral-900 shadow-xs transition-transform hover:scale-105 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring overflow-hidden"
+            >
+              {profileLoading ? (
+                <span className="size-full animate-pulse rounded-full bg-muted" />
+              ) : profile.avatarUrl ? (
+                <img src={profile.avatarUrl} alt={profile.name} className="size-full rounded-full object-cover" />
+              ) : (
+                profile.avatarText
+              )}
+            </button>
+          </DropdownMenuTrigger>
 
           {/* 关闭时立即卸载 Portal，避免跳转后继续围绕已隐藏的头像定位。 */}
           {userMenuOpen && (
-            <DropdownMenuContent
-              side="right"
-              align="end"
-              sideOffset={12}
-              className="w-52 p-1.5"
-              onCloseAutoFocus={() => {
-                // Radix 随后同步恢复头像焦点；这次聚焦不应再次打开 Tooltip。
-                restoringUserMenuFocus.current = true
-                queueMicrotask(() => {
-                  restoringUserMenuFocus.current = false
-                })
-              }}
-            >
+            <DropdownMenuContent side="right" align="end" sideOffset={12} className="w-52 p-1.5">
               {/* 1. 顶部展示头像 - 名称（无 Pro 订阅标识，点击直达个人资料） */}
               <div
                 role="button"
@@ -292,52 +266,46 @@ export function AppRail({
 
 function AppRailEntry({
   label,
-  hint = label,
+  description,
   active,
   onClick,
   flyout,
   children,
 }: {
   label: string
-  hint?: string
+  description?: string
   active?: boolean
   onClick?: () => void
   flyout?: SidebarFlyoutControl
   children: ReactNode
 }) {
   return (
-    <Tooltip open={flyout ? false : undefined}>
-      <TooltipTrigger asChild>
-        <button
-          ref={flyout?.triggerRef}
-          type="button"
-          aria-label={label}
-          aria-current={active ? 'page' : undefined}
-          aria-expanded={flyout?.open}
-          aria-controls={flyout?.contentId}
-          onClick={onClick}
-          onPointerEnter={flyout?.onPointerEnter}
-          onPointerLeave={flyout?.onPointerLeave}
-          onKeyDown={
-            flyout
-              ? (event) => {
-                  if (event.key !== 'ArrowRight' || event.defaultPrevented) return
-                  event.preventDefault()
-                  flyout.onKeyboardOpen()
-                }
-              : undefined
-          }
-          className={cn(
-            'app-rail-entry relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg hover:bg-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:size-4',
-            active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="right" sideOffset={8}>
-        {hint}
-      </TooltipContent>
-    </Tooltip>
+    <button
+      ref={flyout?.triggerRef}
+      type="button"
+      aria-label={label}
+      aria-description={description}
+      aria-current={active ? 'page' : undefined}
+      aria-expanded={flyout?.open}
+      aria-controls={flyout?.contentId}
+      onClick={onClick}
+      onPointerEnter={flyout?.onPointerEnter}
+      onPointerLeave={flyout?.onPointerLeave}
+      onKeyDown={
+        flyout
+          ? (event) => {
+              if (event.key !== 'ArrowRight' || event.defaultPrevented) return
+              event.preventDefault()
+              flyout.onKeyboardOpen()
+            }
+          : undefined
+      }
+      className={cn(
+        'app-rail-entry relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg hover:bg-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:size-4',
+        active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
   )
 }

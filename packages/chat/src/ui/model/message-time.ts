@@ -34,7 +34,7 @@ export function formatMessageTime(timestamp: number, now = Date.now()): string {
   return `${date.getFullYear()}年${month}月${day}日 ${time}`
 }
 
-/** 悬停和读屏用的完整本地时间，不随相对日期缩短。 */
+/** 消息详情和读屏用的完整本地时间，不随相对日期缩短。 */
 export function formatMessageTimeTitle(timestamp: number): string {
   if (!Number.isFinite(timestamp)) return ''
   const date = new Date(timestamp)

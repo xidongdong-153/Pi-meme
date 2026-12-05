@@ -66,13 +66,7 @@ export function adjacentPluginToken(editor: HTMLElement, backward: boolean): HTM
   }
 }
 
-export function createEditorToken(
-  kind: 'skill' | 'plugin' | 'mcp',
-  id: string,
-  name: string,
-  title?: string,
-  iconUrl?: string,
-) {
+export function createEditorToken(kind: 'skill' | 'plugin' | 'mcp', id: string, name: string, iconUrl?: string) {
   const token = document.createElement('span')
   token.dataset[kind === 'mcp' ? 'fileToken' : kind === 'skill' ? 'skillToken' : 'pluginToken'] = id
   token.setAttribute('contenteditable', 'false')
@@ -80,9 +74,8 @@ export function createEditorToken(
     kind === 'plugin' ? 'inline-block mr-2 text-blue-400 select-none' : 'inline text-blue-400 select-none'
   token.setAttribute(
     'aria-label',
-    kind === 'mcp' ? `MCP 服务 ${name}` : kind === 'skill' ? '已选择技能' : `插件：${name}`,
+    kind === 'mcp' ? `MCP 服务 ${name}` : kind === 'skill' ? `已选择技能：${name}` : `插件：${name}`,
   )
-  token.dataset.tooltip = title ?? id
   if (iconUrl) {
     const icon = document.createElement('img')
     icon.src = iconUrl

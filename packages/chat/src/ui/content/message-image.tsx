@@ -1,7 +1,7 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import * as React from 'react'
-import { ChevronDown, Images } from 'lucide-react'
+import { ChevronDown, ImageOff, Images } from 'lucide-react'
 import { maxImagePreviewBytes, type FilePreview } from '@pi-meme/contracts/app-host'
+import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { ImageViewer } from './image-viewer'
 import { fileLinkTarget } from './markdown-link'
@@ -53,31 +53,20 @@ export function ImageDisclosure({
   )
 }
 
-function classifyImageError(cause: unknown, relativePath: string): { error: string; reason: string } {
+function imageLoadError(cause: unknown, relativePath: string) {
   const rawMessage = cause instanceof Error ? cause.message : ''
   const isAbsolute = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(relativePath)
-  if (rawMessage.includes('越出工作目录和附件目录')) {
-    return { error: '图片路径不在当前会话工作目录或附件目录内。', reason: '图片路径超出范围' }
-  }
-  if (rawMessage.includes('越出附件目录')) {
-    return { error: '图片路径越出附件目录。', reason: '图片不在附件目录' }
-  }
+  if (rawMessage.includes('越出工作目录和附件目录')) return '图片路径不在当前会话工作目录或附件目录内。'
+  if (rawMessage.includes('越出附件目录')) return '图片路径越出附件目录。'
   if (rawMessage.includes('越出工作目录') || rawMessage.includes('必须是工作目录内的相对路径')) {
-    return { error: '图片路径越出当前会话工作目录。', reason: '路径越出工作目录' }
+    return '图片路径越出当前会话工作目录。'
   }
   if (rawMessage.includes('只支持图片') || rawMessage.includes('只能预览普通文件')) {
-    return { error: '该文件不是可预览的图片。', reason: '非可预览图片' }
+    return '该文件不是可预览的图片。'
   }
-  if (rawMessage.includes('目标 Host 无效')) {
-    return { error: '无法连接图片所在设备。', reason: '设备不可用' }
-  }
-  if (rawMessage.includes('EACCES') || rawMessage.includes('EPERM')) {
-    return { error: '没有读取该图片的系统权限。', reason: '无读取权限' }
-  }
-  if (isAbsolute) {
-    return { error: '图片不存在或无法读取。', reason: '图片无法读取' }
-  }
-  return { error: '图片不存在或无法读取，请确认路径相对于当前会话工作目录。', reason: '图片无法读取' }
+  if (rawMessage.includes('目标 Host 无效')) return '无法连接图片所在设备。'
+  if (rawMessage.includes('EACCES') || rawMessage.includes('EPERM')) return '没有读取该图片的系统权限。'
+  return isAbsolute ? '图片不存在或无法读取。' : '图片不存在或无法读取，请确认路径相对于当前会话工作目录。'
 }
 
 export function isImageLink(href: string) {
@@ -95,7 +84,17 @@ function imageLabel(src: string, alt?: string) {
   }
 }
 
-export function MessageImage({ src, alt, className }: { src: string; alt?: string; className?: string }) {
+export function MessageImage({
+  src,
+  alt,
+  className,
+  compact,
+}: {
+  src: string
+  alt?: string
+  className?: string
+  compact?: boolean
+}) {
   const loadImage = React.useContext(MessageImageLoaderContext)
   const presentation = React.useContext(MessageImagePresentationContext)
   const remote = /^(?:https?:)?\/\//i.test(src)
@@ -104,7 +103,6 @@ export function MessageImage({ src, alt, className }: { src: string; alt?: strin
     loader?: MessageImageLoader
     url?: string
     error?: string
-    reason?: string
   }>()
   const [retry, setRetry] = React.useState(0)
   const current = result?.src === src && result.loader === loadImage ? result : undefined
@@ -129,7 +127,6 @@ export function MessageImage({ src, alt, className }: { src: string; alt?: strin
               src,
               loader: loadImage,
               error: '当前内容没有可用的会话文件读取器。',
-              reason: '无文件读取器',
             })
           return
         }
@@ -143,13 +140,11 @@ export function MessageImage({ src, alt, className }: { src: string; alt?: strin
             src,
             loader: loadImage,
             error: isTooLarge ? `图片超过 ${maxMiB} MiB，无法预览。` : '该文件不是可预览的图片。',
-            reason: isTooLarge ? `图片超过 ${maxMiB} MiB` : '非可预览图片',
           })
         }
       } catch (cause) {
         if (active) {
-          const { error, reason } = classifyImageError(cause, relativePath)
-          setResult({ src, loader: loadImage, error, reason })
+          setResult({ src, loader: loadImage, error: imageLoadError(cause, relativePath) })
         }
       }
     }
@@ -167,9 +162,9 @@ export function MessageImage({ src, alt, className }: { src: string; alt?: strin
       label={imageLabel(src, alt)}
       filename={imageLabel(src)}
       error={current?.error}
-      reason={current?.reason}
       remote={remote}
       className={className}
+      compact={compact}
       onRetry={() => {
         setResult(undefined)
         setRetry((value) => value + 1)
@@ -190,18 +185,18 @@ export function ImageThumbnail({
   label,
   filename,
   error,
-  reason,
   remote,
   className,
+  compact = false,
   onRetry,
 }: {
   src?: string
   label: string
   filename: string
   error?: string
-  reason?: string
   remote: boolean
   className?: string
+  compact?: boolean
   onRetry?: () => void
 }) {
   const [failed, setFailed] = React.useState(false)
@@ -217,7 +212,7 @@ export function ImageThumbnail({
     setPreviewSource(null)
   }
   const failure = error || (failed ? '图片加载失败' : '')
-  const displayReason = reason
+  const failureId = React.useId()
   const originalLink = src ? (
     <a
       href={src}
@@ -229,37 +224,66 @@ export function ImageThumbnail({
       {remote ? '打开原图' : '下载原图'}
     </a>
   ) : null
+  const failureDetails = failure ? (
+    <>
+      <span id={failureId} role="status" className="block text-muted-foreground [overflow-wrap:anywhere]">
+        {failure}
+      </span>
+      <span className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          aria-label={`重试预览图片：${label}`}
+          aria-describedby={failureId}
+          onClick={() => {
+            setFailed(false)
+            setLoaded(false)
+            setAttempt((value) => value + 1)
+            onRetry?.()
+          }}
+          className="cursor-pointer rounded-md px-2 py-1 text-xs text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          重试
+        </button>
+        {remote ? originalLink : null}
+      </span>
+    </>
+  ) : null
 
   return (
-    <span className={cn('my-2 mr-2 inline-flex size-24 max-w-full align-top', className)}>
+    <span
+      className={cn(
+        'my-2 mr-2 inline-flex align-top',
+        failure && !compact ? 'max-w-[min(100%,16rem)]' : 'size-24 max-w-full',
+        className,
+      )}
+    >
       {failure ? (
-        <span className="flex size-full flex-col">
-          <span role="status" className="sr-only">
-            {failure}
-          </span>
-          <TooltipHint content={failure}>
-            <button
-              type="button"
-              aria-label="预览失败点击重试"
-              onClick={() => {
-                setFailed(false)
-                setLoaded(false)
-                setAttempt((value) => value + 1)
-                onRetry?.()
-              }}
-              className="flex min-h-0 w-full flex-1 cursor-pointer flex-col items-center justify-center rounded-xl bg-secondary/30 px-1 py-1.5 text-center text-xs text-muted-foreground hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        compact ? (
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label={`图片预览失败，查看详情：${label}`}
+                className="flex size-full cursor-pointer items-center justify-center rounded-xl bg-secondary/30 text-muted-foreground hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              >
+                <ImageOff aria-hidden="true" className="size-4" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              side="bottom"
+              align="start"
+              collisionPadding={12}
+              className="w-64 max-w-[calc(100vw-24px)] space-y-2 p-3 text-xs"
+              aria-label="图片预览失败详情"
             >
-              <span className="flex flex-col items-center justify-center leading-tight">
-                <span className="font-medium text-foreground/80">预览失败</span>
-                {displayReason ? (
-                  <span className="my-0.5 line-clamp-2 text-xs text-muted-foreground">{displayReason}</span>
-                ) : null}
-                <span className="text-xs text-muted-foreground/70">点击重试</span>
-              </span>
-            </button>
-          </TooltipHint>
-          {remote ? originalLink : null}
-        </span>
+              {failureDetails}
+            </PopoverContent>
+          </Popover>
+        ) : (
+          <span className="flex min-h-24 w-full flex-col justify-center gap-1 rounded-xl bg-secondary/30 p-2 text-xs">
+            {failureDetails}
+          </span>
+        )
       ) : (
         <button
           ref={triggerRef}

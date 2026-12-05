@@ -34,6 +34,7 @@ export function ChatMessage({
   className,
   onEdit,
   canEdit,
+  editUnavailable,
   onCopyError,
 }: {
   mobile?: boolean
@@ -44,6 +45,7 @@ export function ChatMessage({
   className?: string
   onEdit?: (message: PiMessage) => void
   canEdit?: boolean
+  editUnavailable?: string
   onCopyError?: (message: string) => void
 }) {
   const content = 'content' in message ? message.content : undefined
@@ -159,10 +161,10 @@ export function ChatMessage({
         {isUser && !pending && (
           <div
             className={cn(
-              'mt-1 flex items-center gap-1 text-sm text-muted-foreground/75',
+              'mt-1 flex max-w-full min-w-0 items-center gap-1 text-sm text-muted-foreground/75',
               mobile
                 ? 'min-h-9'
-                : 'h-7 opacity-0 transition-opacity focus-within:opacity-100 group-hover/message:opacity-100',
+                : 'min-h-7 opacity-0 transition-opacity focus-within:opacity-100 group-hover/message:opacity-100',
             )}
           >
             <MessageActions
@@ -172,6 +174,7 @@ export function ChatMessage({
               canCopy={Boolean(messageText(message).trim())}
               onEdit={onEdit ? () => onEdit(message) : undefined}
               canEdit={Boolean(canEdit && message.sourceEntry)}
+              unavailableReason={message.sourceEntry ? editUnavailable : '找不到此消息的历史记录，无法编辑'}
             />
             <PluginMessageActions
               role="user"
@@ -189,67 +192,23 @@ export function ChatMessage({
 }
 
 function MessageAnnotationSummary({ annotations }: { annotations: BrowserAnnotation[] }) {
-  const [open, setOpen] = React.useState(false)
-  const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const hoverOpened = React.useRef(false)
-  const contentRef = React.useRef<HTMLDivElement>(null)
-  const clearHoverTimer = () => clearTimeout(hoverTimer.current)
-  React.useEffect(() => () => clearTimeout(hoverTimer.current), [])
-  const scheduleClose = () => {
-    clearHoverTimer()
-    hoverTimer.current = setTimeout(() => {
-      if (!contentRef.current?.contains(document.activeElement)) setOpen(false)
-    }, 250)
-  }
-
   return (
-    <Popover
-      open={open}
-      onOpenChange={(value) => {
-        clearHoverTimer()
-        if (value) hoverOpened.current = false
-        setOpen(value)
-      }}
-    >
+    <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
           aria-label={`查看 ${annotations.length} 条批注`}
           className="mb-2 inline-flex h-8 max-w-full items-center gap-1.5 rounded-xl border border-border bg-secondary/50 px-2.5 text-xs text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onPointerEnter={(event) => {
-            if (event.pointerType !== 'mouse') return
-            clearHoverTimer()
-            if (open) return
-            hoverTimer.current = setTimeout(() => {
-              hoverOpened.current = true
-              setOpen(true)
-            }, 150)
-          }}
-          onPointerLeave={(event) => {
-            if (event.pointerType === 'mouse') scheduleClose()
-          }}
         >
           <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="whitespace-nowrap tabular-nums">{annotations.length} 条批注</span>
         </button>
       </PopoverTrigger>
       <PopoverContent
-        ref={contentRef}
         aria-label="批注详情"
         side="top"
         align="end"
         className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-[min(360px,calc(100vw-32px))] overflow-y-auto p-1.5"
-        onPointerEnter={clearHoverTimer}
-        onPointerLeave={(event) => {
-          if (event.pointerType === 'mouse') scheduleClose()
-        }}
-        onOpenAutoFocus={(event) => {
-          if (hoverOpened.current) event.preventDefault()
-        }}
-        onCloseAutoFocus={(event) => {
-          if (hoverOpened.current) event.preventDefault()
-          hoverOpened.current = false
-        }}
       >
         <div className="divide-y divide-border/70">
           {annotations.map((annotation, index) => (

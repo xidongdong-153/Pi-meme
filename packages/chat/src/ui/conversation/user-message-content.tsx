@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
 import { skillMessageParts } from '@pi-meme/contracts/skills'
@@ -31,11 +30,13 @@ export function UserMessageContent({ text }: { text: string }) {
           part.type === 'text' ? (
             <FileReferences key={index} text={part.text} />
           ) : (
-            <TooltipHint key={index} content={part.path}>
-              <span className="inline text-blue-400" aria-label={`技能：${part.name}`}>
+            <span key={index} className="inline [overflow-wrap:anywhere]">
+              <span className="text-blue-400">
+                <span className="sr-only">技能：</span>
                 <Box aria-hidden="true" className="inline-block size-4 align-[-0.125em] mr-1" />${part.name}
-              </span>
-            </TooltipHint>
+              </span>{' '}
+              <span className="whitespace-pre-wrap text-white/70">({part.path})</span>
+            </span>
           ),
         )}
       </div>

@@ -1,9 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { PanelLeft } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { useShortcutHandlers, useShortcuts } from '../shortcuts/shortcut-provider'
+import { useShortcutHandlers } from '../shortcuts/shortcut-provider'
 import { usePaneMotion, useReducedMotion } from './pane-motion'
 import { ResizeHandle } from './resize-handle'
 import { useSidebarFlyout } from './sidebar-flyout'
@@ -93,25 +92,20 @@ export function SidebarToggle({
 }: {
   sidebar: Pick<WorkspaceSidebarState, 'open' | 'toggle' | 'toggleRef' | 'contentId' | 'flyout'>
 }) {
-  const shortcuts = useShortcuts()
-  const shortcut = shortcuts.getShortcutLabel('toggleSidebar')
   const expanded = sidebar.open || sidebar.flyout.open
-  const label = expanded ? '收起侧边栏' : '展开侧边栏'
   return (
-    <TooltipHint content={`${label}${shortcut ? ` · ${shortcut}` : ''}`} side="bottom">
-      <Button
-        ref={sidebar.toggleRef}
-        variant="ghost"
-        size="icon-sm"
-        aria-label={label}
-        aria-expanded={expanded}
-        aria-controls={sidebar.contentId}
-        onClick={sidebar.toggle}
-        className="no-drag size-7 shrink-0 text-muted-foreground hover:text-foreground"
-      >
-        <PanelLeft className="size-4" />
-      </Button>
-    </TooltipHint>
+    <Button
+      ref={sidebar.toggleRef}
+      variant="ghost"
+      size="icon-sm"
+      aria-label={expanded ? '收起侧边栏' : '展开侧边栏'}
+      aria-expanded={expanded}
+      aria-controls={sidebar.contentId}
+      onClick={sidebar.toggle}
+      className="no-drag size-7 shrink-0 text-muted-foreground hover:text-foreground"
+    >
+      <PanelLeft className="size-4" />
+    </Button>
   )
 }
 

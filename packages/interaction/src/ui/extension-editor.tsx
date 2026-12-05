@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { basicSetup, EditorView } from 'codemirror'
 import type { PiExtensionDialogRequest } from '@pi-meme/contracts/pi'
+import { removeCodeMirrorTitles } from '@pi-meme/ui/lib/codemirror-titles'
 
 export function ExtensionEditor({
   request,
@@ -23,8 +24,12 @@ export function ExtensionEditor({
         }),
       ],
     })
+    const disposeTitles = removeCodeMirrorTitles(view.dom)
     view.focus()
-    return () => view.destroy()
+    return () => {
+      disposeTitles()
+      view.destroy()
+    }
   }, [request, valueRef])
   return (
     <div

@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowUp, CornerDownLeft, Lightbulb, LoaderCircle, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
+import { ArrowUp, Check, CornerDownLeft, LoaderCircle, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
 import type { TaskMode } from '@pi-meme/contracts/plan'
 import type { PiState } from '@pi-meme/contracts/pi'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
-import { Tooltip, TooltipContent, TooltipHint, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 
 export type ComposerToolbarProps = {
@@ -15,6 +14,7 @@ export type ComposerToolbarProps = {
   onMode?: (mode: TaskMode) => void
   paused?: boolean
   stopped?: boolean
+  queuePaused?: boolean
   stopping?: boolean
   editingQueue?: boolean
   resumeLabel?: string
@@ -51,6 +51,7 @@ export function ComposerToolbar({
   running,
   paused,
   stopped,
+  queuePaused,
   stopping,
   editingQueue,
   onResume,
@@ -80,26 +81,43 @@ export function ComposerToolbar({
     recovering ||
     stopping ||
     (editingQueue ? !canSend : !canSend && !running && !paused && !canRecover)
+  const submitsInput = canSend || editingQueue
+  const queuesInput = canSend && !editing && !stopped && (running || paused || queuePaused)
+  const action = stopping
+    ? { label: '正在停止当前任务', icon: <LoaderCircle className="size-4 animate-spin" /> }
+    : showRecovering
+      ? { label: '正在恢复当前任务', icon: <LoaderCircle className="size-4 animate-spin" /> }
+      : canRecover
+        ? { label: '恢复当前任务', text: '恢复', icon: <RotateCcw className="size-4" /> }
+        : editingQueue
+          ? { label: '保存排队消息', text: '保存', icon: <Check className="size-4" /> }
+          : queuesInput
+            ? { label: '排队发送消息', text: '排队', icon: <CornerDownLeft className="size-4" /> }
+            : !canSend && paused
+              ? {
+                  label: resumeLabel ?? '继续当前任务',
+                  text: resumeLabel ?? '继续',
+                  icon: <Play className="size-3.5 fill-current" />,
+                }
+              : !canSend && running
+                ? { label: '停止当前任务', icon: <Square className="size-3.5 fill-current" /> }
+                : {
+                    label: canSend && editing ? '重发消息' : '发送消息',
+                    text: canSend && editing ? '重发' : undefined,
+                    icon: <ArrowUp className="size-4 stroke-[2.5]" />,
+                  }
   const plan =
     mode === 'plan' && onMode ? (
-      <Tooltip delayDuration={300}>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label="关闭计划模式"
-            disabled={disabled}
-            onClick={() => onMode('default')}
-            className="group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-secondary p-1.5 @min-[500px]:px-2 text-xs text-foreground transition-colors hover:bg-secondary/70 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Lightbulb className="size-4 group-hover:hidden group-focus-visible:hidden" />
-            <span className="hidden size-4 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
-              <X className="size-3" />
-            </span>
-            <span className="hidden @min-[500px]:inline">计划</span>
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top">关闭计划模式</TooltipContent>
-      </Tooltip>
+      <button
+        type="button"
+        aria-label="关闭计划模式"
+        disabled={disabled}
+        onClick={() => onMode('default')}
+        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-secondary px-2 text-xs text-foreground transition-colors hover:bg-secondary/70 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        计划
+        <X className="size-3 text-muted-foreground" aria-hidden="true" />
+      </button>
     ) : null
 
   return (
@@ -139,25 +157,20 @@ export function ComposerToolbar({
             </PopoverContent>
           </Popover>
         ) : (
-          <Tooltip delayDuration={300}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={onAddFiles}
-                aria-label="添加附件"
-                className={cn(
-                  'inline-flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer select-none',
-                  mobile ? 'size-9 rounded-full text-foreground/90 active:bg-secondary' : 'size-7 rounded-lg',
-                  compact && !mobile && 'rounded-full text-foreground',
-                  disabled && 'cursor-not-allowed',
-                )}
-              >
-                <Plus className={mobile ? 'size-5' : 'size-4'} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top">添加图片或附件</TooltipContent>
-          </Tooltip>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onAddFiles}
+            aria-label="添加附件"
+            className={cn(
+              'inline-flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer select-none',
+              mobile ? 'size-9 rounded-full text-foreground/90 active:bg-secondary' : 'size-7 rounded-lg',
+              compact && !mobile && 'rounded-full text-foreground',
+              disabled && 'cursor-not-allowed',
+            )}
+          >
+            <Plus className={mobile ? 'size-5' : 'size-4'} aria-hidden="true" />
+          </button>
         )}
         {!mobile && !compact && access}
         {!mobile && goalControl}
@@ -168,7 +181,9 @@ export function ComposerToolbar({
           </>
         )}
       </div>
-      <div className="composer-controls ml-auto flex min-w-0 shrink-0 items-center justify-end gap-1.5">
+      <div
+        className={cn('composer-controls ml-auto flex min-w-0 items-center justify-end gap-1.5', !mobile && 'shrink-0')}
+      >
         {!mobile && contextUsage ? <div className="composer-context">{contextUsage}</div> : null}
         <div
           className={cn(
@@ -194,85 +209,22 @@ export function ComposerToolbar({
             {stopping ? <LoaderCircle className="size-4 animate-spin" /> : <Square className="size-3.5 fill-current" />}
           </button>
         )}
-        <TooltipHint
-          content={
-            stopping
-              ? undefined
-              : canRecover || showRecovering
-                ? '恢复当前任务'
-                : editingQueue
-                  ? '保存排队消息'
-                  : canSend
-                    ? mobile
-                      ? '发送消息'
-                      : '发送 (Enter)'
-                    : paused
-                      ? (resumeLabel ?? '继续当前任务')
-                      : running
-                        ? '停止当前任务'
-                        : mobile
-                          ? '发送消息'
-                          : '发送 (Enter)'
-          }
+        <button
+          type={submitsInput ? 'submit' : 'button'}
+          disabled={buttonDisabled}
+          onClick={canRecover ? onRecover : submitsInput ? undefined : paused ? onResume : running ? onStop : undefined}
+          aria-label={action.label}
+          aria-keyshortcuts={!mobile && submitsInput && !buttonDisabled ? 'Enter' : undefined}
+          className={cn(
+            'inline-flex shrink-0 items-center justify-center gap-1 rounded-full bg-[#2f6bca] text-white transition-all shadow-xs cursor-pointer hover:bg-[#3675d8] active:scale-95',
+            mobile ? 'h-9 min-w-9' : compact ? 'h-7 min-w-7' : 'h-8 min-w-8',
+            action.text && 'whitespace-nowrap px-2 text-xs font-medium',
+            buttonDisabled && 'opacity-40 cursor-not-allowed hover:bg-[#2f6bca] active:scale-100',
+          )}
         >
-          <button
-            type={canSend || editingQueue ? 'submit' : 'button'}
-            disabled={buttonDisabled}
-            onClick={
-              canRecover
-                ? onRecover
-                : !canSend && !editingQueue
-                  ? paused
-                    ? onResume
-                    : running
-                      ? onStop
-                      : undefined
-                  : undefined
-            }
-            aria-label={
-              stopping
-                ? '正在停止当前任务'
-                : canRecover || showRecovering
-                  ? '恢复当前任务'
-                  : editingQueue
-                    ? '保存排队消息'
-                    : canSend
-                      ? editing
-                        ? '重新发送消息'
-                        : running || (paused && !stopped)
-                          ? '加入队列'
-                          : '发送消息'
-                      : paused
-                        ? (resumeLabel ?? '继续当前任务')
-                        : running
-                          ? '停止当前任务'
-                          : '发送消息'
-            }
-
-            className={cn(
-              'inline-flex shrink-0 items-center justify-center rounded-full bg-[#2f6bca] text-white transition-all shadow-xs cursor-pointer hover:bg-[#3675d8] active:scale-95',
-              mobile ? 'size-9' : 'size-8',
-              compact && !mobile && 'size-7',
-              buttonDisabled && 'opacity-40 cursor-not-allowed hover:bg-[#2f6bca] active:scale-100',
-            )}
-          >
-            {stopping ? (
-              <LoaderCircle className="size-4 animate-spin" />
-            ) : showRecovering ? (
-              <LoaderCircle className="size-4 animate-spin" />
-            ) : canRecover ? (
-              <RotateCcw className="size-4" />
-            ) : !canSend && paused && !editingQueue ? (
-              <Play className="size-3.5 fill-current" />
-            ) : !canSend && running && !editingQueue ? (
-              <Square className="size-3.5 fill-current" />
-            ) : (running || (paused && !stopped)) && !editingQueue ? (
-              <CornerDownLeft className="size-4" />
-            ) : (
-              <ArrowUp className="size-4 stroke-[2.5]" />
-            )}
-          </button>
-        </TooltipHint>
+          {action.icon}
+          {action.text}
+        </button>
       </div>
     </div>
   )

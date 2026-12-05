@@ -3,7 +3,6 @@ import { Check, Copy, Download, Lightbulb, PanelRightOpen } from 'lucide-react'
 import type { PlanDocument } from '@pi-meme/contracts/plan'
 import { MarkdownContent } from '@pi-meme/chat/ui/content/markdown-content'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
 
 export function downloadPlan(document: PlanDocument) {
   const url = URL.createObjectURL(new Blob([document.markdown], { type: 'text/markdown;charset=utf-8' }))
@@ -42,14 +41,17 @@ export function PlanCard({ document, onOpen }: { document: PlanDocument; onOpen?
         </span>
         <div className="flex gap-0.5">
           {actions.map(({ label, icon: Icon, run }) => (
-            <Tooltip key={label}>
-              <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className="size-8" aria-label={label} onClick={run}>
-                  <Icon className="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{label}</TooltipContent>
-            </Tooltip>
+            <Button
+              key={label}
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label={label}
+              onClick={run}
+            >
+              <Icon className="size-4" />
+            </Button>
           ))}
         </div>
       </header>

@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Copy } from 'lucide-react'
 import type {
@@ -12,7 +11,7 @@ import type {
   ContextWindowTarget,
 } from '@pi-meme/contracts/context-window'
 import { DialogTitle } from '@pi-meme/ui/components/ui/dialog'
-import { fmtK, itemName, partNames } from './layout'
+import { formatTokenCount, itemName, partNames } from './layout'
 
 const roles: Record<string, string> = {
   system: '系统提示词',
@@ -40,12 +39,10 @@ export function ItemLabel({ item, kind }: { item: ContextPromptItem; kind: Conte
   const name = itemName(item)
   const at = kind === 'files' || kind === 'memory' ? name.lastIndexOf('/') : -1
   return (
-    <TooltipHint content={name}>
-      <span className="ctx-name">
-        <b>{at >= 0 ? name.slice(at + 1) : name}</b>
-        {at >= 0 ? <small>{name.slice(0, at + 1)}</small> : null}
-      </span>
-    </TooltipHint>
+    <span className="ctx-name">
+      <b>{at >= 0 ? name.slice(at + 1) : name}</b>
+      {at >= 0 ? <small>{name.slice(0, at + 1)}</small> : null}
+    </span>
   )
 }
 type PieceProps = {
@@ -147,12 +144,10 @@ function PieceView({ api, session, requestId, payloadRevision, kind, itemId, pie
         {piece.name ? <code className="ctx-piece-name">{piece.name}</code> : null}
         <span className="grow" />
         {piece.characters || text ? (
-          <TooltipHint content="复制完整正文">
-            <button aria-label="复制完整正文" className="text ctx-copy" onClick={() => void copy()} disabled={busy}>
-              <Copy size={12} />
-              {copied ? '已复制' : '复制'}
-            </button>
-          </TooltipHint>
+          <button aria-label="复制完整正文" className="text ctx-copy" onClick={() => void copy()} disabled={busy}>
+            <Copy size={12} />
+            {copied ? '已复制' : '复制'}
+          </button>
         ) : null}
       </div>
       {piece.size && (piece.role === 'sealed' || (piece.role === 'thinking' && !piece.characters && !piece.text)) ? (
@@ -262,7 +257,7 @@ function TextItem({
         </span>
         <ItemLabel item={item} kind={kind} />
         {(item.n ?? 0) > 1 ? <span className="ctx-x">×{item.n}</span> : null}
-        <span className="ctx-v">{fmtK(item.tokens)}</span>
+        <span className="ctx-v">{formatTokenCount(item.tokens)}</span>
       </button>
       {open ? (
         <div className="ctx-vi-text">
@@ -422,10 +417,8 @@ export default function ContextTextDialog({
         <span className="grow" />
         {!reply ? (
           <span className="ctx-view-total">
-            {fmtK(
-              all
-                ? (request.prompt?.parts.find((part) => part.kind === kind)?.tokens ?? 0)
-                : items.reduce((sum, item) => sum + item.tokens, 0),
+            {formatTokenCount(
+              all ? (request.prompt?.parts.find((part) => part.kind === kind)?.tokens ?? 0) : (pick?.tokens ?? 0),
             )}{' '}
             token
           </span>

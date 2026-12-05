@@ -1,7 +1,6 @@
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { AppWindow, Check, Code2, Copy, Search } from 'lucide-react'
+import { AppWindow, Check, Copy, Search } from 'lucide-react'
 import * as React from 'react'
 import { computerSurfaceLabel, parseComputerResult, type ComputerToolInfo } from '../model/tool-details'
 
@@ -158,7 +157,7 @@ function ComputerToolDetailsContent({
   }, [parsed, rawText])
 
   React.useEffect(() => {
-    if (copyState === 'idle') return
+    if (copyState !== 'copied') return
     const timer = setTimeout(setCopyState, 2000, 'idle')
     return () => clearTimeout(timer)
   }, [copyState])
@@ -203,7 +202,6 @@ function ComputerToolDetailsContent({
   const deliveryLabel = deliveryLabels.get(delivery ?? '')
   const recovery = error?.recovery ?? (retry === 'unsafe' ? '请先回读界面确认结果' : undefined)
   const hasRaw = Boolean(formattedRaw)
-  const copyFeedback = copyState === 'copied' ? '已复制' : copyState === 'failed' ? '复制失败' : '复制原始数据'
 
   let statText = ''
   if (windowsList) statText = `${windowsList.length} 个窗口`
@@ -217,7 +215,7 @@ function ComputerToolDetailsContent({
 
   return (
     <div className="my-2 min-w-0 overflow-hidden rounded-lg border border-border/70 bg-transparent text-xs text-muted-foreground select-text">
-      <div className="flex items-center gap-2 border-b border-border/50 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/50 px-3 py-1.5">
         <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground/85">
           {actionLabel}
         </span>
@@ -225,44 +223,41 @@ function ComputerToolDetailsContent({
         {statText && <span className="ml-auto shrink-0 tabular-nums text-[11px]">{statText}</span>}
         <div className={cn('flex items-center gap-0.5', !statText && 'ml-auto')}>
           {hasRaw && !(hasImages && !isError && info.action === 'screenshot') && (
-            <TooltipHint content={showRaw ? '切换为结构化视图' : '查看原始数据'}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={showRaw ? '切换为结构化视图' : '查看原始数据'}
-                aria-pressed={showRaw}
-                className={cn(
-                  'size-6 text-muted-foreground hover:text-foreground',
-                  showRaw && 'bg-muted/70 text-foreground',
-                )}
-                onClick={() => setShowRaw((prev) => !prev)}
-              >
-                <Code2 className="size-3.5" />
-              </Button>
-            </TooltipHint>
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label={showRaw ? '切换为结构化视图' : '查看原始数据'}
+              className="h-6 text-muted-foreground hover:text-foreground"
+              onClick={() => setShowRaw((prev) => !prev)}
+            >
+              {showRaw ? '结构化视图' : '原始数据'}
+            </Button>
           )}
           {hasRaw && (
-            <TooltipHint content={copyFeedback}>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={copyFeedback}
-                className="size-6 text-muted-foreground hover:text-foreground"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(formattedRaw)
-                    setCopyState('copied')
-                  } catch {
-                    setCopyState('failed')
-                  }
-                }}
-              >
-                {copyState === 'copied' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              </Button>
-            </TooltipHint>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copyState === 'copied' ? '已复制' : '复制原始数据'}
+              className="size-6 text-muted-foreground hover:text-foreground"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(formattedRaw)
+                  setCopyState('copied')
+                } catch {
+                  setCopyState('failed')
+                }
+              }}
+            >
+              {copyState === 'copied' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            </Button>
           )}
         </div>
       </div>
+      {hasRaw && copyState === 'failed' && (
+        <p role="alert" className="border-b border-border/50 px-3 py-2 text-destructive">
+          复制原始数据失败，请重试
+        </p>
+      )}
 
       {showRaw ? (
         <pre className="max-h-[min(16rem,40dvh)] overflow-auto overscroll-contain p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">

@@ -19,7 +19,6 @@ import { ScrollArea } from '@pi-meme/ui/components/ui/scroll-area'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
 import { CollapsibleSection } from '@pi-meme/ui/components/ui/collapsible'
-import { TooltipHint, TooltipProvider } from '@pi-meme/ui/components/ui/tooltip'
 import {
   AlertCircle,
   Brain,
@@ -446,19 +445,17 @@ export function ModelConfigForm({
           }}
           placeholder="输入 API Key 或 $环境变量名（本地无鉴权可填 ollama）"
         />
-        <TooltipHint content={showKey ? '隐藏 API Key' : '显示 API Key'}>
-          <Button
-            type="button"
-            size="icon"
-            variant="outline"
-            aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
-            className="size-8 shrink-0 rounded-lg shadow-none"
-            disabled={clearKey}
-            onClick={() => setShowKey((value) => !value)}
-          >
-            {showKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-          </Button>
-        </TooltipHint>
+        <Button
+          type="button"
+          size="icon"
+          variant="outline"
+          aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
+          className="size-8 shrink-0 rounded-lg shadow-none"
+          disabled={clearKey}
+          onClick={() => setShowKey((value) => !value)}
+        >
+          {showKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+        </Button>
         {provider?.hasApiKey && (
           <Button
             type="button"
@@ -478,654 +475,639 @@ export function ModelConfigForm({
   )
 
   return (
-    <TooltipProvider delayDuration={150}>
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) close()
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close()
+      }}
+    >
+      <DialogContent
+        aria-label="模型服务商配置"
+        className="w-[min(calc(100vw-2rem),68rem)] max-w-none gap-0 p-0 transition-none outline-none"
+        onEscapeKeyDown={(event) => {
+          event.preventDefault()
+          close()
+        }}
+        onPointerDownOutside={(event) => {
+          event.preventDefault()
+          close()
         }}
       >
-        <DialogContent
-          aria-label="模型服务商配置"
-          className="w-[min(calc(100vw-2rem),68rem)] max-w-none gap-0 p-0 transition-none outline-none"
-          onEscapeKeyDown={(event) => {
+        <form
+          inert={discard}
+          className="flex h-[min(calc(100dvh-2.5rem),54rem)] min-h-0 min-w-0 flex-col"
+          onSubmit={(event) => {
             event.preventDefault()
-            close()
-          }}
-          onPointerDownOutside={(event) => {
-            event.preventDefault()
-            close()
+            void save()
           }}
         >
-          <form
-            inert={discard}
-            className="flex h-[min(calc(100dvh-2.5rem),54rem)] min-h-0 min-w-0 flex-col"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void save()
-            }}
-          >
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5 pr-12">
-              <div className="flex min-w-0 items-center gap-3">
-                <BrandMark size={28} />
-                <div className="min-w-0">
-                  <DialogTitle className="text-base">{provider ? '编辑服务商' : '添加服务商'}</DialogTitle>
-                  <DialogDescription className="mt-0.5 text-xs">
-                    {mode === 'json'
-                      ? '直接编辑服务商完整 JSON，支持格式化与即时校验。'
-                      : '配置接口连接并勾选可用模型。'}
-                  </DialogDescription>
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <div
-                  role="group"
-                  aria-label="编辑模式"
-                  className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/60 bg-secondary/50 p-0.5"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={mode === 'form'}
-                    disabled={locked}
-                    onClick={() => switchMode('form')}
-                    className={cn(
-                      'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
-                      mode === 'form'
-                        ? 'bg-background font-medium text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-                    表单
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={mode === 'json'}
-                    disabled={locked}
-                    onClick={() => switchMode('json')}
-                    className={cn(
-                      'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
-                      mode === 'json'
-                        ? 'bg-background font-medium text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    <Code2 aria-hidden="true" className="size-3.5" />
-                    JSON
-                  </button>
-                </div>
-                <Button
-                  className={cn(settingsControlClassName, 'whitespace-nowrap')}
-                  type="button"
-                  variant="ghost"
-                  onClick={close}
-                  disabled={locked}
-                >
-                  取消
-                </Button>
-                <Button
-                  className={cn(settingsControlClassName, 'whitespace-nowrap')}
-                  type="submit"
-                  disabled={locked || busy}
-                >
-                  {saving ? '保存中…' : '保存服务商'}
-                </Button>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5 pr-12">
+            <div className="flex min-w-0 items-center gap-3">
+              <BrandMark size={28} />
+              <div className="min-w-0">
+                <DialogTitle className="text-base">{provider ? '编辑服务商' : '添加服务商'}</DialogTitle>
+                <DialogDescription className="mt-0.5 text-xs">
+                  {mode === 'json' ? '直接编辑服务商完整 JSON，支持格式化与即时校验。' : '配置接口连接并勾选可用模型。'}
+                </DialogDescription>
               </div>
             </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="编辑模式"
+                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/60 bg-secondary/50 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={mode === 'form'}
+                  disabled={locked}
+                  onClick={() => switchMode('form')}
+                  className={cn(
+                    'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+                    mode === 'form'
+                      ? 'bg-background font-medium text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <SlidersHorizontal aria-hidden="true" className="size-3.5" />
+                  表单
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={mode === 'json'}
+                  disabled={locked}
+                  onClick={() => switchMode('json')}
+                  className={cn(
+                    'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+                    mode === 'json'
+                      ? 'bg-background font-medium text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Code2 aria-hidden="true" className="size-3.5" />
+                  JSON
+                </button>
+              </div>
+              <Button
+                className={cn(settingsControlClassName, 'whitespace-nowrap')}
+                type="button"
+                variant="ghost"
+                onClick={close}
+                disabled={locked}
+              >
+                取消
+              </Button>
+              <Button
+                className={cn(settingsControlClassName, 'whitespace-nowrap')}
+                type="submit"
+                disabled={locked || busy}
+              >
+                {saving ? '保存中…' : '保存服务商'}
+              </Button>
+            </div>
+          </div>
 
-            <ScrollArea type="always" aria-label="模型配置内容" className="min-h-0 min-w-0 flex-1">
-              <fieldset disabled={locked} className="min-w-0 space-y-5 p-5">
-                {mode === 'json' ? (
-                  <div className="space-y-4">
-                    <div className="rounded-xl border border-border/70 bg-card/40 p-3.5">
-                      {renderApiKeyControl(true)}
-                    </div>
-                    <JsonCodeEditor
-                      id="provider-full-json"
-                      ariaLabel="服务商完整配置 JSON"
-                      value={providerJson}
-                      onChange={(next) => {
-                        setProviderJson(next)
-                        if (error) setError('')
-                      }}
-                      disabled={locked}
-                      allowEmpty={false}
-                      requireObject
-                      validate={validateFullProviderJson}
-                      minHeightClass="min-h-[26rem]"
-                      maxHeightClass="max-h-[34rem]"
-                      showLineNumbers
-                      showMinify
-                      onReset={() => {
-                        try {
-                          setProviderJson(JSON.stringify(buildPayloadFromForm(), null, 2))
-                          setError('')
-                        } catch {
-                          setProviderJson(initialJsonSignature.current)
-                        }
-                      }}
-                      resetLabel="还原为当前表单内容"
-                      headerLeft={
-                        <span className="font-mono text-[11px] font-medium text-foreground">provider.json</span>
+          <ScrollArea type="always" aria-label="模型配置内容" className="min-h-0 min-w-0 flex-1">
+            <fieldset disabled={locked} className="min-w-0 space-y-5 p-5">
+              {mode === 'json' ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-border/70 bg-card/40 p-3.5">{renderApiKeyControl(true)}</div>
+                  <JsonCodeEditor
+                    id="provider-full-json"
+                    ariaLabel="服务商完整配置 JSON"
+                    value={providerJson}
+                    onChange={(next) => {
+                      setProviderJson(next)
+                      if (error) setError('')
+                    }}
+                    disabled={locked}
+                    allowEmpty={false}
+                    requireObject
+                    validate={validateFullProviderJson}
+                    minHeightClass="min-h-[26rem]"
+                    maxHeightClass="max-h-[34rem]"
+                    showLineNumbers
+                    showMinify
+                    onReset={() => {
+                      try {
+                        setProviderJson(JSON.stringify(buildPayloadFromForm(), null, 2))
+                        setError('')
+                      } catch {
+                        setProviderJson(initialJsonSignature.current)
                       }
-                      footerHint={
-                        <span>
-                          支持字段：<code className="rounded bg-secondary px-1 py-0.5 font-mono">id</code>、
-                          <code className="rounded bg-secondary px-1 py-0.5 font-mono">name</code>、
-                          <code className="rounded bg-secondary px-1 py-0.5 font-mono">api</code>、
-                          <code className="rounded bg-secondary px-1 py-0.5 font-mono">baseUrl</code>、
-                          <code className="rounded bg-secondary px-1 py-0.5 font-mono">headers</code>、
-                          <code className="rounded bg-secondary px-1 py-0.5 font-mono">compat</code>、
-                          <code className="rounded bg-secondary px-1 py-0.5 font-mono">models</code>。按{' '}
-                          <kbd className="rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px]">
-                            Tab
-                          </kbd>{' '}
-                          缩进，
-                          <kbd className="rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px]">
-                            ⌘/Ctrl+Shift+F
-                          </kbd>{' '}
-                          美化格式。
-                        </span>
-                      }
-                    />
+                    }}
+                    resetLabel="还原为当前表单内容"
+                    headerLeft={
+                      <span className="font-mono text-[11px] font-medium text-foreground">provider.json</span>
+                    }
+                    footerHint={
+                      <span>
+                        支持字段：<code className="rounded bg-secondary px-1 py-0.5 font-mono">id</code>、
+                        <code className="rounded bg-secondary px-1 py-0.5 font-mono">name</code>、
+                        <code className="rounded bg-secondary px-1 py-0.5 font-mono">api</code>、
+                        <code className="rounded bg-secondary px-1 py-0.5 font-mono">baseUrl</code>、
+                        <code className="rounded bg-secondary px-1 py-0.5 font-mono">headers</code>、
+                        <code className="rounded bg-secondary px-1 py-0.5 font-mono">compat</code>、
+                        <code className="rounded bg-secondary px-1 py-0.5 font-mono">models</code>。按{' '}
+                        <kbd className="rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px]">
+                          Tab
+                        </kbd>{' '}
+                        缩进，
+                        <kbd className="rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px]">
+                          ⌘/Ctrl+Shift+F
+                        </kbd>{' '}
+                        美化格式。
+                      </span>
+                    }
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField label="服务商名称">
+                      <Input
+                        className={settingsControlClassName}
+                        aria-label="服务商名称"
+                        autoFocus
+                        required
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder="例如：OpenRouter、本地 Ollama"
+                      />
+                    </FormField>
+                    <FormField label="API 协议">
+                      <Select value={api} onValueChange={(value) => handleApiChange(value as ModelApi)}>
+                        <SelectTrigger
+                          aria-label="API 协议"
+                          className="h-8 max-w-full rounded-lg bg-background text-xs shadow-none"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="w-[var(--radix-select-trigger-width)]">
+                          {modelApis.map((value) => (
+                            <SelectItem key={value} value={value} className="text-xs">
+                              {apiLabels[value]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+                    <FormField label="Base URL" className="sm:col-span-2">
+                      <Input
+                        className={cn(settingsControlClassName, 'font-mono')}
+                        aria-label="Base URL"
+                        required
+                        type="url"
+                        value={baseUrl}
+                        onChange={(event) => setBaseUrl(event.target.value)}
+                        placeholder={examples[api]}
+                      />
+                    </FormField>
+                    {renderApiKeyControl(false)}
                   </div>
-                ) : (
-                  <>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <FormField label="服务商名称">
-                        <Input
-                          className={settingsControlClassName}
-                          aria-label="服务商名称"
-                          autoFocus
-                          required
-                          value={name}
-                          onChange={(event) => setName(event.target.value)}
-                          placeholder="例如：OpenRouter、本地 Ollama"
-                        />
-                      </FormField>
-                      <FormField label="API 协议">
-                        <Select value={api} onValueChange={(value) => handleApiChange(value as ModelApi)}>
-                          <SelectTrigger
-                            aria-label="API 协议"
-                            className="h-8 max-w-full rounded-lg bg-background text-xs shadow-none"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent className="w-[var(--radix-select-trigger-width)]">
-                            {modelApis.map((value) => (
-                              <SelectItem key={value} value={value} className="text-xs">
-                                {apiLabels[value]}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormField>
-                      <FormField label="Base URL" className="sm:col-span-2">
+
+                  <CollapsibleSection
+                    title="高级配置"
+                    description={`ID: ${id} · 请求头与协议兼容参数`}
+                    className="bg-card/40 [&>button]:text-xs [&>button>span>span+span]:text-[11px]"
+                  >
+                    <div className="space-y-4">
+                      <FormField label="服务商 ID">
                         <Input
                           className={cn(settingsControlClassName, 'font-mono')}
-                          aria-label="Base URL"
+                          aria-label="服务商 ID"
                           required
-                          type="url"
-                          value={baseUrl}
-                          onChange={(event) => setBaseUrl(event.target.value)}
-                          placeholder={examples[api]}
+                          pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*"
+                          readOnly={Boolean(provider)}
+                          value={id}
+                          onChange={(event) => setId(event.target.value)}
+                          placeholder="例如：my-provider"
                         />
+                        <span className="text-[11px] text-muted-foreground">唯一标识，创建后不可修改。</span>
                       </FormField>
-                      {renderApiKeyControl(false)}
-                    </div>
-
-                    <CollapsibleSection
-                      title="高级配置"
-                      description={`ID: ${id} · 请求头与协议兼容参数`}
-                      className="bg-card/40 [&>button]:text-xs [&>button>span>span+span]:text-[11px]"
-                    >
-                      <div className="space-y-4">
-                        <FormField label="服务商 ID">
-                          <Input
-                            className={cn(settingsControlClassName, 'font-mono')}
-                            aria-label="服务商 ID"
-                            required
-                            pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*"
-                            readOnly={Boolean(provider)}
-                            value={id}
-                            onChange={(event) => setId(event.target.value)}
-                            placeholder="例如：my-provider"
-                          />
-                          <span className="text-[11px] text-muted-foreground">唯一标识，创建后不可修改。</span>
-                        </FormField>
-                        <div className="grid gap-4 lg:grid-cols-2">
-                          <HeadersJsonField
-                            label="自定义请求头"
-                            ariaLabel="服务商请求头 JSON"
-                            value={headers}
-                            onChange={setHeaders}
-                            disabled={locked}
-                          />
-                          <CompatJsonField
-                            label="协议兼容参数（compat）"
-                            ariaLabel="服务商 compat JSON"
-                            value={compat}
-                            onChange={setCompat}
-                            disabled={locked}
-                          />
-                        </div>
+                      <div className="grid gap-4 lg:grid-cols-2">
+                        <HeadersJsonField
+                          label="自定义请求头"
+                          ariaLabel="服务商请求头 JSON"
+                          value={headers}
+                          onChange={setHeaders}
+                          disabled={locked}
+                        />
+                        <CompatJsonField
+                          label="协议兼容参数（compat）"
+                          ariaLabel="服务商 compat JSON"
+                          value={compat}
+                          onChange={setCompat}
+                          disabled={locked}
+                        />
                       </div>
-                    </CollapsibleSection>
+                    </div>
+                  </CollapsibleSection>
 
-                    <div className="grid min-h-0 gap-4 lg:grid-cols-2">
-                      <section
-                        aria-label="接口模型列表"
-                        className="flex h-[24rem] min-w-0 flex-col gap-2.5 rounded-xl border border-border/70 bg-card/40 p-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="whitespace-nowrap text-xs font-medium">接口模型列表</h3>
-                          <Button
-                            className={cn(settingsControlClassName, 'whitespace-nowrap')}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void discover()}
-                            disabled={!baseUrl}
-                          >
-                            <RefreshCw className={cn('mr-1.5 size-3.5', fetching && 'animate-spin')} />
-                            {fetching ? '获取中…' : '获取模型列表'}
-                          </Button>
-                        </div>
-                        <div className="relative">
-                          <Search
-                            aria-hidden="true"
-                            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                          />
-                          <Input
-                            className="h-8 max-w-full rounded-lg pl-8 text-xs shadow-none"
-                            aria-label="搜索模型"
-                            placeholder="搜索模型 ID 或名称"
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                          />
-                        </div>
-                        {listError && (
-                          <p role="alert" className="text-xs text-destructive">
-                            {listError}
-                          </p>
-                        )}
-                        <label className="flex cursor-pointer items-center gap-2 text-xs select-none">
-                          <input
-                            type="checkbox"
-                            aria-label="全选当前列表模型"
-                            ref={(input) => {
-                              if (input) input.indeterminate = selectedChoiceCount > 0 && !allChoicesSelected
-                            }}
-                            checked={allChoicesSelected}
-                            disabled={!choices.length}
-                            onChange={(event) => {
-                              const checked = event.target.checked
-                              setModels((current) => {
-                                const choiceIds = new Set(choices.map((model) => model.id))
-                                if (!checked) return current.filter((model) => !choiceIds.has(model.id))
-                                const currentIds = new Set(current.map((model) => model.id))
-                                return [
-                                  ...current,
-                                  ...choices
-                                    .filter((model) => !currentIds.has(model.id))
-                                    .map((model) => draftModel(model, api)),
-                                ]
-                              })
-                            }}
-                            className="accent-primary"
-                          />
-                          <span className="whitespace-nowrap">全选当前列表</span>
-                          <span className="whitespace-nowrap text-muted-foreground tabular-nums">
-                            {selectedChoiceCount} / {choices.length}
-                          </span>
-                        </label>
-                        <ScrollArea type="always" aria-label="接口模型滚动列表" className="min-h-0 flex-1">
-                          <div className="space-y-1 pr-2">
-                            {choices.length ? (
-                              choices.map((model) => {
-                                const isSelected = selectedIds.has(model.id)
-                                return (
-                                  <label
-                                    key={model.id}
-                                    className={cn(
-                                      'flex cursor-pointer items-start gap-2 rounded-lg p-2 transition-colors',
-                                      isSelected ? 'bg-secondary/80' : 'hover:bg-secondary/50',
-                                    )}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      aria-label={`选择模型 ${model.id}`}
-                                      checked={isSelected}
-                                      onChange={(event) => {
-                                        if (event.target.checked) add(model)
-                                        else setModels((current) => current.filter((entry) => entry.id !== model.id))
-                                      }}
-                                      className="mt-0.5 accent-primary"
-                                    />
-                                    <span className="min-w-0 break-all text-xs">
-                                      <span className="font-mono">{model.id}</span>
-                                      {model.name && model.name !== model.id && (
-                                        <span className="block text-[11px] text-muted-foreground">{model.name}</span>
-                                      )}
-                                    </span>
-                                  </label>
-                                )
-                              })
-                            ) : (
-                              <div className="space-y-2 py-8 text-center">
-                                <p className="text-[11px] text-muted-foreground">
-                                  点击“获取模型列表”，或在下方手动输入 ID。
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        </ScrollArea>
-                        <div className="flex gap-1.5">
-                          <Input
-                            className={cn(settingsControlClassName, 'font-mono')}
-                            aria-label="自定义模型 ID"
-                            value={customId}
-                            onChange={(event) => setCustomId(event.target.value)}
-                            placeholder="手动输入模型 ID"
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault()
-                                if (customId.trim()) {
-                                  add({ id: customId.trim() })
-                                  setCustomId('')
-                                }
-                              }
-                            }}
-                          />
-                          <Button
-                            type="button"
-                            className={cn(settingsControlClassName, 'shrink-0 whitespace-nowrap')}
-                            variant="secondary"
-                            disabled={!customId.trim()}
-                            onClick={() => {
-                              add({ id: customId.trim() })
-                              setCustomId('')
-                            }}
-                          >
-                            <Plus className="mr-1 size-3.5" />
-                            添加
-                          </Button>
-                        </div>
-                      </section>
-
-                      <section
-                        aria-label="已选模型设置"
-                        className="flex h-[24rem] min-w-0 flex-col gap-2.5 rounded-xl border border-border/70 bg-card/40 p-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="whitespace-nowrap text-xs font-medium tabular-nums">
-                            已选模型 · {models.length}
-                          </h3>
-                        </div>
-                        <ScrollArea type="always" aria-label="已选模型滚动列表" className="min-h-0 flex-1">
-                          <div className="space-y-2.5 pr-2">
-                            {!models.length && (
-                              <p className="py-10 text-center text-[11px] text-muted-foreground">
-                                从左侧勾选或手动添加模型。
-                              </p>
-                            )}
-                            {models.map((model) => {
-                              const supportsImage = model.input?.includes('image') ?? false
-                              const supportsReasoning = model.reasoning ?? false
-                              const modelApi = model.api ?? api
-                              const canConfigureFastMode = isConfigurableFastModeApi(modelApi)
-                              const modelCompat = canConfigureFastMode ? readDraftCompat(model.compatText) : null
-                              const supportsFastMode =
-                                (modelCompat?.supportsFastMode ??
-                                  providerCompat?.supportsFastMode ??
-                                  isOfficialFastModel(modelApi, model.baseUrl ?? baseUrl, model.id)) === true
-                              const fastModeButton = (
-                                <button
-                                  type="button"
-                                  aria-label={`${model.id} 支持快速模式`}
-                                  aria-pressed={supportsFastMode}
-                                  disabled={!modelCompat}
-                                  onClick={() =>
-                                    updateModel(model.id, {
-                                      compatText: jsonText({ ...modelCompat, supportsFastMode: !supportsFastMode }),
-                                    })
-                                  }
-                                  className={capabilityButtonClassName}
-                                >
-                                  <Zap className="size-3" />
-                                  支持快速模式
-                                </button>
-                              )
+                  <div className="grid min-h-0 gap-4 lg:grid-cols-2">
+                    <section
+                      aria-label="接口模型列表"
+                      className="flex h-[24rem] min-w-0 flex-col gap-2.5 rounded-xl border border-border/70 bg-card/40 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="whitespace-nowrap text-xs font-medium">接口模型列表</h3>
+                        <Button
+                          className={cn(settingsControlClassName, 'whitespace-nowrap')}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void discover()}
+                          disabled={!baseUrl}
+                        >
+                          <RefreshCw className={cn('mr-1.5 size-3.5', fetching && 'animate-spin')} />
+                          {fetching ? '获取中…' : '获取模型列表'}
+                        </Button>
+                      </div>
+                      <div className="relative">
+                        <Search
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <Input
+                          className="h-8 max-w-full rounded-lg pl-8 text-xs shadow-none"
+                          aria-label="搜索模型"
+                          placeholder="搜索模型 ID 或名称"
+                          value={search}
+                          onChange={(event) => setSearch(event.target.value)}
+                        />
+                      </div>
+                      {listError && (
+                        <p role="alert" className="text-xs text-destructive">
+                          {listError}
+                        </p>
+                      )}
+                      <label className="flex cursor-pointer items-center gap-2 text-xs select-none">
+                        <input
+                          type="checkbox"
+                          aria-label="全选当前列表模型"
+                          ref={(input) => {
+                            if (input) input.indeterminate = selectedChoiceCount > 0 && !allChoicesSelected
+                          }}
+                          checked={allChoicesSelected}
+                          disabled={!choices.length}
+                          onChange={(event) => {
+                            const checked = event.target.checked
+                            setModels((current) => {
+                              const choiceIds = new Set(choices.map((model) => model.id))
+                              if (!checked) return current.filter((model) => !choiceIds.has(model.id))
+                              const currentIds = new Set(current.map((model) => model.id))
+                              return [
+                                ...current,
+                                ...choices
+                                  .filter((model) => !currentIds.has(model.id))
+                                  .map((model) => draftModel(model, api)),
+                              ]
+                            })
+                          }}
+                          className="accent-primary"
+                        />
+                        <span className="whitespace-nowrap">全选当前列表</span>
+                        <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+                          {selectedChoiceCount} / {choices.length}
+                        </span>
+                      </label>
+                      <ScrollArea type="always" aria-label="接口模型滚动列表" className="min-h-0 flex-1">
+                        <div className="space-y-1 pr-2">
+                          {choices.length ? (
+                            choices.map((model) => {
+                              const isSelected = selectedIds.has(model.id)
                               return (
-                                <div
+                                <label
                                   key={model.id}
-                                  className="space-y-2.5 rounded-lg border border-border/50 bg-secondary/35 p-3"
+                                  className={cn(
+                                    'flex cursor-pointer items-start gap-2 rounded-lg p-2 transition-colors',
+                                    isSelected ? 'bg-secondary/80' : 'hover:bg-secondary/50',
+                                  )}
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <h4 className="min-w-0 break-all font-mono text-xs font-medium">{model.id}</h4>
-                                    <TooltipHint content="移除模型">
-                                      <Button
-                                        type="button"
-                                        className="size-7 shrink-0 rounded-md text-muted-foreground hover:text-destructive"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label={`移除模型 ${model.id}`}
-                                        onClick={() => {
-                                          setModels((current) => current.filter((entry) => entry.id !== model.id))
-                                        }}
-                                      >
-                                        <Trash2 className="size-3.5" />
-                                      </Button>
-                                    </TooltipHint>
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1.5">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`选择模型 ${model.id}`}
+                                    checked={isSelected}
+                                    onChange={(event) => {
+                                      if (event.target.checked) add(model)
+                                      else setModels((current) => current.filter((entry) => entry.id !== model.id))
+                                    }}
+                                    className="mt-0.5 accent-primary"
+                                  />
+                                  <span className="min-w-0 break-all text-xs">
+                                    <span className="font-mono">{model.id}</span>
+                                    {model.name && model.name !== model.id && (
+                                      <span className="block text-[11px] text-muted-foreground">{model.name}</span>
+                                    )}
+                                  </span>
+                                </label>
+                              )
+                            })
+                          ) : (
+                            <div className="space-y-2 py-8 text-center">
+                              <p className="text-[11px] text-muted-foreground">
+                                点击“获取模型列表”，或在下方手动输入 ID。
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </ScrollArea>
+                      <div className="flex gap-1.5">
+                        <Input
+                          className={cn(settingsControlClassName, 'font-mono')}
+                          aria-label="自定义模型 ID"
+                          value={customId}
+                          onChange={(event) => setCustomId(event.target.value)}
+                          placeholder="手动输入模型 ID"
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              if (customId.trim()) {
+                                add({ id: customId.trim() })
+                                setCustomId('')
+                              }
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          className={cn(settingsControlClassName, 'shrink-0 whitespace-nowrap')}
+                          variant="secondary"
+                          disabled={!customId.trim()}
+                          onClick={() => {
+                            add({ id: customId.trim() })
+                            setCustomId('')
+                          }}
+                        >
+                          <Plus className="mr-1 size-3.5" />
+                          添加
+                        </Button>
+                      </div>
+                    </section>
+
+                    <section
+                      aria-label="已选模型设置"
+                      className="flex h-[24rem] min-w-0 flex-col gap-2.5 rounded-xl border border-border/70 bg-card/40 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="whitespace-nowrap text-xs font-medium tabular-nums">
+                          已选模型 · {models.length}
+                        </h3>
+                      </div>
+                      <ScrollArea type="always" aria-label="已选模型滚动列表" className="min-h-0 flex-1">
+                        <div className="space-y-2.5 pr-2">
+                          {!models.length && (
+                            <p className="py-10 text-center text-[11px] text-muted-foreground">
+                              从左侧勾选或手动添加模型。
+                            </p>
+                          )}
+                          {models.map((model) => {
+                            const supportsImage = model.input?.includes('image') ?? false
+                            const supportsReasoning = model.reasoning ?? false
+                            const modelApi = model.api ?? api
+                            const canConfigureFastMode = isConfigurableFastModeApi(modelApi)
+                            const modelCompat = canConfigureFastMode ? readDraftCompat(model.compatText) : null
+                            const supportsFastMode =
+                              (modelCompat?.supportsFastMode ??
+                                providerCompat?.supportsFastMode ??
+                                isOfficialFastModel(modelApi, model.baseUrl ?? baseUrl, model.id)) === true
+                            return (
+                              <div
+                                key={model.id}
+                                className="space-y-2.5 rounded-lg border border-border/50 bg-secondary/35 p-3"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <h4 className="min-w-0 break-all font-mono text-xs font-medium">{model.id}</h4>
+                                  <Button
+                                    type="button"
+                                    className="size-7 shrink-0 rounded-md text-muted-foreground hover:text-destructive"
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`移除模型 ${model.id}`}
+                                    onClick={() => {
+                                      setModels((current) => current.filter((entry) => entry.id !== model.id))
+                                    }}
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </Button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    aria-pressed={supportsReasoning}
+                                    onClick={() => updateModel(model.id, { reasoning: !supportsReasoning })}
+                                    className={capabilityButtonClassName}
+                                  >
+                                    <Brain className="size-3" />
+                                    支持思考
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-pressed={supportsImage}
+                                    onClick={() =>
+                                      updateModel(model.id, {
+                                        input: supportsImage ? ['text'] : ['text', 'image'],
+                                      })
+                                    }
+                                    className={capabilityButtonClassName}
+                                  >
+                                    <ImageIcon className="size-3" />
+                                    支持图片
+                                  </button>
+                                  {canConfigureFastMode && (
                                     <button
                                       type="button"
-                                      aria-pressed={supportsReasoning}
-                                      onClick={() => updateModel(model.id, { reasoning: !supportsReasoning })}
-                                      className={capabilityButtonClassName}
-                                    >
-                                      <Brain className="size-3" />
-                                      支持思考
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-pressed={supportsImage}
+                                      aria-label={`${model.id} 支持快速模式`}
+                                      aria-pressed={supportsFastMode}
+                                      disabled={!modelCompat}
                                       onClick={() =>
                                         updateModel(model.id, {
-                                          input: supportsImage ? ['text'] : ['text', 'image'],
+                                          compatText: jsonText({ ...modelCompat, supportsFastMode: !supportsFastMode }),
                                         })
                                       }
                                       className={capabilityButtonClassName}
                                     >
-                                      <ImageIcon className="size-3" />
-                                      支持图片
+                                      <Zap className="size-3" />
+                                      支持快速模式
                                     </button>
-                                    {canConfigureFastMode &&
-                                      (modelCompat ? (
-                                        fastModeButton
-                                      ) : (
-                                        <TooltipHint content="请先修正此模型的 compat JSON">
-                                          <span tabIndex={0} className="inline-flex">
-                                            {fastModeButton}
-                                          </span>
-                                        </TooltipHint>
+                                  )}
+                                </div>
+                                {canConfigureFastMode && !modelCompat && (
+                                  <p className="text-[11px] text-destructive">请先在高级模型参数中修正 compat JSON。</p>
+                                )}
+                                <FormField label="显示名称">
+                                  <Input
+                                    className={settingsControlClassName}
+                                    aria-label={`${model.id} 显示名称`}
+                                    value={model.name ?? ''}
+                                    placeholder={model.id}
+                                    onChange={(event) =>
+                                      updateModel(model.id, { name: event.target.value || undefined })
+                                    }
+                                  />
+                                </FormField>
+                                <CollapsibleSection title="高级模型参数" variant="inline">
+                                  <div className="space-y-3">
+                                    {supportsReasoning && (
+                                      <div className="space-y-1.5">
+                                        <p className="text-xs font-medium">可用思考档位</p>
+                                        <div className="flex flex-wrap gap-1">
+                                          {thinkingLevels.map((level) => {
+                                            const enabled = model.thinkingLevelMap?.[level] !== null
+                                            return (
+                                              <button
+                                                key={level}
+                                                type="button"
+                                                aria-label={`${model.id} ${THINKING_LEVEL_LABELS[level]}`}
+                                                aria-pressed={enabled}
+                                                onClick={() => {
+                                                  const map = { ...model.thinkingLevelMap }
+                                                  if (!enabled) {
+                                                    const value = defaultThinkingMapping(api, level)
+                                                    if (value === undefined) delete map[level]
+                                                    else map[level] = value
+                                                  } else {
+                                                    map[level] = null
+                                                  }
+                                                  updateModel(model.id, { thinkingLevelMap: map })
+                                                }}
+                                                className={cn(
+                                                  'whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                                                  enabled
+                                                    ? 'border-primary/40 bg-primary/10 font-medium text-foreground'
+                                                    : 'border-border/70 bg-background/50 text-muted-foreground hover:text-foreground',
+                                                )}
+                                              >
+                                                {THINKING_LEVEL_LABELS[level]}
+                                              </button>
+                                            )
+                                          })}
+                                        </div>
+                                      </div>
+                                    )}
+                                    <div className="grid grid-cols-2 gap-3">
+                                      {(['contextWindow', 'maxTokens'] as const).map((field) => (
+                                        <FormField
+                                          key={field}
+                                          label={field === 'contextWindow' ? '上下文窗口' : '最大输出'}
+                                        >
+                                          <Input
+                                            className={settingsControlClassName}
+                                            aria-label={`${model.id} ${field}`}
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            value={model[field] ?? ''}
+                                            placeholder={field === 'contextWindow' ? '128000' : '16384'}
+                                            onChange={(event) =>
+                                              updateModel(model.id, {
+                                                [field]: event.target.value ? Number(event.target.value) : undefined,
+                                              })
+                                            }
+                                          />
+                                        </FormField>
                                       ))}
-                                  </div>
-                                  <FormField label="显示名称">
-                                    <Input
-                                      className={settingsControlClassName}
-                                      aria-label={`${model.id} 显示名称`}
-                                      value={model.name ?? ''}
-                                      placeholder={model.id}
-                                      onChange={(event) =>
-                                        updateModel(model.id, { name: event.target.value || undefined })
-                                      }
+                                    </div>
+                                    <HeadersJsonField
+                                      label="请求头"
+                                      ariaLabel={`${model.id} 请求头 JSON`}
+                                      value={model.headersText}
+                                      onChange={(next) => updateModel(model.id, { headersText: next })}
+                                      disabled={locked}
+                                      compact
                                     />
-                                  </FormField>
-                                  <CollapsibleSection title="高级模型参数" variant="inline">
-                                    <div className="space-y-3">
-                                      {supportsReasoning && (
-                                        <div className="space-y-1.5">
-                                          <p className="text-xs font-medium">可用思考档位</p>
-                                          <div className="flex flex-wrap gap-1">
-                                            {thinkingLevels.map((level) => {
-                                              const enabled = model.thinkingLevelMap?.[level] !== null
-                                              return (
-                                                <button
-                                                  key={level}
-                                                  type="button"
-                                                  aria-label={`${model.id} ${THINKING_LEVEL_LABELS[level]}`}
-                                                  aria-pressed={enabled}
-                                                  onClick={() => {
+                                    <CompatJsonField
+                                      label="compat"
+                                      ariaLabel={`${model.id} compat JSON`}
+                                      value={model.compatText}
+                                      onChange={(next) => updateModel(model.id, { compatText: next })}
+                                      disabled={locked}
+                                      compact
+                                    />
+                                    {supportsReasoning && (
+                                      <div className="space-y-2">
+                                        <p className="text-xs font-medium">思考等级映射</p>
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                          {thinkingLevels
+                                            .filter((level) => model.thinkingLevelMap?.[level] !== null)
+                                            .map((level) => (
+                                              <FormField
+                                                key={level}
+                                                label={`${THINKING_LEVEL_LABELS[level]}（${level}）`}
+                                              >
+                                                <Input
+                                                  className={settingsControlClassName}
+                                                  aria-label={`${model.id} ${level} 映射`}
+                                                  value={model.thinkingLevelMap?.[level] ?? ''}
+                                                  placeholder={defaultThinkingMapping(api, level) ?? '默认'}
+                                                  onChange={(event) => {
                                                     const map = { ...model.thinkingLevelMap }
-                                                    if (!enabled) {
-                                                      const value = defaultThinkingMapping(api, level)
-                                                      if (value === undefined) delete map[level]
-                                                      else map[level] = value
-                                                    } else {
-                                                      map[level] = null
-                                                    }
+                                                    const value =
+                                                      event.target.value || defaultThinkingMapping(api, level)
+                                                    if (value === undefined) delete map[level]
+                                                    else map[level] = value
                                                     updateModel(model.id, { thinkingLevelMap: map })
                                                   }}
-                                                  className={cn(
-                                                    'whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                                                    enabled
-                                                      ? 'border-primary/40 bg-primary/10 font-medium text-foreground'
-                                                      : 'border-border/70 bg-background/50 text-muted-foreground hover:text-foreground',
-                                                  )}
-                                                >
-                                                  {THINKING_LEVEL_LABELS[level]}
-                                                </button>
-                                              )
-                                            })}
-                                          </div>
+                                                />
+                                              </FormField>
+                                            ))}
                                         </div>
-                                      )}
-                                      <div className="grid grid-cols-2 gap-3">
-                                        {(['contextWindow', 'maxTokens'] as const).map((field) => (
-                                          <FormField
-                                            key={field}
-                                            label={field === 'contextWindow' ? '上下文窗口' : '最大输出'}
-                                          >
-                                            <Input
-                                              className={settingsControlClassName}
-                                              aria-label={`${model.id} ${field}`}
-                                              type="number"
-                                              min="1"
-                                              step="1"
-                                              value={model[field] ?? ''}
-                                              placeholder={field === 'contextWindow' ? '128000' : '16384'}
-                                              onChange={(event) =>
-                                                updateModel(model.id, {
-                                                  [field]: event.target.value ? Number(event.target.value) : undefined,
-                                                })
-                                              }
-                                            />
-                                          </FormField>
-                                        ))}
                                       </div>
-                                      <HeadersJsonField
-                                        label="请求头"
-                                        ariaLabel={`${model.id} 请求头 JSON`}
-                                        value={model.headersText}
-                                        onChange={(next) => updateModel(model.id, { headersText: next })}
-                                        disabled={locked}
-                                        compact
-                                      />
-                                      <CompatJsonField
-                                        label="compat"
-                                        ariaLabel={`${model.id} compat JSON`}
-                                        value={model.compatText}
-                                        onChange={(next) => updateModel(model.id, { compatText: next })}
-                                        disabled={locked}
-                                        compact
-                                      />
-                                      {supportsReasoning && (
-                                        <div className="space-y-2">
-                                          <p className="text-xs font-medium">思考等级映射</p>
-                                          <div className="grid grid-cols-2 gap-2.5">
-                                            {thinkingLevels
-                                              .filter((level) => model.thinkingLevelMap?.[level] !== null)
-                                              .map((level) => (
-                                                <FormField
-                                                  key={level}
-                                                  label={`${THINKING_LEVEL_LABELS[level]}（${level}）`}
-                                                >
-                                                  <Input
-                                                    className={settingsControlClassName}
-                                                    aria-label={`${model.id} ${level} 映射`}
-                                                    value={model.thinkingLevelMap?.[level] ?? ''}
-                                                    placeholder={defaultThinkingMapping(api, level) ?? '默认'}
-                                                    onChange={(event) => {
-                                                      const map = { ...model.thinkingLevelMap }
-                                                      const value =
-                                                        event.target.value || defaultThinkingMapping(api, level)
-                                                      if (value === undefined) delete map[level]
-                                                      else map[level] = value
-                                                      updateModel(model.id, { thinkingLevelMap: map })
-                                                    }}
-                                                  />
-                                                </FormField>
-                                              ))}
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
-                                  </CollapsibleSection>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </ScrollArea>
-                      </section>
-                    </div>
-                  </>
-                )}
-
-                {busy && (
-                  <p role="status" className="text-[11px] text-muted-foreground">
-                    Pi 正在运行或连接，请等待完成后保存。
-                  </p>
-                )}
-                {error && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 p-3 text-xs text-destructive"
-                  >
-                    <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-                    <p className="min-w-0 break-words">{error}</p>
+                                    )}
+                                  </div>
+                                </CollapsibleSection>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </ScrollArea>
+                    </section>
                   </div>
-                )}
-              </fieldset>
-            </ScrollArea>
-          </form>
-          {discard && (
-            <div
-              role="alertdialog"
-              aria-label="放弃模型配置修改"
-              className="absolute inset-0 flex items-center justify-center bg-background/90 p-5"
-            >
-              <div className="space-y-4 rounded-xl border border-border bg-card p-5">
-                <p>有未保存的修改，是否放弃？</p>
-                <div className="flex justify-end gap-2">
-                  <Button
-                    className={settingsControlClassName}
-                    variant="outline"
-                    autoFocus
-                    onClick={() => setDiscard(false)}
-                  >
-                    继续编辑
-                  </Button>
-                  <Button className={settingsControlClassName} variant="destructive" onClick={onClose}>
-                    放弃修改
-                  </Button>
+                </>
+              )}
+
+              {busy && (
+                <p role="status" className="text-[11px] text-muted-foreground">
+                  Pi 正在运行或连接，请等待完成后保存。
+                </p>
+              )}
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 p-3 text-xs text-destructive"
+                >
+                  <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                  <p className="min-w-0 break-words">{error}</p>
                 </div>
+              )}
+            </fieldset>
+          </ScrollArea>
+        </form>
+        {discard && (
+          <div
+            role="alertdialog"
+            aria-label="放弃模型配置修改"
+            className="absolute inset-0 flex items-center justify-center bg-background/90 p-5"
+          >
+            <div className="space-y-4 rounded-xl border border-border bg-card p-5">
+              <p>有未保存的修改，是否放弃？</p>
+              <div className="flex justify-end gap-2">
+                <Button
+                  className={settingsControlClassName}
+                  variant="outline"
+                  autoFocus
+                  onClick={() => setDiscard(false)}
+                >
+                  继续编辑
+                </Button>
+                <Button className={settingsControlClassName} variant="destructive" onClick={onClose}>
+                  放弃修改
+                </Button>
               </div>
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </TooltipProvider>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

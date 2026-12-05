@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { ArrowDownUp, ChevronRight, Folder, GripVertical, List, MoreHorizontal, PanelLeft } from 'lucide-react'
 import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contracts/settings'
@@ -137,6 +136,7 @@ export function SidebarPreferencesMenu({
                 手动排序
               </Dropdown.DropdownMenuRadioItem>
             </Dropdown.DropdownMenuRadioGroup>
+            <p className="px-2 py-1 text-xs text-muted-foreground">可排序项支持拖动或方向键上下移动。</p>
           </Dropdown.DropdownMenuSubContent>
         </Dropdown.DropdownMenuSub>
       </Dropdown.DropdownMenuContent>
@@ -240,17 +240,15 @@ export function SidebarSortable({
       }}
     >
       {enabled && !rowDrag && (
-        <TooltipHint content="拖动排序，方向键上下移动">
-          <button
-            {...dragProps}
-            type="button"
-            aria-label="拖动排序，方向键上下移动"
-            className="absolute right-0 top-1.5 z-10 rounded text-muted-foreground opacity-0 group-hover/sortable:opacity-100 group-focus-within/sortable:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-grab active:cursor-grabbing"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <GripVertical className="size-3" />
-          </button>
-        </TooltipHint>
+        <button
+          {...dragProps}
+          type="button"
+          aria-label="拖动排序，方向键上下移动"
+          className="absolute right-0 top-1.5 z-10 rounded text-muted-foreground opacity-0 group-hover/sortable:opacity-100 group-focus-within/sortable:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-grab active:cursor-grabbing"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <GripVertical className="size-3" />
+        </button>
       )}
       {typeof children === 'function' ? children(dragProps) : children}
     </div>

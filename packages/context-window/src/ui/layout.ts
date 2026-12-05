@@ -41,6 +41,7 @@ export function fmtK(value: number) {
   if (n >= 1e3) return `${short(n / 1e3, n >= 1e5 ? 0 : 1)}K`
   return String(n)
 }
+export const formatTokenCount = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 }).format
 export const pct = (n: number) => `${Math.round(n * 100)}%`
 export function health(fill: number): [string, string] {
   return fill < 0.75 ? ['ok', '健康'] : fill < 0.9 ? ['warn', '渐满'] : ['bad', '将满']

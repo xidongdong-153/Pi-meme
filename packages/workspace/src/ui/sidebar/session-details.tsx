@@ -60,6 +60,7 @@ export function SessionDetails({
 }) {
   const activity = session.completedAt ?? session.modified
   const timestamp = Date.parse(activity)
+  const unread = session.unread && !(session.inputUnread ?? session.needsInput)
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm [&>dt]:text-muted-foreground [&>dd]:min-w-0 [&>dd]:break-words [&>dd]:select-text">
       <dt>状态</dt>
@@ -73,6 +74,7 @@ export function SessionDetails({
               : session.running
                 ? '运行中'
                 : '未运行'}
+        {unread && ' · 有未读回复'}
       </dd>
       <dt>最近活动</dt>
       <dd>

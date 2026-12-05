@@ -14,13 +14,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import {
-  OverflowTooltip,
-  TooltipHint,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { PageHeaderNavigation, PageHeaderSidebar } from './page-header'
 import { SidebarToggle, type WorkspaceSidebarState } from './workspace-sidebar'
@@ -142,6 +135,10 @@ export function AppHeader({
           }
         }}
       >
+        {cwd && <p className="select-text px-2 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{cwd}</p>}
+        {directoryDisabledReason && (
+          <p className="px-2 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{directoryDisabledReason}</p>
+        )}
         {workspaceTabs && (
           <DropdownMenuItem
             disabled={busy}
@@ -155,10 +152,10 @@ export function AppHeader({
             选择项目：{project}
           </DropdownMenuItem>
         )}
-        {workspaceTabs && forkedFrom && (
+        {forkedFrom && (
           <DropdownMenuItem onSelect={() => onOpenForkSource?.(forkedFrom.path)}>
             <GitFork />
-            返回来源会话
+            <span className="min-w-0 [overflow-wrap:anywhere]">返回来源会话：{forkedFrom.title}</span>
           </DropdownMenuItem>
         )}
         <DropdownMenuItem
@@ -238,40 +235,31 @@ export function AppHeader({
         ) : (
           <>
             <div className="flex items-center gap-1.5 min-w-0">
-              <TooltipHint content={directoryDisabledReason || cwd}>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="在顶栏选择项目"
+                onClick={(event) => onDirectory(event.currentTarget)}
+                className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground transition-colors max-w-[160px] truncate disabled:opacity-50 cursor-pointer"
+              >
+                <FolderOpen className="size-3.5 text-muted-foreground shrink-0" />
+                <span className="truncate">{project}</span>
+              </button>
+              <span className="text-muted-foreground/30 text-xs select-none">/</span>
+              <span className="max-w-[420px] truncate text-xs font-medium text-foreground/90">
+                {sessionName || title}
+              </span>
+              {forkedFrom && (
                 <button
                   type="button"
-                  disabled={busy}
-                  aria-label="在顶栏选择项目"
-                  onClick={(event) => onDirectory(event.currentTarget)}
-                  className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground transition-colors max-w-[160px] truncate disabled:opacity-50 cursor-pointer"
+                  data-testid="fork-source"
+                  onClick={() => onOpenForkSource?.(forkedFrom.path)}
+                  aria-label={`返回来源会话：${forkedFrom.title}`}
+                  className="flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] text-primary transition-colors hover:bg-primary/20 max-w-[180px]"
                 >
-                  <FolderOpen className="size-3.5 text-muted-foreground shrink-0" />
-                  <span className="truncate">{project}</span>
+                  <GitFork className="size-3 shrink-0" />
+                  <span className="truncate">返回</span>
                 </button>
-              </TooltipHint>
-              <span className="text-muted-foreground/30 text-xs select-none">/</span>
-              <OverflowTooltip content={sessionName || title}>
-                <span className="text-xs font-medium text-foreground/90 truncate max-w-[420px]">
-                  {sessionName || title}
-                </span>
-              </OverflowTooltip>
-              {forkedFrom && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      data-testid="fork-source"
-                      onClick={() => onOpenForkSource?.(forkedFrom.path)}
-                      aria-label={`返回来源会话：${forkedFrom.title}`}
-                      className="flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] text-primary transition-colors hover:bg-primary/20 max-w-[180px]"
-                    >
-                      <GitFork className="size-3 shrink-0" />
-                      <span className="truncate">返回</span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">{`返回来源会话：${forkedFrom.title}`}</TooltipContent>
-                </Tooltip>
               )}
             </div>
 

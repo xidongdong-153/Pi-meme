@@ -7,7 +7,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import { OverflowTooltip } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { ImageLibrarySource } from '../images/image-library-data'
 import type { AppRoute } from '../layout/use-app-navigation'
@@ -126,9 +125,7 @@ export function MaterialsSidebar({
                     }
                   >
                     <definition.Icon className="size-3.5 shrink-0" />
-                    <OverflowTooltip content={item.name}>
-                      <span className="min-w-0 truncate">{item.name}</span>
-                    </OverflowTooltip>
+                    <span className="min-w-0 truncate">{item.name}</span>
                   </button>
                 )
               })}

@@ -1,4 +1,3 @@
-import { OverflowTooltip, TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Check, ChevronDown, ChevronRight, Copy, Terminal, User } from 'lucide-react'
 import type { PiBranchEntry, PiSessionEntries } from '@pi-meme/contracts/pi'
@@ -305,26 +304,22 @@ export function SessionTreePanel({ sessionEntries }: { sessionEntries: PiSession
                 <RoleIcon entry={selectedEntry} />
                 {kindLabel(selectedEntry)}
               </span>
-              <OverflowTooltip content={absoluteTime(selectedEntry.timestamp)}>
-                <span className="truncate text-[0.6875rem] text-muted-foreground tabular-nums">
-                  {absoluteTime(selectedEntry.timestamp)}
-                </span>
-              </OverflowTooltip>
+              <span className="text-[0.6875rem] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+                {absoluteTime(selectedEntry.timestamp)}
+              </span>
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
               {selectedEntry.preview?.trim() && (
-                <TooltipHint content={copied ? '已复制' : '复制正文'}>
-                  <Button
-                    aria-label={copied ? '已复制' : '复制正文'}
-                    size="icon-sm"
-                    variant="ghost"
-                    className="size-6 text-muted-foreground hover:text-foreground"
-                    onClick={() => handleCopy(selectedEntry.preview?.trim() ?? '')}
-                  >
-                    {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-                  </Button>
-                </TooltipHint>
+                <Button
+                  aria-label={copied ? '已复制' : '复制正文'}
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  onClick={() => handleCopy(selectedEntry.preview?.trim() ?? '')}
+                >
+                  {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                </Button>
               )}
             </div>
           </div>

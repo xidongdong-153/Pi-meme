@@ -82,7 +82,6 @@
         animation: !environment.reducedMotion && environment.visible,
         aria: { enabled: true },
         grid: { top: 36, right: 12, bottom: 12, left: 12, containLabel: true },
-        tooltip: { trigger: 'axis', renderMode: 'richText' },
         dataset: { dimensions: ['月份', '订单量'], source: rows },
         xAxis: { type: 'category', axisLabel: { hideOverlap: true } },
         yAxis: { type: 'value', name: '订单量', min: 0 },
@@ -159,10 +158,11 @@
 ```js
 const option = {
   grid: { left: 12, right: 12, top: 12, bottom: 12, containLabel: true },
-  tooltip: { trigger: 'axis', renderMode: 'richText' },
   xAxis: { type: 'value', min: 0 },
   yAxis: { type: 'category', data: ['设计', '开发', '复核'] },
-  series: [{ name: '工时', type: 'bar', data: [8, 14, 5], barMaxWidth: 30 }],
+  series: [
+    { name: '工时', type: 'bar', data: [8, 14, 5], barMaxWidth: 30, label: { show: true, position: 'insideRight' } },
+  ],
 }
 ```
 
@@ -172,10 +172,9 @@ const option = {
 
 ```js
 const option = {
-  tooltip: { trigger: 'axis', renderMode: 'richText' },
   xAxis: { type: 'category', data: ['周一', '周二', '周三', '周四'] },
   yAxis: { type: 'value', name: '请求数', min: 0 },
-  series: [{ name: '请求数', type: 'line', data: [80, 120, null, 150], connectNulls: false }],
+  series: [{ name: '请求数', type: 'line', data: [80, 120, null, 150], connectNulls: false, label: { show: true } }],
 }
 ```
 
@@ -187,7 +186,6 @@ const option = {
 const option = {
   legend: { top: 0 },
   grid: { top: 44, left: 12, right: 12, bottom: 12, containLabel: true },
-  tooltip: { trigger: 'axis', renderMode: 'richText' },
   xAxis: { type: 'category', data: ['一季度', '二季度', '三季度'] },
   yAxis: { type: 'value', name: '工时', min: 0 },
   series: [
@@ -203,7 +201,6 @@ const option = {
 
 ```js
 const option = {
-  tooltip: { trigger: 'item', renderMode: 'richText' },
   xAxis: { type: 'value', name: '时长 / 分钟', nameLocation: 'middle', nameGap: 28 },
   yAxis: { type: 'value', name: '完成量 / 件' },
   series: [
@@ -228,7 +225,6 @@ const option = {
 
 ```js
 const option = {
-  tooltip: { trigger: 'item', renderMode: 'richText' },
   legend: { bottom: 0 },
   series: [
     {
@@ -236,7 +232,7 @@ const option = {
       type: 'pie',
       radius: ['40%', '65%'],
       center: ['50%', '42%'],
-      label: { show: false },
+      label: { show: true, position: 'inside', formatter: '{c}' },
       data: [
         { name: '研发', value: 52 },
         { name: '维护', value: 16 },
@@ -247,4 +243,4 @@ const option = {
 }
 ```
 
-不要在 option 中重复宿主 `title`，也不打开 `toolbox.saveAsImage` 来创建第二套导出。图例、tooltip 与数据标签各有用途，不同时重复全部数值。默认主题处理坐标轴、文字和系列配色；确需自定义颜色时，从当前环境或计算样式取得实际主题颜色，并在环境变化时更新。
+宿主统一提供标题和导出操作。单项数值可用数据标签，需要逐行核对时可用表格，需要选中项随操作变化时可参考上面的趋势图详情。默认主题处理坐标轴、文字和系列配色；确需自定义颜色时，从当前环境或计算样式取得实际主题颜色，并在环境变化时更新。

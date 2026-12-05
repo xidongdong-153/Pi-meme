@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SidebarProjectEntry } from './sidebar-model'
@@ -77,19 +76,15 @@ export function ProjectsSection({
       actions={
         <>
           {menu}
-          <TooltipHint content="新建项目">
-            <span className="inline-flex" tabIndex={!ready ? 0 : undefined}>
-              <button
-                type="button"
-                onClick={onDirectory}
-                disabled={!ready}
-                aria-label="新建项目"
-                className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              >
-                <Plus className="size-3.5" />
-              </button>
-            </span>
-          </TooltipHint>
+          <button
+            type="button"
+            onClick={onDirectory}
+            disabled={!ready}
+            aria-label="新建项目"
+            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <Plus className="size-3.5" />
+          </button>
         </>
       }
     >

@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import * as React from 'react'
 import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, Search, X, Zap } from 'lucide-react'
 import {
@@ -16,7 +15,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 import { THINKING_LEVEL_LABELS } from './thinking-config'
 import './model-picker-popover.css'
 
-const ULTRA_DESCRIPTION = '最高可用思考强度与主动多代理协作，可能增加用量'
+const ULTRA_DESCRIPTION = 'Ultra 使用最高可用思考强度和主动多代理协作，可能增加用量。'
 
 type ParticleProfile = {
   count: number
@@ -142,13 +141,19 @@ export function ModelPickerPopover({
   const selectedModel =
     models.find((model) => model.provider === currentModel?.provider && model.id === currentModel.id) ?? currentModel
   const supportsFastMode = Boolean(selectedModel?.supportsFastMode)
-  const showSpeed = Boolean(onSelectServiceTier && (supportsFastMode || serviceTier !== 'inherit'))
-  const showFast =
-    showSpeed && (serviceTier === 'fast' || (serviceTier === 'inherit' && selectedModel?.defaultServiceTier === 'fast'))
+  const hasFastControl = Boolean(onSelectServiceTier && (supportsFastMode || serviceTier !== 'inherit'))
+  const showFast = Boolean(
+    onSelectServiceTier &&
+    supportsFastMode &&
+    (serviceTier === 'fast' || (serviceTier === 'inherit' && selectedModel?.defaultServiceTier === 'fast')),
+  )
   const speedLabel = nextMessageSpeed ? '下一条消息的 Fast 模式' : 'Fast 模式'
+  const speedDescriptionId = React.useId()
+  const thinkingDescriptionId = React.useId()
   const activeLevels: readonly SessionThinkingLevel[] = allowUltra
     ? modelSessionThinkingLevels(selectedModel)
     : modelThinkingLevels(selectedModel)
+  const openMobileModelList = mobile && activeLevels.length <= 1 && !hasFastControl
   const currentIndex = activeLevels.indexOf(
     allowUltra
       ? resolveSessionThinkingLevel(selectedModel, thinkingLevel)
@@ -170,6 +175,7 @@ export function ModelPickerPopover({
   const currentLevelLabel = THINKING_LEVEL_LABELS[activeLevel] || '中'
   const isMax = activeLevel === 'max'
   const isUltra = activeLevel === 'ultra'
+  const offersUltra = activeLevels.includes('ultra')
   const showParticles = activeLevels.length > 1 && (showFast || isUltra)
   // 用离散档位比例估算轨道距离，避免拖拽期间每帧改写 animationDuration 引起抖动
   const activeStepRatio = activeLevels.length > 1 ? activeIndex / (activeLevels.length - 1) : 0.5
@@ -204,12 +210,14 @@ export function ModelPickerPopover({
     return models
   }, [models, currentModel])
   const search = query.trim().toLocaleLowerCase()
-  const filteredChoices = choices.filter((model) =>
-    [model.name, model.id, model.provider].some((value) => value?.toLocaleLowerCase().includes(search)),
-  )
   const groups = React.useMemo(() => {
     const map = new Map<string, PiModel[]>()
-    for (const model of filteredChoices) {
+    for (const model of choices) {
+      if (
+        search &&
+        ![model.name, model.id, model.provider].some((value) => value?.toLocaleLowerCase().includes(search))
+      )
+        continue
       const provider = model.provider || 'default'
       const list = map.get(provider)
       if (list) {
@@ -218,14 +226,18 @@ export function ModelPickerPopover({
         map.set(provider, [model])
       }
     }
-    return Array.from(map.entries()).map(([provider, items]) => ({
-      provider,
-      name: formatProviderName(provider),
-      models: items,
-    }))
-  }, [filteredChoices])
+    return Array.from(map.entries(), ([provider, items]) => {
+      const labelCounts = new Map<string, number>()
+      for (const model of items) {
+        const label = model.name || model.id
+        labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+      }
+      return { provider, name: formatProviderName(provider), models: items, labelCounts }
+    })
+  }, [choices, search])
 
-  const displayName = currentModel?.name || currentModel?.id || '选择模型'
+  const modelName = selectedModel?.name || currentModel?.name || selectedModel?.id
+  const displayName = modelName || '选择模型'
 
   // 处理滑块拖动或点击
   const trackRef = React.useRef<HTMLDivElement>(null)
@@ -385,60 +397,54 @@ export function ModelPickerPopover({
           closedByOutsidePointer.current = false
           setQuery('')
           setShowSearch(false)
-          setView(mobile && activeLevels.length <= 1 ? 'models' : 'thinking')
+          setView(openMobileModelList ? 'models' : 'thinking')
         }
         setOpen(nextOpen)
       }}
     >
-      <TooltipHint
-        content={`${displayName} · ${currentLevelLabel}${showFast ? ' · Fast' : ''}${shortcutLabel ? `（${shortcutLabel}）` : ''}`}
-        open={open ? false : undefined}
-      >
-        <PopoverTrigger asChild>
-          <button
-            ref={triggerRef}
-            type="button"
-            disabled={disabled}
-            aria-busy={busy || undefined}
-            aria-label={
-              showSpeed ? `选择模型、思考强度与 Fast 模式${showFast ? '，已开启' : ''}` : '选择模型与思考强度'
-            }
-            data-thinking-level={activeLevel}
-            className={cn(
-              'model-thinking-theme inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
-              mobile
-                ? 'h-9 w-auto gap-1.5 px-2.5 text-[13px] font-normal bg-transparent text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
-                : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0 @min-[500px]:h-7 @min-[500px]:w-auto @min-[500px]:px-2.5 @min-[500px]:text-xs @min-[500px]:font-normal @min-[500px]:gap-1.5',
-              disabled && 'cursor-not-allowed opacity-60',
-              open && 'bg-secondary text-foreground',
-            )}
+      <PopoverTrigger asChild>
+        <button
+          ref={triggerRef}
+          type="button"
+          disabled={disabled}
+          aria-busy={busy || undefined}
+          aria-label={
+            modelName
+              ? `${modelName}，思考强度 ${currentLevelLabel}${showFast ? '，Fast 已开启' : ''}，打开模型设置`
+              : '选择模型与思考强度'
+          }
+          data-thinking-level={activeLevel}
+          className={cn(
+            'model-thinking-theme inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
+            mobile
+              ? 'h-9 w-auto gap-1.5 px-2.5 text-[13px] font-normal bg-transparent text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
+              : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0 @min-[500px]:h-7 @min-[500px]:w-auto @min-[500px]:px-2.5 @min-[500px]:text-xs @min-[500px]:font-normal @min-[500px]:gap-1.5',
+            disabled && 'cursor-not-allowed opacity-60',
+            open && 'bg-secondary text-foreground',
+          )}
+        >
+          {!mobile && <Brain aria-hidden className="model-thinking-accent size-7 shrink-0 p-1.5 @min-[500px]:hidden" />}
+          <div
+            className={cn('min-w-0 items-center gap-1.5', mobile ? 'inline-flex' : 'hidden @min-[500px]:inline-flex')}
           >
-            {/* 窄视口或窄容器：仅显示大脑图标（桌面窄分栏）；移动端底栏已精简，直接展示模型名与思考强度 */}
-            {!mobile && <Brain className="model-thinking-accent size-4 shrink-0 @min-[500px]:hidden" />}
-
-            {/* 宽容器或移动端：稳定显示模型名称与思考强度，移动端去胶囊化并省去下拉箭头 */}
-            <div
-              className={cn('min-w-0 items-center gap-1.5', mobile ? 'inline-flex' : 'hidden @min-[500px]:inline-flex')}
-            >
-              <div className={cn('flex min-w-0 items-center gap-1', mobile ? 'max-w-[175px]' : 'max-w-[160px]')}>
-                <span className="min-w-0 truncate">{displayName}</span>
-                {activeLevels.length > 1 && (
-                  <span className="model-thinking-accent min-w-[1.5em] text-center font-medium shrink-0 text-xs">
-                    {currentLevelLabel}
-                  </span>
-                )}
-                {showFast &&
-                  (mobile ? (
-                    <Zap aria-label="Fast 模式" className="size-3 shrink-0 fill-current text-amber-500" />
-                  ) : (
-                    <span className="shrink-0 text-[0.6875rem] font-medium">Fast</span>
-                  ))}
-              </div>
-              {!mobile && <ChevronDown className="size-3 text-muted-foreground/80 shrink-0 ml-0.5" />}
+            <div className={cn('flex min-w-0 items-center gap-1', mobile ? 'max-w-[175px]' : 'max-w-[160px]')}>
+              <span className="min-w-0 truncate">{displayName}</span>
+              {activeLevels.length > 1 && (
+                <span className="model-thinking-accent min-w-[1.5em] text-center font-medium shrink-0 text-xs">
+                  {currentLevelLabel}
+                </span>
+              )}
+              {showFast &&
+                (mobile ? (
+                  <Zap aria-hidden className="size-3 shrink-0 fill-current text-amber-500" />
+                ) : (
+                  <span className="shrink-0 text-[0.6875rem] font-medium">Fast</span>
+                ))}
             </div>
-          </button>
-        </PopoverTrigger>
-      </TooltipHint>
+            {!mobile && <ChevronDown aria-hidden className="size-3 text-muted-foreground/80 shrink-0 ml-0.5" />}
+          </div>
+        </button>
+      </PopoverTrigger>
 
       <PopoverContent
         ref={contentRef}
@@ -451,101 +457,50 @@ export function ModelPickerPopover({
         collisionPadding={12}
         avoidCollisions={true}
         className={cn(
-          'flex max-h-[min(24rem,calc(100dvh-100px))] max-w-[calc(100vw-24px)] flex-col rounded-2xl border-border/80 bg-popover p-3 shadow-xl select-none',
+          'flex max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-100px)))] max-w-[calc(100vw-24px)] flex-col rounded-2xl border-border/80 bg-popover p-3 shadow-xl select-none',
           mobile ? 'w-[min(calc(100vw-28px),340px)]' : 'w-64',
         )}
       >
         {view === 'thinking' ? (
-          /* 图 1：思考强度配置面板 */
           <div
-            className="model-thinking-panel model-thinking-theme flex flex-col gap-3 select-none"
+            className="model-thinking-panel model-thinking-theme flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain px-1 select-none"
             data-thinking-level={activeLevel}
             data-fast-mode={showFast ? 'on' : 'off'}
           >
-            {/* 顶栏：左侧 Fast 开关，中间高亮强度文字与模型入口，右侧重置按钮 */}
-            <div className="flex items-start justify-between px-1">
-              <div className="flex size-6 shrink-0 items-center justify-center">
-                {showSpeed ? (
-                  <TooltipHint
-                    side="top"
-                    content={
-                      supportsFastMode ? (
-                        <span className="flex flex-col">
-                          <span>
-                            {nextMessageSpeed
-                              ? `下一条消息 Fast：${showFast ? '已开启' : '已关闭'}`
-                              : `Fast 模式：${showFast ? '已开启' : '已关闭'}`}
-                          </span>
-                          <span className="text-muted-foreground">优先处理，可能增加用量</span>
-                        </span>
-                      ) : (
-                        <span className="flex flex-col">
-                          <span>当前模型不支持 Fast</span>
-                          <span className="text-muted-foreground">点击关闭并恢复默认</span>
-                        </span>
-                      )
-                    }
-                  >
-                    <span className="inline-flex shrink-0" tabIndex={disabled || busy ? 0 : undefined}>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={showFast}
-                        disabled={disabled || busy}
-                        onClick={handleToggleFastMode}
-                        data-fast-active={showFast ? 'true' : 'false'}
-                        aria-label={
-                          supportsFastMode
-                            ? `${speedLabel}：${showFast ? '已开启' : '已关闭'}`
-                            : '当前模型不支持 Fast，点击关闭'
-                        }
-                        className={cn(
-                          'model-thinking-fast-toggle flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
-                          showFast
-                            ? 'hover:bg-secondary/60'
-                            : 'text-muted-foreground/75 hover:bg-secondary/60 hover:text-foreground',
-                        )}
-                      >
-                        <Zap aria-hidden className={cn('size-4', showFast && 'fill-current')} strokeWidth={1.75} />
-                      </button>
-                    </span>
-                  </TooltipHint>
-                ) : isUltra ? (
-                  <Zap aria-hidden className="model-thinking-accent size-3.5" />
-                ) : null}
-              </div>
-              <div className="flex flex-col items-center">
-                <TooltipHint content={isUltra ? ULTRA_DESCRIPTION : isMax ? 'Max · 模型原生最大思考强度' : undefined}>
-                  <span className="model-thinking-accent model-thinking-title text-sm font-semibold tracking-wide leading-tight">
-                    {currentLevelLabel}
-                  </span>
-                </TooltipHint>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setView('models')}
+              aria-label={modelName ? `${modelName}，切换模型` : '选择模型'}
+              className={cn(
+                'flex w-full items-center justify-between gap-2 rounded-lg bg-secondary/40 px-2 py-1.5 text-left font-mono text-xs leading-snug text-foreground hover:bg-secondary/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                mobile && 'min-h-11 active:bg-secondary/60',
+              )}
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">{displayName}</span>
+              <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-x-2 px-1">
+              <span className="inline-flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                思考强度
+                <span className="model-thinking-accent model-thinking-title font-semibold">{currentLevelLabel}</span>
+              </span>
+              {activeLevels.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => setView('models')}
-                  aria-label="切换模型"
+                  onClick={handleResetLevel}
+                  disabled={disabled || busy}
+                  aria-label="恢复默认思考强度"
                   className={cn(
-                    'group mt-1 inline-flex items-center gap-0.5 text-xs font-mono text-muted-foreground hover:text-foreground transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-md',
-                    mobile && 'px-2 py-1 active:bg-secondary/60',
+                    'inline-flex min-h-7 items-center gap-1 rounded-md px-1 text-xs text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
+                    mobile && 'min-h-9',
                   )}
                 >
-                  <span className={cn('truncate', mobile ? 'max-w-[200px]' : 'max-w-[160px]')}>{displayName}</span>
-                  <ChevronRight className="size-3 shrink-0 text-muted-foreground/70 group-hover:text-foreground transition-colors" />
+                  <RotateCcw aria-hidden className="size-3" />
+                  恢复默认
                 </button>
-              </div>
-              <TooltipHint content="重置为默认强度">
-                <span className="inline-flex shrink-0" tabIndex={disabled || busy ? 0 : undefined}>
-                  <button
-                    type="button"
-                    onClick={handleResetLevel}
-                    disabled={disabled || busy}
-                    aria-label="重置思考强度"
-                    className="flex size-6 items-center justify-center text-muted-foreground/70 hover:text-foreground transition-colors rounded-md hover:bg-secondary/60 cursor-pointer"
-                  >
-                    <RotateCcw className="size-3.5" />
-                  </button>
-                </span>
-              </TooltipHint>
+              )}
             </div>
 
             {/* 步进滑块 Stepper Slider：胶囊轨道与纯白小球 Thumb */}
@@ -558,7 +513,7 @@ export function ModelPickerPopover({
                 aria-valuemax={activeLevels.length - 1}
                 aria-valuenow={activeIndex}
                 aria-valuetext={currentLevelLabel}
-                aria-description={isUltra ? ULTRA_DESCRIPTION : undefined}
+                aria-describedby={isMax || offersUltra ? thinkingDescriptionId : undefined}
                 aria-disabled={disabled || busy || activeLevels.length <= 1}
                 tabIndex={0}
                 onKeyDown={handleKeyDown}
@@ -652,29 +607,79 @@ export function ModelPickerPopover({
                 </div>
               </div>
             </div>
+            {(isMax || offersUltra) && (
+              <p id={thinkingDescriptionId} className="px-1 text-xs leading-snug text-muted-foreground">
+                {isMax && '最大是模型的原生最高档位。'}
+                {offersUltra && ULTRA_DESCRIPTION}
+              </p>
+            )}
+            {onSelectServiceTier && modelName && (
+              <div className="flex flex-col gap-1 border-t border-border/60 pt-1">
+                {supportsFastMode ? (
+                  <>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={showFast}
+                      aria-describedby={speedDescriptionId}
+                      disabled={disabled || busy}
+                      onClick={handleToggleFastMode}
+                      data-fast-active={showFast ? 'true' : 'false'}
+                      className={cn(
+                        'model-thinking-fast-toggle flex min-h-7 w-full items-center gap-1.5 rounded-md px-1 text-left text-xs font-medium transition-colors cursor-pointer enabled:hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                        mobile && 'min-h-11',
+                      )}
+                    >
+                      <Zap aria-hidden className={cn('size-3.5 shrink-0', showFast && 'fill-current')} />
+                      <span>{speedLabel}</span>
+                      <span aria-hidden className="ml-auto shrink-0 font-normal text-muted-foreground">
+                        {showFast ? '已开启' : '已关闭'}
+                      </span>
+                    </button>
+                    <p id={speedDescriptionId} className="px-1 text-xs leading-snug text-muted-foreground">
+                      优先处理，可能增加用量。
+                    </p>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 px-1 text-xs text-muted-foreground">
+                    <span id={speedDescriptionId}>当前模型不支持 Fast</span>
+                    {serviceTier !== 'inherit' && (
+                      <button
+                        type="button"
+                        aria-label="恢复默认 Fast 设置"
+                        aria-describedby={speedDescriptionId}
+                        onClick={handleToggleFastMode}
+                        disabled={disabled || busy}
+                        className="min-h-7 rounded-md px-1 text-foreground enabled:hover:bg-secondary/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        恢复默认
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           /* 图 2：选择模型面板 */
           <div className="flex min-h-0 flex-col gap-2 select-none">
             {/* 顶栏：左侧返回箭头 + 标题层级（选择模型/默认/推荐模型集），右侧按需提供搜索开关 */}
-            <div className="flex items-start justify-between px-1 pb-1">
-              <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-2 px-1 pb-1">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <button
                   type="button"
+                  autoFocus
                   onClick={() => setView('thinking')}
-                  aria-label="返回思考设置"
+                  aria-label="返回模型设置"
                   className="text-muted-foreground hover:text-foreground p-1 -ml-1 rounded-md hover:bg-secondary/60 cursor-pointer shrink-0 transition-colors"
                 >
                   <ChevronLeft className="size-4" />
                 </button>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-[0.6875rem] text-muted-foreground leading-tight">选择模型</span>
-                  <span className="text-xs font-semibold text-foreground truncate leading-tight mt-0.5">可用模型</span>
-                  <span className="text-[0.625rem] text-muted-foreground/70 leading-tight truncate">
-                    {currentModel ? `当前：${formatProviderName(currentModel.provider)}` : '按供应商分组'}
-                  </span>
-                </div>
+                <span className="min-w-0 text-xs font-semibold leading-tight text-foreground">选择模型</span>
               </div>
+              {shortcutLabel && !mobile && (
+                <kbd className="shrink-0 whitespace-nowrap text-[0.6875rem] text-muted-foreground">{shortcutLabel}</kbd>
+              )}
               {choices.length > 6 && (
                 <button
                   type="button"
@@ -689,6 +694,19 @@ export function ModelPickerPopover({
                 </button>
               )}
             </div>
+
+            {openMobileModelList && modelName && (
+              <div className="shrink-0 border-b border-border/60 px-1 pb-2 text-xs leading-snug">
+                <p className="[overflow-wrap:anywhere]">
+                  <span className="text-muted-foreground">当前模型 </span>
+                  {modelName}
+                </p>
+                <p className="mt-0.5 text-muted-foreground">
+                  思考强度 {currentLevelLabel}
+                  {onSelectServiceTier && ' · Fast 不可用'}
+                </p>
+              </div>
+            )}
 
             {/* 可选展开的紧凑搜索栏 */}
             {(showSearch || query) && (
@@ -718,7 +736,7 @@ export function ModelPickerPopover({
               </div>
             )}
 
-            {/* 单行模型列表：按供应商分组，选中的带 Check 勾选 */}
+            {/* 按供应商分组，模型名称保留完整后缀。 */}
             <div
               role="region"
               aria-label="可用模型"
@@ -737,31 +755,37 @@ export function ModelPickerPopover({
                   </div>
                   {group.models.map((model) => {
                     const isSelected = currentModel && modelKey(model) === modelKey(currentModel)
+                    const label = model.name || model.id
+                    const showId = label !== model.id && (group.labelCounts.get(label) ?? 0) > 1
                     return (
                       <button
                         key={modelKey(model)}
                         type="button"
                         disabled={disabled || busy}
+                        aria-current={isSelected || undefined}
                         onClick={() => {
                           setOpen(false)
                           onSelectModel(model)
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between rounded-xl px-2.5 text-left text-sm transition-colors cursor-pointer',
+                          'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm leading-snug transition-colors cursor-pointer',
                           mobile ? 'min-h-[44px] py-2.5' : 'py-2',
                           isSelected
                             ? 'bg-secondary text-foreground font-medium'
                             : 'text-foreground/90 hover:bg-secondary/60 hover:text-foreground',
                         )}
                       >
-                        <span className="truncate pr-2 pl-2">{model.name ?? model.id}</span>
-                        {isSelected && <Check className="size-3.5 text-foreground shrink-0" />}
+                        <span className="min-w-0 pl-2 [overflow-wrap:anywhere]">
+                          {label}
+                          {showId && <span className="block text-xs text-muted-foreground">{model.id}</span>}
+                        </span>
+                        {isSelected && <Check aria-hidden className="size-3.5 shrink-0 text-foreground" />}
                       </button>
                     )
                   })}
                 </React.Fragment>
               ))}
-              {!filteredChoices.length && (
+              {!groups.length && (
                 <p role="status" className="px-3 py-6 text-center text-xs text-muted-foreground">
                   {search ? '没有匹配的模型' : '暂无可用模型'}
                 </p>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -48,13 +48,9 @@ import {
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
-import type {
-  buildSidebarModel,
-  SidebarEntry,
-  SidebarProjectEntry,
-  SidebarSessionEntry,
-} from '@pi-meme/workspace/ui/sidebar/sidebar-model'
+import type { buildSidebarModel, SidebarEntry, SidebarProjectEntry } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
 import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
+import { ProjectDetails } from '@pi-meme/workspace/ui/sidebar/project-details'
 import { SettingsDirectory, type SettingsSection } from '../settings/settings-page'
 import type { UserProfile } from '../settings/user-profile'
 
@@ -83,7 +79,8 @@ type DrawerDialogState =
   | { kind: 'rename-session'; serviceId: string; session: PiSessionSummary }
   | { kind: 'rename-project'; serviceId: string; project: PiProjectGroup }
   | { kind: 'delete-session'; serviceId: string; session: PiSessionSummary }
-  | { kind: 'session-details'; session: PiSessionSummary; projectName?: string }
+  | { kind: 'session-details'; session: PiSessionSummary; projectName?: string; offline: boolean }
+  | { kind: 'project-details'; project: PiProjectGroup; offline: boolean }
 
 export function MobileSessionDrawer({
   open,
@@ -161,6 +158,8 @@ export function MobileSessionDrawer({
   onGoHome?: () => void
 }) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const rowMenuPrefix = useId()
+  const detailsReturnFocus = useRef<HTMLElement>(null)
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set())
   const [expandedLimits, setExpandedLimits] = useState<Set<string>>(() => new Set())
   const [showAllProjects, setShowAllProjects] = useState(false)
@@ -203,7 +202,7 @@ export function MobileSessionDrawer({
       return
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !dialog) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !dialog) {
         event.preventDefault()
         onClose()
       }
@@ -253,7 +252,7 @@ export function MobileSessionDrawer({
   }
 
   const submitDialog = async () => {
-    if (!dialog || dialogBusy || dialog.kind === 'session-details') return
+    if (!dialog || dialogBusy || dialog.kind === 'session-details' || dialog.kind === 'project-details') return
     setDialogBusy(true)
     setDialogError('')
     try {
@@ -306,11 +305,12 @@ export function MobileSessionDrawer({
     const title = formatSessionTitle(session)
     const canOperate = (multiServiceActions || serviceId === activeServiceId) && !offline
     const pinned = isPinned(serviceId, session.path)
-    const showMenu = canOperate && Boolean(onTogglePin || onRenameSession || onDeleteSession)
+    const menuId = `${rowMenuPrefix}-session-${indented ? 'project' : 'list'}-${encodeURIComponent(`${serviceId}:${session.path}`)}`
 
     return (
       <div
         key={`${serviceId}:${session.path}`}
+        id={menuId}
         className={cn(
           'flex min-h-[44px] w-full items-center rounded-xl transition-colors',
           indented && 'pl-5',
@@ -336,58 +336,69 @@ export function MobileSessionDrawer({
           ) : null}
         </button>
 
-        {showMenu && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={`会话操作：${title}`}
-                className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground/70 transition-colors active:bg-secondary active:text-foreground"
-              >
-                <Ellipsis className="size-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="bottom" align="end" sideOffset={4} className="w-44 rounded-xl p-1">
-              {onTogglePin && (
-                <DropdownMenuItem
-                  onSelect={() => onTogglePin(serviceId, session.path)}
-                  className="min-h-[40px] gap-2.5 rounded-lg text-sm"
-                >
-                  {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
-                  <span>{pinned ? '取消置顶' : '置顶会话'}</span>
-                </DropdownMenuItem>
-              )}
-              {onRenameSession && (
-                <DropdownMenuItem
-                  onSelect={() => openRenameSession(serviceId, session)}
-                  className="min-h-[40px] gap-2.5 rounded-lg text-sm"
-                >
-                  <Pencil className="size-4" />
-                  <span>重命名</span>
-                </DropdownMenuItem>
-              )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`会话操作：${title}`}
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground/70 transition-colors active:bg-secondary active:text-foreground"
+            >
+              <Ellipsis className="size-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            side="bottom"
+            align="end"
+            sideOffset={4}
+            className="w-44 rounded-xl p-1"
+            onCloseAutoFocus={(event) => {
+              if (detailsReturnFocus.current) event.preventDefault()
+            }}
+          >
+            {canOperate && onTogglePin && (
               <DropdownMenuItem
-                onSelect={() => setDialog({ kind: 'session-details', session, projectName })}
+                onSelect={() => onTogglePin(serviceId, session.path)}
                 className="min-h-[40px] gap-2.5 rounded-lg text-sm"
               >
-                <Info className="size-4" />
-                <span>会话详情</span>
+                {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                <span>{pinned ? '取消置顶' : '置顶会话'}</span>
               </DropdownMenuItem>
-              {onDeleteSession && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => openDeleteSession(serviceId, session)}
-                    className="min-h-[40px] gap-2.5 rounded-lg text-sm text-destructive focus:text-destructive"
-                  >
-                    <Trash2 className="size-4" />
-                    <span>删除会话</span>
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+            )}
+            {canOperate && onRenameSession && (
+              <DropdownMenuItem
+                onSelect={() => openRenameSession(serviceId, session)}
+                className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+              >
+                <Pencil className="size-4" />
+                <span>重命名</span>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onSelect={() => {
+                detailsReturnFocus.current =
+                  document.getElementById(menuId)?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]') ??
+                  null
+                setDialog({ kind: 'session-details', session, projectName, offline })
+              }}
+              className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+            >
+              <Info className="size-4" />
+              <span>会话详情</span>
+            </DropdownMenuItem>
+            {canOperate && onDeleteSession && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => openDeleteSession(serviceId, session)}
+                  className="min-h-[40px] gap-2.5 rounded-lg text-sm text-destructive focus:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                  <span>删除会话</span>
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     )
   }
@@ -401,9 +412,10 @@ export function MobileSessionDrawer({
     const hasPending = !offline && project.sessions.some((item) => item.inputUnread ?? item.needsInput)
     const canOperate = (multiServiceActions || serviceId === activeServiceId) && !offline
     const pinned = isPinned(serviceId, project.cwd)
+    const menuId = `${rowMenuPrefix}-project-${encodeURIComponent(key)}`
 
     return (
-      <div key={key} className="space-y-0.5">
+      <div key={key} id={menuId} className="space-y-0.5">
         <div
           className={cn(
             'flex min-h-[44px] w-full items-center rounded-xl text-foreground/90 transition-colors hover:bg-secondary/50',
@@ -432,56 +444,73 @@ export function MobileSessionDrawer({
             ) : null}
           </button>
 
-          {canOperate && (
-            <div className="flex shrink-0 items-center">
-              {onNewSessionInProject && (
+          <div className="flex shrink-0 items-center">
+            {canOperate && onNewSessionInProject && (
+              <button
+                type="button"
+                aria-label={`在 ${project.name} 中新聊天`}
+                onClick={() => {
+                  onClose()
+                  onNewSessionInProject(serviceId, project.cwd)
+                }}
+                className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground/75 transition-colors active:bg-secondary active:text-foreground"
+              >
+                <SquarePen className="size-4" />
+              </button>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  aria-label={`在 ${project.name} 中新聊天`}
-                  onClick={() => {
-                    onClose()
-                    onNewSessionInProject(serviceId, project.cwd)
-                  }}
-                  className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground/75 transition-colors active:bg-secondary active:text-foreground"
+                  aria-label={`${project.name} 的操作`}
+                  className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground/70 transition-colors active:bg-secondary active:text-foreground"
                 >
-                  <SquarePen className="size-4" />
+                  <Ellipsis className="size-4" />
                 </button>
-              )}
-              {(onTogglePin || onRenameProject) && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={`${project.name} 的操作`}
-                      className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground/70 transition-colors active:bg-secondary active:text-foreground"
-                    >
-                      <Ellipsis className="size-4" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent side="bottom" align="end" sideOffset={4} className="w-44 rounded-xl p-1">
-                    {onTogglePin && (
-                      <DropdownMenuItem
-                        onSelect={() => onTogglePin(serviceId, project.cwd)}
-                        className="min-h-[40px] gap-2.5 rounded-lg text-sm"
-                      >
-                        {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
-                        <span>{pinned ? '取消置顶项目' : '置顶项目'}</span>
-                      </DropdownMenuItem>
-                    )}
-                    {onRenameProject && (
-                      <DropdownMenuItem
-                        onSelect={() => openRenameProject(serviceId, project)}
-                        className="min-h-[40px] gap-2.5 rounded-lg text-sm"
-                      >
-                        <Pencil className="size-4" />
-                        <span>重命名项目</span>
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
-          )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="bottom"
+                align="end"
+                sideOffset={4}
+                className="w-44 rounded-xl p-1"
+                onCloseAutoFocus={(event) => {
+                  if (detailsReturnFocus.current) event.preventDefault()
+                }}
+              >
+                <DropdownMenuItem
+                  onSelect={() => {
+                    detailsReturnFocus.current =
+                      document
+                        .getElementById(menuId)
+                        ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]') ?? null
+                    setDialog({ kind: 'project-details', project, offline })
+                  }}
+                  className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                >
+                  <Info className="size-4" />
+                  <span>项目详情</span>
+                </DropdownMenuItem>
+                {canOperate && onTogglePin && (
+                  <DropdownMenuItem
+                    onSelect={() => onTogglePin(serviceId, project.cwd)}
+                    className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                  >
+                    {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                    <span>{pinned ? '取消置顶项目' : '置顶项目'}</span>
+                  </DropdownMenuItem>
+                )}
+                {canOperate && onRenameProject && (
+                  <DropdownMenuItem
+                    onSelect={() => openRenameProject(serviceId, project)}
+                    className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                  >
+                    <Pencil className="size-4" />
+                    <span>重命名项目</span>
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
 
         {expanded && (
@@ -511,7 +540,7 @@ export function MobileSessionDrawer({
   const renderEntry = (entry: SidebarEntry) =>
     entry.kind === 'project'
       ? renderProjectGroup(entry)
-      : renderSessionRow(entry.serviceId, (entry as SidebarSessionEntry).session)
+      : renderSessionRow(entry.serviceId, entry.session, false, entry.projectName)
 
   const visibleProjects = showAllProjects
     ? model.projects
@@ -965,7 +994,9 @@ export function MobileSessionDrawer({
                       </div>
                     ) : visibleRecents.length > 0 ? (
                       <div className="space-y-0.5">
-                        {visibleRecents.map((entry) => renderSessionRow(entry.serviceId, entry.session))}
+                        {visibleRecents.map((entry) =>
+                          renderSessionRow(entry.serviceId, entry.session, false, entry.projectName),
+                        )}
                         {model.recents.length > recentsLimit && (
                           <button
                             type="button"
@@ -994,7 +1025,29 @@ export function MobileSessionDrawer({
           if (!next && !dialogBusy) setDialog(null)
         }}
       >
-        <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-5">
+        <DialogContent
+          className={cn(
+            'w-[min(calc(100vw-32px),360px)] rounded-2xl p-5',
+            (dialog?.kind === 'project-details' || dialog?.kind === 'session-details') && 'overflow-y-auto',
+          )}
+          onOpenAutoFocus={(event) => {
+            if (
+              (dialog?.kind === 'project-details' || dialog?.kind === 'session-details') &&
+              event.target instanceof HTMLElement
+            ) {
+              event.preventDefault()
+              event.target.focus({ preventScroll: true })
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            const trigger = detailsReturnFocus.current
+            detailsReturnFocus.current = null
+            if (trigger?.isConnected) {
+              event.preventDefault()
+              trigger.focus()
+            }
+          }}
+        >
           {dialog?.kind === 'rename-session' || dialog?.kind === 'rename-project' ? (
             <form
               onSubmit={(event) => {
@@ -1049,24 +1102,39 @@ export function MobileSessionDrawer({
                 </Button>
               </DialogFooter>
             </div>
+          ) : dialog?.kind === 'project-details' ? (
+            <div className="space-y-3">
+              <DialogHeader>
+                <DialogTitle>项目详情</DialogTitle>
+                <DialogDescription className="[overflow-wrap:anywhere]">{dialog.project.name}</DialogDescription>
+              </DialogHeader>
+              <ProjectDetails project={dialog.project} />
+              {dialog.offline && <p className="text-xs text-muted-foreground">远程未连接，列表来自上次同步。</p>}
+              <DialogFooter className="flex-row justify-end">
+                <Button type="button" variant="outline" onClick={() => setDialog(null)}>
+                  关闭
+                </Button>
+              </DialogFooter>
+            </div>
           ) : dialog?.kind === 'session-details' ? (
             <div className="space-y-3">
               <DialogHeader>
                 <DialogTitle>会话详情</DialogTitle>
+                <DialogDescription className="[overflow-wrap:anywhere]">
+                  {formatSessionTitle(dialog.session, { full: true })}
+                </DialogDescription>
               </DialogHeader>
               <dl className="space-y-2 text-xs">
-                <div>
-                  <dt className="text-muted-foreground">标题</dt>
-                  <dd className="mt-0.5 font-medium text-foreground [overflow-wrap:anywhere]">
-                    {formatSessionTitle(dialog.session)}
-                  </dd>
-                </div>
                 {dialog.projectName && (
                   <div>
                     <dt className="text-muted-foreground">所属项目</dt>
-                    <dd className="mt-0.5 text-foreground">{dialog.projectName}</dd>
+                    <dd className="mt-0.5 text-foreground [overflow-wrap:anywhere]">{dialog.projectName}</dd>
                   </div>
                 )}
+                <div>
+                  <dt className="text-muted-foreground">工作路径</dt>
+                  <dd className="mt-0.5 select-text [overflow-wrap:anywhere]">{dialog.session.cwd}</dd>
+                </div>
                 <div>
                   <dt className="text-muted-foreground">消息数</dt>
                   <dd className="mt-0.5 tabular-nums text-foreground">{dialog.session.messageCount}</dd>
@@ -1078,6 +1146,7 @@ export function MobileSessionDrawer({
                   </dd>
                 </div>
               </dl>
+              {dialog.offline && <p className="text-xs text-muted-foreground">远程未连接，列表来自上次同步。</p>}
               <DialogFooter className="flex-row justify-end">
                 <Button type="button" variant="outline" onClick={() => setDialog(null)}>
                   关闭

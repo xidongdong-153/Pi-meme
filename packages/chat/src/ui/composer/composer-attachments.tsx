@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { ComposerAnnotationSummary } from './composer-annotation-summary'
 import * as React from 'react'
 import { X } from 'lucide-react'
@@ -99,7 +98,7 @@ export function ComposerAttachments({
         onChange={onAnnotationChange}
       />
       {otherItems.length > 0 && (
-        <div className="mb-2 flex min-w-0 gap-2 overflow-x-auto pb-1" aria-label="已附加文件">
+        <div className="mb-2 flex min-w-0 items-start gap-2 overflow-x-auto pb-1" aria-label="已附加文件">
           {otherItems.map((attachment) => {
             const progress = 'progress' in attachment ? attachment.progress : undefined
             const imageIndex = images.findIndex((image) => image.id === attachment.id)
@@ -116,7 +115,7 @@ export function ComposerAttachments({
             const oversized = isOversizedImageAttachment(attachment)
             const content = (
               <>
-                <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background/70">
+                <div className="relative flex h-20 shrink-0 items-center justify-center overflow-hidden bg-background/70">
                   {image ? (
                     <img
                       src={imageSource(image)}
@@ -125,24 +124,36 @@ export function ComposerAttachments({
                       className="size-full object-cover"
                     />
                   ) : hostImage ? (
-                    <MessageImage src={encodeURIComponent(hostImage.path)} alt={name} className="m-0 size-full" />
+                    <MessageImage
+                      src={encodeURIComponent(hostImage.path)}
+                      alt={name}
+                      compact
+                      className="m-0 size-full"
+                    />
                   ) : (
                     <FileIcon path={iconPath} className="size-8" />
                   )}
+                  {oversized && (
+                    <div
+                      role="status"
+                      aria-label={`${name}：图片超过 8 MiB，发送后无法在会话中预览`}
+                      className="pointer-events-none absolute inset-x-0 bottom-0 bg-amber-500/90 px-1 py-0.5 text-center text-[10px] font-medium text-white shadow-xs dark:bg-amber-600/90"
+                    >
+                      超过 8 MiB 无法预览
+                    </div>
+                  )}
                 </div>
-                <TooltipHint content={name}>
-                  <div className="flex h-7 shrink-0 items-center gap-1.5 bg-background/50 px-2 text-xs">
-                    <FileIcon path={iconPath} className="size-3.5" />
-                    <span className="min-w-0 truncate">{name}</span>
-                  </div>
-                </TooltipHint>
+                <div className="flex min-h-7 shrink-0 items-center gap-1.5 bg-background/50 px-2 text-xs">
+                  <FileIcon path={iconPath} className="size-3.5 shrink-0" />
+                  <span className="min-w-0 py-1 [overflow-wrap:anywhere]">{name}</span>
+                </div>
               </>
             )
 
             return (
               <div
                 key={attachment.id}
-                className="relative h-28 w-32 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary/50 shadow-xs"
+                className="relative w-32 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary/50 shadow-xs"
               >
                 {image ? (
                   <button
@@ -152,27 +163,15 @@ export function ComposerAttachments({
                       triggerRef.current = event.currentTarget
                       setActiveId(attachment.id)
                     }}
-                    className="flex size-full cursor-pointer flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex w-full cursor-pointer flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     {content}
                   </button>
                 ) : (
-                  <div className="flex size-full flex-col">{content}</div>
-                )}
-                {oversized && (
-                  <TooltipHint content="图片超过 8 MiB，发送后无法在会话中预览">
-                    <div
-                      role="status"
-                      aria-label={`${name}：图片超过 8 MiB，发送后无法在会话中预览`}
-
-                      className="pointer-events-none absolute inset-x-0 bottom-7 bg-amber-500/90 px-1 py-0.5 text-center text-[10px] font-medium text-white shadow-xs dark:bg-amber-600/90"
-                    >
-                      超过 8 MiB 无法预览
-                    </div>
-                  </TooltipHint>
+                  <div className="flex flex-col">{content}</div>
                 )}
                 {progress !== undefined && (
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex h-[calc(100%-1.75rem)] items-center justify-center bg-black/40">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex h-20 items-center justify-center bg-black/40">
                     <div
                       role="progressbar"
                       aria-label={`上传文件：${name}`}

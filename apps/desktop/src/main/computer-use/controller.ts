@@ -158,7 +158,6 @@ export function registerComputerUse(
         }
         tray = new Tray(nativeImage.createEmpty())
         tray.setTitle('电脑')
-        tray.setToolTip('Pi meme 正在使用电脑')
         const currentId = request.executionId!
         tray.setContextMenu(Menu.buildFromTemplate([{ label: '停止电脑操作', click: () => stop(currentId) }]))
       }

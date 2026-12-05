@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { PiGenerationMetrics } from '@pi-meme/contracts/pi'
-import { MetricLabel } from './metric-label'
+import { metricLabels } from './metric-notes'
 
 export type GenerationMetricsSource = {
   subscribe: (listener: () => void) => () => void
@@ -63,12 +63,7 @@ export function GenerationMetrics({ source }: { source: GenerationMetricsSource 
         <span>{metrics ? phaseLabels[metrics.phase] : '暂无记录'}</span>
       </div>
       <div className="flex items-baseline gap-1.5 tabular-nums">
-        <span className="text-[0.6875rem] text-muted-foreground">
-          <MetricLabel
-            label="TPS"
-            description="本次运行每秒生成的输出 token。包含首响应等待与模型思考，排除工具执行时间；多次模型请求合并计算。≈ 表示流式估算，收到实际用量后校准。"
-          />
-        </span>
+        <span className="text-[0.6875rem] text-muted-foreground">{metricLabels.tps}</span>
         <span className="text-xl font-semibold leading-none text-foreground">
           {tps === undefined ? '—' : `${approximate}${tps.toFixed(1)}`}
         </span>
@@ -76,20 +71,13 @@ export function GenerationMetrics({ source }: { source: GenerationMetricsSource 
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[0.6875rem] tabular-nums">
         <div className="flex items-center justify-between gap-1">
-          <dt className="text-muted-foreground">
-            <MetricLabel
-              label="首响应 TTFT"
-              description="从模型请求开始到首段正文、思考或工具调用增量的等待时间。本次运行显示首次有效响应的 TTFT。"
-            />
-          </dt>
+          <dt className="whitespace-nowrap text-muted-foreground">{metricLabels.ttft}</dt>
           <dd className="text-foreground shrink-0 whitespace-nowrap">
             {metrics?.ttftMs === undefined ? '—' : formatMetricDuration(metrics.ttftMs)}
           </dd>
         </div>
         <div className="flex items-center justify-between gap-1">
-          <dt className="text-muted-foreground">
-            <MetricLabel label="总耗时" description="本次运行开始至结束的总时长，包含模型生成、等待和工具执行时间。" />
-          </dt>
+          <dt className="whitespace-nowrap text-muted-foreground">{metricLabels.elapsed}</dt>
           <dd className="text-foreground shrink-0 whitespace-nowrap">
             {metrics ? formatMetricDuration(elapsedMs) : '—'}
           </dd>

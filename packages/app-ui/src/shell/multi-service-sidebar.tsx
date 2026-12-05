@@ -1,10 +1,9 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { Plus, Search, SquarePen } from 'lucide-react'
 import type { ClientService } from '@pi-meme/contracts/host'
 import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contracts/settings'
 import { BrandMark } from '@pi-meme/ui/components/brand-mark'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { ProjectItem } from '@pi-meme/workspace/ui/sidebar/project-item'
 import { recentGroup } from '@pi-meme/workspace/ui/sidebar/recents-section'
 import { SessionItem } from '@pi-meme/workspace/ui/sidebar/session-item'
@@ -23,7 +22,6 @@ import type {
 } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
 import { serviceLabel, servicePaused, serviceStatus, type ServiceController, type ServiceRegistry } from './service-ui'
 import { RemoteProjectDetails } from './remote-project-details'
-import { useShortcuts } from '../shortcuts/shortcut-provider'
 
 export function MultiServiceSidebar({
   services,
@@ -54,9 +52,7 @@ export function MultiServiceSidebar({
   onActivate: (id: string, work: (controller: ServiceController) => Promise<boolean>) => void
   onSettings: () => void
 }) {
-  const shortcuts = useShortcuts()
-  const searchShortcut = shortcuts.getShortcutLabel('searchSessions')
-  const newChatShortcut = shortcuts.getShortcutLabel('newChat')
+  const pauseNoticeId = useId()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [recentsLimit, setRecentsLimit] = useState(8)
   const [all, setAll] = useState<Set<string>>(() => new Set())
@@ -150,6 +146,9 @@ export function MultiServiceSidebar({
     return (
       <SidebarMenus
         canOpenProject={service.local && registry.get(serviceId).nativePlatformAvailable}
+        remoteProjectDetails={
+          !service.local ? <RemoteProjectDetails service={service} project={project} registry={registry} /> : undefined
+        }
         bridge={registry.get(serviceId).bridge}
         pinnedPaths={snapshot?.pinnedPaths ?? []}
         disabledReason={source?.disabledReason}
@@ -168,17 +167,6 @@ export function MultiServiceSidebar({
           <ProjectItem
             serviceId={serviceId}
             source={source}
-            details={
-              !service.local ? (
-                <RemoteProjectDetails
-                  service={service}
-                  project={project}
-                  pinned={pinned}
-                  registry={registry}
-                  onTogglePin={() => void controller?.togglePin(project.cwd)}
-                />
-              ) : undefined
-            }
             dragProps={dragProps}
             project={project}
             cwd={selected ? (controller?.connection.sourceProjectCwd ?? controller?.connection.cwd ?? '') : ''}
@@ -263,36 +251,32 @@ export function MultiServiceSidebar({
           <BrandMark size={20} />
           Pi meme
         </div>
-        <TooltipHint content={searchShortcut ? `搜索聊天 · ${searchShortcut}` : '搜索聊天'}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="搜索聊天"
-            onClick={onSearch}
-            className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <Search className="size-3.5" />
-          </Button>
-        </TooltipHint>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="搜索聊天"
+          onClick={onSearch}
+          className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+        >
+          <Search className="size-3.5" />
+        </Button>
       </div>
       <div className="px-3 py-1.5">
-        <TooltipHint
-          content={
-            activePaused ? '连接已暂停，请先恢复连接' : newChatShortcut ? `新聊天（${newChatShortcut}）` : '新聊天'
-          }
+        <button
+          type="button"
+          onClick={() => onActivate(activeId, (chat) => chat.newSession())}
+          disabled={activePaused}
+          aria-describedby={activePaused ? pauseNoticeId : undefined}
+          className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-xs font-medium text-foreground transition-colors duration-200 ease-out hover:bg-secondary/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left group"
         >
-          <span className="flex w-full" tabIndex={activePaused ? 0 : undefined}>
-            <button
-              type="button"
-              onClick={() => onActivate(activeId, (chat) => chat.newSession())}
-              disabled={activePaused}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-xs font-medium text-foreground transition-colors duration-200 ease-out hover:bg-secondary/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left group"
-            >
-              <SquarePen className="size-4 text-foreground/80 shrink-0 group-hover:text-primary transition-colors" />
-              <span>新聊天</span>
-            </button>
-          </span>
-        </TooltipHint>
+          <SquarePen className="size-4 text-foreground/80 shrink-0 group-hover:text-primary transition-colors" />
+          <span>新聊天</span>
+        </button>
+        {activePaused && (
+          <p id={pauseNoticeId} role="status" className="px-2 py-1 text-xs text-muted-foreground">
+            连接已暂停，请在「设置 → 远程」中恢复。
+          </p>
+        )}
       </div>
       {preferenceError && (
         <p role="alert" className="px-3 text-xs text-destructive">
@@ -340,21 +324,18 @@ export function MultiServiceSidebar({
                       disabled={!preferencesLoaded}
                       onChange={onPreferencesChange}
                     />
-                    <TooltipHint content={activePaused ? '连接已暂停，请先恢复连接' : '新建项目'}>
-                      <span className="inline-flex" tabIndex={activePaused ? 0 : undefined}>
-                        <button
-                          type="button"
-                          aria-label="新建项目"
-                          disabled={activePaused}
-                          onClick={() =>
-                            void (active?.openProjectDialog ? active.openProjectDialog() : active?.chooseDirectory())
-                          }
-                          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        >
-                          <Plus className="size-3.5" />
-                        </button>
-                      </span>
-                    </TooltipHint>
+                    <button
+                      type="button"
+                      aria-label="新建项目"
+                      disabled={activePaused}
+                      aria-describedby={activePaused ? pauseNoticeId : undefined}
+                      onClick={() =>
+                        void (active?.openProjectDialog ? active.openProjectDialog() : active?.chooseDirectory())
+                      }
+                      className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
                   </>
                 }
               >
@@ -385,27 +366,16 @@ export function MultiServiceSidebar({
                       disabled={!preferencesLoaded}
                       onChange={onPreferencesChange}
                     />
-                    <TooltipHint
-                      content={
-                        activePaused
-                          ? '连接已暂停，请先恢复连接'
-                          : newChatShortcut
-                            ? `新聊天（${newChatShortcut}）`
-                            : '新聊天'
-                      }
+                    <button
+                      type="button"
+                      aria-label="新聊天"
+                      disabled={activePaused}
+                      aria-describedby={activePaused ? pauseNoticeId : undefined}
+                      onClick={() => onActivate(activeId, (chat) => chat.newSession())}
+                      className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
-                      <span className="inline-flex" tabIndex={activePaused ? 0 : undefined}>
-                        <button
-                          type="button"
-                          aria-label="新聊天"
-                          disabled={activePaused}
-                          onClick={() => onActivate(activeId, (chat) => chat.newSession())}
-                          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        >
-                          <SquarePen className="size-3.5" />
-                        </button>
-                      </span>
-                    </TooltipHint>
+                      <SquarePen className="size-3.5" />
+                    </button>
                   </>
                 )
               }

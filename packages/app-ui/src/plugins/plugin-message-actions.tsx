@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
-import { MoreHorizontal } from 'lucide-react'
+import { AlertCircle, MoreHorizontal } from 'lucide-react'
+import { cn } from '@pi-meme/ui/lib/utils'
 import type { UiContributionProps } from '@pi-meme/plugin-sdk/ui'
 import type { RegisteredMessageAction } from '@pi-meme/plugin-sdk/message-actions'
 import type { UiMessageActionSubject } from '@pi-meme/contracts/plugin-ui-data'
@@ -158,7 +158,7 @@ export function PluginMessageActionMenu({
       })
     } catch (cause) {
       if (mounted.current && !abort.signal.aborted && controllers.current.get(key) === abort)
-        setError(cause instanceof Error ? cause.message : String(cause))
+        setError((cause instanceof Error ? cause.message : String(cause)).trim() || '插件消息操作失败')
     } finally {
       context.signal.removeEventListener('abort', cancel)
       abort.abort()
@@ -171,27 +171,40 @@ export function PluginMessageActionMenu({
 
   return (
     <span className="inline-flex items-center" onClick={(event) => event.stopPropagation()}>
+      <span role="status" className="sr-only">
+        {error}
+      </span>
       <DropdownMenu>
-        <TooltipHint content={error || '插件消息操作'}>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="插件消息操作"
-              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <MoreHorizontal className="size-4" />
-            </button>
-          </DropdownMenuTrigger>
-        </TooltipHint>
-        <DropdownMenuContent align="end">
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={error ? '插件消息操作失败，打开查看原因' : '插件消息操作'}
+            className={cn(
+              'inline-flex size-7 items-center justify-center rounded-md hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              error ? 'text-destructive' : 'text-muted-foreground',
+            )}
+          >
+            {error ? (
+              <AlertCircle aria-hidden="true" className="size-4" />
+            ) : (
+              <MoreHorizontal aria-hidden="true" className="size-4" />
+            )}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-72 max-w-[var(--radix-dropdown-menu-content-available-width)]">
+          {error && (
+            <p role="alert" className="px-2.5 py-1 text-xs text-destructive [overflow-wrap:anywhere]">
+              {error}
+            </p>
+          )}
           {matchedGroups.map((group, index) => (
             <Fragment key={group.identity}>
               {index > 0 && <DropdownMenuSeparator />}
               <div role="group" aria-label={group.title}>
                 {matchedGroups.length > 1 && (
-                  <TooltipHint content={group.title}>
-                    <div className="max-w-80 truncate px-2.5 py-1 text-xs text-muted-foreground">{group.title}</div>
-                  </TooltipHint>
+                  <div className="px-2.5 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {group.title}
+                  </div>
                 )}
                 {group.actions.map((action) => {
                   let reason: string | undefined
@@ -201,40 +214,43 @@ export function PluginMessageActionMenu({
                       value === false
                         ? '当前消息不可执行'
                         : typeof value === 'object' && !value.enabled
-                          ? value.reason
+                          ? value.reason.trim() || '当前消息不可执行'
                           : undefined
                   } catch {
                     reason = '插件无法检查此操作'
                   }
                   const key = invocationKey(action, group.identity)
+                  const running = busy.includes(key)
+                  const unavailable = Boolean(reason) || running
                   return (
-                    <TooltipHint key={key} content={reason}>
-                      <span className="block">
-                        <DropdownMenuItem
-                          disabled={Boolean(reason) || busy.includes(key)}
-                          onSelect={() => {
-                            void execute(action, group)
-                          }}
-                        >
-                          {action.icon && (
-                            <span className="flex size-4 items-center justify-center overflow-hidden [&>svg]:size-4">
-                              {action.icon}
-                            </span>
-                          )}
-                          {busy.includes(key) ? `${action.title}（执行中）` : action.title}
-                        </DropdownMenuItem>
+                    <DropdownMenuItem
+                      key={key}
+                      aria-disabled={unavailable || undefined}
+                      textValue={action.title}
+                      className="items-start aria-disabled:cursor-default aria-disabled:text-muted-foreground"
+                      onSelect={(event) => {
+                        if (unavailable) {
+                          event.preventDefault()
+                          return
+                        }
+                        void execute(action, group)
+                      }}
+                    >
+                      {action.icon && (
+                        <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden [&>svg]:size-4">
+                          {action.icon}
+                        </span>
+                      )}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        <span className="block">{running ? `${action.title}（执行中）` : action.title}</span>
+                        {reason && <span className="mt-0.5 block text-[11px] leading-snug">{reason}</span>}
                       </span>
-                    </TooltipHint>
+                    </DropdownMenuItem>
                   )
                 })}
               </div>
             </Fragment>
           ))}
-          {error && (
-            <p role="alert" className="max-w-72 px-2 py-1 text-xs text-destructive">
-              {error}
-            </p>
-          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </span>

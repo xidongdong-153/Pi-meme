@@ -9,7 +9,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 
 function linkedContent(content: string): ReactNode[] {
   const parts: ReactNode[] = []
@@ -98,13 +97,11 @@ export function MemoryEntryPreview({
             编辑
           </Button>
           <DropdownMenu>
-            <TooltipHint content="更多操作">
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="更多记忆操作">
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipHint>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="更多记忆操作">
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
             <DropdownMenuContent side="bottom" align="end">
               <DropdownMenuItem className="text-destructive" disabled={!writable} onSelect={onDelete}>
                 <Trash2 />
@@ -112,17 +109,15 @@ export function MemoryEntryPreview({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <TooltipHint content="关闭预览">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="关闭记忆预览"
-              className="hidden @[42rem]/memory:inline-flex"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          </TooltipHint>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="关闭记忆预览"
+            className="hidden @[42rem]/memory:inline-flex"
+            onClick={onClose}
+          >
+            <X />
+          </Button>
         </div>
       </div>
       <div

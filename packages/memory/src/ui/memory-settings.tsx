@@ -11,7 +11,6 @@ import { Switch } from '@pi-meme/ui/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
 import { SettingsCard, SettingsGroup, SettingsRow, settingsControlClassName } from '@pi-meme/ui/components/settings'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { memoryScopeKey, parseMemoryScope, useMemorySettings } from './use-memory-settings'
 import { MemoryEntryPreview } from './memory-entry-preview'
@@ -534,17 +533,15 @@ export function MemorySettings({
             <Plus className="size-3.5" />
             添加记忆
           </Button>
-          <TooltipHint content="重新读取记忆">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="刷新记忆"
-              disabled={!connected || memory.reading}
-              onClick={() => void memory.reload()}
-            >
-              <RefreshCw className={cn('size-3.5', memory.reading && 'animate-spin motion-reduce:animate-none')} />
-            </Button>
-          </TooltipHint>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="刷新记忆"
+            disabled={!connected || memory.reading}
+            onClick={() => void memory.reload()}
+          >
+            <RefreshCw className={cn('size-3.5', memory.reading && 'animate-spin motion-reduce:animate-none')} />
+          </Button>
         </div>
         <div
           className={cn(
@@ -635,18 +632,16 @@ export function MemorySettings({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-sm font-medium">{editor.original ? '编辑记忆' : '添加记忆'}</h3>
-                    <TooltipHint content="关闭编辑">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label="关闭记忆编辑"
-                        className="hidden @[42rem]/memory:inline-flex"
-                        disabled={saving}
-                        onClick={closeDetail}
-                      >
-                        <X />
-                      </Button>
-                    </TooltipHint>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="关闭记忆编辑"
+                      className="hidden @[42rem]/memory:inline-flex"
+                      disabled={saving}
+                      onClick={closeDetail}
+                    >
+                      <X />
+                    </Button>
                   </div>
                   <label className="grid gap-2">
                     标题

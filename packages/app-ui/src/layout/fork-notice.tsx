@@ -1,5 +1,4 @@
 import { GitFork, Loader2, X } from 'lucide-react'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
 
 /** Fork 的进行中与成功反馈，位于工作区右上角。系统错误 Toast 也在视口右上角，同时出现时错误在上层。 */
 export function ForkNotice({
@@ -35,19 +34,14 @@ export function ForkNotice({
     >
       <GitFork aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
       <span className="text-foreground">已创建分支</span>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label={`返回来源会话：${sourceTitle || '来源会话'}`}
-            onClick={() => onOpenSource(sourcePath)}
-            className="shrink-0 rounded px-2 py-0.5 text-primary transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            返回
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">{`返回来源：${sourceTitle || '来源会话'}`}</TooltipContent>
-      </Tooltip>
+      <button
+        type="button"
+        aria-label={`返回来源会话：${sourceTitle || '来源会话'}`}
+        onClick={() => onOpenSource(sourcePath)}
+        className="shrink-0 rounded px-2 py-0.5 text-primary transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        返回
+      </button>
       <button
         type="button"
         aria-label="关闭提示"

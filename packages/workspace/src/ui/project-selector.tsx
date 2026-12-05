@@ -1,15 +1,9 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useRef, useState } from 'react'
 import { Check, Folder, Plus, Search, X } from 'lucide-react'
 import type { DesktopProject, SelectWorkspace, WorkspaceKind } from '@pi-meme/contracts/sessions'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { cn } from '@pi-meme/ui/lib/utils'
-
-function projectPathLabel(cwd: string) {
-  const parts = cwd.split(/[\\/]/).filter(Boolean)
-  return parts.length > 3 ? `…/${parts.slice(-3).join('/')}` : cwd
-}
 
 export function ProjectSelector({
   mobile = false,
@@ -56,6 +50,7 @@ export function ProjectSelector({
   const filtered = projects
     .filter((project) => [project.name, project.cwd].some((value) => value.toLocaleLowerCase().includes(search)))
     .sort((a, b) => (!search ? Number(b.cwd === cwd) - Number(a.cwd === cwd) : 0))
+  const showCurrentPath = Boolean(cwd && !standalone && (loadError || !projects.some((project) => project.cwd === cwd)))
 
   function changeOpen(next: boolean) {
     if (next && disabledReason) return
@@ -129,27 +124,20 @@ export function ProjectSelector({
     <div className={cn('flex min-w-0 shrink items-center', mobile ? 'max-w-full flex-1' : 'max-w-[min(60%,260px)]')}>
       <Popover open={open} onOpenChange={(next) => void changeOpen(next)}>
         {activeAnchor && <PopoverAnchor virtualRef={virtualAnchorRef.current} />}
-        <TooltipHint
-          content={disabledReason || (standalone ? '文件保存在此会话的独立目录' : cwd)}
-          open={open || mobile ? false : undefined}
-        >
-          <span className="inline-flex min-w-0 max-w-full">
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label="选择当前项目"
-                disabled={blocked}
-                className={cn(
-                  'flex min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs text-foreground/85 transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50',
-                  mobile ? 'h-8 font-medium' : 'h-7',
-                )}
-              >
-                <Folder className="size-4 shrink-0" />
-                <span className="truncate">{name}</span>
-              </button>
-            </PopoverTrigger>
-          </span>
-        </TooltipHint>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label="选择当前项目"
+            disabled={blocked}
+            className={cn(
+              'flex min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs text-foreground/85 transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50',
+              mobile ? 'h-8 font-medium' : 'h-7',
+            )}
+          >
+            <Folder className="size-4 shrink-0" />
+            <span className="truncate">{name}</span>
+          </button>
+        </PopoverTrigger>
         <PopoverContent
           ref={contentRef}
           aria-label="项目选择"
@@ -214,6 +202,11 @@ export function ProjectSelector({
             />
           </div>
           <div className="min-h-0 max-h-60 overflow-y-auto">
+            {(standalone || showCurrentPath) && (
+              <p className="px-2 pt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {standalone ? '文件保存在此会话的独立目录' : cwd}
+              </p>
+            )}
             <div role="listbox" aria-label="项目列表" aria-busy={loading} className="space-y-0.5 py-1">
               {loadError || !filtered.length ? (
                 <p className="px-2 py-3 text-xs text-muted-foreground" role={loadError ? 'alert' : 'status'}>
@@ -221,37 +214,31 @@ export function ProjectSelector({
                 </p>
               ) : (
                 filtered.map((project, index) => (
-                  <TooltipHint key={project.cwd} content={project.cwd} open={mobile ? false : undefined}>
-                    <span className="flex w-full min-w-0">
-                      <button
-                        key={project.cwd}
-                        type="button"
-                        role="option"
-                        aria-selected={!standalone && cwd === project.cwd}
-                        data-project-index={index}
-                        disabled={blocked}
-                        onClick={() => void choose(index)}
-                        onMouseEnter={() => setActiveIndex(index)}
-                        className={cn(
-                          'flex w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-secondary/60 disabled:opacity-50 cursor-pointer',
-                          mobile ? 'min-h-[44px] py-2 text-sm' : 'py-1.5 text-xs',
-                          activeIndex === index && 'bg-secondary/70 text-foreground font-medium',
-                        )}
-                      >
-                        <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
-                        <span className="min-w-0 flex-1 leading-snug">
-                          <span className="block truncate font-medium">{project.name}</span>
-                          <span className="block truncate text-[0.625rem] text-muted-foreground/70">
-                            {project.unavailable ? '目录不可用 · ' : ''}
-                            {projectPathLabel(project.cwd)}
-                          </span>
-                        </span>
-                        {!standalone && cwd === project.cwd && (
-                          <Check className="size-3.5 shrink-0 text-foreground ml-1" />
-                        )}
-                      </button>
+                  <button
+                    key={project.cwd}
+                    type="button"
+                    role="option"
+                    aria-selected={!standalone && cwd === project.cwd}
+                    data-project-index={index}
+                    disabled={blocked}
+                    onClick={() => void choose(index)}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    className={cn(
+                      'flex w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-secondary/60 disabled:opacity-50 cursor-pointer',
+                      mobile ? 'min-h-[44px] py-2 text-sm' : 'py-1.5 text-xs',
+                      activeIndex === index && 'bg-secondary/70 text-foreground font-medium',
+                    )}
+                  >
+                    <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
+                    <span className="min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">
+                      <span className="block font-medium">{project.name}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {project.unavailable ? '目录不可用 · ' : ''}
+                        {project.cwd}
+                      </span>
                     </span>
-                  </TooltipHint>
+                    {!standalone && cwd === project.cwd && <Check className="size-3.5 shrink-0 text-foreground ml-1" />}
+                  </button>
                 ))
               )}
             </div>

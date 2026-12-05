@@ -64,6 +64,7 @@ function AssistantTurnContent({
   isPaused = false,
   pauseIntervals,
   canFork,
+  forkUnavailable,
   onFork,
   onCopyError,
   onOpenAgent,
@@ -83,6 +84,7 @@ function AssistantTurnContent({
   isPaused?: boolean
   pauseIntervals?: PiPauseInterval[]
   canFork?: boolean
+  forkUnavailable?: string
   onFork?: (timestamp: number) => void
   onCopyError?: (message: string) => void
   onOpenAgent?: (agentId: string) => void
@@ -337,8 +339,10 @@ function AssistantTurnContent({
         {hasReplyContent && (
           <div
             className={cn(
-              'mt-1 flex items-center gap-1',
-              mobile ? 'min-h-9' : 'h-7 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100',
+              'mt-1 flex max-w-full min-w-0 items-center gap-1',
+              mobile
+                ? 'min-h-9'
+                : 'min-h-7 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100',
             )}
           >
             <MessageActions
@@ -349,6 +353,7 @@ function AssistantTurnContent({
               canEdit={false}
               onFork={onFork && typeof turn.userTimestamp === 'number' ? () => onFork(turn.userTimestamp!) : undefined}
               canFork={Boolean(canFork && !turn.isLive && typeof turn.userTimestamp === 'number')}
+              unavailableReason={forkUnavailable}
             />
             <PluginMessageActions
               role="assistant"

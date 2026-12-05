@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import type { HostApi, TerminalSnapshot } from '@pi-meme/contracts/app-host'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
 import { watchTerminalAppearance } from './terminal-appearance'
-import { attachTerminalLinks, type TerminalLinkHint } from './terminal-links'
+import { attachTerminalLinks } from './terminal-links'
 
 export type TerminalOutput = { terminalId: string; data?: string; outputSequence?: number; exitCode?: number }
 
@@ -20,7 +19,6 @@ export function TerminalConsole({
   const container = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [linkHint, setLinkHint] = useState<TerminalLinkHint | null>(null)
   useEffect(() => {
     if (!container.current) return
     const fit = new FitAddon()
@@ -58,7 +56,7 @@ export function TerminalConsole({
         })
     }
     terminal.loadAddon(fit)
-    const detachLinks = attachTerminalLinks(terminal, container.current, setLinkHint)
+    attachTerminalLinks(terminal)
     const writeOutput = (event: TerminalOutput) => {
       if (event.data && (event.outputSequence ?? 0) > outputSequence) {
         outputSequence = event.outputSequence!
@@ -116,7 +114,6 @@ export function TerminalConsole({
       observer.disconnect()
       appearance?.disconnect()
       input.dispose()
-      detachLinks()
       outputListeners.delete(output)
       terminal.dispose()
     }
@@ -127,21 +124,6 @@ export function TerminalConsole({
         ref={container}
         className="h-full min-h-24 w-full [&_:is(.xterm-viewport,.xterm-scrollable-element)]:bg-transparent!"
       />
-      {linkHint && (
-        <Tooltip open onOpenChange={(open) => !open && setLinkHint(null)} disableHoverableContent>
-          <TooltipTrigger asChild>
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute size-px"
-              style={{ left: linkHint.left, top: linkHint.top }}
-            />
-          </TooltipTrigger>
-          <TooltipContent sideOffset={10} hideWhenDetached>
-            打开链接（{linkHint.shortcut} + 单击）
-            {linkHint.destination && <span className="block break-all">{linkHint.destination}</span>}
-          </TooltipContent>
-        </Tooltip>
-      )}
       {loading && (
         <p role="status" className="absolute left-0 top-0 text-xs text-muted-foreground">
           正在连接终端…

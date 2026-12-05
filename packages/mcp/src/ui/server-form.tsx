@@ -20,7 +20,6 @@ import { Input } from '@pi-meme/ui/components/ui/input'
 import { FormField } from '@pi-meme/ui/components/ui/form-field'
 import { Textarea } from '@pi-meme/ui/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { object, serverError } from '../shared/config'
 
@@ -123,32 +122,28 @@ function KeyValueEditor({
                     )}
                   />
                   {isSensitive && (
-                    <TooltipHint content={visible ? '隐藏值' : '显示值'}>
-                      <button
-                        type="button"
-                        aria-label={visible ? '隐藏值' : '显示值'}
-                        disabled={disabled}
-                        onClick={() => setRevealed((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      >
-                        {visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                      </button>
-                    </TooltipHint>
+                    <button
+                      type="button"
+                      aria-label={visible ? '隐藏值' : '显示值'}
+                      disabled={disabled}
+                      onClick={() => setRevealed((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      {visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    </button>
                   )}
                 </div>
-                <TooltipHint content="移除此项">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="移除此项"
-                    disabled={disabled}
-                    className="shrink-0 text-muted-foreground hover:text-destructive"
-                    onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </TooltipHint>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="移除此项"
+                  disabled={disabled}
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                  onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
               </div>
             )
           })}
@@ -200,19 +195,17 @@ function ArgsListEditor({
                 }
                 className={cn(settingsControlClassName, 'min-w-0 flex-1 bg-background font-mono text-[11px]')}
               />
-              <TooltipHint content="移除参数">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="移除参数"
-                  disabled={disabled}
-                  className="shrink-0 text-muted-foreground hover:text-destructive"
-                  onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </TooltipHint>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="移除参数"
+                disabled={disabled}
+                className="shrink-0 text-muted-foreground hover:text-destructive"
+                onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
             </div>
           ))}
         </div>
@@ -607,16 +600,14 @@ export function ServerForm({
                                 setConfig({ ...config, oauth })
                               }}
                             />
-                            <TooltipHint content={showSecret ? '隐藏密钥' : '显示密钥'}>
-                              <button
-                                type="button"
-                                aria-label={showSecret ? '隐藏密钥' : '显示密钥'}
-                                onClick={() => setShowSecret((v) => !v)}
-                                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                              >
-                                {showSecret ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                              </button>
-                            </TooltipHint>
+                            <button
+                              type="button"
+                              aria-label={showSecret ? '隐藏密钥' : '显示密钥'}
+                              onClick={() => setShowSecret((v) => !v)}
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            >
+                              {showSecret ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                            </button>
                           </div>
                         </FormField>
                         <FormField label="授权范围（Scope）">

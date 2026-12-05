@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, FolderOpen, RefreshCw, Upload } from 'lucide-react'
 import type {
@@ -334,32 +333,28 @@ export function ThemeSettings({
                 ))}
               </div>
             </AppearanceRow>
-            <AppearanceRow label="主题">
+            <AppearanceRow label="主题" description={mobile ? undefined : '导出颜色、字体和布局。背景图片随插件分发。'}>
               {!mobile && (
                 <>
-                  <TooltipHint content="导入 JSON 主题">
-                    <Button variant="ghost" size="icon-sm" aria-label="导入主题" onClick={onImport}>
-                      <Upload className="size-4" />
-                    </Button>
-                  </TooltipHint>
-                  <TooltipHint content="导出颜色、字体和布局；背景图片随插件分发">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="导出主题"
-                      onClick={() =>
-                        onExport({
-                          ...theme,
-                          plugin: undefined,
-                          background: undefined,
-                          id: `custom-${mode}`,
-                          name: `自定义${mode === 'light' ? '浅色' : '深色'}`,
-                        })
-                      }
-                    >
-                      <Download className="size-4" />
-                    </Button>
-                  </TooltipHint>
+                  <Button variant="ghost" size="icon-sm" aria-label="导入 JSON 主题" onClick={onImport}>
+                    <Upload className="size-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="导出主题"
+                    onClick={() =>
+                      onExport({
+                        ...theme,
+                        plugin: undefined,
+                        background: undefined,
+                        id: `custom-${mode}`,
+                        name: `自定义${mode === 'light' ? '浅色' : '深色'}`,
+                      })
+                    }
+                  >
+                    <Download className="size-4" />
+                  </Button>
                 </>
               )}
               <Select

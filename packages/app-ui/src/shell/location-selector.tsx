@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { ArrowLeft, Globe, Monitor } from 'lucide-react'
 import type { ClientService } from '@pi-meme/contracts/host'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
@@ -47,23 +46,22 @@ export function LocationSelector({
           }
         }}
       >
-        <TooltipHint content={disabledReason || label} open={open ? false : undefined}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="工作位置"
-              disabled={Boolean(disabledReason)}
-              className="flex h-7 min-w-0 max-w-[180px] shrink items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
-            >
-              {current?.local ? (
-                <Monitor className="size-3.5 shrink-0" />
-              ) : (
-                <Globe className="size-3.5 shrink-0 text-primary" />
-              )}
-              <span className="truncate">{label}</span>
-            </button>
-          </PopoverTrigger>
-        </TooltipHint>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={current ? `工作位置：${label}` : label}
+            aria-description={disabledReason}
+            disabled={Boolean(disabledReason)}
+            className="flex h-7 min-w-0 max-w-[180px] shrink items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
+          >
+            {current?.local ? (
+              <Monitor className="size-3.5 shrink-0" />
+            ) : (
+              <Globe className="size-3.5 shrink-0 text-primary" />
+            )}
+            <span className="truncate">{label}</span>
+          </button>
+        </PopoverTrigger>
         <PopoverContent
           side="top"
           align="start"
@@ -79,10 +77,10 @@ export function LocationSelector({
                 setQuery('')
                 searchRef.current?.focus()
               }}
-              className="flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-secondary"
+              className="flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-secondary"
             >
               <ArrowLeft className="size-3.5 shrink-0" />
-              <span className="truncate">{serviceLabel(targetService)}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{serviceLabel(targetService)}</span>
             </button>
           )}
           <Input
@@ -120,7 +118,7 @@ export function LocationSelector({
                         })
                         setOpen(false)
                       }}
-                      className="block w-full rounded-lg px-2 py-1.5 text-left text-xs hover:bg-secondary disabled:opacity-50"
+                      className="block w-full rounded-lg px-2 py-1.5 text-left text-xs [overflow-wrap:anywhere] hover:bg-secondary disabled:opacity-50"
                     >
                       {project.name}
                     </button>
@@ -143,9 +141,11 @@ export function LocationSelector({
                       ) : (
                         <Globe className="size-3.5 shrink-0 text-primary" />
                       )}
-                      <span className="min-w-0 flex-1 truncate">{serviceLabel(service)}</span>
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{serviceLabel(service)}</span>
                       {service.clientStatus !== 'connected' && (
-                        <span className="shrink-0 text-muted-foreground">{serviceStatus(service)}</span>
+                        <span className="max-w-[45%] shrink-0 text-right text-muted-foreground">
+                          {serviceStatus(service)}
+                        </span>
                       )}
                     </button>
                   ))}

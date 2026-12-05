@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { ChevronDown, Copy, Download, FolderOpen, RefreshCw, ExternalLink } from 'lucide-react'
 import type { FilePreview, SessionRef } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge, ProjectApp } from '@pi-meme/contracts/desktop'
@@ -102,12 +101,10 @@ export function LinkedFilePanel({
   return (
     <section aria-label={`文件预览：${filename}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
-        <TooltipHint content={tab.path}>
-          <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
-            <FileIcon path={tab.path} />
-            <span className="truncate">{tab.path}</span>
-          </div>
-        </TooltipHint>
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+          <FileIcon path={tab.path} />
+          <span className="truncate">{tab.path}</span>
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           {markdown && (
             <Button size="sm" variant="ghost" onClick={() => setSource(!source)}>
@@ -138,7 +135,15 @@ export function LinkedFilePanel({
                 打开方式 <ChevronDown className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="bottom" sideOffset={8}>
+            <DropdownMenuContent
+              align="end"
+              side="bottom"
+              sideOffset={8}
+              className="max-w-[min(24rem,var(--radix-dropdown-menu-content-available-width))]"
+            >
+              <p className="select-text px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {tab.path}
+              </p>
               {appsLoading ? <DropdownMenuItem disabled>正在读取应用…</DropdownMenuItem> : null}
               {local &&
                 apps

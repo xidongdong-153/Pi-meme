@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import type { ChatUploadedFile } from '@pi-meme/contracts/chat-attachments'
 import type { PiImage } from '@pi-meme/contracts/pi'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
@@ -27,17 +26,15 @@ export function UserMessageAttachments({
         ) : (
           <div
             key={index}
-            className="flex h-16 w-28 shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-secondary/50 text-foreground shadow-xs"
+            className="flex min-h-16 w-28 max-w-full shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-secondary/50 text-foreground shadow-xs"
           >
-            <div className="flex min-h-0 flex-1 items-center justify-center bg-background/70">
+            <div className="flex min-h-9 flex-1 items-center justify-center bg-background/70">
               <FileIcon path={attachment.name} className="size-6" />
             </div>
-            <TooltipHint content={attachment.name}>
-              <div className="flex h-6 shrink-0 items-center gap-1.5 bg-background/50 px-2 text-xs">
-                <FileIcon path={attachment.name} className="size-3.5" />
-                <span className="min-w-0 truncate">{attachment.name}</span>
-              </div>
-            </TooltipHint>
+            <div className="flex min-h-6 items-center gap-1.5 bg-background/50 px-2 py-1 text-xs">
+              <FileIcon path={attachment.name} className="size-3.5" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{attachment.name}</span>
+            </div>
           </div>
         ),
       )}

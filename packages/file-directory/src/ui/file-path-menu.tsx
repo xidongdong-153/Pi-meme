@@ -66,7 +66,8 @@ export function FileListPathMenu({
         <div className="min-h-0 flex-1 overflow-auto py-1">{children}</div>
       </ContextMenuTrigger>
       {path && (
-        <ContextMenuContent>
+        <ContextMenuContent className="max-w-[min(20rem,var(--radix-context-menu-content-available-width))]">
+          <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
           <ContextMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopy(path, 'absolute')}>
             <Copy />
             复制绝对路径

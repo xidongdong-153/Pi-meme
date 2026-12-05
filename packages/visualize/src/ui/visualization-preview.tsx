@@ -13,7 +13,6 @@ import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Popover, PopoverAnchor, PopoverContent } from '@pi-meme/ui/components/ui/popover'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -81,17 +80,15 @@ export function VisualizationPreview({
       <PopoverAnchor asChild>
         <div className="flex shrink-0 items-center gap-1">
           {!expanded && (
-            <TooltipHint content="放大查看">
-              <Button
-                ref={expandTrigger}
-                variant="ghost"
-                size="icon-sm"
-                aria-label="放大查看可视化"
-                onClick={() => setEnlarged(true)}
-              >
-                <Maximize2 className="size-4" />
-              </Button>
-            </TooltipHint>
+            <Button
+              ref={expandTrigger}
+              variant="ghost"
+              size="icon-sm"
+              aria-label="放大查看可视化"
+              onClick={() => setEnlarged(true)}
+            >
+              <Maximize2 className="size-4" />
+            </Button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

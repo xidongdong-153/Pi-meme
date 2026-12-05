@@ -193,22 +193,6 @@
   font-size: 0.9em;
 }
 
-.pi-path-tooltip {
-  max-width: min(32rem, calc(100vw - 24px));
-  text-align: center;
-  font-family: var(--font-code);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.pi-path-action {
-  display: block;
-  margin-top: 4px;
-  font-family: var(--font-content);
-  color: var(--color-muted);
-  font-size: 11px;
-}
-
 .pi-link-preview {
   width: min(360px, calc(100vw - 24px));
   max-height: min(480px, var(--radix-popover-content-available-height));
@@ -309,7 +293,7 @@
 
 .pi-link-preview-address {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin-top: 12px;
   color: var(--color-muted);
@@ -319,9 +303,8 @@
 .pi-link-preview-address > span {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .pi-link-preview-address button {

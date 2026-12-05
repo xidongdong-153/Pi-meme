@@ -120,17 +120,17 @@ const stopEnvironment = api.subscribeEnvironment((next) => {
 | 表格             | 原生 `table` 加 `table`，保留表头和单元格语义                                    |
 | 文字             | `text-small`、`text-muted`、`tabular-nums`、`sr-only`                            |
 | Tab              | `nav` / `nav-pills`、`nav-link`，结合 ARIA Tab 关系                              |
-| 提示、图标       | `data-tooltip="提示"`，`data-lucide="图标名"`                                    |
+| 图标             | `data-lucide="图标名"`                                                           |
 
 运行时初始化 Tab 点击及方向键、Home/End 键盘交互，管理焦点、选中状态和面板可见性。Tab 使用原生 `button role="tab"`，以唯一 ID、`aria-controls` 对应 `role="tabpanel"`；面板通过 `aria-labelledby` 反向关联。切换后从选中 Tab 发出冒泡 `tabchange`，`event.detail.value` 为 `data-tab` 值（未提供时使用面板 ID）。片段监听它提交状态，不只监听 click，以便键盘操作同样持久化；不重复实现键盘导航。状态订阅更新 `aria-selected`、`.active`、`tabIndex` 和 `hidden`，不强制抢焦点。完整例见 [UI Tab 预览](ui-tabs.md)。
 
-Tooltip 不能承载必读信息，图标不代替名称。无障碍名称与表单标签仍由片段提供。顶层透明无框，宿主提供唯一标题与操作；不要重写工具类、其子元素或伪元素的尺寸、配色、边框、焦点状态。
+片段提供无障碍名称与表单标签，并通过数据标签、表格或点击和键盘都可打开的详情展示精确数值。运行时仅将旧片段的 `data-tooltip` 用作无障碍描述的后备文本。顶层透明无框，宿主提供唯一标题与操作。工具类及其子元素和伪元素的尺寸、配色、边框和焦点状态由运行时维护。
 
 ## ECharts
 
 保存时声明 `libraries: ['echarts']` 后，宿主离线提供图表库；不要再加 `<script src>`、CDN 或依赖全局 `echarts`。`api.createChart(element, option)` 默认使用 SVG、宿主主题与自动 resize，返回真实 ECharts 实例，可以使用 `setOption/on/off/resize/dispose` 等实例方法。
 
-数据直接传标准 option 的 `dataset/series/xAxis/yAxis` 等字段；不使用额外的包装 schema。图表容器需有可测量高度；不要每次状态变化都重建实例。业务用 `setOption` 更新数据，修改图形类型时处理旧系列合并，隐藏面板再次显示后必要时 `resize()`。主题与尺寸默认由运行时适配，额外业务配色仍需使用主题系列色。见 [常用图表](charts.md)。
+数据直接传标准 option 的 `dataset/series/xAxis/yAxis` 等字段；不使用额外的包装 schema。图表容器需有可测量高度；不要每次状态变化都重建实例。业务用 `setOption` 更新数据，修改图形类型时处理旧系列合并，隐藏面板再次显示后必要时 `resize()`。主题与尺寸默认由运行时适配，额外业务配色仍需使用主题系列色。已有片段设置 `tooltip` 且省略 `triggerOn` 时，可点击图形读取数值。见 [常用图表](charts.md)。
 
 ## 状态、版本、反馈与导出
 

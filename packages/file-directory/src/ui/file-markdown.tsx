@@ -1,7 +1,6 @@
 import { isValidElement, memo, useMemo, type ComponentProps } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { normalizeCodeLanguage, useHighlighter } from '@pi-meme/ui/lib/use-highlighter'
 
 function HighlightedCodeBlock({ code, language }: { code: string; language: string }) {
@@ -40,14 +39,12 @@ const markdownComponents: Components = {
     return <pre>{children}</pre>
   },
   a: ({ title, href, children }) => (
-    <TooltipHint content={title}>
-      <a href={href}>{children}</a>
-    </TooltipHint>
+    <a href={href} aria-description={title}>
+      {children}
+    </a>
   ),
   img: ({ title, src, alt, width, height }) => (
-    <TooltipHint content={title}>
-      <img src={src} alt={alt} width={width} height={height} />
-    </TooltipHint>
+    <img src={src} alt={alt} width={width} height={height} aria-description={title} />
   ),
 }
 const markdownPlugins = [remarkGfm]

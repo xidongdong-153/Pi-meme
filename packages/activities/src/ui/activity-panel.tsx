@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Check, ChevronDown, Copy, ExternalLink, RefreshCw, Square } from 'lucide-react'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
@@ -53,31 +52,31 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     return () => clearTimeout(timer)
   }, [copied])
   return (
-    <span className="inline-flex shrink-0 items-center">
-      <TooltipHint content={error || label}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(text)
-              setCopied(true)
-              setError('')
-            } catch (cause) {
-              setError(`复制失败：${String(cause)}`)
-            }
-          }}
-        >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-        </Button>
-      </TooltipHint>
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="shrink-0"
+        aria-label={label}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text)
+            setCopied(true)
+            setError('')
+          } catch (cause) {
+            setCopied(false)
+            setError(`复制失败：${String(cause)}`)
+          }
+        }}
+      >
+        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      </Button>
       {error && (
-        <span role="alert" className="text-destructive">
-          复制失败
+        <span role="alert" className="min-w-0 basis-full pb-1 text-destructive [overflow-wrap:anywhere]">
+          {error}
         </span>
       )}
-    </span>
+    </>
   )
 }
 
@@ -122,7 +121,7 @@ function ActivityCard({
           {stopping ? '停止中…' : labels[activity.status]}
         </span>
       </div>
-      <div className="flex items-start gap-1 rounded bg-background/50 pl-2">
+      <div className="flex flex-wrap items-start gap-1 rounded bg-background/50 pl-2">
         <code className="min-w-0 flex-1 whitespace-pre-wrap break-all py-2 select-text">{activity.command}</code>
         <CopyButton text={activity.command} label={`复制 ${activity.name} 启动命令`} />
       </div>
@@ -138,7 +137,7 @@ function ActivityCard({
         const address = activityAddress(value, local)
         if (!address) return null
         return (
-          <div key={value} className="flex min-w-0 items-center gap-1">
+          <div key={value} className="flex min-w-0 flex-wrap items-center gap-1">
             <span className="min-w-0 flex-1 break-all select-text">{address.url}</span>
             {address.openable ? (
               <a

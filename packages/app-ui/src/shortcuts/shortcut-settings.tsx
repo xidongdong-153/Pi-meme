@@ -1,10 +1,16 @@
 import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Ban, RotateCcw, Search } from 'lucide-react'
+import { RotateCcw, Search } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { SettingsCard, SettingsGroup, SettingsRow } from '@pi-meme/ui/components/settings'
 import { Input } from '@pi-meme/ui/components/ui/input'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@pi-meme/ui/components/ui/dialog'
 import {
   defaultKeybinding,
   formatKeybindingDisplay,
@@ -26,10 +32,8 @@ export function ShortcutSettings() {
   const [query, setQuery] = useState('')
   const [recordingId, setRecordingId] = useState<ShortcutId | null>(null)
   const [rowError, setRowError] = useState<{ id: ShortcutId; message: string } | null>(null)
-  const [resetAllOpen, setResetAllOpen] = useState(false)
-
   const overrides = preferences.overrides ?? {}
-  const hasOverrides = Object.keys(overrides).length > 0
+  const resetAllDisabled = Object.keys(overrides).length === 0 || saving
 
   const search = query.trim().toLowerCase()
 
@@ -128,17 +132,44 @@ export function ShortcutSettings() {
             {environment === 'desktop' ? '当前应用' : '当前浏览器'}。
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!hasOverrides || saving}
-          onClick={() => setResetAllOpen(true)}
-          className="gap-1.5 text-xs h-8"
-        >
-          <RotateCcw className="size-3.5" />
-          恢复全部默认
-        </Button>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-disabled={resetAllDisabled}
+              tabIndex={resetAllDisabled ? -1 : undefined}
+              onClick={(event) => {
+                if (resetAllDisabled) event.preventDefault()
+              }}
+              className="gap-1.5 text-xs h-8 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            >
+              <RotateCcw className="size-3.5" />
+              恢复全部默认
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogTitle>恢复全部默认快捷键？</DialogTitle>
+            <DialogDescription>离开自定义设置后，所有快捷键将还原为系统推荐的默认值。</DialogDescription>
+            <div className="flex justify-end gap-2 mt-2">
+              <DialogClose asChild>
+                <Button variant="outline">取消</Button>
+              </DialogClose>
+              <DialogClose asChild>
+                <Button
+                  onClick={() => {
+                    setRecordingId(null)
+                    setRowError(null)
+                    void save({})
+                  }}
+                >
+                  确认恢复默认
+                </Button>
+              </DialogClose>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
 
       {globalError && (
@@ -172,13 +203,14 @@ export function ShortcutSettings() {
                 const meta = SHORTCUT_META_MAP[shortcut.id]
                 const bound = resolveKeybinding(shortcut, overrides, environment)
                 const isCustomized = Object.hasOwn(overrides, shortcut.id)
-                const isUnbound = isCustomized && overrides[shortcut.id] === null
+                const unbindDisabled = (isCustomized && overrides[shortcut.id] === null) || saving
+                const resetDisabled = !isCustomized || saving
                 const isRecording = recordingId === shortcut.id
                 const error = rowError?.id === shortcut.id ? rowError.message : null
 
                 return (
                   <SettingsRow key={shortcut.id}>
-                    <div className="min-w-0 flex-1 pr-2">
+                    <div className="min-w-0 flex-1 basis-24 pr-2">
                       <div className="font-medium text-foreground">{meta.title}</div>
                       <div className="text-[11px] text-muted-foreground/75 mt-0.5">{meta.scope}</div>
                       {error && (
@@ -188,7 +220,7 @@ export function ShortcutSettings() {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <button
                         type="button"
                         data-shortcut-recording={isRecording ? 'true' : undefined}
@@ -203,7 +235,7 @@ export function ShortcutSettings() {
                         }}
                         onKeyDown={isRecording ? (e) => handleRecordKeyDown(e, shortcut) : undefined}
                         className={cn(
-                          'inline-flex min-w-[90px] h-7 items-center justify-center rounded-lg border px-2.5 transition-all outline-none cursor-pointer select-none',
+                          'inline-flex min-w-[90px] h-7 items-center justify-center rounded-lg border px-2.5 transition-all outline-none cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-ring',
                           isRecording
                             ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20 animate-pulse'
                             : 'border-border/80 bg-secondary/60 hover:bg-secondary hover:border-border text-foreground',
@@ -216,43 +248,34 @@ export function ShortcutSettings() {
                         )}
                       </button>
 
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="inline-flex" tabIndex={isUnbound || saving ? 0 : undefined}>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`取消绑定：${meta.title}`}
-                              disabled={isUnbound || saving}
-                              onClick={() => void storeBinding(shortcut, null, 'unbind')}
-                              className="size-7 text-muted-foreground hover:text-foreground"
-                            >
-                              <Ban className="size-3.5" />
-                            </Button>
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">取消快捷键</TooltipContent>
-                      </Tooltip>
-
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="inline-flex" tabIndex={!isCustomized || saving ? 0 : undefined}>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`恢复默认：${meta.title}`}
-                              disabled={!isCustomized || saving}
-                              onClick={() => void storeBinding(shortcut, null, 'reset')}
-                              className="size-7 text-muted-foreground hover:text-foreground"
-                            >
-                              <RotateCcw className="size-3.5" />
-                            </Button>
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent side="top">恢复默认</TooltipContent>
-                      </Tooltip>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        aria-label={`取消绑定：${meta.title}`}
+                        aria-disabled={unbindDisabled}
+                        tabIndex={unbindDisabled ? -1 : undefined}
+                        onClick={() => {
+                          if (!unbindDisabled) void storeBinding(shortcut, null, 'unbind')
+                        }}
+                        className="text-muted-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                      >
+                        取消绑定
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        aria-label={`恢复默认：${meta.title}`}
+                        aria-disabled={resetDisabled}
+                        tabIndex={resetDisabled ? -1 : undefined}
+                        onClick={() => {
+                          if (!resetDisabled) void storeBinding(shortcut, null, 'reset')
+                        }}
+                        className="text-muted-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                      >
+                        恢复默认
+                      </Button>
                     </div>
                   </SettingsRow>
                 )
@@ -261,28 +284,6 @@ export function ShortcutSettings() {
           </SettingsGroup>
         ))}
       </div>
-
-      <Dialog open={resetAllOpen} onOpenChange={setResetAllOpen}>
-        <DialogContent>
-          <DialogTitle>恢复全部默认快捷键？</DialogTitle>
-          <DialogDescription>离开自定义设置后，所有快捷键将还原为系统推荐的默认值。</DialogDescription>
-          <div className="flex justify-end gap-2 mt-2">
-            <Button variant="outline" onClick={() => setResetAllOpen(false)}>
-              取消
-            </Button>
-            <Button
-              onClick={() => {
-                setRecordingId(null)
-                setRowError(null)
-                void save({})
-                setResetAllOpen(false)
-              }}
-            >
-              确认恢复默认
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

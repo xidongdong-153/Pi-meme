@@ -1,16 +1,15 @@
 import * as React from 'react'
-import { Copy, ExternalLink, Globe } from 'lucide-react'
+import { Check, Copy, ExternalLink, Globe, ScanEye } from 'lucide-react'
 import type { LinkPreview } from '@pi-meme/contracts/link-preview'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
-import { Popover, PopoverAnchor, PopoverContent } from '@pi-meme/ui/components/ui/popover'
+import { Button } from '@pi-meme/ui/components/ui/button'
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipHint,
-  TooltipProvider,
-  TooltipTrigger,
-  tooltipSurfaceClassName,
-} from '@pi-meme/ui/components/ui/tooltip'
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@pi-meme/ui/components/ui/context-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
 
 export const MarkdownLinkContext = React.createContext<{
@@ -55,46 +54,62 @@ function FileLink({ href, children, title }: { href: string; children: React.Rea
   const { openFile } = React.useContext(MarkdownLinkContext)
   const session = React.useContext(MarkdownFileSessionContext)
   const target = fileLinkTarget(href, cwd)!
-  const [status, setStatus] = React.useState('')
-  const activate = async () => {
+  const description = [title, target.label, openFile ? '在标签页中打开' : '复制路径'].filter(Boolean).join('。')
+  const [status, setStatus] = React.useState<{ message: string; failed?: boolean }>()
+  const activate = async (opener?: typeof openFile) => {
+    setStatus(undefined)
     try {
-      if (openFile) await openFile(target.path, { line: target.line, column: target.column, session })
+      if (opener) await opener(target.path, { line: target.line, column: target.column, session })
       else {
         await navigator.clipboard.writeText(
           target.path + (target.line ? `:${target.line}${target.column ? `:${target.column}` : ''}` : ''),
         )
-        setStatus('路径已复制')
+        setStatus({ message: '路径已复制' })
       }
     } catch (cause) {
-      setStatus(cause instanceof Error ? cause.message : '无法打开或复制路径')
+      const message = opener ? (cause instanceof Error && cause.message) || '无法打开文件' : '复制路径失败，请重试'
+      setStatus({ message, failed: true })
     }
   }
   return (
-    <TooltipProvider delayDuration={250}>
-      <Tooltip>
-        <TooltipTrigger asChild>
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
           <button
             type="button"
             className="pi-link pi-file-link"
-            onClick={() => void activate()}
-            onBlur={() => setStatus('')}
+            aria-description={description}
+            onClick={() => void activate(openFile)}
+            onBlur={() => setStatus((previous) => (previous?.failed ? previous : undefined))}
           >
             {children}
             {target.line && !String(children).includes(target.line) ? (
               <span className="pi-link-location">（第 {target.line} 行）</span>
             ) : null}
           </button>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="pi-path-tooltip">
-          {title ? <span className="block">{title}</span> : null}
-          <span>{target.label}</span>
-          <span className="pi-path-action">{status || (openFile ? '在标签页中打开' : '点击复制路径')}</span>
-        </TooltipContent>
-      </Tooltip>
-      <span className="sr-only" role="status">
-        {status}
+        </ContextMenuTrigger>
+        <ContextMenuContent aria-label="文件链接" className="max-w-[min(32rem,calc(100vw-24px))]">
+          <div className="px-2.5 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {title ? <span className="block">{title}</span> : null}
+            <span className="font-mono">{target.label}</span>
+          </div>
+          <ContextMenuItem onSelect={() => void activate()}>
+            <Copy aria-hidden="true" />
+            复制路径
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+      <span
+        role="status"
+        className={
+          status
+            ? cn('ml-1 text-xs [overflow-wrap:anywhere]', status.failed ? 'text-destructive' : 'text-muted-foreground')
+            : 'sr-only'
+        }
+      >
+        {status?.message}
       </span>
-    </TooltipProvider>
+    </>
   )
 }
 
@@ -117,29 +132,9 @@ function WebLink({ href, children, title }: { href: string; children: React.Reac
   const { loadPreview } = React.useContext(MarkdownLinkContext)
   const [open, setOpen] = React.useState(false)
   const [result, setResult] = React.useState<{ data?: LinkPreview; failed?: boolean }>()
-  const [copyStatus, setCopyStatus] = React.useState('')
-  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const trigger = React.useRef<HTMLAnchorElement>(null)
-  const content = React.useRef<HTMLDivElement>(null)
+  const [copyStatus, setCopyStatus] = React.useState<'copied' | 'failed'>()
   const url = new URL(href.startsWith('//') ? `https:${href}` : href)
   const github = url.hostname === 'github.com'
-  const clear = () => clearTimeout(timer.current)
-  const show = () => {
-    clear()
-    timer.current = setTimeout(() => {
-      setResult((value) => (value?.failed ? undefined : value))
-      setOpen(true)
-    }, 300)
-  }
-  const hide = () => {
-    clear()
-    timer.current = setTimeout(setOpen, 180, false)
-  }
-  const blur = (event: React.FocusEvent) => {
-    const next = event.relatedTarget as Node | null
-    if (!trigger.current?.contains(next) && !content.current?.contains(next)) hide()
-  }
-  React.useEffect(() => () => clearTimeout(timer.current), [])
   React.useEffect(() => {
     if (!open || !loadPreview || result) return
     let active = true
@@ -157,53 +152,34 @@ function WebLink({ href, children, title }: { href: string; children: React.Reac
   }, [open, loadPreview, result, url.href])
   const data = result?.data
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverAnchor asChild>
-        <a
-          ref={trigger}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="pi-link"
-          onPointerEnter={(event) => {
-            if (event.pointerType !== 'touch') show()
-          }}
-          onPointerLeave={hide}
-          onFocus={show}
-          onBlur={blur}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              clear()
-              setOpen(false)
-            } else if (event.key === 'ArrowDown' && open) {
-              event.preventDefault()
-              content.current?.querySelector<HTMLAnchorElement>('a')?.focus()
-            }
-          }}
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setResult((previous) => (previous?.failed ? undefined : previous))
+        setOpen(next)
+      }}
+    >
+      <a href={href} target="_blank" rel="noopener noreferrer" className="pi-link" aria-description={title}>
+        {github ? <Github aria-hidden="true" className="pi-link-icon" /> : null}
+        {children}
+      </a>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="ms-0.5 size-6 align-middle text-muted-foreground [&_svg]:size-3.5"
+          aria-label="预览链接"
+          aria-description={url.href}
         >
-          {github ? <Github aria-hidden="true" className="pi-link-icon" /> : null}
-          {children}
-        </a>
-      </PopoverAnchor>
+          <ScanEye aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
       <PopoverContent
-        ref={content}
         side="bottom"
         align="start"
-        sideOffset={8}
         collisionPadding={12}
-        className={cn(tooltipSurfaceClassName, 'pi-link-preview pointer-events-auto')}
+        className="pi-link-preview"
         aria-label="链接预览"
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        onEscapeKeyDown={() => {
-          clear()
-          trigger.current?.focus()
-          clear()
-        }}
-        onPointerEnter={clear}
-        onPointerLeave={hide}
-        onFocus={clear}
-        onBlur={blur}
       >
         <div className="pi-link-preview-header">
           {data?.icon ? (
@@ -235,26 +211,26 @@ function WebLink({ href, children, title }: { href: string; children: React.Reac
               </button>
             </div>
           ) : null}
+          <p role="status" className={copyStatus === 'failed' ? 'mt-1 text-xs text-destructive' : 'sr-only'}>
+            {copyStatus === 'failed' ? '复制链接失败，请重试' : copyStatus === 'copied' ? '链接已复制' : null}
+          </p>
           <div className="pi-link-preview-address">
             <span>{url.href}</span>
-            <TooltipHint content={copyStatus || '复制链接'}>
-              <button
-                type="button"
-                aria-label="复制链接"
-                onClick={() => {
-                  void navigator.clipboard.writeText(href).then(
-                    () => setCopyStatus('链接已复制'),
-                    () => setCopyStatus('复制失败'),
-                  )
-                }}
-              >
-                <Copy aria-hidden="true" />
-              </button>
-            </TooltipHint>
+            <button
+              type="button"
+              aria-label={copyStatus === 'copied' ? '链接已复制' : '复制链接'}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(href)
+                  setCopyStatus('copied')
+                } catch {
+                  setCopyStatus('failed')
+                }
+              }}
+            >
+              {copyStatus === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            </button>
           </div>
-          <span className="sr-only" role="status">
-            {copyStatus}
-          </span>
         </div>
       </PopoverContent>
     </Popover>
@@ -278,10 +254,8 @@ export function MarkdownLink({ href, children, title }: { href?: string; childre
     )
   }
   return (
-    <TooltipHint content={title}>
-      <a href={href} className="pi-link">
-        {children}
-      </a>
-    </TooltipHint>
+    <a href={href} className="pi-link" aria-description={title}>
+      {children}
+    </a>
   )
 }

@@ -18,7 +18,6 @@ import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
 import { Switch } from '@pi-meme/ui/components/ui/switch'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { cn } from '@pi-meme/ui/lib/utils'
 
@@ -258,61 +257,54 @@ export function JsonCodeEditor({
           {actionHint && <span className="text-[10px] text-muted-foreground">{actionHint}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <TooltipHint content="美化格式（⌘/Ctrl + Shift + F）">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-6 gap-1 rounded-md px-1.5 text-[11px]"
-              disabled={disabled || !value.trim()}
-              onClick={() => formatJson(2)}
-            >
-              <Sparkles className="size-3" />
-              美化
-            </Button>
-          </TooltipHint>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-keyshortcuts="Meta+Shift+F Control+Shift+F"
+            className="h-6 gap-1 rounded-md px-1.5 text-[11px]"
+            disabled={disabled || !value.trim()}
+            onClick={() => formatJson(2)}
+          >
+            <Sparkles className="size-3" />
+            美化
+          </Button>
           {showMinify && (
-            <TooltipHint content="压缩为单行">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="压缩 JSON"
-                className="size-6 rounded-md text-muted-foreground hover:text-foreground"
-                disabled={disabled || !value.trim()}
-                onClick={() => formatJson(0)}
-              >
-                <Minimize2 className="size-3" />
-              </Button>
-            </TooltipHint>
-          )}
-          <TooltipHint content={copied ? '已复制' : '复制 JSON'}>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="复制 JSON"
+              aria-label="压缩 JSON"
               className="size-6 rounded-md text-muted-foreground hover:text-foreground"
-              disabled={!value.trim()}
-              onClick={() => void copyJson()}
+              disabled={disabled || !value.trim()}
+              onClick={() => formatJson(0)}
             >
-              {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+              <Minimize2 className="size-3" />
             </Button>
-          </TooltipHint>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={copied ? '已复制 JSON' : '复制 JSON'}
+            className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+            disabled={!value.trim()}
+            onClick={() => void copyJson()}
+          >
+            {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+          </Button>
           {onReset && (
-            <TooltipHint content={resetLabel}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={resetLabel}
-                className="size-6 rounded-md text-muted-foreground hover:text-foreground"
-                disabled={disabled}
-                onClick={onReset}
-              >
-                <RotateCcw className="size-3" />
-              </Button>
-            </TooltipHint>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={resetLabel}
+              className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+              disabled={disabled}
+              onClick={onReset}
+            >
+              <RotateCcw className="size-3" />
+            </Button>
           )}
           {headerRight}
         </div>
@@ -564,32 +556,28 @@ export function HeadersJsonField({
                         )}
                       />
                       {isSensitive && (
-                        <TooltipHint content={visible ? '隐藏值' : '显示值'}>
-                          <button
-                            type="button"
-                            aria-label={visible ? '隐藏值' : '显示值'}
-                            disabled={disabled}
-                            onClick={() => setRevealed((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
-                            className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                          >
-                            {visible ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-                          </button>
-                        </TooltipHint>
+                        <button
+                          type="button"
+                          aria-label={visible ? '隐藏值' : '显示值'}
+                          disabled={disabled}
+                          onClick={() => setRevealed((prev) => ({ ...prev, [row.id]: !prev[row.id] }))}
+                          className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        >
+                          {visible ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                        </button>
                       )}
                     </div>
-                    <TooltipHint content="移除请求头">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="移除请求头"
-                        disabled={disabled}
-                        className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-                        onClick={() => updateRows(rows.filter((item) => item.id !== row.id))}
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
-                    </TooltipHint>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="移除请求头"
+                      disabled={disabled}
+                      className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                      onClick={() => updateRows(rows.filter((item) => item.id !== row.id))}
+                    >
+                      <Trash2 className="size-3" />
+                    </Button>
                   </div>
                 )
               })}
@@ -945,19 +933,17 @@ export function CompatJsonField({
                       className={cn(settingsControlClassName, 'h-7 w-28 shrink-0 bg-background font-mono text-[11px]')}
                     />
                   )}
-                  <TooltipHint content="移除参数">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="移除 compat 参数"
-                      disabled={disabled}
-                      className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => updateRows(rows.filter((item) => item.id !== row.id))}
-                    >
-                      <Trash2 className="size-3" />
-                    </Button>
-                  </TooltipHint>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="移除 compat 参数"
+                    disabled={disabled}
+                    className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => updateRows(rows.filter((item) => item.id !== row.id))}
+                  >
+                    <Trash2 className="size-3" />
+                  </Button>
                 </div>
               ))}
             </div>

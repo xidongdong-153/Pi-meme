@@ -39,7 +39,6 @@ import {
 } from '@pi-meme/ui/components/ui/dialog'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Switch } from '@pi-meme/ui/components/ui/switch'
-import { OverflowTooltip, TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { SettingsCard, SettingsGroup, SettingsRow, settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { ServerForm } from './server-form'
@@ -358,7 +357,6 @@ export function McpSettings({
       )
     : allServices
   const addDisabled = submitting || !global || !!global.error
-  const addDisabledReason = global?.error ? '全局配置文件有误，修复后可新增服务' : !global ? '正在读取配置…' : undefined
 
   const renderNotices = () => (
     <>
@@ -388,7 +386,10 @@ export function McpSettings({
           className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-destructive"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-          <p className="min-w-0 break-words">{notice}</p>
+          <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <p>{notice}</p>
+            {notice === global?.error && <p>修复全局配置后可新增服务。</p>}
+          </div>
         </div>
       ))}
     </>
@@ -414,25 +415,24 @@ export function McpSettings({
                   const activeScope = scope === s
                   const label = s === 'global' ? '全局服务' : `当前项目${projectLabel ? ` · ${projectLabel}` : ''}`
                   return (
-                    <OverflowTooltip key={s} content={label}>
-                      <button
-                        type="button"
-                        aria-pressed={activeScope}
-                        onClick={() => {
-                          if (scope === s) return
-                          setScope(s)
-                          setError('')
-                        }}
-                        className={cn(
-                          'inline-flex h-7 max-w-52 cursor-pointer items-center truncate rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                          activeScope
-                            ? 'bg-background font-medium text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
-                      >
-                        <span className="truncate">{label}</span>
-                      </button>
-                    </OverflowTooltip>
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={activeScope}
+                      onClick={() => {
+                        if (scope === s) return
+                        setScope(s)
+                        setError('')
+                      }}
+                      className={cn(
+                        'inline-flex h-7 max-w-52 cursor-pointer items-center truncate rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                        activeScope
+                          ? 'bg-background font-medium text-foreground shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      <span className="truncate">{label}</span>
+                    </button>
                   )
                 })}
               </div>
@@ -443,41 +443,28 @@ export function McpSettings({
             )}
 
             <div className="flex items-center gap-2">
-              <TooltipHint content="刷新服务列表">
-                <Button
-                  size="icon"
-                  variant="outline"
-                  className={cn(settingsControlClassName, 'w-8 px-0')}
-                  aria-label="刷新 MCP 服务"
-                  disabled={refreshing}
-                  onClick={() => void handleManualRefresh()}
-                >
-                  <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin motion-reduce:animate-none')} />
-                </Button>
-              </TooltipHint>
-              {addDisabled && addDisabledReason ? (
-                <TooltipHint content={addDisabledReason}>
-                  <span tabIndex={0} className="inline-flex">
-                    <Button className={settingsControlClassName} disabled>
-                      <Plus className="size-3.5" />
-                      新增服务
-                    </Button>
-                  </span>
-                </TooltipHint>
-              ) : (
-                <Button
-                  className={settingsControlClassName}
-                  disabled={addDisabled}
-                  onClick={() => {
-                    setScope('global')
-                    setEditing('new')
-                    setError('')
-                  }}
-                >
-                  <Plus className="size-3.5" />
-                  新增服务
-                </Button>
-              )}
+              <Button
+                size="icon"
+                variant="outline"
+                className={cn(settingsControlClassName, 'w-8 px-0')}
+                aria-label="刷新 MCP 服务"
+                disabled={refreshing}
+                onClick={() => void handleManualRefresh()}
+              >
+                <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin motion-reduce:animate-none')} />
+              </Button>
+              <Button
+                className={settingsControlClassName}
+                disabled={addDisabled}
+                onClick={() => {
+                  setScope('global')
+                  setEditing('new')
+                  setError('')
+                }}
+              >
+                <Plus className="size-3.5" />
+                新增服务
+              </Button>
             </div>
           </div>
 
@@ -498,16 +485,14 @@ export function McpSettings({
                 className="h-8 rounded-lg border-border/70 bg-secondary/40 pl-8 pr-8 text-xs shadow-none focus-visible:bg-background"
               />
               {query && (
-                <TooltipHint content="清除搜索">
-                  <button
-                    type="button"
-                    aria-label="清除搜索"
-                    onClick={() => setQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </TooltipHint>
+                <button
+                  type="button"
+                  aria-label="清除搜索"
+                  onClick={() => setQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <X className="size-3.5" />
+                </button>
               )}
             </div>
           )}
@@ -533,11 +518,8 @@ export function McpSettings({
                   service.authentication === 'auto' &&
                   !service.loginId
                 const isToggling = toggling === service.name
-                const subline = service.error
-                  ? service.error
-                  : service.check?.state === 'failed'
-                    ? service.check.message
-                    : service.description || service.endpoint
+                const issue = service.error || (service.check?.state === 'failed' ? service.check.message : undefined)
+                const subline = service.description || service.endpoint
 
                 return (
                   <div
@@ -564,9 +546,7 @@ export function McpSettings({
 
                       <span className="min-w-0 flex-1 space-y-1">
                         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <OverflowTooltip content={service.name}>
-                            <strong className="truncate text-[13px] font-medium text-foreground">{service.name}</strong>
-                          </OverflowTooltip>
+                          <strong className="truncate text-[13px] font-medium text-foreground">{service.name}</strong>
                           {scope === 'project' && (
                             <span className="shrink-0 rounded border border-border/60 bg-secondary/50 px-1.5 py-0.5 text-[10px] font-normal leading-none text-muted-foreground">
                               {service.source === 'global' ? '全局' : '项目'}
@@ -574,20 +554,21 @@ export function McpSettings({
                           )}
                           <StatusPill status={status} showDetail />
                         </span>
-                        <OverflowTooltip content={subline}>
+                        {issue ? (
+                          <span className="block text-[11px] text-destructive/90 [overflow-wrap:anywhere]">
+                            {issue}
+                            {service.error && ' · 请先修复配置'}
+                          </span>
+                        ) : (
                           <span
                             className={cn(
                               'block truncate text-[11px]',
-                              status.tone === 'destructive'
-                                ? 'text-destructive/90'
-                                : service.description
-                                  ? 'text-muted-foreground'
-                                  : 'font-mono text-muted-foreground/85',
+                              service.description ? 'text-muted-foreground' : 'font-mono text-muted-foreground/85',
                             )}
                           >
                             {subline}
                           </span>
-                        </OverflowTooltip>
+                        )}
                       </span>
                     </button>
 
@@ -607,32 +588,22 @@ export function McpSettings({
                         </Button>
                       )}
 
-                      {service.error ? (
-                        <TooltipHint content="配置有误，请先修复">
-                          <span tabIndex={0} className="inline-flex">
-                            <Switch label={`启用 ${service.name}`} checked={service.enabled} disabled />
-                          </span>
-                        </TooltipHint>
-                      ) : (
-                        <Switch
-                          label={`启用 ${service.name}`}
-                          checked={service.enabled}
-                          disabled={isToggling || submitting}
-                          onChange={(value) => void toggleService(service, value)}
-                        />
-                      )}
+                      <Switch
+                        label={`启用 ${service.name}`}
+                        checked={service.enabled}
+                        disabled={isToggling || submitting || !!service.error}
+                        onChange={(value) => void toggleService(service, value)}
+                      />
 
-                      <TooltipHint content="查看详情">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`查看 ${service.name} 详情`}
-                          onClick={() => open(service)}
-                          className="text-muted-foreground/70 group-hover:text-foreground"
-                        >
-                          <ChevronRight className="size-4" />
-                        </Button>
-                      </TooltipHint>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`查看 ${service.name} 详情`}
+                        onClick={() => open(service)}
+                        className="text-muted-foreground/70 group-hover:text-foreground"
+                      >
+                        <ChevronRight className="size-4" />
+                      </Button>
                     </div>
                   </div>
                 )
@@ -643,7 +614,7 @@ export function McpSettings({
                   {!catalog ? (
                     <div role="status" className="ui-loading-delayed flex items-center gap-2 text-muted-foreground">
                       <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
-                      <span>正在读取服务…</span>
+                      <span>正在读取配置…</span>
                     </div>
                   ) : query ? (
                     <>
@@ -713,21 +684,19 @@ export function McpSettings({
                       <Pencil className="size-3.5" />
                       编辑配置
                     </Button>
-                    <TooltipHint content="删除此服务">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`删除 ${selected.name}`}
-                        className={cn(
-                          settingsControlClassName,
-                          'w-8 px-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive',
-                        )}
-                        disabled={submitting}
-                        onClick={() => setConfirm('delete')}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </TooltipHint>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`删除 ${selected.name}`}
+                      className={cn(
+                        settingsControlClassName,
+                        'w-8 px-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive',
+                      )}
+                      disabled={submitting}
+                      onClick={() => setConfirm('delete')}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
                   </>
                 )}
                 {key && selected.source === 'global' && (
@@ -810,22 +779,16 @@ export function McpSettings({
                     <code className="min-w-0 flex-1 break-all font-mono text-[11px] text-muted-foreground select-text">
                       {selected.endpoint}
                     </code>
-                    <TooltipHint content={copiedEndpoint ? '已复制' : '复制地址'}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="复制服务地址"
-                        className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
-                        onClick={() => void copyEndpoint(selected.endpoint)}
-                      >
-                        {copiedEndpoint ? (
-                          <Check className="size-3.5 text-emerald-500" />
-                        ) : (
-                          <Copy className="size-3.5" />
-                        )}
-                      </Button>
-                    </TooltipHint>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={copiedEndpoint ? '已复制服务地址' : '复制服务地址'}
+                      className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                      onClick={() => void copyEndpoint(selected.endpoint)}
+                    >
+                      {copiedEndpoint ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                    </Button>
                   </div>
                 )}
 

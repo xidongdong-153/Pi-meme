@@ -62,7 +62,7 @@ PNG 由 iframe 内的 html-to-image 1.11.13 捕获内容，宿主编码，最长
 | 布局与摘要 | `.card`、`.viz-grid`、`.viz-row`、`.viz-controls`、`.viz-stat`、`.viz-stat-value`、`.viz-badge` |
 | 表格与文字 | `.table`、`.text-small`、`.text-muted`、`.tabular-nums`、`.sr-only`                             |
 | Tab        | `.nav` / `.nav-pills`、`.nav-link` 与 ARIA Tab 关系，自动处理点击和键盘切换                     |
-| 提示与图标 | `data-tooltip`、`data-lucide`；保留必要标签和无障碍名称                                         |
+| 图标       | `data-lucide`；图标按钮配可访问名称                                                             |
 
 主题提供 `--font-size-base` 与 `--background/--foreground`、`--card/--card-foreground`、`--muted/--muted-foreground`、`--primary/--primary-foreground`、`--accent/--accent-foreground`、`--border` 等颜色变量。图形系列用 `--viz-series-1` 到 `--viz-series-6`，单系列优先使用第一色，固定类别保持映射；轴、标签和结构线保持中性色。颜色是完整 CSS 值，直接写 `var(--foreground)`，不包 `hsl()`。
 
@@ -83,13 +83,15 @@ PNG 由 iframe 内的 html-to-image 1.11.13 捕获内容，宿主编码，最长
 
 环境包含 `appearance`（light/dark）、`reducedMotion`、`visible`、`fontFamily`、`fontSize`、`radius` 和 `colors`。环境来自宿主，不能通过状态补丁修改。CSS/SVG 跟随变量，Canvas 在环境变化时重绘；减少动态效果时直接呈现结果，不可见时停止动画和无用绘制。环境颜色可供命令式绘图使用，字号和圆角跟随宿主。
 
-Tab 按 `tablist/tab/tabpanel`、`aria-controls/aria-labelledby` 关联。运行时管理键盘焦点和面板切换，并从选中 Tab 发出冒泡 `tabchange`，`event.detail.value` 为 `data-tab` 值或面板 ID。片段监听该事件提交选中值，在状态订阅中同步选中属性与 `hidden`，使鼠标和键盘选择都能恢复；不重复监听方向键。提示不承载必读信息，图标不替代可访问名称。
+Tab 按 `tablist/tab/tabpanel`、`aria-controls/aria-labelledby` 关联。运行时管理键盘焦点和面板切换，并从选中 Tab 发出冒泡 `tabchange`，`event.detail.value` 为 `data-tab` 值或面板 ID。片段监听该事件提交选中值，在状态订阅中同步选中属性与 `hidden`，使鼠标和键盘选择都能恢复，方向键交由运行时处理。
+
+精确数值和说明放在标签、表格或点击及键盘均可打开的详情区。预览和新导出的 HTML 仅将旧片段中的 `data-tooltip` 用作无障碍描述的后备文本。
 
 ### ECharts
 
 保存时声明 `libraries: ['echarts']`，由宿主离线加载。`createChart(element, option)` 接受标准 ECharts option，默认 SVG、宿主主题和自动 resize，返回实例供 `setOption/on/off/resize/dispose` 使用。`dataset/series/xAxis/yAxis` 等数据直接按 ECharts 格式传入，不另建数据 schema；数据集留在片段内，状态仅保存筛选、选择或参数等标量。
 
-容器需有可测量高度，更新数据复用实例；隐藏面板显示后必要时调用 `resize()`。不添加 option `title` 或 `toolbox.saveAsImage` 来重复宿主标题和导出操作。
+容器需有可测量高度，更新数据复用实例；隐藏面板显示后必要时调用 `resize()`。已有 ECharts 片段声明 `tooltip` 且沿用默认触发方式时，可点击图形读取数值。新图表可用数据标签、表格或图外的选中项详情展示精确数据。宿主统一提供标题和导出操作。
 
 ## Agent 读取状态与导出
 

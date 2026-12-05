@@ -39,7 +39,7 @@ function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPl
       result.push(...fileReferenceNodes(part.text))
     } else if (part.kind === 'agent-plugin') {
       const plugin = plugins.find((entry) => entry.id === part.id)
-      result.push(createEditorToken('plugin', part.id, plugin?.name ?? part.name, plugin?.description, plugin?.iconUrl))
+      result.push(createEditorToken('plugin', part.id, plugin?.name ?? part.name, plugin?.iconUrl))
     } else {
       const skill = value.selectedSkills.find(
         (entry) => entry.resourceId === part.id && entry.resourceRevision === part.revision,
@@ -48,7 +48,6 @@ function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPl
         'skill',
         part.id || part.name,
         skill?.displayName ?? part.name.replace(/^skill:/, ''),
-        skill?.sourceInfo.path,
       )
       token.dataset.skillRevision = part.revision
       result.push(token)

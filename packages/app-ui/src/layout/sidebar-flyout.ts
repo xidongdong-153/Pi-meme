@@ -118,9 +118,7 @@ export function useSidebarFlyout({
   useEffect(() => {
     if (!visible) return
     const overlayOpen = () =>
-      [...document.querySelectorAll(overlaySelector)].some(
-        (element) => element.getClientRects().length > 0 && !element.querySelector('[role="tooltip"]'),
-      )
+      [...document.querySelectorAll(overlaySelector)].some((element) => element.getClientRects().length > 0)
     const inside = (target: EventTarget | null) =>
       target instanceof Element &&
       (Boolean(panelRef.current?.contains(target)) ||

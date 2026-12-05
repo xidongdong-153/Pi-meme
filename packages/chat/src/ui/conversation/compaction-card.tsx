@@ -1,4 +1,3 @@
-import { OverflowTooltip, TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import * as React from 'react'
 import { ChevronRight, Copy, Check, Target, CheckCircle2, FileEdit, FileText } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -126,19 +125,16 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
                 {tokenLabel && <span>原上下文 ~{tokenLabel} Tokens</span>}
                 {timeLabel && <span className="text-muted-foreground/50">{timeLabel}</span>}
               </div>
-              <TooltipHint content="复制完整摘要">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleCopySummary}
-                  className="size-6 rounded text-muted-foreground hover:text-foreground cursor-pointer"
-
-                  aria-label="复制完整摘要"
-                >
-                  {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-                </Button>
-              </TooltipHint>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={handleCopySummary}
+                className="h-6 shrink-0 gap-1 rounded text-muted-foreground hover:text-foreground"
+              >
+                {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                {copied ? '已复制摘要' : '复制完整摘要'}
+              </Button>
             </div>
 
             {parsed.isStructured ? (
@@ -181,14 +177,14 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
                             <button
                               key={file}
                               type="button"
-                              aria-label={`复制路径：${file}`}
+                              aria-label={`${copiedPath === file ? '已复制路径' : '复制路径'}：${file}`}
                               onClick={(e) => handleCopyPath(file, e)}
-                              className="group/file flex min-w-0 items-center text-left font-mono text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer py-0.5"
+                              className="flex min-w-0 cursor-pointer items-center gap-2 rounded py-0.5 text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              <OverflowTooltip content={file}>
-                                <span className="min-w-0 flex-1 truncate">{file}</span>
-                              </OverflowTooltip>
-                              <span className="shrink-0 opacity-0 group-hover/file:opacity-100 group-focus-visible/file:opacity-100 text-sm text-muted-foreground/60 ml-2">
+                              <span className="min-w-0 flex-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
+                                {file}
+                              </span>
+                              <span className="shrink-0 text-xs text-muted-foreground">
                                 {copiedPath === file ? '已复制' : '复制'}
                               </span>
                             </button>
@@ -208,14 +204,14 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
                             <button
                               key={file}
                               type="button"
-                              aria-label={`复制路径：${file}`}
+                              aria-label={`${copiedPath === file ? '已复制路径' : '复制路径'}：${file}`}
                               onClick={(e) => handleCopyPath(file, e)}
-                              className="group/file flex min-w-0 items-center text-left font-mono text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer py-0.5"
+                              className="flex min-w-0 cursor-pointer items-center gap-2 rounded py-0.5 text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              <OverflowTooltip content={file}>
-                                <span className="min-w-0 flex-1 truncate">{file}</span>
-                              </OverflowTooltip>
-                              <span className="shrink-0 opacity-0 group-hover/file:opacity-100 group-focus-visible/file:opacity-100 text-sm text-muted-foreground/60 ml-2">
+                              <span className="min-w-0 flex-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
+                                {file}
+                              </span>
+                              <span className="shrink-0 text-xs text-muted-foreground">
                                 {copiedPath === file ? '已复制' : '复制'}
                               </span>
                             </button>

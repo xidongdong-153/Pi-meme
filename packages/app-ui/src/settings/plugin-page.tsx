@@ -1,17 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
-import {
-  ArrowLeft,
-  Check,
-  Circle,
-  Plug,
-  RefreshCw,
-  Settings,
-  Upload,
-  PanelRight,
-  ChevronDown,
-  Plus,
-} from 'lucide-react'
+import { ArrowLeft, Circle, Plug, RefreshCw, Settings, Upload, PanelRight, ChevronDown, Plus } from 'lucide-react'
 import { systemPluginIcons } from '@pi-meme/assets/builtin'
 import type { PluginClient } from '@pi-meme/client/plugin-client'
 import type { UiPluginDescriptor } from '@pi-meme/plugin-sdk/ui'
@@ -99,17 +87,9 @@ export function PluginPage({
   }
 
   const settingsButton = onSettings && (
-    <TooltipHint content="插件设置">
-      <Button
-        className={settingsControlClassName}
-        variant="ghost"
-        size="icon"
-        aria-label="插件设置"
-        onClick={onSettings}
-      >
-        <Settings />
-      </Button>
-    </TooltipHint>
+    <Button className={settingsControlClassName} variant="ghost" size="icon" aria-label="插件设置" onClick={onSettings}>
+      <Settings />
+    </Button>
   )
 
   async function refresh() {
@@ -427,18 +407,21 @@ export function PluginPage({
                       </span>
                     </button>
                     {plugin.builtin && (
-                      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">始终启用</span>
+                      <span
+                        className={cn(
+                          'shrink-0 text-xs text-muted-foreground',
+                          view === 'settings' && 'hidden sm:inline',
+                        )}
+                      >
+                        始终启用
+                      </span>
                     )}
                     {view === 'catalog' ? (
-                      <TooltipHint content={statusNames[plugin.status]}>
+                      !(plugin.builtin && plugin.enabled && plugin.status === 'active') && (
                         <span className="shrink-0 text-xs text-muted-foreground">
-                          {plugin.enabled && plugin.status === 'active' ? (
-                            <Check aria-label="已启用" className="size-4" />
-                          ) : (
-                            <CrossfadeText>{statusNames[plugin.status]}</CrossfadeText>
-                          )}
+                          <CrossfadeText>{statusNames[plugin.status]}</CrossfadeText>
                         </span>
-                      </TooltipHint>
+                      )
                     ) : (
                       <Switch
                         label={`${plugin.builtin ? '系统插件' : '启用插件'}：${plugin.display?.name ?? plugin.id}`}

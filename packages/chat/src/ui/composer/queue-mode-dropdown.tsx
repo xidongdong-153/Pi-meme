@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import * as React from 'react'
 import type { PiState } from '@pi-meme/contracts/pi'
 import {
@@ -39,26 +38,23 @@ export function QueueModeDropdown({
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <TooltipHint content={`${modeLabel} · ${strategyLabel}`} open={open ? false : undefined}>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label="运行模式"
-
-            onClick={() => setOpen((prev) => !prev)}
-            className={cn(
-              'inline-flex h-7 shrink-0 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors cursor-pointer select-none border',
-              'bg-secondary/70 hover:bg-secondary text-foreground border-border/40 shadow-2xs',
-              'after:content-["▾"] after:ml-1 after:text-[10px] after:text-muted-foreground',
-              'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-              disabled && 'cursor-not-allowed opacity-50',
-            )}
-          >
-            {modeLabel}
-          </button>
-        </DropdownMenuTrigger>
-      </TooltipHint>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={`运行模式：${modeLabel}，${strategyLabel}`}
+          onClick={() => setOpen((prev) => !prev)}
+          className={cn(
+            'inline-flex h-7 shrink-0 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors cursor-pointer select-none border',
+            'bg-secondary/70 hover:bg-secondary text-foreground border-border/40 shadow-2xs',
+            'after:content-["▾"] after:ml-1 after:text-[10px] after:text-muted-foreground',
+            'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+            disabled && 'cursor-not-allowed opacity-50',
+          )}
+        >
+          {modeLabel}
+        </button>
+      </DropdownMenuTrigger>
 
       <DropdownMenuContent side="top" align="start" className="w-56 p-1.5">
         <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">发送模式</div>

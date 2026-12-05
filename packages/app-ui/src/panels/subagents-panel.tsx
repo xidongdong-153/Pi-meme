@@ -1,5 +1,4 @@
 import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { OverflowTooltip, TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import type { HostApi, SessionRef } from '@pi-meme/contracts/app-host'
 import { ArrowLeft } from 'lucide-react'
 import type { AgentSummary, AgentStatus } from '@pi-meme/contracts/collaboration'
@@ -107,21 +106,15 @@ const AgentConversation = memo(({ bridge, id, onBack, onOpenAgent, files, fileSe
   return (
     <>
       <header className="pi-content flex min-h-12 min-w-0 shrink-0 items-center gap-2 border-b border-border px-2 py-2 text-[length:calc(var(--text-ui)*0.92)] leading-[1.5]">
-        <TooltipHint content="返回子代理列表">
-          <Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onBack} aria-label="返回子代理列表">
-            <ArrowLeft />
-          </Button>
-        </TooltipHint>
+        <Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onBack} aria-label="返回子代理列表">
+          <ArrowLeft />
+        </Button>
         <AgentAvatar seed={id} name={view.agent?.name} avatar={view.agent?.avatar} className="size-6 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <OverflowTooltip content={name}>
-              <p className="min-w-0 flex-1 truncate font-medium">{name}</p>
-            </OverflowTooltip>
+            <p className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{name}</p>
             <div className="ml-auto flex min-w-0 max-w-[55%] items-center gap-1 text-muted-foreground">
-              <OverflowTooltip content={model}>
-                <span className="min-w-0 truncate">{model}</span>
-              </OverflowTooltip>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{model}</span>
               <span aria-hidden="true" className="shrink-0">
                 ·
               </span>
@@ -276,9 +269,7 @@ const SubagentsContent = memo(({ bridge, sessionKey, openRequest, files, fileSes
                 onClick={() => selectAgent(agent.agentId)}
               >
                 <AgentAvatar seed={agent.agentId} name={agent.name} avatar={agent.avatar} className="size-6 shrink-0" />
-                <OverflowTooltip content={formatAgentName(agent.name)}>
-                  <span className="min-w-0 flex-1 truncate font-medium">{formatAgentName(agent.name)}</span>
-                </OverflowTooltip>
+                <span className="min-w-0 flex-1 truncate font-medium">{formatAgentName(agent.name)}</span>
                 <span className="shrink-0 text-right tabular-nums text-muted-foreground">
                   {opened
                     ? agent.isPaused

@@ -1,5 +1,4 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { ChevronDown, FileDiff, Undo2 } from 'lucide-react'
 import type { TurnChangeSummary } from '@pi-meme/contracts/turn-changes'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -32,9 +31,7 @@ function ChangeFiles({
             onClick={() => onView(changes.entryId, file.path)}
             className="flex w-full min-w-0 items-center gap-3 px-3 py-2 text-left text-xs hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            <TooltipHint content={file.path}>
-              <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{file.path}</span>
-            </TooltipHint>
+            <span className="min-w-0 flex-1 font-mono text-muted-foreground [overflow-wrap:anywhere]">{file.path}</span>
             <ChangeCounts {...file} />
           </button>
         </li>
@@ -51,16 +48,6 @@ export function LiveTurnChanges({
   onView: (entryId: string, path?: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const enter = () => {
-    clearTimeout(timer.current)
-    setOpen(true)
-  }
-  const leave = () => {
-    clearTimeout(timer.current)
-    timer.current = setTimeout(setOpen, 180, false)
-  }
-  useEffect(() => () => clearTimeout(timer.current), [])
   if (!changes.files.length || changes.undone) return null
   return (
     <div className="flex justify-center pb-2">
@@ -68,9 +55,6 @@ export function LiveTurnChanges({
         <PopoverTrigger asChild>
           <button
             type="button"
-            onPointerEnter={enter}
-            onPointerLeave={leave}
-            onFocus={enter}
             aria-label={`本轮 ${changes.files.length} 个文件已更改`}
             className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-secondary/80 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -81,16 +65,12 @@ export function LiveTurnChanges({
         <PopoverContent
           side="top"
           align="center"
-          className="max-h-72 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto p-1"
-          onPointerEnter={enter}
-          onPointerLeave={leave}
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          onCloseAutoFocus={(event) => event.preventDefault()}
+          aria-label="本轮文件变更"
+          className="max-h-[min(18rem,var(--radix-popover-content-available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto p-1"
         >
           <ChangeFiles
             changes={changes}
             onView={(entryId, path) => {
-              clearTimeout(timer.current)
               setOpen(false)
               onView(entryId, path)
             }}
@@ -115,9 +95,12 @@ export function TurnChangesCard({
   const [expanded, setExpanded] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [error, setError] = useState('')
+  const undoUnavailableId = useId()
   if (!changes.files.length) return null
+  const undoUnavailable = changes.undone ? undefined : changes.undoUnavailable
+  const undoDisabled = Boolean(disabled || undoing || undoUnavailable)
   const undo = async () => {
-    if (undoing) return
+    if (undoDisabled) return
     setUndoing(true)
     setError('')
     try {
@@ -142,28 +125,28 @@ export function TurnChangesCard({
           <ChangeCounts {...changes} />
         </div>
         {!changes.undone && (
-          <TooltipHint content={changes.undoUnavailable}>
-            <span
-              className="inline-flex"
-              tabIndex={disabled || undoing || Boolean(changes.undoUnavailable) ? 0 : undefined}
-            >
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={disabled || undoing || Boolean(changes.undoUnavailable)}
-
-                onClick={() => void undo()}
-              >
-                <Undo2 className="size-3.5" />
-                {undoing ? '正在撤销…' : '撤销'}
-              </Button>
-            </span>
-          </TooltipHint>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-disabled={undoDisabled || undefined}
+            aria-describedby={undoUnavailable ? undoUnavailableId : undefined}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            onClick={() => void undo()}
+          >
+            <Undo2 className="size-3.5" />
+            {undoing ? '正在撤销…' : '撤销'}
+          </Button>
         )}
         <Button size="sm" variant="outline" onClick={() => onView(changes.entryId)}>
           查看变更
         </Button>
       </div>
+      {undoUnavailable && (
+        <p id={undoUnavailableId} className="px-3 pb-3 text-muted-foreground [overflow-wrap:anywhere]">
+          {undoUnavailable}
+        </p>
+      )}
       {error && (
         <p role="alert" className="px-3 pb-3 text-destructive">
           {error}

@@ -8,7 +8,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import { OverflowTooltip, TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { imageMasonry, type GalleryImageLoader, type ImageLibrarySource } from '../images/image-library-data'
 import type { ImageMaterial, MaterialAction, MaterialView } from './material-types'
@@ -256,21 +255,15 @@ export function MaterialsCollection({
                         className="min-w-0 flex-1 py-3 text-left"
                         onClick={(event) => onOpen(material, event.currentTarget)}
                       >
-                        <OverflowTooltip content={material.name}>
-                          <span className="block truncate">{material.name}</span>
-                        </OverflowTooltip>
+                        <span className="block truncate">{material.name}</span>
                       </button>
                     </div>
                   </td>
                   <td className="text-muted-foreground">
-                    <OverflowTooltip content={material.sourceLabel}>
-                      <span className="block truncate">{material.sourceLabel}</span>
-                    </OverflowTooltip>
+                    <span className="block truncate">{material.sourceLabel}</span>
                   </td>
                   <td className="text-muted-foreground">
-                    <TooltipHint content={new Date(material.createdAt).toLocaleString()}>
-                      <time dateTime={material.createdAt}>{relativeTime(material.createdAt)}</time>
-                    </TooltipHint>
+                    <time dateTime={material.createdAt}>{relativeTime(material.createdAt)}</time>
                   </td>
                   <td>
                     <MaterialActionsMenu

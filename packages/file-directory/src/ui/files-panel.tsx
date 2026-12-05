@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Copy, PanelLeft, RefreshCw, Save, Search } from 'lucide-react'
 import type { FileEntry, WorkspaceRef } from '@pi-meme/contracts/app-host'
@@ -97,22 +96,23 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
         >
           <PanelLeft className="size-4" />
         </Button>
-        <TooltipHint content={state.selected}>
-          <span className="min-w-0 flex-1 truncate">
-            {state.selected || '项目文件'}
-            {dirty && <span className="ml-2 text-primary">未保存</span>}
-          </span>
-        </TooltipHint>
+        <div className="min-w-0 flex-1">
+          <span className="block truncate">{state.selected || '项目文件'}</span>
+          {dirty && <span className="block truncate text-[10px] text-primary">未保存</span>}
+        </div>
         {state.selected && (
           <DropdownMenu>
-            <TooltipHint content="复制文件路径">
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="复制文件路径">
-                  <Copy className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-            </TooltipHint>
-            <DropdownMenuContent align="end" side="bottom">
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="复制文件路径">
+                <Copy className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              side="bottom"
+              className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
+            >
+              <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{state.selected}</p>
               <DropdownMenuItem disabled={!cwd} onSelect={() => void copyPath(state.selected, 'absolute')}>
                 复制绝对路径
               </DropdownMenuItem>
@@ -188,23 +188,22 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
               {state.query.trim() ? (
                 <>
                   {state.matches.map((entry) => (
-                    <TooltipHint key={entry.relativePath} content={entry.relativePath}>
-                      <button
-                        data-file-path={entry.relativePath}
-                        type="button"
-                        onClick={() => choose(entry.relativePath)}
-                        className={cn(
-                          'flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-secondary/50',
-                          state.selected === entry.relativePath && 'bg-primary/15 text-foreground',
-                        )}
-                      >
-                        <FileIcon path={entry.name} />
-                        <span className="min-w-0">
-                          <span className="block truncate">{entry.name}</span>
-                          <span className="block truncate text-[10px] text-muted-foreground">{entry.relativePath}</span>
-                        </span>
-                      </button>
-                    </TooltipHint>
+                    <button
+                      key={entry.relativePath}
+                      data-file-path={entry.relativePath}
+                      type="button"
+                      onClick={() => choose(entry.relativePath)}
+                      className={cn(
+                        'flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-secondary/50',
+                        state.selected === entry.relativePath && 'bg-primary/15 text-foreground',
+                      )}
+                    >
+                      <FileIcon path={entry.name} />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        <span className="block">{entry.name}</span>
+                        <span className="block text-[10px] text-muted-foreground">{entry.relativePath}</span>
+                      </span>
+                    </button>
                   ))}
                   {state.searching && (
                     <p role="status" className="p-3 text-muted-foreground">
@@ -405,41 +404,39 @@ function Entry({
   const [visited, setVisited] = useState(expanded)
   return (
     <li>
-      <TooltipHint content={entry.relativePath}>
-        <button
-          type="button"
-          data-file-path={entry.relativePath}
-          aria-label={`${directory ? '目录' : '打开文件'}：${entry.relativePath}`}
-          aria-expanded={directory ? expanded : undefined}
-          aria-current={!directory && state.selected === entry.relativePath ? 'true' : undefined}
-          onClick={() => {
-            if (directory) {
-              setVisited(true)
-              store.toggleDirectory(root, entry.relativePath)
-            } else choose(entry.relativePath)
-          }}
-          style={{ paddingLeft: 8 + depth * 12 }}
-          className={cn(
-            'flex h-8 w-full items-center gap-1.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-            !directory && state.selected === entry.relativePath
-              ? 'bg-primary/15 font-medium text-foreground'
-              : 'hover:bg-secondary/50',
-          )}
-        >
-          {directory ? (
-            <ChevronRight
-              className={cn(
-                'size-3 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none',
-                expanded && 'rotate-90',
-              )}
-            />
-          ) : (
-            <span className="w-3 shrink-0" />
-          )}
-          <FileIcon path={entry.name} directory={directory} expanded={expanded} />
-          <span className="truncate">{entry.name}</span>
-        </button>
-      </TooltipHint>
+      <button
+        type="button"
+        data-file-path={entry.relativePath}
+        aria-label={`${directory ? '目录' : '打开文件'}：${entry.relativePath}`}
+        aria-expanded={directory ? expanded : undefined}
+        aria-current={!directory && state.selected === entry.relativePath ? 'true' : undefined}
+        onClick={() => {
+          if (directory) {
+            setVisited(true)
+            store.toggleDirectory(root, entry.relativePath)
+          } else choose(entry.relativePath)
+        }}
+        style={{ paddingLeft: 8 + depth * 12 }}
+        className={cn(
+          'flex h-8 w-full items-center gap-1.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+          !directory && state.selected === entry.relativePath
+            ? 'bg-primary/15 font-medium text-foreground'
+            : 'hover:bg-secondary/50',
+        )}
+      >
+        {directory ? (
+          <ChevronRight
+            className={cn(
+              'size-3 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none',
+              expanded && 'rotate-90',
+            )}
+          />
+        ) : (
+          <span className="w-3 shrink-0" />
+        )}
+        <FileIcon path={entry.name} directory={directory} expanded={expanded} />
+        <span className="truncate">{entry.name}</span>
+      </button>
       {directory && (
         <div
           aria-hidden={!expanded}

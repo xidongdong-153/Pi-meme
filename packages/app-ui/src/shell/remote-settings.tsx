@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { Globe, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { ClientService } from '@pi-meme/contracts/host'
 import type { SshCapabilities, SshConnection } from '@pi-meme/contracts/ssh-connections'
@@ -210,16 +209,12 @@ function SshSettings({
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
                         <Globe aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                        <TooltipHint content={profile.name}>
-                          <span className="min-w-0 [overflow-wrap:anywhere]">{profile.name}</span>
-                        </TooltipHint>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{profile.name}</span>
                       </div>
-                      <TooltipHint content={profile.target}>
-                        <p className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                          {profile.target}
-                          {profile.port ? ` · SSH 端口 ${profile.port}` : ''}
-                        </p>
-                      </TooltipHint>
+                      <p className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                        {profile.target}
+                        {profile.port ? ` · SSH 端口 ${profile.port}` : ''}
+                      </p>
                       <p
                         className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
                         role="status"

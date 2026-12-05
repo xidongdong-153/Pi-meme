@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type { ClipboardEvent } from 'react'
 import { ImagePlus } from 'lucide-react'
-import { DelegatedTooltip } from '@pi-meme/ui/components/ui/tooltip'
 import type { AgentPluginOption, ComposerProps } from './composer'
 import { useCommandCompletion } from './use-command-completion'
 import { FileSuggestions } from './file-suggestions'
@@ -433,7 +432,6 @@ export function ComposerEditor({
           !mobile && hint && 'pr-10',
         )}
       />
-      <DelegatedTooltip containerRef={editor} />
       {!mobile && hint && (
         <>
           <span id="composer-next-step" className="sr-only">

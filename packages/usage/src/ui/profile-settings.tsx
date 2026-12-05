@@ -4,8 +4,7 @@ import type { UsageStatsSnapshot } from '@pi-meme/contracts/usage'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { SettingsGroup, settingsCardClassName, settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
-import { compactTokens, taskDuration } from './usage-chart-model'
+import { taskDuration } from './usage-chart-model'
 import { TokenActivity } from './token-activity'
 import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { RevealContent } from '@pi-meme/ui/components/reveal-content'
@@ -65,32 +64,15 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
 
   const metrics = snapshot
     ? [
-        {
-          label: '累计 Token',
-          value: compactTokens(snapshot.totalTokens),
-          hint: `${compactTokens(snapshot.totalTokens)} Token（精确 ${snapshot.totalTokens.toLocaleString('zh-CN')}），包含输入、输出、缓存读取、缓存写入及已知的记忆后台用量。`,
-        },
-        {
-          label: '单日峰值',
-          value: compactTokens(snapshot.peakDailyTokens),
-          hint: `单日最高 ${compactTokens(snapshot.peakDailyTokens)} Token（精确 ${snapshot.peakDailyTokens.toLocaleString('zh-CN')}），按系统本地日期统计。`,
-        },
-        {
-          label: '最长任务',
-          value: taskDuration(snapshot.longestTaskMs),
-          hint: `从发送消息到回复完成的时间，包含工具执行。${snapshot.longestTaskMs === null ? '暂无已完成任务。' : `最长 ${snapshot.longestTaskMs.toLocaleString('zh-CN')} 毫秒。`}`,
-        },
-        { label: '最长连续', value: `${snapshot.longestStreak} 天`, hint: '全部历史中连续使用 Token 的最长天数。' },
-        {
-          label: '当前连续',
-          value: `${snapshot.currentStreak} 天`,
-          hint: '从今天或昨天向前计算连续使用 Token 的天数。',
-        },
+        { label: '累计 Token', value: snapshot.totalTokens.toLocaleString('zh-CN') },
+        { label: '单日峰值', value: snapshot.peakDailyTokens.toLocaleString('zh-CN') },
+        { label: '最长任务', value: taskDuration(snapshot.longestTaskMs) },
+        { label: '最长连续', value: `${snapshot.longestStreak} 天` },
+        { label: '当前连续', value: `${snapshot.currentStreak} 天` },
       ]
     : ['累计 Token', '单日峰值', '最长任务', '最长连续', '当前连续'].map((label) => ({
         label,
         value: error ? '读取失败' : '读取中…',
-        hint: '正在读取历史用量统计。',
       }))
 
   return (
@@ -139,29 +121,46 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
       )}
 
       <div className="space-y-6">
-        <TooltipProvider delayDuration={100}>
+        <div>
           <dl
             className={cn(settingsCardClassName, 'grid grid-cols-2 gap-y-4 divide-y-0 p-4 @min-[520px]:grid-cols-5')}
             aria-label="历史用量统计"
           >
             {metrics.map((metric) => (
-              <Tooltip key={metric.label}>
-                <TooltipTrigger asChild>
-                  <div
-                    tabIndex={0}
-                    className="flex min-w-0 flex-col px-2 py-1 text-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring @min-[520px]:border-r @min-[520px]:border-border/40 @min-[520px]:last:border-r-0"
-                  >
-                    <dt className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{metric.label}</dt>
-                    <dd className="-order-1 min-h-6 whitespace-nowrap text-base font-medium tabular-nums">
-                      <CrossfadeText>{metric.value}</CrossfadeText>
-                    </dd>
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs">{metric.hint}</TooltipContent>
-              </Tooltip>
+              <div
+                key={metric.label}
+                className="flex min-w-0 flex-col px-2 py-1 text-center @min-[520px]:border-r @min-[520px]:border-border/40 @min-[520px]:last:border-r-0"
+              >
+                <dt className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{metric.label}</dt>
+                <dd className="-order-1 min-h-6 break-all text-base font-medium tabular-nums">
+                  <CrossfadeText>{metric.value}</CrossfadeText>
+                </dd>
+              </div>
             ))}
           </dl>
-        </TooltipProvider>
+          {snapshot ? (
+            <details className="mt-2 px-2 text-xs text-muted-foreground">
+              <summary className="w-fit cursor-pointer">统计口径</summary>
+              <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1">
+                <dt>累计 Token</dt>
+                <dd>包含输入、输出、缓存读取、缓存写入及已知的记忆后台用量。</dd>
+                <dt>单日峰值</dt>
+                <dd>按系统本地日期统计。</dd>
+                <dt>最长任务</dt>
+                <dd>
+                  从发送消息到回复完成的时间，包含工具执行。
+                  {snapshot.longestTaskMs === null
+                    ? '暂无已完成任务。'
+                    : `最长 ${snapshot.longestTaskMs.toLocaleString('zh-CN')} 毫秒。`}
+                </dd>
+                <dt>最长连续</dt>
+                <dd>全部历史中连续使用 Token 的最长天数。</dd>
+                <dt>当前连续</dt>
+                <dd>从今天或昨天向前计算连续使用 Token 的天数。</dd>
+              </dl>
+            </details>
+          ) : null}
+        </div>
 
         <SettingsGroup title="Token 活动" aria-label="Token 活动记录">
           <RevealContent ready={snapshot !== null}>
@@ -171,50 +170,21 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
 
         {snapshot?.memoryTotalTokens !== undefined && (
           <SettingsGroup title="记忆后台用量" aria-label="记忆后台用量">
-            <TooltipProvider delayDuration={100}>
-              <dl
-                className={cn(settingsCardClassName, 'grid grid-cols-2 gap-4 divide-y-0 p-4 @min-[520px]:grid-cols-4')}
-              >
-                {[
-                  {
-                    label: '已知 Token',
-                    value: compactTokens(snapshot.memoryTotalTokens),
-                    hint: `精确 ${snapshot.memoryTotalTokens.toLocaleString('zh-CN')} Token`,
-                  },
-                  { label: '模型调用', value: `${snapshot.memoryCalls ?? 0} 次`, hint: '' },
-                  {
-                    label: 'Token 未知',
-                    value: `${snapshot.memoryUnknownCalls ?? 0} 次`,
-                    hint: '结果或 Token 未知的调用次数',
-                  },
-                  { label: '费用未知', value: `${snapshot.memoryUnknownCostCalls ?? 0} 次`, hint: '' },
-                ].map((metric) =>
-                  metric.hint ? (
-                    <Tooltip key={metric.label}>
-                      <TooltipTrigger asChild>
-                        <div
-                          tabIndex={0}
-                          className="min-w-0 space-y-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        >
-                          <dt className="whitespace-nowrap text-xs text-muted-foreground">{metric.label}</dt>
-                          <dd className="whitespace-nowrap text-sm font-medium tabular-nums">
-                            <CrossfadeText>{metric.value}</CrossfadeText>
-                          </dd>
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent>{metric.hint}</TooltipContent>
-                    </Tooltip>
-                  ) : (
-                    <div key={metric.label} className="min-w-0 space-y-1">
-                      <dt className="whitespace-nowrap text-xs text-muted-foreground">{metric.label}</dt>
-                      <dd className="whitespace-nowrap text-sm font-medium tabular-nums">
-                        <CrossfadeText>{metric.value}</CrossfadeText>
-                      </dd>
-                    </div>
-                  ),
-                )}
-              </dl>
-            </TooltipProvider>
+            <dl className={cn(settingsCardClassName, 'grid grid-cols-2 gap-4 divide-y-0 p-4 @min-[520px]:grid-cols-4')}>
+              {[
+                { label: '已知 Token', value: snapshot.memoryTotalTokens.toLocaleString('zh-CN') },
+                { label: '模型调用', value: `${snapshot.memoryCalls ?? 0} 次` },
+                { label: '结果或 Token 未知', value: `${snapshot.memoryUnknownCalls ?? 0} 次` },
+                { label: '费用未知', value: `${snapshot.memoryUnknownCostCalls ?? 0} 次` },
+              ].map((metric) => (
+                <div key={metric.label} className="min-w-0 space-y-1">
+                  <dt className="text-xs text-muted-foreground">{metric.label}</dt>
+                  <dd className="break-all text-sm font-medium tabular-nums">
+                    <CrossfadeText>{metric.value}</CrossfadeText>
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </SettingsGroup>
         )}
       </div>

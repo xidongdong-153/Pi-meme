@@ -1,4 +1,3 @@
-import { AnchoredTooltip, TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import {
   lazy,
   memo,
@@ -20,7 +19,18 @@ import {
   type ContextWindowApi,
   type ContextWindowTarget,
 } from '@pi-meme/contracts/context-window'
-import { cellsOf, fmtK, headroom, health, itemName, partNames, pct, tilesOf } from './layout'
+import {
+  cellsOf,
+  fmtK,
+  formatTokenCount,
+  headroom,
+  health,
+  itemName,
+  partNames,
+  pct,
+  tilesOf,
+  type ContextTile,
+} from './layout'
 import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { RevealContent } from '@pi-meme/ui/components/reveal-content'
 import { ModelIcon } from './model-icon'
@@ -36,17 +46,13 @@ export type ContextWindowPanelProps = {
   onChange?: (listener: () => void) => () => void
 }
 type TextPick = { request: ContextRequest; kind: ContextPartKind; item?: ContextPromptItem }
-type Focus = { kind: ContextPartKind | 'free'; itemId?: string }
-type Point = { id: string; tokens: number; time: string }
-const partNotes: Record<ContextPartKind, string> = {
-  system: 'agent 自带的指令',
-  tools: '它可调用的工具的定义',
-  skills: '它可加载的技能：每个的名字和用途',
-  memory: '指令文件、记忆和提醒',
-  files: '它读取的文件和图片',
-  results: '它调用的其他工具返回的内容',
-  chat: '你和模型的对话，逐轮',
+type Focus = {
+  kind: ContextPartKind | 'free'
+  itemId?: string
+  chart?: { mode: 'map'; key: string } | { mode: 'grid'; index: number }
 }
+type Point = { id: string; tokens: number; sequence: number }
+const requestTimeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' })
 function LookIcon({ mode }: { mode: 'map' | 'grid' }) {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -107,7 +113,7 @@ function cacheHitPercent(read: number, total: number) {
   const percent = Math.round((read / total) * 100)
   return percent === 100 && read < total ? '>99%' : `${percent}%`
 }
-function Count({ value, quiet }: { value: number; quiet: boolean }) {
+function Count({ value, quiet, format = fmtK }: { value: number; quiet: boolean; format?: (value: number) => string }) {
   const node = useRef<HTMLSpanElement>(null)
   const previous = useRef(value)
   useEffect(() => {
@@ -117,33 +123,68 @@ function Count({ value, quiet }: { value: number; quiet: boolean }) {
     const from = previous.current
     previous.current = value
     if (quiet || from === value) {
-      element.textContent = fmtK(value)
+      element.textContent = format(value)
       return
     }
     const start = performance.now()
     const step = (now: number) => {
       const k = Math.min(1, Math.max(0, (now - start) / 620))
       const number = from + (value - from) * (1 - (1 - k) ** 4)
-      element.textContent = fmtK(number)
+      element.textContent = format(number)
       if (k < 1) frame = requestAnimationFrame(step)
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [value, quiet])
-  return <span ref={node}>{fmtK(value)}</span>
+  }, [value, quiet, format])
+  return <span ref={node}>{format(value)}</span>
 }
 function Label({ item, kind }: { item: ContextPromptItem; kind: ContextPartKind }) {
   const name = itemName(item)
   const at = kind === 'files' || kind === 'memory' ? name.lastIndexOf('/') : -1
   return (
-    <TooltipHint content={name}>
-      <span className="ctx-name">
-        <b>{at >= 0 ? name.slice(at + 1) : name}</b>
-        {at >= 0 ? <small>{name.slice(0, at + 1)}</small> : null}
-      </span>
-    </TooltipHint>
+    <span className="ctx-name">
+      <b>{at >= 0 ? name.slice(at + 1) : name}</b>
+      {at >= 0 ? <small>{name.slice(0, at + 1)}</small> : null}
+    </span>
   )
 }
+function tileLabels(tile: ContextTile, windowSize: number) {
+  const kind = tile.kind || 'free'
+  if (kind === 'free' && !windowSize) {
+    return { shortTitle: '窗口大小未知', sub: '', reading: '模型的窗口大小未知' }
+  }
+  const title =
+    kind === 'free'
+      ? '剩余空间'
+      : tile.it
+        ? itemName(tile.it) +
+          ((tile.it.n ?? 0) > 1 && !['turns', 'more'].includes(tile.it.tag ?? '') ? ` ×${tile.it.n}` : '')
+        : tile.key === kind
+          ? partNames[kind]
+          : `另外 ${tile.its.length} 项`
+  const dirs = new Set(tile.its.map((item) => item.name.slice(0, item.name.lastIndexOf('/') + 1)))
+  const dir = [...dirs][0]
+  const groupedDirectory = !tile.it && kind === 'files' && tile.key !== kind && dirs.size === 1 && !!dir
+  const shortTitle = groupedDirectory
+    ? dir.slice(dir.lastIndexOf('/', dir.length - 2) + 1)
+    : tile.it && ['files', 'memory'].includes(kind)
+      ? title.slice(title.lastIndexOf('/') + 1) || title
+      : title
+  const breakdown = groupedDirectory
+    ? `${tile.its.length} 个文件`
+    : kind === 'free'
+      ? pct(tile.tokens / windowSize)
+      : tile.it
+        ? partNames[kind]
+        : ''
+  const suffix = breakdown ? ` · ${breakdown}` : ''
+  return {
+    shortTitle,
+    sub: `${fmtK(tile.tokens)}${suffix}`,
+    reading: `${groupedDirectory ? dir : title} · ${formatTokenCount(tile.tokens)} Token${suffix}`,
+  }
+}
+
 function Spark({
   series,
   at,
@@ -181,26 +222,25 @@ function Spark({
           const left = i === 0 ? 0 : (x(i - 1) + x(i)) / 2
           const right = i === series.length - 1 ? W : (x(i) + x(i + 1)) / 2
           return (
-            <TooltipHint key={point.id} content={`请求 ${i + 1}：${fmtK(point.tokens)} token`}>
-              <rect
-                x={left}
-                y={0}
-                width={right - left}
-                height={H}
-                className={`hit${point.id === at ? ' on' : ''}`}
-                tabIndex={0}
-                role="button"
-                aria-label={`请求 ${i + 1}：${fmtK(point.tokens)} token`}
-                aria-pressed={point.id === at}
-                onClick={() => onPoint(point.id)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    onPoint(point.id)
-                  }
-                }}
-              />
-            </TooltipHint>
+            <rect
+              key={point.id}
+              x={left}
+              y={0}
+              width={right - left}
+              height={H}
+              className={`hit${point.id === at ? ' on' : ''}`}
+              tabIndex={0}
+              role="button"
+              aria-label={`请求 ${point.sequence}，${formatTokenCount(point.tokens)} Token`}
+              aria-pressed={point.id === at}
+              onClick={() => onPoint(point.id)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onPoint(point.id)
+                }
+              }}
+            />
           )
         })}
       </svg>
@@ -242,13 +282,6 @@ const Card = memo(
     const [tab, setTab] = useState<ContextPartKind | 'all'>('all')
     const [more, setMore] = useState(false)
     const [focus, setFocus] = useState<Focus>()
-    const [tip, setTip] = useState<{
-      title: string
-      sub: string
-      rows: ContextPromptItem[]
-      target: HTMLElement
-      kind: ContextPartKind | 'free'
-    }>()
     const [gridAt, setGridAt] = useState(0)
     const card = useRef<HTMLDivElement>(null)
     const map = useRef<HTMLDivElement>(null)
@@ -257,9 +290,32 @@ const Card = memo(
     const mapSize = useMeasure(map, { width: 440, height: 220 })
     const cells = useMemo(() => cellsOf(p, windowSize), [p, windowSize])
     const tiles = useMemo(
-      () => tilesOf(p, windowSize, mapSize.width, mapSize.height),
+      () =>
+        tilesOf(p, windowSize, mapSize.width, mapSize.height).map((tile) => ({
+          ...tile,
+          ...tileLabels(tile, windowSize),
+        })),
       [p, windowSize, mapSize.width, mapSize.height],
     )
+    const cellReadings = useMemo(() => {
+      const partTokens = new Map(p.parts.map((part) => [part.kind, part.tokens]))
+      const free = windowSize
+        ? `剩余空间 · ${formatTokenCount(Math.max(0, windowSize - p.tokens))} Token`
+        : '模型的窗口大小未知'
+      return cells.map((cell) => {
+        if (!cell) return free
+        const name = cell.item ? `${partNames[cell.kind]} · ${itemName(cell.item)}` : partNames[cell.kind]
+        const tokens = cell.item?.tokens ?? partTokens.get(cell.kind) ?? 0
+        return `${name} · ${formatTokenCount(tokens)} Token`
+      })
+    }, [cells, p.parts, p.tokens, windowSize])
+    const chartFocus = focus?.chart
+    const chartReading =
+      chartFocus?.mode === 'map'
+        ? tiles.find((tile) => tile.key === chartFocus.key)?.reading
+        : chartFocus?.mode === 'grid'
+          ? cellReadings[chartFocus.index]
+          : undefined
     const rows = useMemo(
       () =>
         p.parts
@@ -274,24 +330,7 @@ const Card = memo(
     const availableParts = contextPartKinds.filter((kind) =>
       p.parts.some((part) => part.kind === kind && part.tokens > 0),
     )
-    const onTipOpenChange = useCallback((open: boolean) => {
-      if (!open) setTip(undefined)
-    }, [])
-    const showTip = (
-      target: HTMLElement,
-      title: string,
-      sub: string,
-      items: ContextPromptItem[],
-      kind: ContextPartKind | 'free',
-      itemId?: string,
-    ) => {
-      setFocus({ kind, itemId })
-      setTip({ title, sub, rows: items.slice(0, 5), kind, target })
-    }
-    const clear = () => {
-      setFocus(undefined)
-      setTip(undefined)
-    }
+    const clear = () => setFocus(undefined)
     const open = (kind: ContextPartKind, item?: ContextPromptItem) => {
       clear()
       onOpen({ request, kind, item })
@@ -320,6 +359,8 @@ const Card = memo(
     const cacheSeen = !!shownCache || cacheRef.current?.session === cacheSession
     const turns = headroom(series, Math.max(0, windowSize - p.tokens))
     const state = !request.done ? 'live' : p.counted ? 'counted' : 'est'
+    const requestTime = new Date(request.time)
+    const serviceTier = request.serviceTier
     return (
       <div
         ref={card}
@@ -372,44 +413,23 @@ const Card = memo(
               <span className="ctx-sep">›</span>
               <span className="ctx-what">
                 <ModelIcon model={request.servedModel ?? request.model} />
-                <TooltipHint content={request.servedModel ?? request.model}>
-                  <code className="ctx-model">{request.servedModel ?? request.model}</code>
-                </TooltipHint>
+                <code className="ctx-model">{request.servedModel ?? request.model}</code>
               </span>
-              {request.serviceTier && (
-                <TooltipHint
-                  content={`选择：${{ inherit: '跟随默认', standard: '标准', fast: 'Fast' }[request.serviceTier.selected]} · 请求：${request.serviceTier.sent === 'omitted' ? '省略 service_tier' : request.serviceTier.sent} · 服务端返回：${request.serviceTier.reported ?? '未报告'}${request.api === 'openai-codex-responses' && ['auto', 'default'].includes(request.serviceTier.reported ?? '') ? '（订阅端未确认实际档位）' : ''}`}
-                >
-                  <span tabIndex={0} className="ctx-model text-xs">
-                    速度
-                  </span>
-                </TooltipHint>
-              )}
             </span>
-            <TooltipHint
-              content={
-                !request.done
-                  ? '请求正在进行，按 agent 发送的内容估算。'
-                  : p.counted
-                    ? '总量以服务商计量为准；分项根据请求内容估算后按总量缩放。'
-                    : '服务商没有告知输入用量，按发送的内容估算。'
-              }
-            >
-              <span className={`ctx-state ${state}`}>
-                <i />
-                <span className="ctx-state-w">
-                  {[
-                    ['live', '实时'],
-                    ['counted', '已计数'],
-                    ['est', '估算'],
-                  ].map(([key, text]) => (
-                    <span key={key} className={state === key ? 'on' : ''} aria-hidden={state !== key}>
-                      {text}
-                    </span>
-                  ))}
-                </span>
+            <span className={`ctx-state ${state}`}>
+              <i />
+              <span className="ctx-state-w">
+                {[
+                  ['live', '实时'],
+                  ['counted', '已计数'],
+                  ['est', '估算'],
+                ].map(([key, text]) => (
+                  <span key={key} className={state === key ? 'on' : ''} aria-hidden={state !== key}>
+                    {text}
+                  </span>
+                ))}
               </span>
-            </TooltipHint>
+            </span>
           </span>
         </div>
         <RevealContent ready={!fold} className="ctx-body">
@@ -420,9 +440,9 @@ const Card = memo(
               </div>
               <div className="ctx-big">
                 <b>
-                  <Count value={p.tokens} quiet={quiet} />
+                  <Count value={p.tokens} quiet={quiet} format={formatTokenCount} />
                 </b>
-                <span>{windowSize ? `/ ${fmtK(windowSize)} token` : 'token'}</span>
+                <span>{windowSize ? `/ ${formatTokenCount(windowSize)} Token` : 'Token'}</span>
               </div>
               <div className="ctx-sub">
                 {windowSize
@@ -458,32 +478,11 @@ const Card = memo(
               className="ctx-map"
               data-f={focus ? (focus.itemId ? 'tile' : focus.kind) : undefined}
               role="group"
-              aria-label={`已用 ${fmtK(p.tokens)} / ${fmtK(windowSize || p.tokens)} token`}
-              onPointerLeave={clear}
+              aria-label="上下文地图"
             >
               {tiles.map((tile, tileIndex) => {
-                const title = tile.free
-                  ? '剩余空间'
-                  : tile.it
-                    ? itemName(tile.it) +
-                      ((tile.it.n ?? 0) > 1 && !['turns', 'more'].includes(tile.it.tag ?? '') ? ` ×${tile.it.n}` : '')
-                    : tile.key === tile.kind
-                      ? partNames[tile.kind as ContextPartKind]
-                      : `另外 ${tile.its.length} 项`
-                const dirs = new Set(tile.its.map((item) => item.name.slice(0, item.name.lastIndexOf('/') + 1)))
-                const dir = [...dirs][0]
-                const groupedDirectory =
-                  !tile.it && tile.kind === 'files' && tile.key !== tile.kind && dirs.size === 1 && !!dir
-                const shortTitle = groupedDirectory
-                  ? dir.slice(dir.lastIndexOf('/', dir.length - 2) + 1)
-                  : tile.it && ['files', 'memory'].includes(tile.kind)
-                    ? title.slice(title.lastIndexOf('/') + 1) || title
-                    : title
-                const sub = groupedDirectory
-                  ? `${fmtK(tile.tokens)} · ${tile.its.length} 个文件`
-                  : tile.free
-                    ? `${fmtK(tile.tokens)} · ${pct(tile.tokens / Math.max(windowSize, p.tokens, 1))}`
-                    : `${fmtK(tile.tokens)}${tile.it ? ` · ${partNames[tile.kind as ContextPartKind]}` : ''}`
+                const readTile = () =>
+                  setFocus({ kind: tile.kind || 'free', itemId: tile.it?.id, chart: { mode: 'map', key: tile.key } })
                 const style: CSSProperties = {
                   animationDelay: quiet ? '0ms' : `${40 + Math.min(tileIndex, 16) * 32}ms`,
                   left: `calc(${(tile.x / mapSize.width) * 100}% + 1.5px)`,
@@ -496,36 +495,16 @@ const Card = memo(
                     key={tile.key}
                     className={`ctx-tile ${tile.free ? 'free' : `k-${tile.kind}`}${tile.w < 54 || tile.h < 30 ? ' bare' : tile.h < 46 ? ' low' : ''}${isOn(tile.kind, tile.its) ? ' on' : ''}`}
                     style={style}
-                    aria-label={`${title}，${sub}`}
-                    tabIndex={tile.free ? -1 : 0}
-                    aria-disabled={tile.free || undefined}
-                    onPointerEnter={(event) =>
-                      showTip(
-                        event.currentTarget,
-                        title,
-                        sub,
-                        tile.its,
-                        tile.free ? 'free' : (tile.kind as ContextPartKind),
-                        tile.it?.id,
-                      )
-                    }
-                    onFocus={(event) =>
-                      showTip(
-                        event.currentTarget,
-                        title,
-                        sub,
-                        tile.its,
-                        tile.free ? 'free' : (tile.kind as ContextPartKind),
-                        tile.it?.id,
-                      )
-                    }
+                    aria-label={tile.reading}
+                    onFocus={readTile}
                     onBlur={clear}
                     onClick={() => {
-                      if (!tile.free) open(tile.kind as ContextPartKind, tile.it)
+                      if (tile.kind) open(tile.kind, tile.it)
+                      else readTile()
                     }}
                   >
-                    <b className="n">{shortTitle}</b>
-                    <span className="v">{sub}</span>
+                    <b className="n">{tile.shortTitle}</b>
+                    <span className="v">{tile.sub}</span>
                   </button>
                 )
               })}
@@ -536,7 +515,6 @@ const Card = memo(
               data-f={focus ? (focus.itemId ? 'item' : focus.kind) : undefined}
               role="group"
               aria-label="上下文窗口，400 个方格"
-              onPointerLeave={clear}
             >
               {cells.map((cell, index) => (
                 <button
@@ -544,11 +522,7 @@ const Card = memo(
                   className={`${cell ? `k-${cell.kind}` : 'free'}${cell && isOn(cell.kind, cell.item ? [cell.item] : []) ? ' on' : ''}`}
                   tabIndex={index === gridAt ? 0 : -1}
                   style={{ '--d': `${Math.round(index * 1.4)}ms` } as CSSProperties}
-                  aria-label={
-                    cell
-                      ? `${partNames[cell.kind]}：${cell.item ? itemName(cell.item) : fmtK(p.parts.find((part) => part.kind === cell.kind)?.tokens ?? 0)}`
-                      : '剩余空间'
-                  }
+                  aria-label={cellReadings[index]}
                   onKeyDown={(event) => {
                     const columns = cardSize.width <= 520 ? 25 : 50
                     const change: Record<string, number> = {
@@ -564,81 +538,60 @@ const Card = memo(
                       ;(grid.current?.children[next] as HTMLElement | undefined)?.focus()
                     }
                   }}
-                  onFocus={(event) => {
+                  onFocus={() => {
                     setGridAt(index)
-                    const part = cell ? p.parts.find((part) => part.kind === cell.kind) : undefined
-                    showTip(
-                      event.currentTarget,
-                      cell ? partNames[cell.kind] : '剩余空间',
-                      cell
-                        ? `${fmtK(part?.tokens ?? 0)} · ${pct((part?.tokens ?? 0) / Math.max(1, p.tokens))}`
-                        : fmtK(Math.max(0, windowSize - p.tokens)),
-                      part?.items ?? [],
-                      cell?.kind ?? 'free',
-                      cell?.item?.id,
-                    )
+                    setFocus({ kind: cell?.kind ?? 'free', itemId: cell?.item?.id, chart: { mode: 'grid', index } })
                   }}
                   onBlur={clear}
-                  onPointerEnter={(event) => {
-                    const part = cell ? p.parts.find((part) => part.kind === cell.kind) : undefined
-                    showTip(
-                      event.currentTarget,
-                      cell ? partNames[cell.kind] : '剩余空间',
-                      fmtK(part?.tokens ?? Math.max(0, windowSize - p.tokens)),
-                      part?.items ?? [],
-                      cell?.kind ?? 'free',
-                      cell?.item?.id,
-                    )
-                  }}
                   onClick={() => {
                     if (cell) open(cell.kind, cell.item)
+                    else setFocus({ kind: 'free', chart: { mode: 'grid', index } })
                   }}
                 />
               ))}
             </div>
+            {chartReading ? <p className="ctx-reading">{chartReading}</p> : null}
           </div>
           <div className="ctx-legend">
             {availableParts.map((kind) => (
-              <TooltipHint key={kind} content={partNotes[kind]}>
-                <button
-                  className="ctx-leg ctx-click"
-                  onClick={() => open(kind)}
-                  onPointerEnter={() => setFocus({ kind })}
-                  onPointerLeave={clear}
-                  onFocus={() => setFocus({ kind })}
-                  onBlur={clear}
-                >
-                  <i className={`dot k-${kind}`} />
-                  <span className="n">{partNames[kind]}</span>
-                  <span className="v">
-                    <Count value={p.parts.find((part) => part.kind === kind)?.tokens ?? 0} quiet={quiet} />
-                  </span>
-                </button>
-              </TooltipHint>
+              <button
+                key={kind}
+                className="ctx-leg ctx-click"
+                onClick={() => open(kind)}
+                onPointerEnter={() => setFocus({ kind })}
+                onPointerLeave={clear}
+                onFocus={() => setFocus({ kind })}
+                onBlur={clear}
+              >
+                <i className={`dot k-${kind}`} />
+                <span className="n">{partNames[kind]}</span>
+                <span className="v">
+                  <Count value={p.parts.find((part) => part.kind === kind)?.tokens ?? 0} quiet={quiet} />
+                </span>
+              </button>
             ))}
             {windowSize > p.tokens ? (
               <span className="ctx-leg" onPointerEnter={() => setFocus({ kind: 'free' })} onPointerLeave={clear}>
                 <i className="dot free" />
                 <span className="n">剩余空间</span>
-                <span className="v">{fmtK(windowSize - p.tokens)}</span>
+                <span className="v">{formatTokenCount(windowSize - p.tokens)}</span>
               </span>
             ) : null}
             <span className="ctx-look" role="group" aria-label="上下文显示方式">
               {(['map', 'grid'] as const).map((mode) => (
-                <TooltipHint key={mode} content={mode === 'map' ? '上下文地图' : '方格'}>
-                  <button
-                    className={`ctx-look-b${look === mode ? ' on' : ''}`}
-                    aria-label={mode === 'map' ? '上下文地图' : '方格'}
-                    aria-pressed={look === mode}
-                    onClick={() => {
-                      setLook(mode)
-                      savePreference('pi-meme:context:look', mode)
-                      clear()
-                    }}
-                  >
-                    <LookIcon mode={mode} />
-                  </button>
-                </TooltipHint>
+                <button
+                  key={mode}
+                  className={`ctx-look-b${look === mode ? ' on' : ''}`}
+                  aria-label={mode === 'map' ? '上下文地图' : '方格'}
+                  aria-pressed={look === mode}
+                  onClick={() => {
+                    setLook(mode)
+                    savePreference('pi-meme:context:look', mode)
+                    clear()
+                  }}
+                >
+                  <LookIcon mode={mode} />
+                </button>
               ))}
             </span>
           </div>
@@ -700,12 +653,53 @@ const Card = memo(
             </div>
           </div>
           <div className="ctx-foot">
-            <TooltipHint content={request.id}>
-              <code className="ctx-crumbs">
-                Pi meme › {sessionName ?? request.nativeSessionId.slice(0, 12)} › #{request.sequence}
-              </code>
-            </TooltipHint>
-            <span className="grow" />
+            <details className="ctx-request-details">
+              <summary>
+                请求 #{request.sequence}
+                {!Number.isNaN(requestTime.getTime()) ? (
+                  <>
+                    {' '}
+                    · <time dateTime={request.time}>{requestTimeFormat.format(requestTime)}</time>
+                  </>
+                ) : null}
+              </summary>
+              <dl>
+                <dt>会话</dt>
+                <dd>{sessionName ?? request.nativeSessionId}</dd>
+                <dt>请求 ID</dt>
+                <dd>
+                  <code>{request.id}</code>
+                </dd>
+                <dt>模型</dt>
+                <dd>
+                  <code>{request.servedModel ?? request.model}</code>
+                </dd>
+                <dt>计量方式</dt>
+                <dd>
+                  {!request.done
+                    ? '请求正在进行，按 agent 发送的内容估算。'
+                    : p.counted
+                      ? '总量以服务商计量为准，分项根据请求内容估算后按总量缩放。'
+                      : '服务商没有告知输入用量，按发送的内容估算。'}
+                </dd>
+                {serviceTier ? (
+                  <>
+                    <dt>请求速度</dt>
+                    <dd>
+                      选择 {({ inherit: '跟随默认', standard: '标准', fast: 'Fast' } as const)[serviceTier.selected]}
+                      {' · 请求 '}
+                      {serviceTier.sent === 'omitted' ? '省略 service_tier' : serviceTier.sent}
+                      {' · 服务端返回 '}
+                      {serviceTier.reported ?? '未报告'}
+                      {request.api === 'openai-codex-responses' &&
+                      ['auto', 'default'].includes(serviceTier.reported ?? '')
+                        ? '（订阅端未确认实际档位）'
+                        : ''}
+                    </dd>
+                  </>
+                ) : null}
+              </dl>
+            </details>
             {p.held ? <span className="ctx-note">更早的轮次保存在服务商那里</span> : null}
             {p.turns ? <span className="ctx-note">{p.turns} 轮</span> : null}
           </div>
@@ -727,27 +721,6 @@ const Card = memo(
             </p>
           ) : null}
         </RevealContent>
-        <AnchoredTooltip
-          target={!fold ? (tip?.target ?? null) : null}
-          onOpenChange={onTipOpenChange}
-          content={
-            tip ? (
-              <div className="magpie-context space-y-1" style={{ fontSize: 'inherit', color: 'inherit' }}>
-                <div className="ctx-tip-head">
-                  <i className={`dot ${tip.kind === 'free' ? 'free' : `k-${tip.kind}`}`} />
-                  <b>{tip.title}</b>
-                </div>
-                <div className="ctx-tip-sub">{tip.sub}</div>
-                {tip.rows.map((item) => (
-                  <div className="ctx-tip-row" key={item.id}>
-                    <span className="n">{itemName(item)}</span>
-                    <span>{fmtK(item.tokens)}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null
-          }
-        />
       </div>
     )
   },
@@ -873,7 +846,7 @@ function SessionPanel({
         .reverse()
         .filter((request) => request.prompt)
         .slice(-160)
-        .map((request) => ({ id: request.id, tokens: request.prompt!.tokens, time: request.time })),
+        .map((request) => ({ id: request.id, tokens: request.prompt!.tokens, sequence: request.sequence })),
     [requests],
   )
   const open = useCallback((value: TextPick) => setPick(value), [])

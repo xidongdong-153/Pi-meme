@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import * as React from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -111,12 +110,10 @@ function ExecutionSectionContent({
   }, [active, updateOverflow, children])
 
   React.useEffect(() => {
-    if (copyState === 'idle') return
+    if (copyState !== 'copied') return
     const timer = setTimeout(setCopyState, 2000, 'idle')
     return () => clearTimeout(timer)
   }, [copyState])
-
-  const feedback = copyState === 'copied' ? '已复制' : copyState === 'failed' ? '复制失败，请重试' : copyLabel
 
   return (
     <div className="group/execution-section relative min-w-0">
@@ -138,25 +135,30 @@ function ExecutionSectionContent({
         )}
       </div>
       {text && (
-        <TooltipHint content={feedback}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-
-            aria-label={feedback}
-            className="absolute right-2 top-2 text-muted-foreground opacity-0 hover:bg-transparent hover:text-foreground group-hover/execution-section:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(text)
-                setCopyState('copied')
-              } catch {
-                setCopyState('failed')
-              }
-            }}
-          >
-            {copyState === 'copied' ? <Check /> : <Copy />}
-          </Button>
-        </TooltipHint>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={copyState === 'copied' ? '已复制' : copyLabel}
+          className={cn(
+            'absolute right-2 top-2 text-muted-foreground hover:bg-transparent hover:text-foreground group-hover/execution-section:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+            copyState === 'failed' ? 'opacity-100' : 'opacity-0',
+          )}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text)
+              setCopyState('copied')
+            } catch {
+              setCopyState('failed')
+            }
+          }}
+        >
+          {copyState === 'copied' ? <Check /> : <Copy />}
+        </Button>
+      )}
+      {text && copyState === 'failed' && (
+        <p role="alert" className="px-3 pb-2 font-sans text-xs text-destructive">
+          复制失败，请重试
+        </p>
       )}
     </div>
   )

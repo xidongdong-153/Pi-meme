@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { AlertTriangle, ArrowUpRight, Check, Clock, Copy, Globe, Lock, Monitor, Search, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -352,28 +351,22 @@ export function BrowserOmnibox({
     }
     if (isLocalBrowserUrl(currentUrl)) {
       return (
-        <TooltipHint content="本机服务">
-          <span className="inline-flex shrink-0 text-muted-foreground">
-            <Monitor className="size-3.5" />
-          </span>
-        </TooltipHint>
+        <span className="inline-flex shrink-0 text-muted-foreground" role="img" aria-label="本机服务">
+          <Monitor className="size-3.5" />
+        </span>
       )
     }
     if (currentUrl.startsWith('https://')) {
       return (
-        <TooltipHint content="安全连接（HTTPS）">
-          <span className="inline-flex shrink-0 text-muted-foreground">
-            <Lock className="size-3.5" />
-          </span>
-        </TooltipHint>
+        <span className="inline-flex shrink-0 text-muted-foreground" role="img" aria-label="安全连接（HTTPS）">
+          <Lock className="size-3.5" />
+        </span>
       )
     }
     return (
-      <TooltipHint content="非加密连接（HTTP）">
-        <span className="inline-flex shrink-0 text-amber-500/85">
-          <AlertTriangle className="size-3.5" />
-        </span>
-      </TooltipHint>
+      <span className="inline-flex shrink-0 text-amber-500/85" role="img" aria-label="非加密连接（HTTP）">
+        <AlertTriangle className="size-3.5" />
+      </span>
     )
   })()
 
@@ -511,32 +504,28 @@ export function BrowserOmnibox({
           ) : null}
         </div>
         {variant === 'toolbar' && !focused && !isBlank && !hoverUrl ? (
-          <TooltipHint content={copied ? '已复制网址' : '复制网址'}>
-            <button
-              type="button"
-              aria-label="复制网址"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                void navigator.clipboard.writeText(currentUrl).then(() => setCopied(true))
-              }}
-              className="hidden size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground group-hover/omnibox:inline-flex"
-            >
-              {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-            </button>
-          </TooltipHint>
+          <button
+            type="button"
+            aria-label={copied ? '已复制网址' : '复制网址'}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              void navigator.clipboard.writeText(currentUrl).then(() => setCopied(true))
+            }}
+            className="hidden size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground group-hover/omnibox:inline-flex"
+          >
+            {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+          </button>
         ) : null}
         {variant === 'toolbar' && !focused && zoomPercent !== 100 && onResetZoom ? (
-          <TooltipHint content="点击重置为 100%">
-            <button
-              type="button"
-              aria-label={`当前缩放 ${zoomPercent}%，点击重置`}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={onResetZoom}
-              className="shrink-0 rounded-full bg-background/70 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground hover:bg-background hover:text-foreground"
-            >
-              {zoomPercent}%
-            </button>
-          </TooltipHint>
+          <button
+            type="button"
+            aria-label={`当前缩放 ${zoomPercent}%，点击重置`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onResetZoom}
+            className="shrink-0 rounded-full bg-background/70 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground hover:bg-background hover:text-foreground"
+          >
+            {zoomPercent}%
+          </button>
         ) : null}
         {focused && trimmed ? (
           <button

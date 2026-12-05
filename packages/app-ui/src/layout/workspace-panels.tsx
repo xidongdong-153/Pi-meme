@@ -45,7 +45,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import { OverflowTooltip, Tooltip, TooltipContent, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
 import { BrowserFavicon, BrowserOmnibox } from '@pi-meme/browser/ui/browser-omnibox'
 import { isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
 import type { BrowserPlatform, BrowserSnapshot, BrowserTab } from '@pi-meme/contracts/browser'
@@ -61,7 +60,7 @@ import {
   type WorkspaceSidebarState,
 } from './workspace-sidebar'
 import type { UserProfile } from '../settings/user-profile'
-import { useShortcutHandlers, useShortcuts } from '../shortcuts/shortcut-provider'
+import { useShortcutHandlers } from '../shortcuts/shortcut-provider'
 import {
   closePanel,
   defaultPanelLayout,
@@ -562,9 +561,6 @@ export function WorkspacePanels({
   const toggleFullView = () => setUnified(!unified)
   const toggleRight = () => setLayout((value) => ({ ...value, open: !value.open }))
   const rightSidebarLabel = layout.open ? '收起右侧栏' : '展开右侧栏'
-  const shortcuts = useShortcuts()
-  const toolsShortcut = shortcuts.getShortcutLabel('toggleTools')
-  const fullViewShortcut = shortcuts.getShortcutLabel('toggleFullView')
 
   useShortcutHandlers(
     {
@@ -673,9 +669,7 @@ export function WorkspacePanels({
               <span aria-hidden="true" className={tabIconClassName}>
                 <MessageCircle />
               </span>
-              <OverflowTooltip content={sessionTitle}>
-                <span className="min-w-0 flex-1 truncate">{sessionTitle}</span>
-              </OverflowTooltip>
+              <span className="min-w-0 flex-1 truncate">{sessionTitle}</span>
               {showTool && chatAnnotationCount > 0 && (
                 <span
                   aria-label={`${chatAnnotationCount} 条待发送批注`}
@@ -722,9 +716,7 @@ export function WorkspacePanels({
                 <span aria-hidden="true" className={tabIconClassName}>
                   {icon}
                 </span>
-                <OverflowTooltip content={title}>
-                  <span className={`${directory ? 'max-w-48' : 'max-w-28'} min-w-0 truncate`}>{title}</span>
-                </OverflowTooltip>
+                <span className={`${directory ? 'max-w-48' : 'max-w-28'} min-w-0 truncate`}>{title}</span>
                 {browserTabItem?.keepAlive ? (
                   <Pin aria-label="后台常驻运行中" className="size-2.5 shrink-0 text-primary" />
                 ) : null}
@@ -744,12 +736,24 @@ export function WorkspacePanels({
               </button>
             </div>
           )
-          if (!browserTab || !browserId) return tabChip
+          if (!browserId) {
+            if (!directory) return tabChip
+            return (
+              <ContextMenu key={id}>
+                <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
+                <ContextMenuContent className="max-w-72">
+                  <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{directory}</p>
+                  <ContextMenuItem onSelect={() => closeTab(id)}>关闭标签页</ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            )
+          }
           const hasWebUrl = Boolean(browserTabItem?.url && browserTabItem.url !== 'about:blank')
           return (
             <ContextMenu key={id}>
               <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
-              <ContextMenuContent>
+              <ContextMenuContent className="max-w-72">
+                <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{title}</p>
                 <ContextMenuItem onSelect={() => void browserPlatform?.command(browserId, { type: 'reload' })}>
                   <RefreshCw />
                   重新加载
@@ -849,12 +853,7 @@ export function WorkspacePanels({
           </div>
         )}
         <div className="absolute inset-y-0 right-3 z-10 flex items-center no-drag">
-          <HeaderButton
-            label={`${unified ? '退出完整视图' : '进入完整视图'}${fullViewShortcut ? ` · ${fullViewShortcut}` : ''}`}
-            ariaLabel={unified ? '退出完整视图' : '进入完整视图'}
-            pressed={unified}
-            onClick={toggleFullView}
-          >
+          <HeaderButton label={unified ? '退出完整视图' : '进入完整视图'} pressed={unified} onClick={toggleFullView}>
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -869,33 +868,26 @@ export function WorkspacePanels({
             </svg>
           </HeaderButton>
           {!unified && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={toggleRight}
-                  aria-label={rightSidebarLabel}
-                  aria-expanded={layout.open}
-                  aria-controls="workspace-right-sidebar"
-                  className="relative size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={toggleRight}
+              aria-label={rightSidebarLabel}
+              aria-description={activity?.count ? `本会话有 ${activity.count} 个活动服务` : undefined}
+              aria-expanded={layout.open}
+              aria-controls="workspace-right-sidebar"
+              className="relative size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              {layout.open ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
+              {activity?.count ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-1 -top-1 min-w-3.5 rounded-full bg-primary px-0.5 text-[9px] leading-3.5 text-primary-foreground tabular-nums"
                 >
-                  {layout.open ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
-                  {activity?.count ? (
-                    <span
-                      aria-label={`${activity.count} 个活动服务`}
-                      className="absolute -right-1 -top-1 min-w-3.5 rounded-full bg-primary px-0.5 text-[9px] leading-3.5 text-primary-foreground tabular-nums"
-                    >
-                      {activity.count}
-                    </span>
-                  ) : null}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {activity?.count ? `本会话有 ${activity.count} 个活动服务` : rightSidebarLabel}
-                {toolsShortcut && ` · ${toolsShortcut}`}
-              </TooltipContent>
-            </Tooltip>
+                  {activity.count}
+                </span>
+              ) : null}
+            </Button>
           )}
         </div>
       </PageHeader>
@@ -1187,24 +1179,21 @@ export function WorkspacePanels({
                                   key={item.id}
                                   className="group relative flex min-w-0 items-center rounded-xl border border-border/40 bg-secondary/35 transition-colors hover:bg-secondary/65"
                                 >
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <button
-                                        type="button"
-                                        onClick={() => onOpenWebPage?.(item.url)}
-                                        className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 pr-8 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl cursor-pointer"
-                                      >
-                                        <BrowserFavicon src={item.favicon} className="size-4 shrink-0" />
-                                        <div className="min-w-0 flex-1">
-                                          <p className="truncate text-xs font-medium text-foreground">
-                                            {item.title || host}
-                                          </p>
-                                          <p className="truncate text-[11px] text-muted-foreground">{host}</p>
-                                        </div>
-                                      </button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="bottom">{item.url}</TooltipContent>
-                                  </Tooltip>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenWebPage?.(item.url)}
+                                    className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 pr-8 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl cursor-pointer"
+                                  >
+                                    <BrowserFavicon src={item.favicon} className="size-4 shrink-0" />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-xs font-medium text-foreground">
+                                        {item.title || host}
+                                      </p>
+                                      <p className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                                        {item.url}
+                                      </p>
+                                    </div>
+                                  </button>
                                   <button
                                     type="button"
                                     aria-label={`移除常访记录：${item.title || host}`}
@@ -1254,31 +1243,24 @@ export function WorkspacePanels({
 
 function HeaderButton({
   label,
-  ariaLabel,
   pressed,
   onClick,
   children,
 }: {
   label: string
-  ariaLabel?: string
   pressed?: boolean
   onClick: () => void
   children: ReactNode
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={ariaLabel ?? label}
-          aria-pressed={pressed}
-          onClick={onClick}
-          className="flex size-7 shrink-0 items-center justify-center rounded-lg aria-pressed:bg-background/80 aria-pressed:text-foreground text-muted-foreground hover:bg-secondary hover:text-foreground no-drag [&>svg]:size-4"
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className="flex size-7 shrink-0 items-center justify-center rounded-lg aria-pressed:bg-background/80 aria-pressed:text-foreground text-muted-foreground hover:bg-secondary hover:text-foreground no-drag [&>svg]:size-4"
+    >
+      {children}
+    </button>
   )
 }

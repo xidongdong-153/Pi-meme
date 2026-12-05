@@ -143,6 +143,7 @@ export const Conversation = React.memo(
       stream?.getViewSnapshot ?? (() => initialChat),
       stream?.getViewSnapshot ?? (() => initialChat),
     )
+    const messageActionUnavailable = editor ? '请先结束当前的消息编辑' : chat.running ? '当前会话正在运行' : undefined
     const stableView = React.useMemo(
       () =>
         readOnly
@@ -548,6 +549,7 @@ export const Conversation = React.memo(
                             tools={chat.tools}
                             onEdit={readOnly || mobile ? undefined : onEditMessage}
                             canEdit={!mobile && canEditMessages}
+                            editUnavailable={canEditMessages ? undefined : messageActionUnavailable}
                             onCopyError={onCopyError}
                           />
                         )}
@@ -570,6 +572,7 @@ export const Conversation = React.memo(
                       isPaused={Boolean(chat.paused && turn.isLive)}
                       pauseIntervals={chat.pauseIntervals}
                       canFork={canForkReplies}
+                      forkUnavailable={canForkReplies ? undefined : messageActionUnavailable}
                       onFork={readOnly ? undefined : onForkReply}
                       onCopyError={onCopyError}
                       onOpenAgent={onOpenAgent}

@@ -220,6 +220,7 @@ export function SideChatSession({
       mode={chat.connection.accessMode}
       taskMode={chat.mode}
       busy={chat.accessBusy || locked}
+      busyReason={closing ? '侧聊正在关闭' : closeError ? '关闭侧聊失败，请重试关闭' : undefined}
       supported={chat.connection.restrictedAccessSupported === true}
       onChange={(value) => void chat.setAccessMode(value)}
     />

@@ -1,5 +1,4 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { formatMessageTime, formatMessageTimeTitle } from '../model/message-time'
 
 const listeners = new Set<() => void>()
@@ -29,21 +28,22 @@ function subscribeMessageClock(listener: () => void): () => void {
 }
 
 export function MessageTime({ timestamp }: { timestamp?: number }) {
+  const [showFull, setShowFull] = useState(false)
   const current = useSyncExternalStore(subscribeMessageClock, readMessageClock, readMessageClock)
   if (typeof timestamp !== 'number') return null
   const label = formatMessageTime(timestamp, current)
-  const title = formatMessageTimeTitle(timestamp)
-  if (!label || !title) return null
+  const fullLabel = formatMessageTimeTitle(timestamp)
+  if (!label || !fullLabel) return null
+  const dateTime = new Date(timestamp).toISOString()
   return (
-    <TooltipHint content={title}>
-      <time
-        dateTime={new Date(timestamp).toISOString()}
-
-        aria-label={title}
-        className="shrink-0 text-xs tabular-nums text-muted-foreground/70"
-      >
-        {label}
-      </time>
-    </TooltipHint>
+    <button
+      type="button"
+      aria-label={`显示完整的消息时间：${fullLabel}`}
+      aria-pressed={showFull}
+      className="min-w-0 cursor-pointer rounded text-left text-xs tabular-nums text-muted-foreground/70 underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => setShowFull((value) => !value)}
+    >
+      <time dateTime={dateTime}>{showFull ? fullLabel : label}</time>
+    </button>
   )
 }

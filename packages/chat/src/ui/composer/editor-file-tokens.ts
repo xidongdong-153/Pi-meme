@@ -10,7 +10,7 @@ export function fileReferenceNodes(text: string): Node[] {
   for (const reference of composerReferences(text)) {
     if (reference.start > offset) nodes.push(document.createTextNode(text.slice(offset, reference.start)))
     if (reference.mcp) {
-      const token = createEditorToken('mcp', reference.text, reference.mcp, `MCP 服务 · ${reference.mcp}`)
+      const token = createEditorToken('mcp', reference.text, reference.mcp)
       nodes.push(token)
       offset = reference.end
       continue
@@ -20,7 +20,6 @@ export function fileReferenceNodes(text: string): Node[] {
     token.setAttribute('contenteditable', 'false')
     if (reference.computer) {
       token.className = `${fileReferenceClassName} select-none`
-      token.dataset.tooltip = '操作这台 Mac 上的应用'
       token.setAttribute('aria-label', '已选择电脑操控')
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
       svg.setAttribute('viewBox', '0 0 24 24')
@@ -56,8 +55,7 @@ export function fileReferenceNodes(text: string): Node[] {
     }
     const file = fileReferenceDetails(reference.path)
     token.setAttribute('aria-label', file.label)
-    token.dataset.tooltip = reference.path
-    token.className = `${fileReferenceClassName} select-none`
+    token.className = `${fileReferenceClassName} select-none [overflow-wrap:anywhere]`
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     icon.setAttribute('viewBox', '0 0 16 16')
     icon.setAttribute('class', `pi-file-icon ${fileReferenceIconClassName}`)
@@ -67,7 +65,7 @@ export function fileReferenceNodes(text: string): Node[] {
     use.setAttribute('href', `${fileIconSprite}#${resolveFileIcon(file.iconPath, file.directory)}`)
     icon.append(use)
     token.append(icon)
-    token.append(document.createTextNode(file.name))
+    token.append(document.createTextNode(reference.path))
     nodes.push(token)
     offset = reference.end
   }

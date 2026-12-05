@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import type { PiImage } from '@pi-meme/contracts/pi'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { isImageLink, MessageImage } from '@pi-meme/chat/ui/content/message-image'
@@ -55,7 +54,7 @@ function SourceThumbnail({ item }: { item: SourceItem }) {
     return <FilePreviewThumbnail file={item.preview} name={item.name} />
   }
   if (item.path && (isImageLink(item.path) || isImageLink(item.name))) {
-    return <MessageImage src={encodeURIComponent(item.path)} alt={item.name} className="m-0 size-full" />
+    return <MessageImage src={encodeURIComponent(item.path)} alt={item.name} className="m-0 size-full" compact />
   }
   return (
     <div className="flex size-full items-center justify-center bg-secondary/40">
@@ -85,13 +84,9 @@ export function SourcesPanel({ sources }: { sources: SourceItem[] }) {
             <SourceThumbnail item={item} />
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <TooltipHint content={item.name}>
-              <span className="font-mono text-xs font-semibold text-foreground break-all select-text">{item.name}</span>
-            </TooltipHint>
+            <span className="font-mono text-xs font-semibold text-foreground break-all select-text">{item.name}</span>
             {item.path && (
-              <TooltipHint content={item.path}>
-                <span className="font-mono text-[11px] text-muted-foreground break-all select-text">{item.path}</span>
-              </TooltipHint>
+              <span className="font-mono text-[11px] text-muted-foreground break-all select-text">{item.path}</span>
             )}
             <span className="text-xs text-muted-foreground pt-0.5">{item.statusText}</span>
           </div>

@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import type { ProjectFile } from '@pi-meme/contracts/desktop'
 import { ChevronRight, File, Folder, Monitor } from 'lucide-react'
 import { cn } from '@pi-meme/ui/lib/utils'
@@ -101,33 +100,36 @@ export function FileSuggestions({
                 const parent = file.path.slice(0, file.path.lastIndexOf('/') + 1)
                 return (
                   <div key={file.path} className={cn('flex rounded-xl', index === suggestionIndex && 'bg-secondary')}>
-                    <TooltipHint content={file.path}>
-                      <button
-                        id={`composer-option-${index}`}
-                        type="button"
-                        tabIndex={-1}
-                        role="option"
-                        aria-selected={index === suggestionIndex}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => onComplete(file)}
-                        className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-secondary/60"
-                      >
+                    <button
+                      id={`composer-option-${index}`}
+                      type="button"
+                      tabIndex={-1}
+                      role="option"
+                      aria-label={file.path}
+                      aria-selected={index === suggestionIndex}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => onComplete(file)}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-secondary/60"
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
                         {folder ? (
-                          <span className="flex size-6 shrink-0 items-center justify-center">
-                            <Folder className="size-4 text-muted-foreground" />
-                          </span>
+                          <Folder className="size-4 text-muted-foreground" />
                         ) : (
-                          <span className="flex size-6 shrink-0 items-center justify-center">
-                            <File className="size-4 text-muted-foreground" />
-                          </span>
+                          <File className="size-4 text-muted-foreground" />
                         )}
-                        <span className="truncate">
+                      </span>
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
                           {name}
                           {folder ? '/' : ''}
                         </span>
-                        {!directory && parent && <span className="truncate text-muted-foreground">{parent}</span>}
-                      </button>
-                    </TooltipHint>
+                        {!directory && parent && (
+                          <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                            {parent}
+                          </span>
+                        )}
+                      </span>
+                    </button>
                     {folder && (
                       <button
                         type="button"

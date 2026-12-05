@@ -1,12 +1,10 @@
-import * as React from 'react'
+import { useState } from 'react'
 import type { PiSessionStats } from '@pi-meme/contracts/pi'
 import type { ContextRequest } from '@pi-meme/contracts/context-window'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
-import { tooltipSurfaceClassName } from '@pi-meme/ui/components/ui/tooltip'
-import { cn } from '@pi-meme/ui/lib/utils'
 import { formatTokenCount } from './thinking-config'
 import { GenerationMetrics, type GenerationMetricsSource } from './generation-metrics'
-import { MetricLabel } from './metric-label'
+import { metricLabels, MetricNotes } from './metric-notes'
 
 const colors = {
   system: 'light-dark(#7c3aed, #c4b5fd)',
@@ -38,27 +36,7 @@ export function ContextUsageRing({
   context?: ContextRequest
   onOpenContext?: () => void
 }) {
-  const [open, setOpen] = React.useState(false)
-  const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const hoverPausedUntil = React.useRef(0)
-  const contentRef = React.useRef<HTMLDivElement>(null)
-  const clearHoverTimer = () => clearTimeout(hoverTimer.current)
-  React.useEffect(() => () => clearTimeout(hoverTimer.current), [])
-  const onOpenChange = (value: boolean) => {
-    clearHoverTimer()
-    setOpen(value)
-  }
-  const scheduleOpen = () => {
-    clearHoverTimer()
-    if (performance.now() < hoverPausedUntil.current) return
-    hoverTimer.current = setTimeout(setOpen, 150, true)
-  }
-  const scheduleClose = () => {
-    clearHoverTimer()
-    hoverTimer.current = setTimeout(() => {
-      if (!contentRef.current?.contains(document.activeElement)) setOpen(false)
-    }, 250)
-  }
+  const [open, setOpen] = useState(false)
   const usage = stats?.contextUsage
   const request = !usage?.compactionId || context?.compactionId === usage.compactionId ? context : undefined
   const prompt = request?.prompt
@@ -83,16 +61,12 @@ export function ContextUsageRing({
   const circumference = 2 * Math.PI * radius
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
           aria-label="上下文窗口占用"
-          onPointerEnter={(event) => {
-            if (event.pointerType === 'mouse') scheduleOpen()
-          }}
-          onPointerLeave={scheduleClose}
-          className="relative inline-flex size-6 shrink-0 items-center justify-center rounded-full hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring"
+          className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary/60"
         >
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden="true">
             <circle
@@ -122,25 +96,16 @@ export function ContextUsageRing({
         </button>
       </PopoverTrigger>
       <PopoverContent
-        ref={contentRef}
         aria-label="上下文与生成指标"
         side="top"
         align="end"
         sideOffset={8}
-        onPointerEnter={clearHoverTimer}
-        onPointerLeave={scheduleClose}
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        className={cn(tooltipSurfaceClassName, 'w-72 max-w-[calc(100vw-2rem)] space-y-2 p-3 select-none')}
+        collisionPadding={12}
+        className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] space-y-2 overflow-y-auto overscroll-contain p-3 select-none"
       >
         <div className="flex items-center justify-between text-xs">
           <div>
-            <span className="text-muted-foreground">
-              <MetricLabel
-                label="上下文已用"
-                description="主请求的输入占用；压缩完成后按当前保留上下文估算，下一次主请求时更新。容量来自模型目录。"
-              />{' '}
-            </span>
+            <span className="text-muted-foreground">{metricLabels.context} </span>
             <span className="font-semibold">
               {percent === undefined ? (hasUsage ? '容量未知' : '待统计') : `${percent}%`}
             </span>
@@ -183,8 +148,7 @@ export function ContextUsageRing({
             type="button"
             className="w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => {
-              hoverPausedUntil.current = performance.now() + 600
-              onOpenChange(false)
+              setOpen(false)
               onOpenContext()
             }}
           >
@@ -192,6 +156,7 @@ export function ContextUsageRing({
           </button>
         )}
         {generationMetrics && <GenerationMetrics source={generationMetrics} />}
+        <MetricNotes showGeneration={Boolean(generationMetrics)} />
       </PopoverContent>
     </Popover>
   )

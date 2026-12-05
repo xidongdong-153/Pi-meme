@@ -7,7 +7,6 @@ import {
 } from '@pi-meme/contracts/browser-annotations'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { MessageSquare, Pencil, Trash2, X } from 'lucide-react'
 
 export function ComposerAnnotationSummary({
@@ -38,21 +37,19 @@ export function ComposerAnnotationSummary({
               <span className="whitespace-nowrap tabular-nums">{annotations.length} 条批注</span>
             </button>
           </PopoverTrigger>
-          <TooltipHint content={`移除全部 ${annotations.length} 条批注`}>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              className="mr-1 size-6 rounded-full opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-              aria-label="移除全部浏览器批注"
-              disabled={disabled}
-              onClick={() => {
-                setOpen(false)
-                for (const item of annotations) onRemove(item.id)
-              }}
-            >
-              <X className="size-3" />
-            </Button>
-          </TooltipHint>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="mr-1 size-6 rounded-full opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+            aria-label={`移除全部 ${annotations.length} 条浏览器批注`}
+            disabled={disabled}
+            onClick={() => {
+              setOpen(false)
+              for (const item of annotations) onRemove(item.id)
+            }}
+          >
+            <X className="size-3" />
+          </Button>
         </div>
       ) : null}
       <PopoverContent

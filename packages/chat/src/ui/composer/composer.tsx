@@ -254,7 +254,8 @@ export function Composer({
         {...{
           queues,
           paused: queuePaused,
-          activeMode,
+          running,
+          mode: activeMode ?? mode ?? 'default',
           activeConfiguration,
           disabled,
           onResume: onResumeQueue,
@@ -442,6 +443,7 @@ export function Composer({
             running={running}
             paused={paused}
             stopped={stopped}
+            queuePaused={queuePaused}
             stopping={stopping}
             resumeLabel={resumeLabel}
             editingQueue={editingQueue}

@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import type { ReactNode } from 'react'
 import { Monitor, Network } from 'lucide-react'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
@@ -13,7 +12,6 @@ export function fileReferenceDetails(path: string) {
   return {
     directory,
     iconPath,
-    name: iconPath.split('/').at(-1)! + (directory ? '/' : ''),
     label: `${directory ? '已选择文件夹' : '已选择文件'}：${path}`,
   }
 }
@@ -25,15 +23,13 @@ export function FileReferences({ text }: { text: string }) {
     if (reference.mcp) {
       parts.push(
         text.slice(offset, reference.start),
-        <TooltipHint key={reference.start} content={`MCP 服务 · ${reference.mcp}`}>
-          <span
-            className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium align-baseline"
-            aria-label={`MCP 服务 ${reference.mcp}`}
-          >
-            <Network aria-hidden="true" className="size-3.5" />
-            {reference.mcp}
-          </span>
-        </TooltipHint>,
+        <span
+          key={reference.start}
+          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium align-baseline"
+        >
+          <Network role="img" aria-label="MCP 服务" className="size-3.5" />
+          {reference.mcp}
+        </span>,
       )
       offset = reference.end
       continue
@@ -41,15 +37,13 @@ export function FileReferences({ text }: { text: string }) {
     if (reference.computer) {
       parts.push(
         text.slice(offset, reference.start),
-        <TooltipHint key={reference.start} content="操作这台 Mac 上的应用">
-          <span
-            className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium text-white align-baseline"
-            aria-label="电脑操控"
-          >
-            <Monitor aria-hidden="true" className="size-3.5 shrink-0 opacity-90" />
-            电脑
-          </span>
-        </TooltipHint>,
+        <span
+          key={reference.start}
+          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium text-white align-baseline"
+        >
+          <Monitor aria-hidden="true" className="size-3.5 shrink-0 opacity-90" />
+          电脑操控
+        </span>,
       )
       offset = reference.end
       continue
@@ -57,12 +51,10 @@ export function FileReferences({ text }: { text: string }) {
     const file = fileReferenceDetails(reference.path)
     parts.push(
       text.slice(offset, reference.start),
-      <TooltipHint key={reference.start} content={reference.path}>
-        <span className={fileReferenceClassName} aria-label={file.label}>
-          <FileIcon path={file.iconPath} directory={file.directory} className={fileReferenceIconClassName} />
-          {file.name}
-        </span>
-      </TooltipHint>,
+      <span key={reference.start} className={fileReferenceClassName}>
+        <FileIcon path={file.iconPath} directory={file.directory} className={fileReferenceIconClassName} />
+        {reference.path}
+      </span>,
     )
     offset = reference.end
   }

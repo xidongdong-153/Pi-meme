@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { composingKey } from './interaction-queue'
 import * as React from 'react'
 import { ExtensionEditor } from './extension-editor'
@@ -77,18 +76,17 @@ export function ExtensionDialog({
           {request.method === 'select' && (
             <FormField label="请选择一项">
               <Select value={selected} onValueChange={setSelected} disabled={submitting}>
-                <TooltipHint content={selected}>
-                  <SelectTrigger aria-label="扩展选择项" className="w-full text-xs min-w-0">
-                    <SelectValue placeholder="点击选择选项" />
-                  </SelectTrigger>
-                </TooltipHint>
+                <SelectTrigger
+                  aria-label="扩展选择项"
+                  className="h-auto min-h-9 w-full text-left text-xs [&>span]:whitespace-pre-wrap! [&>span]:[overflow-wrap:anywhere]"
+                >
+                  <SelectValue placeholder="点击选择选项" />
+                </SelectTrigger>
                 <SelectContent className="max-w-[var(--radix-select-trigger-width)]">
                   {request.options.map((option) => (
-                    <TooltipHint key={option} content={option}>
-                      <SelectItem value={option} className="text-xs">
-                        {option}
-                      </SelectItem>
-                    </TooltipHint>
+                    <SelectItem key={option} value={option} className="text-xs">
+                      {option}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>

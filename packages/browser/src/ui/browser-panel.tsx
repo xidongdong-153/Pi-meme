@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
@@ -471,76 +470,70 @@ export function BrowserPanel({
     >
       <div className="relative flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background px-2 no-drag">
         <div ref={navGroupRef} className="relative flex h-8 shrink-0 items-center rounded-full bg-secondary/80 px-0.5">
-          <TooltipHint content="后退（长按或右键查看历史）">
-            <span className="inline-flex">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="后退"
-                className="rounded-full hover:bg-transparent hover:opacity-75"
-                disabled={!tab.canGoBack}
-                onPointerDown={() => startLongPress('back', tab.canGoBack)}
-                onPointerUp={cancelLongPress}
-                onPointerLeave={cancelLongPress}
-                onPointerCancel={cancelLongPress}
-                onContextMenu={(event) => {
-                  if (!tab.canGoBack) return
-                  event.preventDefault()
-                  void openNavHistory('back')
-                }}
-                onClick={() => {
-                  if (longPressed.current) {
-                    longPressed.current = false
-                    return
-                  }
-                  void command({ type: 'back' })
-                }}
-              >
-                <ArrowLeft className="size-4" />
-              </Button>
-            </span>
-          </TooltipHint>
-          <TooltipHint content="前进（长按或右键查看历史）">
-            <span className={narrow && !tab.canGoForward ? 'hidden' : 'inline-flex'}>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="前进"
-                className="rounded-full hover:bg-transparent hover:opacity-75"
-                disabled={!tab.canGoForward}
-                onPointerDown={() => startLongPress('forward', tab.canGoForward)}
-                onPointerUp={cancelLongPress}
-                onPointerLeave={cancelLongPress}
-                onPointerCancel={cancelLongPress}
-                onContextMenu={(event) => {
-                  if (!tab.canGoForward) return
-                  event.preventDefault()
-                  void openNavHistory('forward')
-                }}
-                onClick={() => {
-                  if (longPressed.current) {
-                    longPressed.current = false
-                    return
-                  }
-                  void command({ type: 'forward' })
-                }}
-              >
-                <ArrowRight className="size-4" />
-              </Button>
-            </span>
-          </TooltipHint>
-          <span className="mx-0.5 h-4 w-px bg-border" />
-          <TooltipHint content={tab.loading ? '停止加载' : '刷新'}>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="后退"
+            aria-description="长按或右键查看历史"
+            className="rounded-full hover:bg-transparent hover:opacity-75"
+            disabled={!tab.canGoBack}
+            onPointerDown={() => startLongPress('back', tab.canGoBack)}
+            onPointerUp={cancelLongPress}
+            onPointerLeave={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            onContextMenu={(event) => {
+              if (!tab.canGoBack) return
+              event.preventDefault()
+              void openNavHistory('back')
+            }}
+            onClick={() => {
+              if (longPressed.current) {
+                longPressed.current = false
+                return
+              }
+              void command({ type: 'back' })
+            }}
+          >
+            <ArrowLeft className="size-4" />
+          </Button>
+          <span className={narrow && !tab.canGoForward ? 'hidden' : 'inline-flex'}>
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={tab.loading ? '停止加载' : '刷新'}
+              aria-label="前进"
+              aria-description="长按或右键查看历史"
               className="rounded-full hover:bg-transparent hover:opacity-75"
-              onClick={() => void command({ type: tab.loading ? 'stop' : 'reload' })}
+              disabled={!tab.canGoForward}
+              onPointerDown={() => startLongPress('forward', tab.canGoForward)}
+              onPointerUp={cancelLongPress}
+              onPointerLeave={cancelLongPress}
+              onPointerCancel={cancelLongPress}
+              onContextMenu={(event) => {
+                if (!tab.canGoForward) return
+                event.preventDefault()
+                void openNavHistory('forward')
+              }}
+              onClick={() => {
+                if (longPressed.current) {
+                  longPressed.current = false
+                  return
+                }
+                void command({ type: 'forward' })
+              }}
             >
-              {tab.loading ? <X className="size-3.5" /> : <RefreshCw className="size-3.5" />}
+              <ArrowRight className="size-4" />
             </Button>
-          </TooltipHint>
+          </span>
+          <span className="mx-0.5 h-4 w-px bg-border" />
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={tab.loading ? '停止加载' : '刷新'}
+            className="rounded-full hover:bg-transparent hover:opacity-75"
+            onClick={() => void command({ type: tab.loading ? 'stop' : 'reload' })}
+          >
+            {tab.loading ? <X className="size-3.5" /> : <RefreshCw className="size-3.5" />}
+          </Button>
 
           {navHistory ? (
             <div
@@ -610,35 +603,31 @@ export function BrowserPanel({
         />
 
         {activeDownloads > 0 ? (
-          <TooltipHint content={`正在下载 ${activeDownloads} 个文件`}>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={`正在下载 ${activeDownloads} 个文件`}
-              onClick={() => onSettings('downloads')}
-              className="relative shrink-0 rounded-full bg-secondary/80 text-primary"
-            >
-              <Download className="size-4 animate-pulse motion-reduce:animate-none" />
-              <span className="absolute -right-0.5 -top-0.5 inline-flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-semibold text-primary-foreground tabular-nums">
-                {activeDownloads}
-              </span>
-            </Button>
-          </TooltipHint>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`正在下载 ${activeDownloads} 个文件`}
+            onClick={() => onSettings('downloads')}
+            className="relative shrink-0 rounded-full bg-secondary/80 text-primary"
+          >
+            <Download className="size-4 animate-pulse motion-reduce:animate-none" />
+            <span className="absolute -right-0.5 -top-0.5 inline-flex size-3.5 items-center justify-center rounded-full bg-primary text-[9px] font-semibold text-primary-foreground tabular-nums">
+              {activeDownloads}
+            </span>
+          </Button>
         ) : null}
 
         <DropdownMenu open={menuOpen} onOpenChange={changeMenuOpen}>
-          <TooltipHint content="更多浏览器操作">
-            <DropdownMenuTrigger asChild>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="shrink-0 rounded-full bg-secondary/80"
-                aria-label="更多浏览器操作"
-              >
-                <MoreHorizontal className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-          </TooltipHint>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              className="shrink-0 rounded-full bg-secondary/80"
+              aria-label="更多浏览器操作"
+            >
+              <MoreHorizontal className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
             side="bottom"
@@ -675,15 +664,14 @@ export function BrowserPanel({
                 >
                   <ZoomOut className="size-3" />
                 </Button>
-                <TooltipHint content="重置缩放">
-                  <button
-                    className="min-w-10 text-center tabular-nums"
-                    type="button"
-                    onClick={() => void changeZoom(1)}
-                  >
-                    {Math.round(menuZoom * 100)}%
-                  </button>
-                </TooltipHint>
+                <button
+                  className="min-w-10 text-center tabular-nums"
+                  type="button"
+                  aria-label={`当前缩放 ${Math.round(menuZoom * 100)}%，重置缩放`}
+                  onClick={() => void changeZoom(1)}
+                >
+                  {Math.round(menuZoom * 100)}%
+                </button>
                 <Button
                   size="icon-sm"
                   variant="ghost"
@@ -785,37 +773,29 @@ export function BrowserPanel({
                   ? `${findResult.active}/${findResult.matches}`
                   : '无匹配'}
           </span>
-          <TooltipHint content="上一个匹配（Shift+Enter）">
-            <span className="inline-flex">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="上一个匹配"
-                disabled={!query || !findResult?.matches}
-                onClick={() => find(query, true, false)}
-              >
-                <ChevronUp className="size-3.5" />
-              </Button>
-            </span>
-          </TooltipHint>
-          <TooltipHint content="下一个匹配（Enter）">
-            <span className="inline-flex">
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="下一个匹配"
-                disabled={!query || !findResult?.matches}
-                onClick={() => find(query, true)}
-              >
-                <ChevronDown className="size-3.5" />
-              </Button>
-            </span>
-          </TooltipHint>
-          <TooltipHint content="关闭查找（Esc）">
-            <Button size="icon-sm" variant="ghost" aria-label="关闭查找" onClick={closeFind}>
-              <X className="size-3.5" />
-            </Button>
-          </TooltipHint>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="上一个匹配"
+            aria-keyshortcuts="Shift+Enter"
+            disabled={!query || !findResult?.matches}
+            onClick={() => find(query, true, false)}
+          >
+            <ChevronUp className="size-3.5" />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="下一个匹配"
+            aria-keyshortcuts="Enter"
+            disabled={!query || !findResult?.matches}
+            onClick={() => find(query, true)}
+          >
+            <ChevronDown className="size-3.5" />
+          </Button>
+          <Button size="icon-sm" variant="ghost" aria-label="关闭查找" aria-keyshortcuts="Escape" onClick={closeFind}>
+            <X className="size-3.5" />
+          </Button>
         </div>
       ) : null}
 
@@ -911,16 +891,16 @@ export function BrowserPanel({
               <div className="mt-4 w-full max-w-md space-y-2 text-left">
                 <h3 className="text-xs">最近访问</h3>
                 {recent.map((item) => (
-                  <TooltipHint key={item.id} content={item.url}>
-                    <button
-                      type="button"
-                      onClick={() => void command({ type: 'navigate', url: item.url })}
-                      className="flex w-full items-center gap-2 truncate rounded-lg bg-secondary/50 px-3 py-2 text-left text-xs hover:bg-secondary"
-                    >
-                      <BrowserFavicon src={item.favicon} className="size-3.5" />
-                      <span className="truncate">{item.title || item.url}</span>
-                    </button>
-                  </TooltipHint>
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-description={item.title ? item.url : undefined}
+                    onClick={() => void command({ type: 'navigate', url: item.url })}
+                    className="flex w-full items-center gap-2 truncate rounded-lg bg-secondary/50 px-3 py-2 text-left text-xs hover:bg-secondary"
+                  >
+                    <BrowserFavicon src={item.favicon} className="size-3.5" />
+                    <span className="truncate">{item.title || item.url}</span>
+                  </button>
                 ))}
               </div>
             ) : null}

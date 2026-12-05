@@ -53,7 +53,7 @@ description: 在对话或计划中生成、调整图表、交互讲解、模拟�
 | 布局与摘要 | `.card`、`.viz-grid`、`.viz-row`、`.viz-controls`、`.viz-stat`、`.viz-stat-value`、`.viz-badge`         |
 | 表格与文字 | `.table`、`.text-small`、`.text-muted`、`.tabular-nums`、`.sr-only`                                     |
 | Tab        | `.nav` / `.nav-pills`、`.nav-link` 与 `tablist/tab/tabpanel`、`aria-controls`；运行时提供点击和键盘切换 |
-| 提示与图标 | `data-tooltip="短提示"`、`data-lucide="图标名"`；图标按钮仍需可访问名称                                 |
+| 图标       | `data-lucide="图标名"`；图标按钮配可访问名称                                                            |
 
 自定义 CSS 只处理根 ID 下的布局和专属绘图元素。让控件自动换行，窄宽度改为堆叠；避免固定外宽、`100vh`、固定定位工具栏、整幅等比缩小和内部滚动。表格列确实无法折行时才局部横向滚动。宿主按内容测高，画布可以有合理的局部高度。
 
@@ -62,12 +62,12 @@ description: 在对话或计划中生成、调整图表、交互讲解、模拟�
 - 单系列和主要数据标记用 `--viz-series-1`，重要的其他系列用 `--viz-series-2` 到 `--viz-series-6`。映射保持稳定；轴、文字与网格使用前景色或中性色，颜色不能成为唯一标识。
 - 环境提供 `appearance/reducedMotion/visible/fontFamily/fontSize/radius/colors`；CSS/SVG 跟随主题变量，Canvas 在环境变化时重绘。`reducedMotion` 为真时直接更新状态，`visible` 为假时停止动画，不在后台持续绘制。
 - 原生控件关联标签，按钮指定 `type="button"`，图标按钮加 `aria-label`。保留键盘焦点；Tab 交给运行时，不重复绑定方向键或自行维护第二套 Tab 状态。
-- 可交互图形提供键盘或原生控件的等价入口。动态结果可用 `aria-live="polite"`，错误用 `role="alert"`，不播报每帧动画或 hover。
+- 可交互图形提供键盘或原生控件的等价入口。精确数值在标签、表格或选中项详情显示。动态结果可用 `aria-live="polite"`，错误用 `role="alert"`。
 
 ## 状态与运行边界
 
 - `window.piVisualize.getState/setState/subscribe` 是唯一共享状态入口；片段内控件与宿主设计参数读写同一份状态。`setState` 返回 Promise，捕获拒绝并显示简短错误。
-- 渲染和订阅只更新画面，不再次写状态。一次操作影响多个值时提交一个补丁。DOM、图表实例、计时器、hover 和可推导数据留在本地。
+- 渲染和订阅只更新画面，不再次写状态。一次操作影响多个值时提交一个补丁。DOM、图表实例、计时器和可推导数据留在本地。
 - 自动 Tab 更新面板可见性；在运行时发出的 `tabchange` 中只提交选中值，订阅中同步选中属性和面板。用原生 `hidden` 保留其他面板内容，避免切换后丢失编辑状态。
 - HTML 是带内联 `<style>` / 普通 `<script>` 的片段，不写文档外壳。使用唯一根 ID、局部脚本作用域，不等待 `DOMContentLoaded`，不依赖 `document.currentScript`。
 - 原生 HTML/CSS/SVG/Canvas 可直接使用。仅 `libraries: ['echarts']` 声明后可调用 `piVisualize.createChart(element, option)`，返回 ECharts 实例；默认 SVG、宿主主题和自动 resize。数据使用标准 ECharts option，不创建私有图表数据协议。

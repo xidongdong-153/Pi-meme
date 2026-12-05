@@ -13,7 +13,6 @@ import {
 import type { McpBridge, McpLogin } from '@pi-meme/contracts/mcp'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { cn } from '@pi-meme/ui/lib/utils'
 
@@ -142,19 +141,17 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
               <ExternalLink aria-hidden="true" className="size-3.5" />
               打开授权页面
             </a>
-            <TooltipHint content={copied ? '已复制授权链接' : '复制授权链接'}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={settingsControlClassName}
-                aria-label="复制授权链接"
-                onClick={() => void copyUrl()}
-              >
-                {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-                {copied ? '已复制' : '复制链接'}
-              </Button>
-            </TooltipHint>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={settingsControlClassName}
+              aria-label="复制授权链接"
+              onClick={() => void copyUrl()}
+            >
+              {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+              {copied ? '已复制' : '复制链接'}
+            </Button>
           </div>
 
           <div className="border-t border-border/50 pt-2.5">

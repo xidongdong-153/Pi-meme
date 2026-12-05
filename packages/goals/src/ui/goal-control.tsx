@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CirclePause, CirclePlay, Maximize, Target, Trash2, X } from 'lucide-react'
 import type { Goal, GoalEdit } from '@pi-meme/contracts/goal'
-import { TooltipHint, Tooltip, TooltipContent, TooltipTrigger } from '@pi-meme/ui/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Textarea } from '@pi-meme/ui/components/ui/textarea'
@@ -56,26 +55,21 @@ export function GoalControl({
   const [pending, setPending] = useState<string>()
   if (draft)
     return (
-      <Tooltip delayDuration={300}>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label="取消创建目标"
-            onClick={() => {
-              onDraft(undefined)
-              onOpen(false)
-            }}
-            className="group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-secondary p-1.5 @min-[500px]:px-2 text-xs text-foreground transition-colors hover:bg-secondary/70 cursor-pointer select-none"
-          >
-            <Target className="size-4 group-hover:hidden group-focus-visible:hidden" />
-            <span className="hidden size-4 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
-              <X className="size-3" />
-            </span>
-            <span className="hidden @min-[500px]:inline">目标</span>
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top">取消创建目标</TooltipContent>
-      </Tooltip>
+      <button
+        type="button"
+        aria-label="取消创建目标"
+        onClick={() => {
+          onDraft(undefined)
+          onOpen(false)
+        }}
+        className="group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-secondary p-1.5 @min-[500px]:px-2 text-xs text-foreground transition-colors hover:bg-secondary/70 cursor-pointer select-none"
+      >
+        <Target className="size-4 group-hover:hidden group-focus-visible:hidden" />
+        <span className="hidden size-4 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
+          <X className="size-3" />
+        </span>
+        <span className="hidden @min-[500px]:inline">目标</span>
+      </button>
     )
   if (!goal) return null
   const apply = async (name: string, action: () => Promise<void>) => {
@@ -116,57 +110,44 @@ export function GoalControl({
             </span>
           </button>
         </PopoverTrigger>
-        <TooltipHint content="清除目标">
-          <span className="inline-flex shrink-0" tabIndex={pending ? 0 : undefined}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-7 shrink-0 text-muted-foreground"
-              aria-label="清除目标"
-              disabled={!!pending}
-              onClick={() => void apply('clear', () => onAction('clear'))}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </span>
-        </TooltipHint>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0 text-muted-foreground"
+          aria-label="清除目标"
+          disabled={!!pending}
+          onClick={() => void apply('clear', () => onAction('clear'))}
+        >
+          <Trash2 className="size-4" />
+        </Button>
         {goal.status !== 'complete' ? (
-          <TooltipHint content={goal.status === 'active' ? '暂停目标' : '恢复目标'}>
-            <span
-              className="inline-flex shrink-0"
-              tabIndex={pending || (goal.status !== 'active' && (running || editing)) ? 0 : undefined}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-7 shrink-0 text-muted-foreground"
-                aria-label={goal.status === 'active' ? '暂停目标' : '恢复目标'}
-                disabled={!!pending || (goal.status !== 'active' && (running || editing))}
-                onClick={() =>
-                  void apply(goal.status === 'active' ? 'pause' : 'resume', () =>
-                    onAction(goal.status === 'active' ? 'pause' : 'resume'),
-                  )
-                }
-              >
-                {goal.status === 'active' ? <CirclePause className="size-4" /> : <CirclePlay className="size-4" />}
-              </Button>
-            </span>
-          </TooltipHint>
-        ) : null}
-        <TooltipHint content="展开目标">
           <Button
             type="button"
             variant="ghost"
             size="icon"
             className="size-7 shrink-0 text-muted-foreground"
-            aria-label="展开目标"
-            onClick={() => onOpen(!open)}
+            aria-label={goal.status === 'active' ? '暂停目标' : '恢复目标'}
+            disabled={!!pending || (goal.status !== 'active' && (running || editing))}
+            onClick={() =>
+              void apply(goal.status === 'active' ? 'pause' : 'resume', () =>
+                onAction(goal.status === 'active' ? 'pause' : 'resume'),
+              )
+            }
           >
-            <Maximize className="size-4" />
+            {goal.status === 'active' ? <CirclePause className="size-4" /> : <CirclePlay className="size-4" />}
           </Button>
-        </TooltipHint>
+        ) : null}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0 text-muted-foreground"
+          aria-label="展开目标"
+          onClick={() => onOpen(!open)}
+        >
+          <Maximize className="size-4" />
+        </Button>
       </div>
       <PopoverContent side="top" align="start" className="w-[min(28rem,calc(100vw-2rem))] space-y-3">
         <div className="flex items-center justify-between gap-2">

@@ -10,6 +10,7 @@
     "./server/session-service": "./src/server/session-service.ts",
     "./server/session-attention-store": "./src/server/session-attention-store.ts",
     "./ui/sidebar/pinned-section": "./src/ui/sidebar/pinned-section.tsx",
+    "./ui/sidebar/project-details": "./src/ui/sidebar/project-details.tsx",
     "./ui/sidebar/project-item": "./src/ui/sidebar/project-item.tsx",
     "./ui/sidebar/projects-section": "./src/ui/sidebar/projects-section.tsx",
     "./ui/sidebar/recents-section": "./src/ui/sidebar/recents-section.tsx",

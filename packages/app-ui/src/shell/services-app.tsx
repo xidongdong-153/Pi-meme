@@ -1,6 +1,5 @@
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import type { PlatformAdapter } from '@pi-meme/contracts/host'
-import { TooltipProvider } from '@pi-meme/ui/components/ui/tooltip'
 import { AppearanceProvider } from '@pi-meme/settings/ui/appearance-provider'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
@@ -346,23 +345,21 @@ export function ServicesApp({
           />
         )
       })}
-      <TooltipProvider delayDuration={200}>
-        <SessionSearchDialog
-          searchHistory={searchHistory}
-          open={searchOpen}
-          onOpenChange={setSearchOpen}
-          entries={model.sessions}
-          serviceLabels={Object.fromEntries(
-            services
-              .filter((service) => !service.local)
-              .map((service) => [
-                service.id,
-                `远程 · ${serviceLabel(service)} · ${service.transport === 'ssh' ? 'SSH' : 'HTTPS'}`,
-              ]),
-          )}
-          onSelect={(entry) => activate(entry.serviceId, (controller) => controller.switchSession(entry.session.path))}
-        />
-      </TooltipProvider>
+      <SessionSearchDialog
+        searchHistory={searchHistory}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        entries={model.sessions}
+        serviceLabels={Object.fromEntries(
+          services
+            .filter((service) => !service.local)
+            .map((service) => [
+              service.id,
+              `远程 · ${serviceLabel(service)} · ${service.transport === 'ssh' ? 'SSH' : 'HTTPS'}`,
+            ]),
+        )}
+        onSelect={(entry) => activate(entry.serviceId, (controller) => controller.switchSession(entry.session.path))}
+      />
     </AppearanceProvider>
   )
 }

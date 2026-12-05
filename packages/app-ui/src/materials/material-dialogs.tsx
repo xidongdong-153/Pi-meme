@@ -47,7 +47,7 @@ export function MaterialOperationDialog({
           <DialogTitle>
             {dialog?.action === 'rename' ? '重命名图像' : dialog?.action === 'remove' ? '从资料空间移除' : '图像信息'}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="[overflow-wrap:anywhere]">
             {dialog?.action === 'remove'
               ? '移除后不再显示在资料空间中，聊天记录和原文件仍会保留。'
               : dialog?.action === 'rename'

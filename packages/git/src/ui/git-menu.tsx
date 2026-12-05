@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useEffect, useRef, useState } from 'react'
 import { Check, FileDiff, Settings } from 'lucide-react'
 import type { GitBridge, GitEnvironment } from '@pi-meme/contracts/desktop'
@@ -124,21 +123,17 @@ export function GitMenu({
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
-        <TooltipHint content={unavailable || environment?.branch || '分离 HEAD'} open={open ? false : undefined}>
-          <span className="inline-flex">
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label="Git 分支与工作树"
-                aria-busy={busy || undefined}
-                disabled={busy || Boolean(disabledReason)}
-                className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
-              >
-                <Settings className="size-3.5" />
-              </button>
-            </PopoverTrigger>
-          </span>
-        </TooltipHint>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label="Git 分支与工作树"
+            aria-busy={busy || undefined}
+            disabled={busy || Boolean(disabledReason)}
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
+          >
+            <Settings className="size-3.5" />
+          </button>
+        </PopoverTrigger>
         <PopoverContent
           side="top"
           align="end"
@@ -178,6 +173,7 @@ export function GitMenu({
           ) : (
             <>
               <p className="px-2 text-xs text-muted-foreground">
+                {!environment?.branch && environment?.headSha && '分离 HEAD。'}
                 {environment?.dirty ? '工作区有未提交改动，切分支前需处理这些改动。' : '工作区干净。'}
                 {!environment?.headSha && ' 仓库还没有提交，暂时不能创建分支或工作树。'}
               </p>
@@ -191,35 +187,30 @@ export function GitMenu({
               />
               <div className="max-h-52 space-y-0.5 overflow-y-auto" role="listbox" aria-label="Git 分支">
                 {branches.map((branch) => (
-                  <TooltipHint
+                  <button
                     key={branch.ref}
-                    content={branch.occupiedBy ? `已被工作树占用：${branch.occupiedBy}` : branch.ref}
+                    type="button"
+                    role="option"
+                    aria-selected={branch.current}
+                    disabled={
+                      busy ||
+                      (!branch.current && (Boolean(branch.occupiedBy) || environment?.dirty || !environment?.headSha))
+                    }
+                    onClick={() => {
+                      if (branch.current) setOpen(false)
+                      else void run(() => onSwitch(branch.ref), true)
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-secondary disabled:opacity-50"
                   >
-                    <span className="flex w-full min-w-0">
-                      <button
-                        key={branch.ref}
-                        type="button"
-                        role="option"
-                        aria-selected={branch.current}
-                        disabled={
-                          busy ||
-                          (!branch.current &&
-                            (Boolean(branch.occupiedBy) || environment?.dirty || !environment?.headSha))
-                        }
-                        onClick={() => {
-                          if (branch.current) setOpen(false)
-                          else void run(() => onSwitch(branch.ref), true)
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs hover:bg-secondary disabled:opacity-50"
-                      >
-                        <span className="truncate">
-                          {branch.name}
-                          {branch.kind === 'remote' ? ' · 远程' : branch.occupiedBy ? ' · 已占用' : ''}
-                        </span>
-                        {branch.current && <Check className="size-3.5 shrink-0" />}
-                      </button>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {branch.name}
+                      {branch.kind === 'remote' ? ' · 远程' : ''}
+                      {branch.occupiedBy && (
+                        <span className="block text-[10px]">已被工作树占用：{branch.occupiedBy}</span>
+                      )}
                     </span>
-                  </TooltipHint>
+                    {branch.current && <Check className="size-3.5 shrink-0" />}
+                  </button>
                 ))}
               </div>
               <div className="border-t border-border pt-1">

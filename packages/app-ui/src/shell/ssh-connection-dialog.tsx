@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { ArrowLeft, Globe, Laptop, RefreshCw } from 'lucide-react'
 import type { SshCandidate, SshConnection, SshConnectionInput } from '@pi-meme/contracts/ssh-connections'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -35,6 +34,7 @@ export function SshConnectionDialog({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const candidateListId = useId()
   const discovering = useRef<AbortController | undefined>(undefined)
   const knownTargets = new Set([...profiles.map((profile) => profile.target), ...added])
 
@@ -114,8 +114,9 @@ export function SshConnectionDialog({
                   没有找到具体 SSH 别名，可以手动添加主机。
                 </p>
               )}
-              {candidates.map((candidate) => {
+              {candidates.map((candidate, index) => {
                 const exists = knownTargets.has(candidate.target)
+                const sourceId = `${candidateListId}-${index}`
                 return (
                   <div key={candidate.target} className="min-w-0">
                     <label
@@ -127,16 +128,18 @@ export function SshConnectionDialog({
                       <Laptop aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium [overflow-wrap:anywhere]">{candidate.target}</span>
-                        <TooltipHint content={candidate.source}>
-                          <span className="mt-0.5 block text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                            {candidate.source}
-                          </span>
-                        </TooltipHint>
+                        <span
+                          id={sourceId}
+                          className="mt-0.5 block text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
+                        >
+                          {candidate.source}
+                        </span>
                       </span>
                       {exists && <span className="shrink-0 text-[11px] text-muted-foreground">已添加</span>}
                       <input
                         type="checkbox"
                         aria-label={`选择 ${candidate.target}`}
+                        aria-describedby={sourceId}
                         checked={exists || selection.has(candidate.target)}
                         disabled={exists || saving}
                         className="size-4 shrink-0 accent-[var(--primary)]"

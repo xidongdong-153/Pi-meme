@@ -1,4 +1,3 @@
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import * as React from 'react'
 import { PluginToolCard } from '@pi-meme/ui/components/plugin-tool-card'
 import { PluginMessageActions } from '@pi-meme/ui/components/plugin-message-actions'
@@ -131,13 +130,14 @@ function ToolActivityRowContent({
     () => (!isExecution && diff ? <ToolDiff diff={diff} /> : undefined),
     [isExecution, diff],
   )
-  const hasDetail =
+  const hasToolDetails =
     hasImages ||
     computerInfo !== undefined ||
     isError ||
     (isFileMutation
       ? Boolean(filePatch)
       : meta.kind !== 'read' && Boolean(isExecution || diff || rawText || item.children?.length || item.source))
+  const hasDetail = hasToolDetails || Boolean(meta.fullPath)
   const detailsId = React.useId()
   const imageOnly =
     isImage &&
@@ -147,8 +147,9 @@ function ToolActivityRowContent({
     !diff &&
     !item.children?.length &&
     !item.source
-  const detailLabel = meta.systemOperation ? meta.summary : (item.name ?? '未知工具')
+  const detailLabel = meta.fullPath || meta.systemOperation ? summary : (item.name ?? '未知工具')
   const outcomeLabel = isError ? '失败' : waitStatus
+  const detailAriaLabel = `工具详情：${detailLabel}${outcomeLabel ? `，${outcomeLabel}` : ''}${fileChange?.created ? '，新建文件' : ''}`
 
   const imagePreviews = hasImages && (
     <div className="flex flex-wrap">
@@ -167,76 +168,72 @@ function ToolActivityRowContent({
   return (
     <div className={cn('conversation-event min-w-0 select-none', className)}>
       <div className="flex min-w-0 items-center gap-1">
-        <TooltipHint content={meta.fullPath}>
-          <div
-            role={hasDetail ? 'button' : undefined}
-            aria-label={hasDetail ? `工具详情：${detailLabel}${outcomeLabel ? `，${outcomeLabel}` : ''}` : undefined}
-            aria-expanded={hasDetail ? open : undefined}
-            aria-controls={hasDetail ? detailsId : undefined}
-            tabIndex={hasDetail ? 0 : undefined}
-            onClick={() => hasDetail && onToggle()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                if (hasDetail) onToggle()
-              }
-            }}
-            className={cn(
-              'conversation-activity-toggle group/tool-toggle flex min-h-6 w-fit max-w-full items-start gap-2 pr-1 rounded cursor-pointer transition-colors',
-              'text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              !hasDetail && 'cursor-default',
-            )}
+        <div
+          role={hasDetail ? 'button' : undefined}
+          aria-label={hasDetail ? detailAriaLabel : undefined}
+          aria-expanded={hasDetail ? open : undefined}
+          aria-controls={hasDetail ? detailsId : undefined}
+          tabIndex={hasDetail ? 0 : undefined}
+          onClick={() => hasDetail && onToggle()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              if (hasDetail) onToggle()
+            }
+          }}
+          className={cn(
+            'conversation-activity-toggle group/tool-toggle flex min-h-6 w-fit max-w-full items-start gap-2 pr-1 rounded cursor-pointer transition-colors',
+            'text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            !hasDetail && 'cursor-default',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center"
           >
+            <IconComponent className="size-[1.15em] text-muted-foreground group-hover/tool-toggle:text-foreground" />
+          </span>
+
+          <span className="min-w-0 truncate">
+            {isError ? summary.replace(/^已/u, '') : summary}
+            {outcomeLabel ? ` · ${outcomeLabel}` : ''}
+          </span>
+
+          {fileChange && (
+            <span className="inline-flex shrink-0 gap-1 font-mono tabular-nums">
+              <span className="group-hover/tool-toggle:text-emerald-600 group-focus-visible/tool-toggle:text-emerald-600 dark:group-hover/tool-toggle:text-emerald-400 dark:group-focus-visible/tool-toggle:text-emerald-400">
+                +{fileChange.insertions}
+              </span>
+              <span className="group-hover/tool-toggle:text-rose-600 group-focus-visible/tool-toggle:text-rose-600 dark:group-hover/tool-toggle:text-rose-400 dark:group-focus-visible/tool-toggle:text-rose-400">
+                −{fileChange.deletions}
+              </span>
+            </span>
+          )}
+          {fileChange?.created && !summary.startsWith('已创建 ') && (
+            <span className="shrink-0 text-xs text-muted-foreground">新建</span>
+          )}
+
+          {isCommandExecution(item) && (
+            <ActivityDuration
+              startedAt={item.startedAt}
+              durationMs={item.durationMs}
+              isRunning={isRunning}
+              isPaused={isPaused}
+              label="命令用时"
+            />
+          )}
+          {hasDetail && (
             <span
               aria-hidden="true"
-              className="mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center"
+              className={cn(
+                'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center text-muted-foreground/70 transition-[rotate] duration-200 ease-out motion-reduce:transition-none',
+                open ? 'rotate-0 opacity-100' : '-rotate-90',
+              )}
             >
-              <IconComponent className="size-[1.15em] text-muted-foreground group-hover/tool-toggle:text-foreground" />
+              <ChevronDown className="size-3.5" />
             </span>
-
-            <span className="min-w-0 truncate">
-              {isError ? summary.replace(/^已/u, '') : summary}
-              {outcomeLabel ? ` · ${outcomeLabel}` : ''}
-            </span>
-
-            {fileChange && (
-              <span className="inline-flex shrink-0 gap-1 font-mono tabular-nums">
-                <span className="group-hover/tool-toggle:text-emerald-600 group-focus-visible/tool-toggle:text-emerald-600 dark:group-hover/tool-toggle:text-emerald-400 dark:group-focus-visible/tool-toggle:text-emerald-400">
-                  +{fileChange.insertions}
-                </span>
-                <span className="group-hover/tool-toggle:text-rose-600 group-focus-visible/tool-toggle:text-rose-600 dark:group-hover/tool-toggle:text-rose-400 dark:group-focus-visible/tool-toggle:text-rose-400">
-                  −{fileChange.deletions}
-                </span>
-              </span>
-            )}
-            {fileChange?.created && (
-              <TooltipHint content="新建文件">
-                <span className="size-1.5 shrink-0 rounded-full bg-blue-500" role="img" aria-label="新建文件" />
-              </TooltipHint>
-            )}
-
-            {isCommandExecution(item) && (
-              <ActivityDuration
-                startedAt={item.startedAt}
-                durationMs={item.durationMs}
-                isRunning={isRunning}
-                isPaused={isPaused}
-                label="命令用时"
-              />
-            )}
-            {hasDetail && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center text-muted-foreground/70 transition-[rotate] duration-200 ease-out motion-reduce:transition-none',
-                  open ? 'rotate-0 opacity-100' : '-rotate-90',
-                )}
-              >
-                <ChevronDown className="size-3.5" />
-              </span>
-            )}
-          </div>
-        </TooltipHint>
+          )}
+        </div>
         {actions === undefined ? actionAnchor && <PluginMessageActions {...actionAnchor} /> : actions}
       </div>
 
@@ -252,10 +249,15 @@ function ToolActivityRowContent({
           )}
         >
           <div className="min-h-0 overflow-hidden">
+            {!filePatch && meta.fullPath && (
+              <p className="my-1 pl-6 font-mono text-xs whitespace-pre-wrap text-muted-foreground select-text [overflow-wrap:anywhere]">
+                {meta.fullPath}
+              </p>
+            )}
             {imagePreviews}
             {filePatch ? (
               hasOpened && <MemoFileToolDiff patch={filePatch} path={meta.fullPath} />
-            ) : (
+            ) : hasToolDetails ? (
               <div className="min-w-0">
                 {computerInfo ? (
                   <ComputerToolDetails
@@ -291,7 +293,7 @@ function ToolActivityRowContent({
                 ))}
                 {!isError && <PluginToolCard tool={item} {...item.source} />}
               </div>
-            )}
+            ) : null}
           </div>
         </RetainedDisclosure>
       )}

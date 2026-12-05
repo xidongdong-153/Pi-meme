@@ -95,7 +95,6 @@ import { ContextUsageRing } from '@pi-meme/models/ui/context-usage-ring'
 import { ContextWindowTool, useContextWindowApi, useSessionContextRequest } from './panels/context-window-tool'
 import { useSettings } from '@pi-meme/settings/ui/use-settings'
 import { AppearanceProvider, useAppearance, useOptionalAppearance } from '@pi-meme/settings/ui/appearance-provider'
-import { TooltipHint, TooltipProvider } from '@pi-meme/ui/components/ui/tooltip'
 import { SessionTreePanel } from '@pi-meme/history/ui/session-tree-panel'
 import { PlanPanel } from './panels/plan-panel'
 import { PlanCard } from './panels/plan-card'
@@ -1200,6 +1199,7 @@ function AppContent({
     interaction?.source?.agentId && interaction.source.rootSessionKey !== interaction.sessionKey
       ? interaction.source.name
       : undefined
+  const cannotRestoreDraft = Boolean(chat.draft || chat.attachments.length)
   const pluginComposerStatus = (
     <div className="space-y-2 text-xs text-muted-foreground">
       {pluginComposer.availabilityReason && <p role="status">{pluginComposer.availabilityReason}</p>}
@@ -1250,21 +1250,20 @@ function AppContent({
           </div>
         </div>
       )}
+      {chat.failedDrafts.length > 0 && cannotRestoreDraft && (
+        <p role="status">请先处理当前草稿，再恢复发送失败的草稿。</p>
+      )}
       {chat.failedDrafts.map((draft, index) => (
         <div key={index} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
           <span className="truncate">发送失败的待恢复草稿：{draft.draft.slice(0, 80) || '附件'}</span>
-          <TooltipHint content={chat.draft || chat.attachments.length ? '请先处理当前草稿' : undefined}>
-            <span className="inline-flex" tabIndex={chat.draft || chat.attachments.length ? 0 : undefined}>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={Boolean(chat.draft || chat.attachments.length)}
-                onClick={() => chat.restoreFailedDraft(index)}
-              >
-                恢复草稿
-              </Button>
-            </span>
-          </TooltipHint>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={cannotRestoreDraft}
+            onClick={() => chat.restoreFailedDraft(index)}
+          >
+            恢复草稿
+          </Button>
         </div>
       ))}
     </div>
@@ -1534,12 +1533,17 @@ function AppContent({
         {currentService && !currentService.local && (
           <div role="status" className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
             <Globe aria-hidden="true" className="size-3 shrink-0 text-primary" />
-            <TooltipHint content={currentService.error ?? currentService.clientError}>
-              <span className="min-w-0 flex-1 truncate">
+            <div className="min-w-0 flex-1">
+              <p className="truncate">
                 远程 · {serviceLabel(currentService)} · {currentService.transport === 'ssh' ? 'SSH' : 'HTTPS'} ·{' '}
                 {serviceStatus(currentService)}
-              </span>
-            </TooltipHint>
+              </p>
+              {(currentService.error ?? currentService.clientError) && (
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {currentService.error ?? currentService.clientError}
+                </p>
+              )}
+            </div>
             {remoteOffline && (
               <Button size="sm" variant="ghost" onClick={() => openSettings('host')}>
                 管理连接
@@ -1636,6 +1640,11 @@ function AppContent({
           {turnChanges.error}
         </p>
       )}
+      {showWorkspaceSlot && chat.workspaceDisabledReason && (
+        <p role="status" className="px-3 pb-2 text-xs text-muted-foreground">
+          {chat.workspaceDisabledReason}
+        </p>
+      )}
       <div
         data-testid="workspace-card"
         style={
@@ -1727,7 +1736,7 @@ function AppContent({
               重试准备项目
             </button>
           )}
-          {chat.isNewChat && chat.synchronizing && (
+          {chat.isNewChat && chat.synchronizing && !chat.workspaceDisabledReason && (
             <span role="status" className="ui-loading-delayed truncate text-xs text-muted-foreground">
               正在准备项目…
             </span>
@@ -1846,7 +1855,6 @@ function AppContent({
         searchOpen: sessionSearchOpen,
         onSearchOpenChange: setSessionSearchOpen,
         searchShortcutLabel: shortcuts.getShortcutLabel('searchSessions'),
-        newChatShortcutLabel: shortcuts.getShortcutLabel('newChat'),
         searchHistory: bridge.searchSessions,
         onSelectProject: (cwd) => void chat.selectLocation({ kind: 'project', cwd }),
         onMenuChanged: chat.refreshMenu,
@@ -3346,354 +3354,317 @@ function AppContent({
 
   const mobileContent = mobileWeb ? (
     <PluginRenderers registry={registry} props={pluginProps}>
-      <TooltipProvider delayDuration={200}>
-        <main
-          data-active-service={serviceUI?.serviceId ?? 'local'}
-          className="theme-app flex h-dvh w-dvw flex-col overflow-hidden bg-background text-foreground select-none"
-        >
-          {mobileShellBody}
+      <main
+        data-active-service={serviceUI?.serviceId ?? 'local'}
+        className="theme-app flex h-dvh w-dvw flex-col overflow-hidden bg-background text-foreground select-none"
+      >
+        {mobileShellBody}
 
-          {scheduleState.notice && (
-            <div
-              role="status"
-              className="fixed inset-x-4 bottom-20 z-50 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
-            >
-              <button
-                type="button"
-                className="min-w-0 flex-1 truncate text-left"
-                onClick={() => {
-                  navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
-                  scheduleState.dismissNotice()
-                }}
-              >
-                {scheduleState.notice.text}
-              </button>
-              <button
-                type="button"
-                aria-label="关闭任务提醒"
-                className="shrink-0 text-xs text-muted-foreground active:text-foreground"
-                onClick={scheduleState.dismissNotice}
-              >
-                关闭
-              </button>
-            </div>
-          )}
-
-          <MobileWorkSheet
-            open={mobileWorkSheetOpen}
-            onOpenChange={setMobileWorkSheetOpen}
-            activeTab={mobileWorkSheetTab}
-            onTabChange={setMobileWorkSheetTab}
-            sections={mobileWorkSections}
-          />
-
-          <PluginConsentDialog consent={pluginConsent} />
-
-          <Dialog
-            open={navigation.confirmation}
-            onOpenChange={(open) => {
-              if (!open) navigation.cancelLeave()
-            }}
+        {scheduleState.notice && (
+          <div
+            role="status"
+            className="fixed inset-x-4 bottom-20 z-50 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
           >
-            <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-5">
-              <DialogTitle>放弃未保存的更改？</DialogTitle>
-              <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={navigation.cancelLeave}>
-                  继续编辑
-                </Button>
-                <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
-
-          {/* 扩展交互请求弹窗（如权限审批/确认框） */}
-          {interaction && interaction.method !== 'questions' && (
-            <ExtensionDialog
-              key={interaction.id}
-              {...{
-                request: interaction,
-                sourceName: interactionSourceName,
-                onRespond: chat.answerExtensionDialog,
+            <button
+              type="button"
+              className="min-w-0 flex-1 truncate text-left"
+              onClick={() => {
+                navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
+                scheduleState.dismissNotice()
               }}
-            />
-          )}
+            >
+              {scheduleState.notice.text}
+            </button>
+            <button
+              type="button"
+              aria-label="关闭任务提醒"
+              className="shrink-0 text-xs text-muted-foreground active:text-foreground"
+              onClick={scheduleState.dismissNotice}
+            >
+              关闭
+            </button>
+          </div>
+        )}
 
-          {!serviceUI && (
-            <SessionSearchDialog
-              searchHistory={mobileSearchHistory}
-              open={sessionSearchOpen}
-              onOpenChange={setSessionSearchOpen}
-              entries={mobileDrawerModel.sessions}
-              onSelect={(entry) => {
-                setSessionSearchOpen(false)
-                void switchSession(entry.session.path)
-              }}
-            />
-          )}
-        </main>
-      </TooltipProvider>
+        <MobileWorkSheet
+          open={mobileWorkSheetOpen}
+          onOpenChange={setMobileWorkSheetOpen}
+          activeTab={mobileWorkSheetTab}
+          onTabChange={setMobileWorkSheetTab}
+          sections={mobileWorkSections}
+        />
+
+        <PluginConsentDialog consent={pluginConsent} />
+
+        <Dialog
+          open={navigation.confirmation}
+          onOpenChange={(open) => {
+            if (!open) navigation.cancelLeave()
+          }}
+        >
+          <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-5">
+            <DialogTitle>放弃未保存的更改？</DialogTitle>
+            <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={navigation.cancelLeave}>
+                继续编辑
+              </Button>
+              <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* 扩展交互请求弹窗（如权限审批/确认框） */}
+        {interaction && interaction.method !== 'questions' && (
+          <ExtensionDialog
+            key={interaction.id}
+            {...{
+              request: interaction,
+              sourceName: interactionSourceName,
+              onRespond: chat.answerExtensionDialog,
+            }}
+          />
+        )}
+
+        {!serviceUI && (
+          <SessionSearchDialog
+            searchHistory={mobileSearchHistory}
+            open={sessionSearchOpen}
+            onOpenChange={setSessionSearchOpen}
+            entries={mobileDrawerModel.sessions}
+            onSelect={(entry) => {
+              setSessionSearchOpen(false)
+              void switchSession(entry.session.path)
+            }}
+          />
+        )}
+      </main>
     </PluginRenderers>
   ) : null
 
   const content = mobileContent ?? (
     <PluginRenderers registry={registry} props={pluginProps}>
-      <TooltipProvider delayDuration={200}>
-        <main
-          ref={navigationMotion}
-          onFocusCapture={(event) => {
-            if (!navigation.confirmation && event.target instanceof HTMLElement)
-              confirmationReturnFocus.current = event.target
-          }}
-          data-active-service={serviceUI?.serviceId ?? 'local'}
-          className="theme-app flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground select-none"
-        >
-          <div className={chatOpen ? 'flex flex-1 min-h-0 flex-col' : 'hidden'} inert={!chatVisible}>
-            {sideChatBridge && (
-              <SideChatSession
-                key={sideChat.sessionKey}
-                bridge={sideChatBridge}
-                host={host}
-                hostId={hostId ?? hostAddress ?? 'local'}
-                target={active && chatOpen && sideChatVisible ? sideChatTarget : null}
-                resources={resources}
-                registry={registry}
-                consent={pluginConsent}
-                plugins={pluginDescriptors}
-                hooks={beforeSendHooks}
-                authorizationRevision={authorizationRevision}
-                initialDraft={sideChat.draft}
-                showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
-                showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
-                closing={sideChat.closing}
-                closeError={sideChat.closeError}
-                onOpenMcpSettings={openMcpSettings}
-                onRetryClose={() => void closeSideChat()}
-                onLeaveComposer={() => registry.setComposerController(pluginComposer.adapter)}
-                onFocusState={setSideChatFocused}
-              />
-            )}
-            <WorkspacePanels
-              sessionTitle={title}
-              dataFacts={dataFacts}
-              onDataRetry={retryPanelData}
-              onToolsVisibilityChange={setToolsVisible}
-              onSystemSnapshot={receiveSystemPanelSnapshot}
-              onOpenWebPage={browserPlatform && browser.ready ? (url: string) => void browser.create(url) : undefined}
-              browserPlatform={browserPlatform}
-              browserTabs={browser.tabs}
-              onBrowserSettings={(section = 'general') => {
-                setBrowserSettingsTarget(section)
-                openSettings('browser')
-              }}
-              browserPanelIds={browser.tabs.map((tab) => `builtin:browser:${tab.id}`)}
-              onClosePanel={(id) => {
-                if (id.startsWith('builtin:file:')) setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
-                if (id === sideChatTabId) return closeSideChat()
-                if (id.startsWith('builtin:browser:')) void browser.close(id.slice(16))
-              }}
-              sideChatActive={sideChat.open}
-              sideChat={
-                sideChatBridge ? (
-                  <></>
-                ) : (
-                  <SideChatPanel
-                    closing={sideChat.closing}
-                    closeError={sideChat.closeError}
-                    onRetryClose={() => void closeSideChat()}
-                    notice={
-                      sideChat.creationError ? (
-                        <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-destructive">
-                          <span className="min-w-0 flex-1">{sideChat.creationError}</span>
-                          <Button size="sm" variant="ghost" onClick={openSideChat}>
-                            重试
-                          </Button>
-                        </div>
-                      ) : undefined
-                    }
-                    composer={
-                      <textarea
-                        aria-label="侧边聊天草稿"
-                        autoFocus
-                        placeholder="输入消息…"
-                        value={sideChat.draft}
-                        disabled={sideChat.closing || Boolean(sideChat.closeError)}
-                        onChange={(event) => setSideChat((value) => ({ ...value, draft: event.target.value }))}
-                        className="min-h-20 w-full resize-none rounded-xl border border-border bg-card p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                    }
-                  />
-                )
-              }
-              onOpenSideChat={openSideChat}
-              onSideChatContainer={setSideChatTarget}
-              onSideChatVisibilityChange={setSideChatVisible}
-              closingPanelIds={sideChat.closing ? [sideChatTabId] : undefined}
-              chatAnnotationCount={browser.workspace?.annotations.length ?? 0}
-              focusComposerRequest={browserFocus}
-              onFocusComposer={
-                !sideChatFocused && !chat.inputDisabled && !chat.editing
-                  ? () => chat.composerStore.editor?.focus()
-                  : undefined
-              }
-              shortcutEnabled={chatShortcutsAvailable}
-              onShortcutHelp={openShortcutHelp}
-              profile={userProfile.profile}
-              profileLoading={userProfile.showPlaceholder}
-              panels={panels}
-              activity={{
-                count: activities.count,
-                known:
-                  activities.state.known &&
-                  activities.state.connected &&
-                  !activities.state.loading &&
-                  !activities.state.error,
-              }}
-              errors={{ ...registry.errors(), ...(browser.error ? { browser: browser.error } : {}) }}
-              props={{ ...pluginProps, visible: active }}
-              session={appSession?.sessionId ?? chat.workspaceUiKey}
-              terminalCwd={appSession?.cwd ?? cwd}
-              sidebar={sidebar}
-              sidebarLayout={sidebarLayout}
-              visible={chatVisible}
-              requestPanel={systemRequest ?? panelRequest}
-              onPanelRequestHandled={(revision) => {
-                if (systemRequest) setSystemRequest(undefined)
-                else registry.consumePanelRequest(revision)
-              }}
-              requestRight={planRequest && planRequest.sessionKey === runtimeSessionKey ? 'builtin:plan' : undefined}
-              requestRightToken={planRequest ? `${planRequest.id}:${planRequest.revision}` : undefined}
-              onRightRequestHandled={() => setPlanRequest(undefined)}
-              workspaceView={workspaceView}
-              onChatVisibilityChange={setChatPaneVisible}
-              onSettings={() => openSettings('general')}
-              onUsage={() => openSettings('profile')}
-              onAccount={() => openSettings('account')}
-              onProjects={() => navigation.open({ kind: 'projects' })}
-              onMaterials={pluginRailProps.onMaterials}
-              onSchedules={() => navigation.open({ kind: 'schedules' })}
-              schedulesUnread={scheduleState.tasks.some((task) => task.unreadCount > 0)}
-              onNewSession={() => void newSession()}
-              onPlugins={() => navigation.open({ kind: 'customization' })}
-              pluginNavigation={pluginNavigation}
-              onPlugin={openPlugin}
-              header={(sidebarState, workspaceTabs) => (
-                <SidebarMenus
-                  bridge={bridge}
-                  pinnedPaths={chat.sessions?.pinnedPaths ?? []}
-                  onNewSession={(cwd) => void newSession(cwd)}
-                  onTogglePin={(path) => void chat.togglePin(path)}
-                  onChanged={chat.refreshMenu}
-                  onDeleted={chat.applyMenuDeletion}
-                  canOpenProject={localPlatform}
-                  disabledReason={remoteOffline ? '远程未连接，请先恢复连接' : undefined}
-                >
-                  <AppHeader
-                    workspaceTabs={workspaceTabs}
-                    nativeWindow={nativeWindow}
-                    canOpenProject={localPlatform}
-                    loadProjectApps={bridge.getProjectApps}
-                    sidebar={sidebarState}
-                    busy={Boolean(chat.workspaceDisabledReason)}
-                    cwd={chat.connection.cwd}
-                    directoryDisabledReason={chat.workspaceDisabledReason}
-                    onDirectory={(trigger) => {
-                      workspacePickerReturnFocus.current = trigger ?? null
-                      setWorkspacePickerOpen(true)
-                    }}
-                    project={project}
-                    title={title}
-                    sessionName={sessionName}
-                    session={activeSummary}
-                    canRenameSession={ready && !chat.workspaceDisabledReason}
-                    onOpenProject={(app) => void bridge.openProject(app).catch((cause) => chat.setError(String(cause)))}
-                    preferredApp={preferredApp}
-                    onPreferredApp={(app) => {
-                      setPreferredApp(app)
-                      void bridge.setPreferredProjectApp(app).catch((cause) => chat.setError(String(cause)))
-                    }}
-                    forkedFrom={forkedFrom}
-                    onOpenForkSource={(path) => void chat.openForkSource(path)}
-                  />
-                </SidebarMenus>
-              )}
-            >
-              <div
-                className="contents"
-                onFocusCapture={() => {
-                  setSideChatFocused(false)
-                  registry.setComposerController(pluginComposer.adapter)
-                }}
-              >
-                {conversation}
-              </div>
-            </WorkspacePanels>
-          </div>
-
-          {materialsVisited && (
-            <div
-              className={route.kind === 'materials' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
-              inert={route.kind !== 'materials'}
-              aria-hidden={route.kind !== 'materials'}
-            >
-              <MaterialsPage
-                visible={route.kind === 'materials'}
-                sources={imageSources}
-                route={route.kind === 'materials' ? route : { kind: 'materials', section: 'all' }}
-                onNavigate={(next) => navigation.open(next)}
-                onBack={navigation.back}
-                onOpenSession={async (id, ref) => {
-                  if (serviceUI?.onImageSession) return serviceUI.onImageSession(id, ref)
-                  const session = await host.sessions.get(ref)
-                  if (!session.sessionFile) throw new Error('来源会话已不可用')
-                  if (await switchSession(session.sessionFile)) navigation.home()
-                }}
-                onCreateImage={async (id, item) => {
-                  const origin = imageDraftContext.current.view
-                  if (serviceUI?.onCreateImage)
-                    return serviceUI.onCreateImage(id, item, () => imageDraftContext.current.view === origin)
-                  if (id !== imageSources[0]?.id) throw new Error('图片所属服务不可用')
-                  if (!(await prepareImageDraft(item))) throw new Error('未能准备图像创作，请检查连接后重试')
-                }}
-                renderLayout={({ sidebar, content }) => (
-                  <SidebarWorkspace
-                    visible={route.kind === 'materials'}
-                    label="资料空间"
-                    sidebarLabel="资料空间导航"
-                    layout={sidebarLayout}
-                    navigation={{
-                      nativeWindow,
-                      back: { label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack },
-                      forward: { label: '前进', onClick: navigation.forward, disabled: !navigation.canForward },
-                    }}
-                    rail={(flyout) => (
-                      <AppRail
-                        profile={userProfile.profile}
-                        profileLoading={userProfile.showPlaceholder}
-                        {...pluginRailProps}
-                        sidebarFlyout={flyout ? { entry: 'materials', control: flyout } : undefined}
-                        onHome={navigation.home}
-                        onProjects={() => navigation.open({ kind: 'projects' })}
-                        onPlugins={() => navigation.open({ kind: 'customization' })}
-                        onSettings={() => openSettings('general')}
-                        onUsage={() => openSettings('profile')}
-                        onAccount={() => openSettings('account')}
-                      />
-                    )}
-                    sidebar={sidebar}
-                  >
-                    {content}
-                  </SidebarWorkspace>
-                )}
-              />
-            </div>
+      <main
+        ref={navigationMotion}
+        onFocusCapture={(event) => {
+          if (!navigation.confirmation && event.target instanceof HTMLElement)
+            confirmationReturnFocus.current = event.target
+        }}
+        data-active-service={serviceUI?.serviceId ?? 'local'}
+        className="theme-app flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground select-none"
+      >
+        <div className={chatOpen ? 'flex flex-1 min-h-0 flex-col' : 'hidden'} inert={!chatVisible}>
+          {sideChatBridge && (
+            <SideChatSession
+              key={sideChat.sessionKey}
+              bridge={sideChatBridge}
+              host={host}
+              hostId={hostId ?? hostAddress ?? 'local'}
+              target={active && chatOpen && sideChatVisible ? sideChatTarget : null}
+              resources={resources}
+              registry={registry}
+              consent={pluginConsent}
+              plugins={pluginDescriptors}
+              hooks={beforeSendHooks}
+              authorizationRevision={authorizationRevision}
+              initialDraft={sideChat.draft}
+              showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
+              showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
+              closing={sideChat.closing}
+              closeError={sideChat.closeError}
+              onOpenMcpSettings={openMcpSettings}
+              onRetryClose={() => void closeSideChat()}
+              onLeaveComposer={() => registry.setComposerController(pluginComposer.adapter)}
+              onFocusState={setSideChatFocused}
+            />
           )}
-          {route.kind === 'schedules' && (
-            <SchedulesPage
+          <WorkspacePanels
+            sessionTitle={title}
+            dataFacts={dataFacts}
+            onDataRetry={retryPanelData}
+            onToolsVisibilityChange={setToolsVisible}
+            onSystemSnapshot={receiveSystemPanelSnapshot}
+            onOpenWebPage={browserPlatform && browser.ready ? (url: string) => void browser.create(url) : undefined}
+            browserPlatform={browserPlatform}
+            browserTabs={browser.tabs}
+            onBrowserSettings={(section = 'general') => {
+              setBrowserSettingsTarget(section)
+              openSettings('browser')
+            }}
+            browserPanelIds={browser.tabs.map((tab) => `builtin:browser:${tab.id}`)}
+            onClosePanel={(id) => {
+              if (id.startsWith('builtin:file:')) setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
+              if (id === sideChatTabId) return closeSideChat()
+              if (id.startsWith('builtin:browser:')) void browser.close(id.slice(16))
+            }}
+            sideChatActive={sideChat.open}
+            sideChat={
+              sideChatBridge ? (
+                <></>
+              ) : (
+                <SideChatPanel
+                  closing={sideChat.closing}
+                  closeError={sideChat.closeError}
+                  onRetryClose={() => void closeSideChat()}
+                  notice={
+                    sideChat.creationError ? (
+                      <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-destructive">
+                        <span className="min-w-0 flex-1">{sideChat.creationError}</span>
+                        <Button size="sm" variant="ghost" onClick={openSideChat}>
+                          重试
+                        </Button>
+                      </div>
+                    ) : undefined
+                  }
+                  composer={
+                    <textarea
+                      aria-label="侧边聊天草稿"
+                      autoFocus
+                      placeholder="输入消息…"
+                      value={sideChat.draft}
+                      disabled={sideChat.closing || Boolean(sideChat.closeError)}
+                      onChange={(event) => setSideChat((value) => ({ ...value, draft: event.target.value }))}
+                      className="min-h-20 w-full resize-none rounded-xl border border-border bg-card p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  }
+                />
+              )
+            }
+            onOpenSideChat={openSideChat}
+            onSideChatContainer={setSideChatTarget}
+            onSideChatVisibilityChange={setSideChatVisible}
+            closingPanelIds={sideChat.closing ? [sideChatTabId] : undefined}
+            chatAnnotationCount={browser.workspace?.annotations.length ?? 0}
+            focusComposerRequest={browserFocus}
+            onFocusComposer={
+              !sideChatFocused && !chat.inputDisabled && !chat.editing
+                ? () => chat.composerStore.editor?.focus()
+                : undefined
+            }
+            shortcutEnabled={chatShortcutsAvailable}
+            onShortcutHelp={openShortcutHelp}
+            profile={userProfile.profile}
+            profileLoading={userProfile.showPlaceholder}
+            panels={panels}
+            activity={{
+              count: activities.count,
+              known:
+                activities.state.known &&
+                activities.state.connected &&
+                !activities.state.loading &&
+                !activities.state.error,
+            }}
+            errors={{ ...registry.errors(), ...(browser.error ? { browser: browser.error } : {}) }}
+            props={{ ...pluginProps, visible: active }}
+            session={appSession?.sessionId ?? chat.workspaceUiKey}
+            terminalCwd={appSession?.cwd ?? cwd}
+            sidebar={sidebar}
+            sidebarLayout={sidebarLayout}
+            visible={chatVisible}
+            requestPanel={systemRequest ?? panelRequest}
+            onPanelRequestHandled={(revision) => {
+              if (systemRequest) setSystemRequest(undefined)
+              else registry.consumePanelRequest(revision)
+            }}
+            requestRight={planRequest && planRequest.sessionKey === runtimeSessionKey ? 'builtin:plan' : undefined}
+            requestRightToken={planRequest ? `${planRequest.id}:${planRequest.revision}` : undefined}
+            onRightRequestHandled={() => setPlanRequest(undefined)}
+            workspaceView={workspaceView}
+            onChatVisibilityChange={setChatPaneVisible}
+            onSettings={() => openSettings('general')}
+            onUsage={() => openSettings('profile')}
+            onAccount={() => openSettings('account')}
+            onProjects={() => navigation.open({ kind: 'projects' })}
+            onMaterials={pluginRailProps.onMaterials}
+            onSchedules={() => navigation.open({ kind: 'schedules' })}
+            schedulesUnread={scheduleState.tasks.some((task) => task.unreadCount > 0)}
+            onNewSession={() => void newSession()}
+            onPlugins={() => navigation.open({ kind: 'customization' })}
+            pluginNavigation={pluginNavigation}
+            onPlugin={openPlugin}
+            header={(sidebarState, workspaceTabs) => (
+              <SidebarMenus
+                bridge={bridge}
+                pinnedPaths={chat.sessions?.pinnedPaths ?? []}
+                onNewSession={(cwd) => void newSession(cwd)}
+                onTogglePin={(path) => void chat.togglePin(path)}
+                onChanged={chat.refreshMenu}
+                onDeleted={chat.applyMenuDeletion}
+                canOpenProject={localPlatform}
+                disabledReason={remoteOffline ? '远程未连接，请先恢复连接' : undefined}
+              >
+                <AppHeader
+                  workspaceTabs={workspaceTabs}
+                  nativeWindow={nativeWindow}
+                  canOpenProject={localPlatform}
+                  loadProjectApps={bridge.getProjectApps}
+                  sidebar={sidebarState}
+                  busy={Boolean(chat.workspaceDisabledReason)}
+                  cwd={chat.connection.cwd}
+                  directoryDisabledReason={chat.workspaceDisabledReason}
+                  onDirectory={(trigger) => {
+                    workspacePickerReturnFocus.current = trigger ?? null
+                    setWorkspacePickerOpen(true)
+                  }}
+                  project={project}
+                  title={title}
+                  sessionName={sessionName}
+                  session={activeSummary}
+                  canRenameSession={ready && !chat.workspaceDisabledReason}
+                  onOpenProject={(app) => void bridge.openProject(app).catch((cause) => chat.setError(String(cause)))}
+                  preferredApp={preferredApp}
+                  onPreferredApp={(app) => {
+                    setPreferredApp(app)
+                    void bridge.setPreferredProjectApp(app).catch((cause) => chat.setError(String(cause)))
+                  }}
+                  forkedFrom={forkedFrom}
+                  onOpenForkSource={(path) => void chat.openForkSource(path)}
+                />
+              </SidebarMenus>
+            )}
+          >
+            <div
+              className="contents"
+              onFocusCapture={() => {
+                setSideChatFocused(false)
+                registry.setComposerController(pluginComposer.adapter)
+              }}
+            >
+              {conversation}
+            </div>
+          </WorkspacePanels>
+        </div>
+
+        {materialsVisited && (
+          <div
+            className={route.kind === 'materials' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
+            inert={route.kind !== 'materials'}
+            aria-hidden={route.kind !== 'materials'}
+          >
+            <MaterialsPage
+              visible={route.kind === 'materials'}
+              sources={imageSources}
+              route={route.kind === 'materials' ? route : { kind: 'materials', section: 'all' }}
+              onNavigate={(next) => navigation.open(next)}
+              onBack={navigation.back}
+              onOpenSession={async (id, ref) => {
+                if (serviceUI?.onImageSession) return serviceUI.onImageSession(id, ref)
+                const session = await host.sessions.get(ref)
+                if (!session.sessionFile) throw new Error('来源会话已不可用')
+                if (await switchSession(session.sessionFile)) navigation.home()
+              }}
+              onCreateImage={async (id, item) => {
+                const origin = imageDraftContext.current.view
+                if (serviceUI?.onCreateImage)
+                  return serviceUI.onCreateImage(id, item, () => imageDraftContext.current.view === origin)
+                if (id !== imageSources[0]?.id) throw new Error('图片所属服务不可用')
+                if (!(await prepareImageDraft(item))) throw new Error('未能准备图像创作，请检查连接后重试')
+              }}
               renderLayout={({ sidebar, content }) => (
                 <SidebarWorkspace
-                  label="定时任务页面"
-                  sidebarLabel="定时任务列表"
+                  visible={route.kind === 'materials'}
+                  label="资料空间"
+                  sidebarLabel="资料空间导航"
                   layout={sidebarLayout}
                   navigation={{
                     nativeWindow,
@@ -3705,7 +3676,7 @@ function AppContent({
                       profile={userProfile.profile}
                       profileLoading={userProfile.showPlaceholder}
                       {...pluginRailProps}
-                      sidebarFlyout={flyout ? { entry: 'schedules', control: flyout } : undefined}
+                      sidebarFlyout={flyout ? { entry: 'materials', control: flyout } : undefined}
                       onHome={navigation.home}
                       onProjects={() => navigation.open({ kind: 'projects' })}
                       onPlugins={() => navigation.open({ kind: 'customization' })}
@@ -3719,158 +3690,27 @@ function AppContent({
                   {content}
                 </SidebarWorkspace>
               )}
-              host={host}
-              state={scheduleState}
-              selectedId={route.taskId}
-              onSelect={(taskId) => navigation.replace({ kind: 'schedules', taskId })}
-              locationLabel={
-                currentService ? serviceLabel(currentService) : hostLocal ? '此计算机' : (hostAddress ?? '当前设备')
-              }
-              location={
-                <ScheduleLocationSelector
-                  services={serviceUI?.services ?? []}
-                  serviceId={serviceUI?.serviceId}
-                  label={currentService ? serviceLabel(currentService) : hostLocal ? '此计算机' : '当前设备'}
-                  onSelect={(id) => serviceUI?.onSchedules(id)}
-                />
-              }
-              defaults={{
-                model: chat.state?.model ?? chat.models[0] ?? { provider: '', id: '' },
-                thinkingLevel: resolveModelThinkingLevel(chat.state?.model, chat.state?.thinkingLevel ?? 'medium'),
-                accessMode: settings.snapshot?.settings.defaultAccessMode ?? 'workspace-write',
-                agentPlugins: [...agentPlugins],
-                mode: 'default',
-              }}
-              plugins={pluginDescriptors
-                .filter((plugin) => plugin.enabled && plugin.capabilities?.agent)
-                .map((plugin) => ({ id: plugin.id, name: plugin.display?.name ?? plugin.id }))}
-              renderAccessSelector={(configuration, onChange) => (
-                <AgentAccessSelector
-                  mode={configuration.accessMode}
-                  taskMode={configuration.mode}
-                  busy={false}
-                  supported={Boolean(chat.connection.restrictedAccessSupported)}
-                  onChange={(accessMode) => onChange({ ...configuration, accessMode })}
-                />
-              )}
-              renderModelPicker={(configuration, onChange) => (
-                <ModelPickerPopover
-                  models={chat.models}
-                  currentModel={
-                    chat.models.find(
-                      (model) => model.provider === configuration.model.provider && model.id === configuration.model.id,
-                    ) ?? configuration.model
-                  }
-                  thinkingLevel={configuration.thinkingLevel}
-                  disabled={false}
-                  onSelectModel={(model) =>
-                    onChange({
-                      ...configuration,
-                      model,
-                      thinkingLevel: resolveModelThinkingLevel(model, configuration.thinkingLevel),
-                    })
-                  }
-                  onSelectThinkingLevel={(thinkingLevel) =>
-                    onChange({
-                      ...configuration,
-                      thinkingLevel: resolveModelThinkingLevel(configuration.model, thinkingLevel),
-                    })
-                  }
-                />
-              )}
-              onOpenSession={async (ref) => {
-                const session = await host.sessions.get(ref)
-                if (!session.sessionFile) throw new Error('聊天尚未保存，请等待本次运行开始后重试')
-                if (await switchSession(session.sessionFile)) navigation.home()
-              }}
             />
-          )}
-          {scheduleState.notice && (
-            <div
-              role="status"
-              className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
-            >
-              <button
-                type="button"
-                className="min-w-0 truncate text-left"
-                onClick={() => {
-                  navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
-                  scheduleState.dismissNotice()
+          </div>
+        )}
+        {route.kind === 'schedules' && (
+          <SchedulesPage
+            renderLayout={({ sidebar, content }) => (
+              <SidebarWorkspace
+                label="定时任务页面"
+                sidebarLabel="定时任务列表"
+                layout={sidebarLayout}
+                navigation={{
+                  nativeWindow,
+                  back: { label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack },
+                  forward: { label: '前进', onClick: navigation.forward, disabled: !navigation.canForward },
                 }}
-              >
-                {scheduleState.notice.text}
-              </button>
-              <button
-                type="button"
-                aria-label="关闭任务提醒"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={scheduleState.dismissNotice}
-              >
-                关闭
-              </button>
-            </div>
-          )}
-
-          {projectsOpen && (
-            <ProjectsPage
-              bridge={bridge}
-              sessions={chat.sessions}
-              nativeWindow={nativeWindow}
-              canOpenProject={localPlatform}
-              onDismiss={navigation.back}
-              onCreate={async (input) => {
-                await host.projects.register(input, { idempotencyKey: window.crypto.randomUUID() })
-              }}
-              onChanged={chat.refreshMenu}
-              onDeleted={chat.applyMenuDeletion}
-              onNewSession={async (cwd) => {
-                if (await newSession(cwd)) navigation.home()
-              }}
-              onSwitchSession={async (path) => {
-                if (await switchSession(path)) navigation.home()
-              }}
-              onTogglePin={async (cwd) => {
-                await chat.togglePin(cwd)
-              }}
-              onPrefetchSession={(path) => void bridge.prefetchSession(path).catch(() => {})}
-              notice={
-                <ErrorNotice
-                  message={chat.error}
-                  onDismiss={() => chat.setError('')}
-                  onOpenSettings={() => openSettings('general')}
-                />
-              }
-              rail={
-                <AppRail
-                  profile={userProfile.profile}
-                  profileLoading={userProfile.showPlaceholder}
-                  {...pluginRailProps}
-                  projectsActive
-                  onHome={navigation.home}
-                  onProjects={() => navigation.open({ kind: 'projects' })}
-                  onPlugins={() => navigation.open({ kind: 'customization' })}
-                  onSettings={() => openSettings('general')}
-                  onUsage={() => openSettings('profile')}
-                  onAccount={() => openSettings('account')}
-                />
-              }
-            />
-          )}
-
-          {customizationOpen && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <CustomizationPage
-                plugins={pluginDescriptors}
-                nativeWindow={nativeWindow}
-                sidebarLayout={sidebarLayout}
-                onDismiss={navigation.back}
                 rail={(flyout) => (
                   <AppRail
                     profile={userProfile.profile}
                     profileLoading={userProfile.showPlaceholder}
                     {...pluginRailProps}
-                    pluginsActive
-                    sidebarFlyout={flyout ? { entry: 'plugins', control: flyout } : undefined}
+                    sidebarFlyout={flyout ? { entry: 'schedules', control: flyout } : undefined}
                     onHome={navigation.home}
                     onProjects={() => navigation.open({ kind: 'projects' })}
                     onPlugins={() => navigation.open({ kind: 'customization' })}
@@ -3879,175 +3719,339 @@ function AppContent({
                     onAccount={() => openSettings('account')}
                   />
                 )}
-                renderContent={(section, selection) =>
-                  section === 'plugins' ? (
-                    <PluginPage
-                      client={plugins}
-                      plugins={pluginDescriptors}
-                      errors={registry.errors()}
-                      view="catalog"
-                      selection={selection}
-                      onSettings={() => openSettings('plugins')}
-                      onChanged={async () => {
-                        await refreshPlugins()
-                        await chat.refreshSnapshot()
-                      }}
-                      onCreate={() => invokeSystemSkill('plugin-creator', '帮我创建一个插件')}
-                      renderSettings={(id) => (
-                        <PluginSlot registry={registry} pluginId={id} slot="settings" props={pluginProps} />
-                      )}
-                    />
-                  ) : (
-                    <SkillPage
-                      client={resources}
-                      cwd={cwd}
-                      commands={chat.commands}
-                      skillUsages={chat.chat.skillUsages}
-                      resourceSnapshot={chat.state?.resourceSnapshot}
-                      view="catalog"
-                      onSettings={() => openSettings('skills')}
-                      onChanged={chat.refreshSnapshot}
-                      onUse={(command) => {
-                        chat.setSelectedSkills([...chat.selectedSkills, command])
-                        chat.setDraft(appendSkillInvocation(chat.draft))
-                        chat.focusDraft()
-                        navigation.home()
-                      }}
-                      onCreate={() => invokeSystemSkill('skill-creator')}
-                    />
-                  )
+                sidebar={sidebar}
+              >
+                {content}
+              </SidebarWorkspace>
+            )}
+            host={host}
+            state={scheduleState}
+            selectedId={route.taskId}
+            onSelect={(taskId) => navigation.replace({ kind: 'schedules', taskId })}
+            locationLabel={
+              currentService ? serviceLabel(currentService) : hostLocal ? '此计算机' : (hostAddress ?? '当前设备')
+            }
+            location={
+              <ScheduleLocationSelector
+                services={serviceUI?.services ?? []}
+                serviceId={serviceUI?.serviceId}
+                label={currentService ? serviceLabel(currentService) : hostLocal ? '此计算机' : '当前设备'}
+                onSelect={(id) => serviceUI?.onSchedules(id)}
+              />
+            }
+            defaults={{
+              model: chat.state?.model ?? chat.models[0] ?? { provider: '', id: '' },
+              thinkingLevel: resolveModelThinkingLevel(chat.state?.model, chat.state?.thinkingLevel ?? 'medium'),
+              accessMode: settings.snapshot?.settings.defaultAccessMode ?? 'workspace-write',
+              agentPlugins: [...agentPlugins],
+              mode: 'default',
+            }}
+            plugins={pluginDescriptors
+              .filter((plugin) => plugin.enabled && plugin.capabilities?.agent)
+              .map((plugin) => ({ id: plugin.id, name: plugin.display?.name ?? plugin.id }))}
+            renderAccessSelector={(configuration, onChange) => (
+              <AgentAccessSelector
+                mode={configuration.accessMode}
+                taskMode={configuration.mode}
+                busy={false}
+                supported={Boolean(chat.connection.restrictedAccessSupported)}
+                onChange={(accessMode) => onChange({ ...configuration, accessMode })}
+              />
+            )}
+            renderModelPicker={(configuration, onChange) => (
+              <ModelPickerPopover
+                models={chat.models}
+                currentModel={
+                  chat.models.find(
+                    (model) => model.provider === configuration.model.provider && model.id === configuration.model.id,
+                  ) ?? configuration.model
+                }
+                thinkingLevel={configuration.thinkingLevel}
+                disabled={false}
+                onSelectModel={(model) =>
+                  onChange({
+                    ...configuration,
+                    model,
+                    thinkingLevel: resolveModelThinkingLevel(model, configuration.thinkingLevel),
+                  })
+                }
+                onSelectThinkingLevel={(thinkingLevel) =>
+                  onChange({
+                    ...configuration,
+                    thinkingLevel: resolveModelThinkingLevel(configuration.model, thinkingLevel),
+                  })
                 }
               />
-            </div>
-          )}
+            )}
+            onOpenSession={async (ref) => {
+              const session = await host.sessions.get(ref)
+              if (!session.sessionFile) throw new Error('聊天尚未保存，请等待本次运行开始后重试')
+              if (await switchSession(session.sessionFile)) navigation.home()
+            }}
+          />
+        )}
+        {scheduleState.notice && (
+          <div
+            role="status"
+            className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
+          >
+            <button
+              type="button"
+              className="min-w-0 truncate text-left"
+              onClick={() => {
+                navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
+                scheduleState.dismissNotice()
+              }}
+            >
+              {scheduleState.notice.text}
+            </button>
+            <button
+              type="button"
+              aria-label="关闭任务提醒"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={scheduleState.dismissNotice}
+            >
+              关闭
+            </button>
+          </div>
+        )}
 
-          {pluginRoute && currentPluginPage && currentPluginNavigation && currentPluginHost && (
-            <PluginWorkspacePage
-              route={pluginRoute}
-              page={currentPluginPage}
-              navigation={currentPluginNavigation}
-              pages={pluginPages}
-              host={currentPluginHost}
+        {projectsOpen && (
+          <ProjectsPage
+            bridge={bridge}
+            sessions={chat.sessions}
+            nativeWindow={nativeWindow}
+            canOpenProject={localPlatform}
+            onDismiss={navigation.back}
+            onCreate={async (input) => {
+              await host.projects.register(input, { idempotencyKey: window.crypto.randomUUID() })
+            }}
+            onChanged={chat.refreshMenu}
+            onDeleted={chat.applyMenuDeletion}
+            onNewSession={async (cwd) => {
+              if (await newSession(cwd)) navigation.home()
+            }}
+            onSwitchSession={async (path) => {
+              if (await switchSession(path)) navigation.home()
+            }}
+            onTogglePin={async (cwd) => {
+              await chat.togglePin(cwd)
+            }}
+            onPrefetchSession={(path) => void bridge.prefetchSession(path).catch(() => {})}
+            notice={
+              <ErrorNotice
+                message={chat.error}
+                onDismiss={() => chat.setError('')}
+                onOpenSettings={() => openSettings('general')}
+              />
+            }
+            rail={
+              <AppRail
+                profile={userProfile.profile}
+                profileLoading={userProfile.showPlaceholder}
+                {...pluginRailProps}
+                projectsActive
+                onHome={navigation.home}
+                onProjects={() => navigation.open({ kind: 'projects' })}
+                onPlugins={() => navigation.open({ kind: 'customization' })}
+                onSettings={() => openSettings('general')}
+                onUsage={() => openSettings('profile')}
+                onAccount={() => openSettings('account')}
+              />
+            }
+          />
+        )}
+
+        {customizationOpen && (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <CustomizationPage
+              plugins={pluginDescriptors}
               nativeWindow={nativeWindow}
-              rail={
+              sidebarLayout={sidebarLayout}
+              onDismiss={navigation.back}
+              rail={(flyout) => (
                 <AppRail
                   profile={userProfile.profile}
                   profileLoading={userProfile.showPlaceholder}
                   {...pluginRailProps}
+                  pluginsActive
+                  sidebarFlyout={flyout ? { entry: 'plugins', control: flyout } : undefined}
                   onHome={navigation.home}
                   onProjects={() => navigation.open({ kind: 'projects' })}
                   onPlugins={() => navigation.open({ kind: 'customization' })}
-                  onSettings={() => openSettings()}
+                  onSettings={() => openSettings('general')}
                   onUsage={() => openSettings('profile')}
                   onAccount={() => openSettings('account')}
                 />
+              )}
+              renderContent={(section, selection) =>
+                section === 'plugins' ? (
+                  <PluginPage
+                    client={plugins}
+                    plugins={pluginDescriptors}
+                    errors={registry.errors()}
+                    view="catalog"
+                    selection={selection}
+                    onSettings={() => openSettings('plugins')}
+                    onChanged={async () => {
+                      await refreshPlugins()
+                      await chat.refreshSnapshot()
+                    }}
+                    onCreate={() => invokeSystemSkill('plugin-creator', '帮我创建一个插件')}
+                    renderSettings={(id) => (
+                      <PluginSlot registry={registry} pluginId={id} slot="settings" props={pluginProps} />
+                    )}
+                  />
+                ) : (
+                  <SkillPage
+                    client={resources}
+                    cwd={cwd}
+                    commands={chat.commands}
+                    skillUsages={chat.chat.skillUsages}
+                    resourceSnapshot={chat.state?.resourceSnapshot}
+                    view="catalog"
+                    onSettings={() => openSettings('skills')}
+                    onChanged={chat.refreshSnapshot}
+                    onUse={(command) => {
+                      chat.setSelectedSkills([...chat.selectedSkills, command])
+                      chat.setDraft(appendSkillInvocation(chat.draft))
+                      chat.focusDraft()
+                      navigation.home()
+                    }}
+                    onCreate={() => invokeSystemSkill('skill-creator')}
+                  />
+                )
               }
-              back={{ label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack }}
-              forward={{ label: '前进', onClick: navigation.forward, disabled: !navigation.canForward }}
-              onOpen={navigation.open}
-              onParams={(params) => {
-                const next = { ...pluginRoute, params }
-                rememberPluginRoute(next)
-                navigation.replace(next)
-              }}
-              onDirty={(dirty) => {
-                if (dirty)
-                  setDirtyPage({
-                    pluginId: currentPluginPage.pluginId,
-                    generation: currentPluginPage.generation,
-                    routeInstance: pluginPageInstance,
-                  })
-                else {
-                  setDirtyPage((value) => (value?.routeInstance === pluginPageInstance ? null : value))
-                  if (currentPluginPageInstance.current === pluginPageInstance) setPluginPageError('')
-                }
-                void registry
-                  .setPageDirty(currentPluginPage.pluginId, currentPluginPage.generation, pluginPageInstance, dirty)
-                  .catch((cause) => {
-                    if (currentPluginPageInstance.current === pluginPageInstance) setPluginPageError(String(cause))
-                  })
-              }}
-              onManage={() => openSettings('plugins')}
-              unavailableReason={pluginPageError || registry.getEditingError(currentPluginPage.pluginId)}
             />
-          )}
+          </div>
+        )}
 
-          <SettingsDialog
-            open={settingsOpen}
-            sectionId={navigation.settings.section}
-            saving={instructionsSaving || memorySaving || storageMaintaining}
-            hideSectionTitle={navigation.settings.section === 'general' && migrationSubpage}
-            onDismiss={navigation.closeSettings}
-            onReturnFocus={returnFromSettings}
-            onNavigate={openSettings}
-            renderContent={renderSettingsContent}
+        {pluginRoute && currentPluginPage && currentPluginNavigation && currentPluginHost && (
+          <PluginWorkspacePage
+            route={pluginRoute}
+            page={currentPluginPage}
+            navigation={currentPluginNavigation}
+            pages={pluginPages}
+            host={currentPluginHost}
+            nativeWindow={nativeWindow}
+            rail={
+              <AppRail
+                profile={userProfile.profile}
+                profileLoading={userProfile.showPlaceholder}
+                {...pluginRailProps}
+                onHome={navigation.home}
+                onProjects={() => navigation.open({ kind: 'projects' })}
+                onPlugins={() => navigation.open({ kind: 'customization' })}
+                onSettings={() => openSettings()}
+                onUsage={() => openSettings('profile')}
+                onAccount={() => openSettings('account')}
+              />
+            }
+            back={{ label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack }}
+            forward={{ label: '前进', onClick: navigation.forward, disabled: !navigation.canForward }}
+            onOpen={navigation.open}
+            onParams={(params) => {
+              const next = { ...pluginRoute, params }
+              rememberPluginRoute(next)
+              navigation.replace(next)
+            }}
+            onDirty={(dirty) => {
+              if (dirty)
+                setDirtyPage({
+                  pluginId: currentPluginPage.pluginId,
+                  generation: currentPluginPage.generation,
+                  routeInstance: pluginPageInstance,
+                })
+              else {
+                setDirtyPage((value) => (value?.routeInstance === pluginPageInstance ? null : value))
+                if (currentPluginPageInstance.current === pluginPageInstance) setPluginPageError('')
+              }
+              void registry
+                .setPageDirty(currentPluginPage.pluginId, currentPluginPage.generation, pluginPageInstance, dirty)
+                .catch((cause) => {
+                  if (currentPluginPageInstance.current === pluginPageInstance) setPluginPageError(String(cause))
+                })
+            }}
+            onManage={() => openSettings('plugins')}
+            unavailableReason={pluginPageError || registry.getEditingError(currentPluginPage.pluginId)}
           />
+        )}
 
-          <ShortcutHelpDialog
-            open={shortcutHelpOpen}
-            onOpenChange={setShortcutHelpOpen}
-            onEdit={() => openSettings('shortcuts')}
-          />
-          <PluginConsentDialog consent={pluginConsent} />
-          <Dialog
-            open={navigation.confirmation}
-            onOpenChange={(open) => {
-              if (!open) navigation.cancelLeave()
+        <SettingsDialog
+          open={settingsOpen}
+          sectionId={navigation.settings.section}
+          saving={instructionsSaving || memorySaving || storageMaintaining}
+          hideSectionTitle={navigation.settings.section === 'general' && migrationSubpage}
+          onDismiss={navigation.closeSettings}
+          onReturnFocus={returnFromSettings}
+          onNavigate={openSettings}
+          renderContent={renderSettingsContent}
+        />
+
+        <ShortcutHelpDialog
+          open={shortcutHelpOpen}
+          onOpenChange={setShortcutHelpOpen}
+          onEdit={() => openSettings('shortcuts')}
+        />
+        <PluginConsentDialog consent={pluginConsent} />
+        <Dialog
+          open={navigation.confirmation}
+          onOpenChange={(open) => {
+            if (!open) navigation.cancelLeave()
+          }}
+        >
+          <DialogContent
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              const opener = confirmationReturnFocus.current
+              if (
+                opener?.isConnected &&
+                opener.getClientRects().length &&
+                !opener.closest('[role="dialog"][data-state="closed"], [inert]')
+              ) {
+                opener.focus({ preventScroll: true })
+              } else if (settingsOpen) {
+                document.getElementById('settings-content')?.focus({ preventScroll: true })
+              }
             }}
           >
-            <DialogContent
-              onCloseAutoFocus={(event) => {
-                event.preventDefault()
-                const opener = confirmationReturnFocus.current
-                if (
-                  opener?.isConnected &&
-                  opener.getClientRects().length &&
-                  !opener.closest('[role="dialog"][data-state="closed"], [inert]')
-                ) {
-                  opener.focus({ preventScroll: true })
-                } else if (settingsOpen) {
-                  document.getElementById('settings-content')?.focus({ preventScroll: true })
-                }
-              }}
-            >
-              <DialogTitle>放弃未保存的更改？</DialogTitle>
-              <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={navigation.cancelLeave}>
-                  继续编辑
-                </Button>
-                <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+            <DialogTitle>放弃未保存的更改？</DialogTitle>
+            <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={navigation.cancelLeave}>
+                继续编辑
+              </Button>
+              <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
 
-          {/* 扩展交互请求弹窗 */}
-          {interaction && interaction.method !== 'questions' && (
-            <ExtensionDialog
-              key={interaction.id}
-              {...{
-                request: interaction,
-                sourceName: interactionSourceName,
-                onRespond: chat.answerExtensionDialog,
-              }}
-            />
-          )}
+        {/* 扩展交互请求弹窗 */}
+        {interaction && interaction.method !== 'questions' && (
+          <ExtensionDialog
+            key={interaction.id}
+            {...{
+              request: interaction,
+              sourceName: interactionSourceName,
+              onRespond: chat.answerExtensionDialog,
+            }}
+          />
+        )}
 
-          {creatingProject && (
-            <ProjectDialog
-              pickDirectory={bridge.pickProjectDirectory}
-              onDismiss={() => setCreatingProject(false)}
-              onCreate={async (input) => {
-                const registered = await host.projects.register(input, { idempotencyKey: window.crypto.randomUUID() })
-                void chat.refreshMenu().catch(() => {})
-                void chat.selectWorkspace({ kind: 'project', cwd: registered.cwd }).catch((cause) => {
-                  chat.setError(`项目已创建，切换失败：${String(cause)}`)
-                })
-              }}
-            />
-          )}
-        </main>
-      </TooltipProvider>
+        {creatingProject && (
+          <ProjectDialog
+            pickDirectory={bridge.pickProjectDirectory}
+            onDismiss={() => setCreatingProject(false)}
+            onCreate={async (input) => {
+              const registered = await host.projects.register(input, { idempotencyKey: window.crypto.randomUUID() })
+              void chat.refreshMenu().catch(() => {})
+              void chat.selectWorkspace({ kind: 'project', cwd: registered.cwd }).catch((cause) => {
+                chat.setError(`项目已创建，切换失败：${String(cause)}`)
+              })
+            }}
+          />
+        )}
+      </main>
     </PluginRenderers>
   )
   return (

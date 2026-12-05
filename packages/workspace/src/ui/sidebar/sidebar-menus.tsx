@@ -19,6 +19,7 @@ import { formatSessionTitle } from './session-title'
 
 import type { SidebarSource } from './sidebar-source'
 import { SessionDetails } from './session-details'
+import { ProjectDetails } from './project-details'
 
 export type MenuTarget =
   | { kind: 'project'; project: PiProjectGroup }
@@ -71,9 +72,11 @@ export function SidebarMenus({
   onDeleted,
   canOpenProject,
   disabledReason,
+  remoteProjectDetails,
 }: {
   canOpenProject: boolean
   disabledReason?: string
+  remoteProjectDetails?: ReactNode
   children: ReactNode
   bridge: SidebarMenuBridge
   pinnedPaths: string[]
@@ -241,7 +244,10 @@ export function SidebarMenus({
             }
           }}
           onOpenAutoFocus={(event) => {
-            if (isRename) {
+            if (isDetails && event.target instanceof HTMLElement) {
+              event.preventDefault()
+              event.target.focus({ preventScroll: true })
+            } else if (isRename) {
               event.preventDefault()
               input.current?.focus()
               input.current?.select()
@@ -251,7 +257,9 @@ export function SidebarMenus({
           <DialogHeader>
             <DialogTitle>
               {isDetails
-                ? '会话详情'
+                ? project
+                  ? '项目详情'
+                  : '会话详情'
                 : isRename
                   ? project
                     ? '编辑项目名称'
@@ -261,8 +269,10 @@ export function SidebarMenus({
                     : '永久删除会话'}
             </DialogTitle>
             <DialogDescription className="break-words [overflow-wrap:anywhere]">
-              {isDetails && action.target.kind === 'session'
-                ? formatSessionTitle(action.target.session)
+              {isDetails
+                ? action.target.kind === 'project'
+                  ? action.target.project.name
+                  : formatSessionTitle(action.target.session, { full: true })
                 : isRename
                   ? project
                     ? '仅修改显示名称，磁盘目录不变。'
@@ -272,13 +282,17 @@ export function SidebarMenus({
                     : '将停止此会话中正在运行或暂停的任务及活动服务，并永久删除会话及其全部消息分支。此操作无法撤销。'}
             </DialogDescription>
           </DialogHeader>
-          {project && <p className="text-xs text-muted-foreground break-all">{project.cwd}</p>}
-          {isDetails && action.target.kind === 'session' ? (
-            <SessionDetails
-              session={action.target.session}
-              source={action.target.source}
-              projectName={action.target.projectName}
-            />
+          {project && !isDetails && <p className="text-xs text-muted-foreground break-all">{project.cwd}</p>}
+          {isDetails ? (
+            action.target.kind === 'project' ? (
+              (remoteProjectDetails ?? <ProjectDetails project={action.target.project} />)
+            ) : (
+              <SessionDetails
+                session={action.target.session}
+                source={action.target.source}
+                projectName={action.target.projectName}
+              />
+            )
           ) : isRename ? (
             <form
               id={renameFormId}
@@ -356,17 +370,15 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
           新建会话
         </Item>
       )}
+      <Item onSelect={() => menus.details(target)}>
+        <Info />
+        {target.kind === 'project' ? '项目详情' : '会话详情'}
+      </Item>
       {target.kind === 'session' && (
-        <>
-          <Item onSelect={() => menus.details(target)}>
-            <Info />
-            会话详情
-          </Item>
-          <Item disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
-            <Pencil />
-            重命名
-          </Item>
-        </>
+        <Item disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
+          <Pencil />
+          重命名
+        </Item>
       )}
       <Item disabled={Boolean(menus.disabledReason)} onSelect={() => menus.onTogglePin(path)}>
         {pinned ? <PinOff /> : <Pin />}
@@ -460,6 +472,8 @@ export function SidebarMoreMenu({ target, className }: { target: MenuTarget; cla
           ref={trigger}
           type="button"
           aria-label={`更多操作：${name}`}
+          data-sidebar-drag-ignore
+          draggable={false}
           onClick={(event) => event.stopPropagation()}
           className={cn(
             'inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary/70 hover:text-foreground cursor-pointer transition-[opacity,color,background-color] duration-150 ease-out opacity-0 group-hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',

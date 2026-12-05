@@ -1,7 +1,7 @@
 import { Box, Network } from 'lucide-react'
+import { useId } from 'react'
 import { builtinCommandIcons } from '@pi-meme/assets/builtin'
 import { Badge } from '@pi-meme/ui/components/ui/badge'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { ComposerAgentPlugins } from './composer'
 import type { CompletionItem } from './use-command-completion'
@@ -30,6 +30,8 @@ export function CommandSuggestions({
   onComplete: (item: CompletionItem) => void
 }) {
   const { ref, placement, maxHeight } = useSuggestionPlacement()
+  const pluginReasonId = useId()
+  const pluginDisabledReason = agentPlugins?.disabledReason
 
   function option(item: CompletionItem, index: number) {
     const plugin = item.kind === 'plugin' ? item.plugin : undefined
@@ -68,9 +70,11 @@ export function CommandSuggestions({
         : item.kind === 'command' && command
           ? { builtin: '内置', extension: '扩展', prompt: '提示词', skill: '技能' }[command.source]
           : undefined
-    const disabled =
-      Boolean(plugin && agentPlugins?.disabledReason) || (item.kind === 'mcp' && item.action === 'unavailable')
-    const button = (
+    const pluginUnavailable = Boolean(plugin && pluginDisabledReason)
+    const serviceUnavailable = item.kind === 'mcp' && item.action === 'unavailable'
+    const disabled = pluginUnavailable || serviceUnavailable
+    const skillPath = item.kind === 'skill' ? command?.sourceInfo.path : undefined
+    return (
       <button
         key={key}
         id={`composer-option-${index}`}
@@ -79,6 +83,7 @@ export function CommandSuggestions({
         role="option"
         aria-selected={index === suggestionIndex}
         aria-disabled={disabled || undefined}
+        aria-describedby={pluginUnavailable ? pluginReasonId : undefined}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
           if (!disabled) onComplete(item)
@@ -108,8 +113,24 @@ export function CommandSuggestions({
               <Box className="size-4 text-muted-foreground" />
             ) : null}
           </span>
-          <span className={cn('min-w-0 truncate font-medium', resource && 'max-w-[45%] shrink-0')}>{title}</span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{description}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className={cn('min-w-0 font-medium [overflow-wrap:anywhere]', resource && 'max-w-[45%]')}>
+                {title}
+              </span>
+              <span
+                className={cn(
+                  'min-w-0 flex-1 text-muted-foreground',
+                  serviceUnavailable ? '[overflow-wrap:anywhere]' : 'truncate',
+                )}
+              >
+                {description}
+              </span>
+            </div>
+            {skillPath && (
+              <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">{skillPath}</span>
+            )}
+          </div>
         </div>
         {sourceLabel && (
           <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[0.625rem] font-medium text-muted-foreground">
@@ -117,15 +138,6 @@ export function CommandSuggestions({
           </Badge>
         )}
       </button>
-    )
-    return (
-      <TooltipHint
-        key={key}
-        content={disabled ? agentPlugins?.disabledReason : item.kind === 'skill' ? command?.sourceInfo.path : undefined}
-        side={placement === 'bottom' ? 'bottom' : 'top'}
-      >
-        {button}
-      </TooltipHint>
     )
   }
 
@@ -184,6 +196,11 @@ export function CommandSuggestions({
           )}
           <div role="group" aria-label="插件">
             <div className="px-3 pt-2 pb-1 text-xs text-muted-foreground">插件</div>
+            {plugins.length > 0 && pluginDisabledReason && (
+              <p id={pluginReasonId} className="px-3 pb-1 text-xs text-muted-foreground">
+                {pluginDisabledReason}
+              </p>
+            )}
             {plugins.length ? (
               plugins
             ) : (

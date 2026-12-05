@@ -17,7 +17,6 @@ import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
-import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import {
   GalleryImageLoader,
@@ -120,6 +119,7 @@ export function MaterialsPage({
   const detailKey = route.image ? materialKey({ ...route.image, kind: 'image' }) : ''
   const activeKnown = materials.find((item) => materialKey(item.ref) === detailKey)
   const activeMaterial = (detail.key === detailKey ? detail.material : undefined) || activeKnown
+  const detailName = activeMaterial?.name || recents.recent.find((item) => materialKey(item.ref) === detailKey)?.name
   const preview = detail.key === detailKey ? detail : undefined
   const previousDetail = useRef('')
 
@@ -500,18 +500,16 @@ export function MaterialsPage({
           </div>
           <div className="flex items-center gap-1">
             <Popover>
-              <TooltipHint content="筛选资料">
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={hasFilter ? '筛选资料，已筛选' : '筛选资料'}
-                    className={cn('rounded-full', hasFilter && 'bg-secondary')}
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                  </Button>
-                </PopoverTrigger>
-              </TooltipHint>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={hasFilter ? '筛选资料，已筛选' : '筛选资料'}
+                  className={cn('rounded-full', hasFilter && 'bg-secondary')}
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                </Button>
+              </PopoverTrigger>
               <PopoverContent side="bottom" align="end" className="space-y-3">
                 <Select value={library.hostFilter} onValueChange={library.setHostFilter}>
                   <SelectTrigger aria-label="筛选服务">
@@ -557,18 +555,16 @@ export function MaterialsPage({
                 )}
               </PopoverContent>
             </Popover>
-            <TooltipHint content="刷新资料">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="刷新资料"
-                disabled={library.loading}
-                className="rounded-full"
-                onClick={library.refresh}
-              >
-                <RefreshCw className={cn('size-3.5', library.loading && 'animate-spin')} />
-              </Button>
-            </TooltipHint>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="刷新资料"
+              disabled={library.loading}
+              className="rounded-full"
+              onClick={library.refresh}
+            >
+              <RefreshCw className={cn('size-3.5', library.loading && 'animate-spin')} />
+            </Button>
             {route.section === 'all' && (
               <>
                 <span aria-hidden="true" className="mx-1 h-3 w-px bg-border" />
@@ -578,18 +574,17 @@ export function MaterialsPage({
                     { id: 'list', label: '列表视图', Icon: List },
                   ] as const
                 ).map(({ id, label, Icon }) => (
-                  <TooltipHint key={id} content={label}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className={cn('rounded-full', view === id && 'bg-secondary')}
-                      aria-label={label}
-                      aria-pressed={view === id}
-                      onClick={() => setView(id)}
-                    >
-                      <Icon className="size-3.5" />
-                    </Button>
-                  </TooltipHint>
+                  <Button
+                    key={id}
+                    variant="ghost"
+                    size="icon"
+                    className={cn('rounded-full', view === id && 'bg-secondary')}
+                    aria-label={label}
+                    aria-pressed={view === id}
+                    onClick={() => setView(id)}
+                  >
+                    <Icon className="size-3.5" />
+                  </Button>
                 ))}
               </>
             )}
@@ -672,24 +667,28 @@ export function MaterialsPage({
           }}
         >
           <div className="materials-detail-header flex items-center justify-between gap-3 px-3 py-2">
-            <Button variant="secondary" size="sm" className="max-w-[65%] rounded-full" onClick={onBack}>
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-label={detailName ? `返回资料列表（${detailName}）` : '返回资料列表'}
+              className="h-auto min-h-8 max-w-[65%] rounded-full py-1 text-left"
+              onClick={onBack}
+            >
               <ArrowLeft className="size-3.5" />
-              <span className="truncate">{activeMaterial?.name || '图像'}</span>
+              <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{detailName || '图像'}</span>
             </Button>
             {activeMaterial && (
               <div className="flex items-center gap-2">
-                <TooltipHint content="下载图片">
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    aria-label="下载图片"
-                    className="rounded-full"
-                    disabled={Boolean(busyKey)}
-                    onClick={() => void action(activeMaterial, 'download')}
-                  >
-                    <Download className="size-4" />
-                  </Button>
-                </TooltipHint>
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label="下载图片"
+                  className="rounded-full"
+                  disabled={Boolean(busyKey)}
+                  onClick={() => void action(activeMaterial, 'download')}
+                >
+                  <Download className="size-4" />
+                </Button>
                 <MaterialActionsMenu
                   material={activeMaterial}
                   disabled={Boolean(busyKey)}

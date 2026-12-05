@@ -1,4 +1,3 @@
-import { OverflowTooltip } from '@pi-meme/ui/components/ui/tooltip'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Input } from '@pi-meme/ui/components/ui/input'
@@ -22,6 +21,7 @@ export function SessionSearchDialog({
   onOpenChange,
   entries,
   serviceLabels,
+  shortcutLabel,
   searchHistory,
   onSelect,
 }: {
@@ -29,6 +29,7 @@ export function SessionSearchDialog({
   onOpenChange: (open: boolean) => void
   entries: SidebarSessionEntry[]
   serviceLabels?: Record<string, string>
+  shortcutLabel?: string
   searchHistory?: SessionSearchReader
   onSelect: (entry: SidebarSessionEntry) => void
 }) {
@@ -131,7 +132,10 @@ export function SessionSearchDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>搜索聊天</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            搜索聊天
+            {shortcutLabel && <kbd className="text-xs font-normal text-muted-foreground">{shortcutLabel}</kbd>}
+          </DialogTitle>
           <DialogDescription className="sr-only">
             搜索标题和聊天正文，可按服务或项目筛选。上下方向键选择，回车打开。
           </DialogDescription>
@@ -248,9 +252,7 @@ export function SessionSearchDialog({
               )}
             >
               <div className="flex min-w-0 items-center gap-3">
-                <OverflowTooltip content={sidebarSessionTitle(entry.session)}>
-                  <div className="min-w-0 flex-1 truncate">{sidebarSessionTitle(entry.session)}</div>
-                </OverflowTooltip>
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sidebarSessionTitle(entry.session)}</div>
                 <div className="max-w-[45%] shrink-0 truncate text-right text-xs text-muted-foreground">
                   {entry.projectName}
                   {serviceLabels?.[entry.serviceId] ? ` · ${serviceLabels[entry.serviceId]}` : ''}

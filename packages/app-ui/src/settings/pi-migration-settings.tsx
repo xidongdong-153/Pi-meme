@@ -28,7 +28,6 @@ import { FadeContent } from '@pi-meme/ui/components/fade-content'
 import { SettingsCard, SettingsGroup, SettingsRow, settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { Badge } from '@pi-meme/ui/components/ui/badge'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { OverflowTooltip, TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { SettingsSection } from './settings-page'
 
@@ -627,11 +626,9 @@ function ResultList({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-0.5">
               <p className="text-[11px] font-medium text-muted-foreground">覆盖前已自动备份</p>
-              <OverflowTooltip content={result.backupDirectory}>
-                <code className="block truncate font-mono text-[11px] text-foreground/85 select-text">
-                  {result.backupDirectory}
-                </code>
-              </OverflowTooltip>
+              <code className="block font-mono text-[11px] text-foreground/85 select-text [overflow-wrap:anywhere]">
+                {result.backupDirectory}
+              </code>
             </div>
             <Button
               type="button"
@@ -921,39 +918,35 @@ export function PiMigrationSettings({
       <div className="space-y-3 border-b border-border/70 pb-3.5">
         <div className="flex min-w-0 items-center gap-2 pr-10">
           {stage.name === 'preview' && (
-            <TooltipHint content="返回常规设置">
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="返回常规"
-                onClick={() => {
-                  cancelPendingScan()
-                  setError('')
-                  show({ name: 'entry' })
-                }}
-              >
-                <ArrowLeft className="size-4" />
-              </Button>
-            </TooltipHint>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="返回常规设置"
+              onClick={() => {
+                cancelPendingScan()
+                setError('')
+                show({ name: 'entry' })
+              }}
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
           )}
           {stage.name === 'confirm' && (
-            <TooltipHint content="返回导入预览">
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="返回预览"
-                disabled={working === 'apply'}
-                onClick={() => {
-                  cancelPendingScan()
-                  setError('')
-                  show({ name: 'preview', scan: stage.scan })
-                }}
-              >
-                <ArrowLeft className="size-4" />
-              </Button>
-            </TooltipHint>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="返回导入预览"
+              disabled={working === 'apply'}
+              onClick={() => {
+                cancelPendingScan()
+                setError('')
+                show({ name: 'preview', scan: stage.scan })
+              }}
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
           )}
           <h2
             id="settings-section-title"
@@ -984,9 +977,9 @@ export function PiMigrationSettings({
           <div className="flex min-w-0 items-baseline gap-1.5">
             <dt className="shrink-0">来源</dt>
             <dd className="min-w-0">
-              <OverflowTooltip content={source}>
-                <code className="block max-w-[24rem] truncate font-mono text-foreground/85 select-text">{source}</code>
-              </OverflowTooltip>
+              <code className="block max-w-[24rem] font-mono text-foreground/85 select-text [overflow-wrap:anywhere]">
+                {source}
+              </code>
             </dd>
           </div>
           <div className="flex items-baseline gap-1.5">

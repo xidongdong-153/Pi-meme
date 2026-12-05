@@ -1,7 +1,6 @@
 import * as lucide from 'lucide'
 import styles from './styles.css?inline'
 import { installTabs } from './tabs'
-import { installTooltips } from './tooltip'
 import './types'
 
 const container = document.getElementById('visualization-root')
@@ -16,7 +15,7 @@ document.head.append(style)
 window.lucide = lucide
 
 const tabs = installTabs(root)
-const tooltip = installTooltips(root)
+const legacyDescriptions = new WeakMap<Element, string>()
 function icons() {
   for (const node of root.querySelectorAll<HTMLElement>('[data-lucide], [data-icon]')) {
     if (node.namespaceURI === 'http://www.w3.org/2000/svg') continue
@@ -34,10 +33,26 @@ function icons() {
     node.replaceWith(svg)
   }
 }
+function refreshDescriptions() {
+  for (const node of root.querySelectorAll('[data-tooltip], [aria-description]')) {
+    const description = node.getAttribute('aria-description')
+    const previous = legacyDescriptions.get(node)
+    if (description !== null && description !== previous) continue
+
+    const text = node.getAttribute('data-tooltip')?.trim().slice(0, 2000)
+    if (text) {
+      if (description !== text) node.setAttribute('aria-description', text)
+      legacyDescriptions.set(node, text)
+    } else if (previous !== undefined) {
+      node.removeAttribute('aria-description')
+      legacyDescriptions.delete(node)
+    }
+  }
+}
 function refresh() {
   tabs.refresh()
   icons()
-  tooltip.refresh()
+  refreshDescriptions()
 }
 window.piVisualize.refresh = refresh
 let frame = 0
@@ -63,9 +78,6 @@ observer.observe(root, {
     'aria-disabled',
   ],
 })
-const unsubscribe = window.piVisualize.subscribeEnvironment((environment) => {
-  if (!environment.visible) tooltip.hide()
-})
 refresh()
 window.addEventListener(
   'pagehide',
@@ -73,8 +85,6 @@ window.addEventListener(
     cancelAnimationFrame(frame)
     observer.disconnect()
     tabs.dispose()
-    tooltip.dispose()
-    unsubscribe()
   },
   { once: true },
 )

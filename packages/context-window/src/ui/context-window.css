@@ -153,7 +153,6 @@
     min-width: 0;
   }
   .ctx-head .grow,
-  .ctx-foot .grow,
   .ctx-contents-head .grow,
   .ctx-agent-head .grow,
   .ctx-agent-foot .grow,
@@ -292,8 +291,9 @@
    so the gap is the space ("—命中" read as one, dumplings on Discord) */
   .ctx-big {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.35em;
+    gap: 2px 0.35em;
     white-space: nowrap;
     color: var(--ctx-muted);
     font-size: 13px;
@@ -422,36 +422,6 @@
   }
   .ctx-waffle[data-f='item'] > i.on {
     transform: scale(1.12);
-  }
-  .ctx-tip-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 2px;
-  }
-  .ctx-tip-head .grow {
-    flex: 1;
-  }
-  .ctx-tip-head span:last-child {
-    color: var(--ctx-muted);
-  }
-  .ctx-tip-row {
-    display: flex;
-    gap: 10px;
-    color: var(--fg-2);
-  }
-  .ctx-tip-row .n {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .ctx-tip-row.on {
-    color: var(--fg);
-    font-weight: 500;
-  }
-  .ctx-tip-more {
-    color: var(--ctx-muted);
-    font-size: 10.5px;
   }
 
   .ctx-legend {
@@ -601,20 +571,33 @@
 
   .ctx-foot {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 4px 10px;
     min-width: 0;
     font-size: 11px;
     color: var(--ctx-muted);
   }
-  .ctx-crumbs {
+  .ctx-request-details {
+    flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--code-font, var(--code));
-    font-size: 10.5px;
-    color: var(--ctx-muted);
+    overflow-wrap: anywhere;
+  }
+  .ctx-request-details[open] {
+    flex-basis: 100%;
+  }
+  .ctx-request-details summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+  .ctx-request-details dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 8px;
+    margin-top: 6px;
+  }
+  .ctx-request-details dd {
+    color: var(--fg-2);
   }
   .ctx-note {
     white-space: nowrap;
@@ -978,6 +961,13 @@
   .ctx-viz {
     position: relative;
   }
+  .ctx-reading {
+    margin-top: 4px;
+    overflow-wrap: anywhere;
+    color: var(--ctx-muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
   .ctx-viz[data-look='map'] > .ctx-waffle,
   .ctx-viz[data-look='grid'] > .ctx-map {
     display: none;
@@ -1049,7 +1039,6 @@
   }
   .ctx-tile.free {
     --k: var(--fg);
-    cursor: default;
     background:
       repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fg) 5.5%, transparent) 0 1px, transparent 1px 6px),
       color-mix(in srgb, var(--fg) 1.5%, var(--ctx-card));
@@ -1089,14 +1078,6 @@
         box-shadow 0.2s,
         opacity 0.2s;
     }
-  }
-  .ctx-tip-head b {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .ctx-tip-sub {
-    color: var(--ctx-muted);
-    font-size: 11px;
   }
 
   /* the look: the map or the grid, the reader's pick */
@@ -1204,6 +1185,7 @@
     aspect-ratio: 1;
     border-radius: 2px;
     background: var(--k, var(--k-free));
+    cursor: pointer;
     transition:
       opacity 0.16s,
       transform 0.16s;
@@ -1212,7 +1194,11 @@
   }
   .ctx-waffle > button.free {
     --k: var(--k-free);
-    cursor: default;
+  }
+  .ctx-waffle > button:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--fg);
+    outline-offset: 1px;
   }
   .ctx-waffle[data-f] > button {
     opacity: 0.16;
@@ -1347,9 +1333,7 @@
     font-size: 13px;
     font-weight: 600;
     line-height: 1.4;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .ctx-view-scroll {
     flex: 1;
