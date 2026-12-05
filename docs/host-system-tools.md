@@ -12,9 +12,7 @@ paths:
 
 # Host 内置工具与 Agent
 
-普通会话的 Agent 使用 `system_read` 和 `system_write` 操作工作台。极简会话默认提供 Pi 基础工具，用户可以按消息选用 MCP，各权限档位的工具清单见[极简模式](sessions.md#极简模式)。
-
-先调用 `system_read({operation: "capabilities", args: []})` 获取分页操作目录（支持 `domain`、`group`、`scope`、`write`、`query` 筛选）；有 `nextCursor` 时保持筛选继续读取。再用 `capabilities.describe([operationName])`（或最多 10 个名称的数组）查询单项输入 schema、示例、公共输出、范围、限制及续读方式。目录区分 `available` 与 `allowed`；参数校验失败时 `invalid-input` 会返回具体字段路径、允许形态与用法示例；业务失败不会转换为成功空结果，读取错误返回 `{error:{code,message}}`。完整业务与 16 个设置入口的对应关系见 [Agent 读取覆盖](agent-read-coverage.md)。
+Agent 使用 `system_read` 和 `system_write` 操作工作台。先调用 `system_read({operation: "capabilities", args: []})` 获取分页操作目录（支持 `domain`、`group`、`scope`、`write`、`query` 筛选）；有 `nextCursor` 时保持筛选继续读取。再用 `capabilities.describe([operationName])`（或最多 10 个名称的数组）查询单项输入 schema、示例、公共输出、范围、限制及续读方式。目录区分 `available` 与 `allowed`；参数校验失败时 `invalid-input` 会返回具体字段路径、允许形态与用法示例；业务失败不会转换为成功空结果，读取错误返回 `{error:{code,message}}`。完整业务与 16 个设置入口的对应关系见 [Agent 读取覆盖](agent-read-coverage.md)。
 
 工作台全局写操作复用“完全权限”，不增加第二套权限开关。`system_write` 仅在有效权限为完全权限的普通任务下开放；Worker、Host 与 codemode 嵌套调用都校验同一要求。Plan、本地只读、工作区内修改模式不能借此输入终端命令、改 Host 配置或操作客户端网页。只读工具仍可查询 Host 的内置资源，包括终端输出。内置读取、工作区写入、完全权限三类工具要求集中在 [agent-access.ts](../packages/contracts/src/agent-access.ts)。
 

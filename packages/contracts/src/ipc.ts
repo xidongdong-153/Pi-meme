@@ -1,5 +1,4 @@
 import { isAccessRevision } from './agent-access'
-import { isMcpSelection } from './mcp'
 import { validateVisualizationContext } from './visualize'
 import { isTaskMode, type MessageOptions, type EditMessageOptions } from './plan'
 import type { SkillReference } from './skills'
@@ -59,7 +58,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
           'mode',
           'plan',
           'visualization',
-          'mcp',
           'clientProcessingAudit',
           'model',
           'thinkingLevel',
@@ -74,7 +72,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     mode,
     plan,
     visualization,
-    mcp,
     clientProcessingAudit,
     model,
     thinkingLevel,
@@ -90,7 +87,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     throw new Error('发送请求标识无效')
   if (serviceTier !== undefined && !isServiceTier(serviceTier)) throw new Error('速度选择无效')
   if (visualization !== undefined) validateVisualizationContext(visualization)
-  if (mcp !== undefined && (!Array.isArray(mcp) || !mcp.every(isMcpSelection))) throw new Error('MCP 服务引用无效')
   if (mode !== undefined && !isTaskMode(mode)) throw new Error('消息模式无效')
   if (plan !== undefined) {
     if (
@@ -145,7 +141,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     ...(accessRevision === undefined ? {} : { accessRevision }),
     ...(plan ? { plan } : {}),
     ...(visualization ? { visualization: structuredClone(visualization) } : {}),
-    ...(mcp?.length ? { mcp: structuredClone(mcp) } : {}),
     ...(clientProcessingAudit === undefined ? {} : { clientProcessingAudit }),
     ...(model ? { model: { provider: model.provider, id: model.id } } : {}),
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),

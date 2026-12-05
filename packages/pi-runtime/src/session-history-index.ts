@@ -17,7 +17,7 @@ type Row = Location & {
   role: PiMessage['role']
   part: number
   edit?: Location
-  metadata: Pick<PiMessage, 'sourceEntry' | 'source' | 'completedAt' | 'nestedInteractions' | 'retryFailures' | 'mcp'>
+  metadata: Pick<PiMessage, 'sourceEntry' | 'source' | 'completedAt' | 'nestedInteractions' | 'retryFailures'>
 }
 type Index = {
   version: string
@@ -164,7 +164,6 @@ async function build(file: string, expected: string, version: string): Promise<I
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
           ...(message.retryFailures?.length ? { retryFailures: message.retryFailures } : {}),
-          ...(message.mcp ? { mcp: message.mcp } : {}),
         },
       }
     }),
@@ -245,7 +244,6 @@ async function appendIndex(file: string, previous: Index, expected: string): Pro
           ...(message.source ? { source: message.source } : {}),
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
-          ...(message.mcp ? { mcp: message.mcp } : {}),
         },
       }
     }),
@@ -309,7 +307,7 @@ async function readIndex(file: string, background = false): Promise<Index | unde
   const target = indexFile(file)
   if (!target) return
   const expected = await signature(file)
-  const version = `11:${getPiVersion()}`
+  const version = `10:${getPiVersion()}`
   const retained = cache.get(file)
   if (retained?.signature === expected && retained.version === version) {
     remember(file, retained)

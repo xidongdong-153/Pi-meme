@@ -37,35 +37,23 @@ import { SnapshotSync } from './snapshot-sync'
 import { PluginSnapshotSync } from './plugin-snapshot-sync'
 import { ComposerDrafts, newChatDraftKey } from './composer-drafts'
 
-type NewChatPreferences = Pick<
-  NonNullable<ReturnType<ComposerDrafts['readNewChatView']>>,
-  'mode' | 'minimalMode' | 'accessMode'
->
-
-type ExecutionPolicyProjection = Pick<Connection, 'accessMode' | 'taskMode' | 'minimalMode' | 'accessRevision'>
+type ExecutionPolicyProjection = Pick<Connection, 'accessMode' | 'taskMode' | 'accessRevision'>
 
 function eventPolicy(event: AgentAccessEvent): ExecutionPolicyProjection {
-  return {
-    accessMode: event.mode,
-    taskMode: event.taskMode,
-    minimalMode: event.minimalMode,
-    accessRevision: event.revision,
-  }
+  return { accessMode: event.mode, taskMode: event.taskMode, accessRevision: event.revision }
 }
 
 function projectPolicy(connection: Connection, policy: ExecutionPolicyProjection): Connection {
   const { accessMode, accessRevision } = policy
   const taskMode = policy.taskMode ?? connection.taskMode
-  const minimalMode = policy.minimalMode ?? connection.minimalMode
   if ((accessRevision ?? -1) < (connection.accessRevision ?? -1)) return connection
   if (
     accessRevision === connection.accessRevision &&
     accessMode === connection.accessMode &&
-    taskMode === connection.taskMode &&
-    minimalMode === connection.minimalMode
+    taskMode === connection.taskMode
   )
     return connection
-  return { ...connection, accessMode, taskMode, minimalMode, accessRevision }
+  return { ...connection, accessMode, taskMode, accessRevision }
 }
 
 function retainNewerPolicy(next: Connection, current?: Connection): Connection {
@@ -181,8 +169,6 @@ export function useAppSession(
   const saveNewChatView = (active: boolean, target?: SelectWorkspace) => {
     const next = {
       active,
-      minimalMode: preview.current ? newChatView.current?.minimalMode : current.current.minimalMode,
-      accessMode: preview.current ? newChatView.current?.accessMode : current.current.accessMode,
       target: target ?? newChatView.current?.target ?? { kind: 'standalone' as const },
       mode: active
         ? (chatRef.current?.mode ?? newChatView.current?.mode ?? 'default')
@@ -566,10 +552,8 @@ export function useAppSession(
     currentSessionKey: () => (selection.current.current || preview.current ? undefined : current.current.sessionKey),
     taskMode: connection.taskMode,
     currentExecutionPolicy: () => {
-      const { taskMode, accessRevision, minimalMode } = current.current
-      return taskMode === undefined || accessRevision === undefined
-        ? undefined
-        : { taskMode, accessRevision, minimalMode }
+      const { taskMode, accessRevision } = current.current
+      return taskMode === undefined || accessRevision === undefined ? undefined : { taskMode, accessRevision }
     },
     onPolicyConfirmed: receivePolicy,
     onLegacyModeConfirmed: (key, generation, mode) => {
@@ -671,14 +655,11 @@ export function useAppSession(
   }, [
     drafts,
     connection.sessionKey,
-    connection.accessMode,
-    connection.minimalMode,
     switching,
     chat.draft,
     chat.goalDraft,
     chat.planDraft,
     chat.selectedSkills,
-    chat.mcpMentions,
     chat.pluginMentions,
     chat.pluginAnchors,
     chat.attachments,
@@ -1029,7 +1010,6 @@ export function useAppSession(
     refreshCommands = true,
     replaceable = false,
     previewInput?: SelectWorkspace,
-    restoredDraft?: NewChatPreferences,
   ) => {
     if (
       actionLock.current ||
@@ -1049,7 +1029,6 @@ export function useAppSession(
     const previous = displayed.current
     const previousPath = previous.sessionFile ?? previous.sessionKey
     const wasNewChat = newChat.current
-    const minimalMode = restoredDraft?.minimalMode ?? (wasNewChat ? previous.minimalMode : undefined)
     if (wasNewChat && chatRef.current) drafts.set(newChatDraftKey, chatRef.current.captureComposer())
     if (previewInput && !wasNewChat) newChatVersion.current++
     if (!previewInput) {
@@ -1131,7 +1110,6 @@ export function useAppSession(
           sessionFile: undefined,
           sourceProjectCwd: undefined,
           taskMode: undefined,
-          minimalMode: undefined,
           accessRevision: undefined,
           cwd: previewInput?.kind === 'project' ? previewInput.cwd : '',
           workspaceKind: previewInput?.kind,
@@ -1169,13 +1147,8 @@ export function useAppSession(
         else chatRef.current?.clearComposer()
       }
       if (previewInput) {
-        newChatView.current = {
-          active: true,
-          target: previewInput,
-          mode: restoredDraft?.mode ?? newChatView.current?.mode ?? previousMode ?? 'default',
-          minimalMode,
-          accessMode: restoredDraft?.accessMode,
-        }
+        const mode = newChatView.current?.mode ?? previousMode ?? 'default'
+        newChatView.current = { active: true, target: previewInput, mode }
         drafts.saveNewChatView(newChatView.current)
       }
       setPreviewing(true)
@@ -1210,23 +1183,6 @@ export function useAppSession(
           setActiveSession(previousPath, previous.sessionKey)
           return
         }
-        const key = result.snapshot.connection.sessionKey
-        if (previewInput && key) {
-          let connection = result.snapshot.connection
-          if (restoredDraft?.accessMode && restoredDraft.accessMode !== connection.accessMode) {
-            const policy = await bridge.setAccessMode(key, restoredDraft.accessMode, connection.accessRevision)
-            if (!owns()) return
-            if (policy) connection = projectPolicy(connection, policy)
-          }
-          if (minimalMode !== undefined && minimalMode !== Boolean(connection.minimalMode)) {
-            const policy = await bridge.setMinimalMode(key, minimalMode, connection.accessRevision)
-            if (!owns()) return
-            connection = projectPolicy(connection, policy)
-            result.snapshot.goalsSupported = !policy.minimalMode
-          }
-          result.snapshot.connection = connection
-          result.snapshot.state.mode = connection.taskMode ?? result.snapshot.state.mode
-        }
         let transferred: ReturnType<typeof transferDraft> | undefined
         if ((carryDraft || previewInput) && previousComposer) {
           const nextCommands = result.commands ?? (await bridge.getCommands())
@@ -1234,7 +1190,6 @@ export function useAppSession(
           transferred = transferDraft(
             previewInput ? (chatRef.current?.captureComposer() ?? previousComposer) : previousComposer,
             nextCommands,
-            result.snapshot.connection.minimalMode,
           )
           setCommands(nextCommands)
         }
@@ -1259,7 +1214,7 @@ export function useAppSession(
         commitSnapshot(result.snapshot, transaction.events, pluginRevision, modeRevision)
         if (draft) chatRef.current?.restoreComposer(draft)
         else if (!draft) chatRef.current?.clearComposer()
-        if (previewInput) transferredMode = restoredDraft?.mode ?? newChatView.current?.mode
+        if (previewInput && newChatView.current) transferredMode = newChatView.current.mode
         if (previewInput && previewDraftKey) {
           const identity = JSON.stringify(previewInput)
           const failedKey = failedCreationDrafts.current.get(identity)
@@ -1350,8 +1305,7 @@ export function useAppSession(
       } finally {
         if (owns()) {
           selection.current.finish(transaction)
-          if (succeeded && transferredMode && !current.current.minimalMode)
-            void chatRef.current?.changeMode(transferredMode)
+          if (succeeded && transferredMode) void chatRef.current?.changeMode(transferredMode)
           setSwitching(false)
           setPreviewing(Boolean(preview.current))
           setSwitchingToPath(undefined)
@@ -1364,16 +1318,10 @@ export function useAppSession(
     return succeeded
   }
 
-  const createSession = (
-    input: SelectWorkspace,
-    carryDraft = false,
-    refreshCommands = true,
-    restoredDraft?: NewChatPreferences,
-  ) => {
+  const createSession = (input: SelectWorkspace, carryDraft = false, refreshCommands = true) => {
     if (actionLock.current || current.current.accessChanging || chatRef.current?.editSubmitting)
       return Promise.resolve(false)
     if (
-      !restoredDraft &&
       newChat.current &&
       !chat.editing &&
       !selection.current.current &&
@@ -1386,7 +1334,7 @@ export function useAppSession(
         (input.kind === 'project' && input.cwd === current.current.cwd))
     )
       return Promise.resolve(true)
-    const identity = JSON.stringify([input, carryDraft, refreshCommands, restoredDraft])
+    const identity = JSON.stringify([input, carryDraft, refreshCommands])
     const existing = pendingCreations.current.get(identity)
     if (existing && selection.current.current === existing.transaction) return existing.promise
     const pending = select(
@@ -1400,7 +1348,6 @@ export function useAppSession(
       refreshCommands,
       true,
       input,
-      restoredDraft,
     )
     const creation = { promise: pending, transaction: selection.current.current }
     pendingCreations.current.set(identity, creation)
@@ -1410,28 +1357,13 @@ export function useAppSession(
     void pending.then(release, release)
     return pending
   }
-  const setMinimalMode = (enabled: boolean) =>
-    action(async (key, owns) => {
-      const policy = await bridge.setMinimalMode(key, enabled, current.current.accessRevision)
-      receivePolicy(key, policy)
-      if (!owns()) return
-      const composer = chatRef.current?.captureComposer()
-      if (enabled && composer && (composer.pluginMentions?.length || composer.goalDraft))
-        chatRef.current?.restoreComposer({ ...composer, goalDraft: undefined, pluginMentions: [], pluginAnchors: {} })
-      if (newChat.current)
-        saveNewChatView(
-          true,
-          current.current.workspaceKind === 'standalone'
-            ? { kind: 'standalone' }
-            : { kind: 'project', cwd: current.current.cwd },
-        )
-      await refresh()
-    })
   useEffect(() => {
     if (loading || !initializedDraft.current || !restoreNewChat.current) return
     const saved = restoreNewChat.current
     restoreNewChat.current = undefined
-    void createSession(saved.target, false, true, saved)
+    void createSession(saved.target).then((success) => {
+      if (success && newChat.current && !selection.current.current) chatRef.current?.changeMode(saved.mode)
+    })
   }, [loading])
 
   const switchSession = (sessionPath: string) => {
@@ -1553,12 +1485,8 @@ export function useAppSession(
     Boolean(connection.accessChanging)
   const supportedCommands = useMemo(
     () =>
-      commands.filter((command) =>
-        connection.minimalMode
-          ? command.source === 'skill' || (command.source === 'builtin' && ['compact', 'name'].includes(command.name))
-          : command.name !== 'goal' || command.source !== 'builtin' || chat.chat.goalsSupported,
-      ),
-    [commands, chat.chat.goalsSupported, connection.minimalMode],
+      commands.filter((command) => command.name !== 'goal' || command.source !== 'builtin' || chat.chat.goalsSupported),
+    [commands, chat.chat.goalsSupported],
   )
 
   const { document: visiblePlan } = projectVisiblePlan(chat.chat, chat.editingEntryId)
@@ -1634,9 +1562,9 @@ export function useAppSession(
           selection.current.current
         )
           return false
-        const transferred = transferDraft(incoming.composer, commands, expected.minimalMode)
+        const transferred = transferDraft(incoming.composer, commands)
         chat.restoreComposer(transferred.composer)
-        chat.changeMode(expected.minimalMode ? 'default' : incoming.mode)
+        chat.changeMode(incoming.mode)
         setCommands(commands)
         setWorkspaceNotice(transferred.removedSkills ? '部分技能在当前服务不可用，已转为文字' : '')
       }
@@ -1734,7 +1662,7 @@ export function useAppSession(
     activateGoal: chat.activateGoal,
     compactNow: chat.compactNow,
     goal: chat.chat.goal,
-    goalsSupported: !connection.minimalMode && chat.chat.goalsSupported,
+    goalsSupported: chat.chat.goalsSupported,
     goalDraft: chat.goalDraft,
     setGoalDraft: chat.setGoalDraft,
     goalOpen: chat.goalOpen,
@@ -1771,20 +1699,6 @@ export function useAppSession(
       chat.chat.running ||
       connection.status === 'connecting' ||
       Boolean(connection.accessChanging),
-    minimalModeControl:
-      connection.minimalMode === undefined
-        ? undefined
-        : {
-            enabled: connection.minimalMode,
-            locked: Boolean(
-              connection.sessionFile ||
-              chat.chat.messages.length ||
-              chat.chat.live ||
-              chat.chat.running ||
-              modelPickerDisabled,
-            ),
-            toggle: () => void setMinimalMode(!connection.minimalMode),
-          },
     setAccessMode: (mode: AgentAccessMode) =>
       action(async (key, owns) => {
         try {
@@ -1803,7 +1717,7 @@ export function useAppSession(
     ),
     retryNewChat:
       newChat.current && preview.current?.input && !switching
-        ? () => createSession(preview.current!.input!, false, true, newChatView.current)
+        ? () => createSession(preview.current!.input!)
         : undefined,
     retrySwitch: failedSwitchPath ? () => switchSession(failedSwitchPath) : undefined,
     isNewChat: newChat.current,

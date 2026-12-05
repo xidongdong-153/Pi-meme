@@ -1,10 +1,5 @@
 import { canUseExternalAgentTools, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
-import {
-  mcpConfigCredentialPrefix,
-  type ManualMcpRequest,
-  type ManualMcpServer,
-  type McpReference,
-} from '@pi-meme/contracts/mcp'
+import { mcpConfigCredentialPrefix } from '@pi-meme/contracts/mcp'
 import { serviceProcessEnvironment } from '@pi-meme/pi-runtime/sdk/managed-process'
 import type { SystemToolRequest } from '@pi-meme/contracts/system-tools'
 import { SystemReadError } from '@pi-meme/contracts/system-read'
@@ -62,7 +57,6 @@ export type WorkerOptions = {
   imageGeneration?: (request: ImageGenerationRequest, signal: AbortSignal) => Promise<ImageGenerationReply>
   activity?: (request: ServiceActivityRequest, signal: AbortSignal) => Promise<ServiceActivityResult>
   credentials: SecureCredentialStorage & { flush?: () => Promise<void> }
-  resolveManualMcp?: (refs: McpReference[], open: boolean) => ManualMcpServer[]
   acquireMcpRefreshLock?: import('@pi-meme/contracts/mcp').AcquireMcpRefreshLock
   watchMcpCredentials?: (listener: (key: string, value?: string) => void) => () => void
   notifyMcpCredential?: (key: string, value?: string) => void
@@ -83,11 +77,7 @@ export function createWorkerSession(
   cwd: string,
   notify: Notify,
   paths: PiRuntimePaths,
-  getOptions: (
-    access: AgentAccessMode,
-    taskMode: TaskMode,
-    minimalMode: boolean,
-  ) => WorkerOptions | Promise<WorkerOptions>,
+  getOptions: (access: AgentAccessMode, taskMode: TaskMode) => WorkerOptions | Promise<WorkerOptions>,
 ): RuntimeSdkSession {
   let worker: Worker | undefined
   let connection: Connection = { cwd, generation: 0, status: 'disconnected' }
@@ -100,7 +90,6 @@ export function createWorkerSession(
   let composerHintEnabled: boolean | undefined
   let access: Parameters<SdkSession['configureAccess']>[0] = 'full-access'
   let taskMode: TaskMode = 'default'
-  let minimalMode = false
   let releasing: Promise<void> = Promise.resolve()
   const hostRequests = new Map<string, AbortController>()
   const pending = new Map<number, Pending>()
@@ -116,19 +105,14 @@ export function createWorkerSession(
   }
   const initialize = async () => {
     const epoch = initializationEpoch
-    const options = await getOptions(access, taskMode, minimalMode)
+    const options = await getOptions(access, taskMode)
     if (epoch !== initializationEpoch) {
       await options.release?.()
       throw new Error('会话 Worker 启动已取消')
     }
     release = options.release
     const entry = options.workerPath ?? fileURLToPath(new URL('./generic-worker.ts', import.meta.url))
-    const externalTools = canUseExternalAgentTools(access, taskMode)
-    const mcpCredentials = !minimalMode && externalTools
-    const manualMcp = minimalMode && externalTools
-    let manualScope: { id: string; keys: Set<string> } | undefined
-    const allowsMcpKey = (key: string) =>
-      canUseExternalAgentTools(access, taskMode) && (mcpCredentials || Boolean(manualMcp && manualScope?.keys.has(key)))
+    const mcpCredentials = canUseExternalAgentTools(access, taskMode)
     try {
       worker = new Worker(entry, {
         workerData: {
@@ -150,7 +134,6 @@ export function createWorkerSession(
               : []),
           ],
           capabilities,
-          minimalMode,
           access,
           taskMode,
         } satisfies SessionWorkerData,
@@ -164,10 +147,8 @@ export function createWorkerSession(
     }
     const current = worker
     const send = (message: HostWorkerMessage) => current.postMessage(message)
-    const unwatch = externalTools
-      ? options.watchMcpCredentials?.((key, value) => {
-          if (allowsMcpKey(key)) send({ mcpCredential: { key, value } })
-        })
+    const unwatch = mcpCredentials
+      ? options.watchMcpCredentials?.((key, value) => send({ mcpCredential: { key, value } }))
       : undefined
     let exited = false
     const mcpLocks = new Map<string, () => void | Promise<void>>()
@@ -186,7 +167,6 @@ export function createWorkerSession(
             kind:
               | 'contextCapture'
               | 'mcpRefresh'
-              | 'manualMcp'
               | 'turnChange'
               | 'collaboration'
               | 'savePlan'
@@ -203,7 +183,6 @@ export function createWorkerSession(
               | 'system'
               | 'plugin'
             mcpKey?: string
-            manualMcp?: ManualMcpRequest
             releaseLock?: string
             capture?: ContextCapture
             change?: import('@pi-meme/pi-runtime/turn-change-store').FileChangeRecord
@@ -245,24 +224,6 @@ export function createWorkerSession(
           hostRequests.set(request.id, controller)
           void Promise.resolve()
             .then(async () => {
-              if (request.kind === 'manualMcp') {
-                const selection = request.manualMcp
-                if (!manualMcp || !selection || !options.resolveManualMcp) throw new Error('当前会话不支持手动 MCP')
-                if (selection.action === 'close') {
-                  if (manualScope?.id === selection.scopeId) manualScope = undefined
-                  return []
-                }
-                if (!canUseExternalAgentTools(access, taskMode)) throw new Error('MCP 引用需要完全权限的普通任务')
-                if (selection.action === 'validate') return options.resolveManualMcp(selection.refs, false)
-                if (selection.action !== 'open' || !selection.scopeId || manualScope)
-                  throw new Error('MCP 消息执行范围无效')
-                const servers = options.resolveManualMcp(selection.refs, true)
-                manualScope = {
-                  id: selection.scopeId,
-                  keys: new Set(servers.flatMap((server) => (server.oauth ? [server.oauth.key] : []))),
-                }
-                return servers
-              }
               if (request.kind === 'mcpRefresh') {
                 if (request.releaseLock) {
                   const release = mcpLocks.get(request.releaseLock)
@@ -275,11 +236,12 @@ export function createWorkerSession(
                   !options.acquireMcpRefreshLock ||
                   !key ||
                   !/^mcp-oauth:[a-f0-9]{64}$/.test(key) ||
-                  !allowsMcpKey(key)
+                  !mcpCredentials ||
+                  !canUseExternalAgentTools(access, taskMode)
                 )
                   throw new Error('MCP 凭据当前不可用')
                 const release = await options.acquireMcpRefreshLock(key)
-                if (exited || controller.signal.aborted || current !== worker || !allowsMcpKey(key)) {
+                if (exited || controller.signal.aborted || current !== worker) {
                   await release()
                   throw new Error('MCP 会话已关闭')
                 }
@@ -393,7 +355,10 @@ export function createWorkerSession(
           void Promise.resolve()
             .then(async () => {
               const mcp = /^mcp-oauth:[a-f0-9]{64}$/.test(mutation.key)
-              if (!mutation.key.startsWith('model-provider:') && !(mcp && allowsMcpKey(mutation.key)))
+              if (
+                !mutation.key.startsWith('model-provider:') &&
+                !(mcp && mcpCredentials && canUseExternalAgentTools(access, taskMode))
+              )
                 throw new Error('会话不能修改此凭据')
               const stored = options.credentials.get(mutation.key)
               if (mcp && stored !== mutation.previous) {
@@ -540,10 +505,6 @@ export function createWorkerSession(
     connection: () => connection,
     getActiveSession: () => active,
     configureInlineExtensions: () => {},
-    configureMinimalMode: (value: boolean) => {
-      if (minimalMode !== value && (worker || initializing)) throw new Error('请先释放会话运行时')
-      minimalMode = value
-    },
     getAccessMode: () => access,
     getTaskMode: () => taskMode,
     setSessionMode: async (value: TaskMode) => {

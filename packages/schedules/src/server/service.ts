@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { HostApi, HostControlEvent, SubmissionReceipt } from '@pi-meme/contracts/app-host'
+import {
+  projectSessionConfiguration,
+  type HostApi,
+  type HostControlEvent,
+  type SubmissionReceipt,
+} from '@pi-meme/contracts/app-host'
 import type { ScheduledTask, ScheduledTaskInput, ScheduledTaskRef, ScheduleRun } from '@pi-meme/contracts/schedules'
 import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
 import { isAgentAccessMode } from '@pi-meme/contracts/agent-access'
@@ -54,6 +59,7 @@ export class ScheduleService {
         !['active', 'paused', 'completed'].includes(task.status)
       )
         throw new Error('定时任务身份或状态无效')
+      task.configuration = projectSessionConfiguration(task.configuration)
     }
     for (const run of value.runs) {
       if (
@@ -63,6 +69,7 @@ export class ScheduleService {
         !['starting', 'running', 'completed', 'failed', 'interrupted', 'cancelled', 'skipped'].includes(run.status)
       )
         throw new Error('任务运行记录无效')
+      if (run.configuration) run.configuration = projectSessionConfiguration(run.configuration)
     }
     this.state = value
   }
@@ -152,7 +159,7 @@ export class ScheduleService {
       project: input.project,
       rule: input.rule,
       newSessionEachRun: input.newSessionEachRun,
-      configuration: input.configuration,
+      configuration: projectSessionConfiguration(input.configuration),
       notification: input.notification,
     })
   }

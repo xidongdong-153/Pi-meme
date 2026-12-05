@@ -111,7 +111,6 @@ export class PluginComposerController implements ComposerAdapter {
       options.authorizationRevision,
       options.chat.mode,
       options.chat.connection.accessMode,
-      options.chat.connection.minimalMode,
       options.chat.connection.generation,
       options.requiredHooks?.map((hook) => [hook.pluginId, hook.hookId, hook.generation]),
       options.hooks.map((hook) => [
@@ -129,7 +128,6 @@ export class PluginComposerController implements ComposerAdapter {
     this.policyKey = policyKey
     this.presentationKey = JSON.stringify([
       key,
-      options.chat.connection.minimalMode,
       options.authorizationRevision,
       options.chat.inputDisabled,
       options.chat.savingQueue,
@@ -180,7 +178,6 @@ export class PluginComposerController implements ComposerAdapter {
     return this.options.visible && ref.id === this.id && ref.epoch === this.epoch
   }
   availabilityReason = (): string | undefined => {
-    if (this.options.chat.connection.minimalMode) return
     for (const required of this.options.requiredHooks ?? []) {
       const hook = this.options.hooks.find(
         (hook) =>
@@ -379,9 +376,7 @@ export class PluginComposerController implements ComposerAdapter {
     }
   }
   private effectiveHooks(ref: ComposerRef) {
-    return this.options.chat.connection.minimalMode
-      ? []
-      : this.options.hooks.filter((hook) => this.options.canProcess(hook, ref))
+    return this.options.hooks.filter((hook) => this.options.canProcess(hook, ref))
   }
   private prepared(source: ComposerDraftState, input: PreparedComposerInput) {
     if (!Array.isArray(input.document) || !Array.isArray(input.attachmentIds)) throw new Error('发送前处理结果格式无效')

@@ -16,7 +16,7 @@ import { RetainedConversations } from './session/retained-conversations'
 import { HistoryDetails } from './session/history-details'
 import { HistoryMarkdown } from '@pi-meme/history/ui/history-markdown'
 import { MemorySettings } from '@pi-meme/memory/ui/memory-settings'
-import { resolveModelThinkingLevel, type PiSlashCommand } from '@pi-meme/contracts/pi'
+import { resolveModelThinkingLevel } from '@pi-meme/contracts/pi'
 import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sessions'
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import { BrowserFavicon } from '@pi-meme/browser/ui/browser-omnibox'
@@ -744,7 +744,7 @@ function AppContent({
     hostId,
     session: appSession,
     visible: active && chatVisible,
-    agentPlugins: chat.connection.minimalMode ? undefined : agentPluginSelection,
+    agentPlugins: agentPluginSelection,
     hooks: beforeSendHooks,
     requiredHooks: requiredBeforeSendHooks,
     authorizationRevision,
@@ -1301,18 +1301,9 @@ function AppContent({
     return undefined
   })()
   const mobileSkillCommands = useMemo(
-    () => chat.commands.filter((command) => command.source === 'skill').slice(0, 12),
+    () => chat.commands.filter((command) => command.source === 'skill' || command.name).slice(0, 12),
     [chat.commands],
   )
-  function toggleMobileSkill(skill: PiSlashCommand) {
-    const { draft, selectedSkills } = chat.composerStore.getSnapshot()
-    const indexes = selectedSkills.flatMap((entry, index) => (entry.resourceId === skill.resourceId ? [index] : []))
-    if (indexes.length) {
-      for (const index of indexes.reverse()) chat.composerStore.removeSkill(index)
-    } else {
-      chat.composerStore.patch({ draft: appendSkillInvocation(draft), selectedSkills: [...selectedSkills, skill] })
-    }
-  }
   const mobilePlanDisabled =
     !ready ||
     chat.inputDisabled ||
@@ -1337,33 +1328,31 @@ function AppContent({
               </span>
             </button>
 
-            {!chat.connection.minimalMode && (
-              <button
-                type="button"
-                disabled={mobilePlanDisabled}
-                onClick={() => {
-                  chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')
-                  close()
-                }}
-                className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-foreground transition-colors active:bg-secondary disabled:opacity-45"
+            <button
+              type="button"
+              disabled={mobilePlanDisabled}
+              onClick={() => {
+                chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')
+                close()
+              }}
+              className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-foreground transition-colors active:bg-secondary disabled:opacity-45"
+            >
+              <Lightbulb
+                className={
+                  chat.mode === 'plan' ? 'size-4 shrink-0 text-primary' : 'size-4 shrink-0 text-muted-foreground'
+                }
+              />
+              <span className="min-w-0 flex-1 font-medium">计划模式</span>
+              <span
+                className={
+                  chat.mode === 'plan'
+                    ? 'rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary'
+                    : 'text-xs text-muted-foreground'
+                }
               >
-                <Lightbulb
-                  className={
-                    chat.mode === 'plan' ? 'size-4 shrink-0 text-primary' : 'size-4 shrink-0 text-muted-foreground'
-                  }
-                />
-                <span className="min-w-0 flex-1 font-medium">计划模式</span>
-                <span
-                  className={
-                    chat.mode === 'plan'
-                      ? 'rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary'
-                      : 'text-xs text-muted-foreground'
-                  }
-                >
-                  {chat.mode === 'plan' ? '已开启' : '未开启'}
-                </span>
-              </button>
-            )}
+                {chat.mode === 'plan' ? '已开启' : '未开启'}
+              </span>
+            </button>
 
             <div className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3">
               <span className="text-sm font-medium text-foreground">访问权限</span>
@@ -1384,7 +1373,11 @@ function AppContent({
                         key={skill.name}
                         type="button"
                         onClick={() => {
-                          toggleMobileSkill(skill)
+                          chat.setSelectedSkills(
+                            selected
+                              ? chat.selectedSkills.filter((item) => item.name !== skill.name)
+                              : [...chat.selectedSkills, skill],
+                          )
                           close()
                         }}
                         className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
@@ -1433,10 +1426,9 @@ function AppContent({
       : undefined,
     placeholder: mobileComposerPlaceholder,
     compact: interaction?.method === 'questions',
-    minimalMode: chat.minimalModeControl,
     mode: chat.mode,
     onMode: chat.changeMode,
-    onPlanCommand: chat.inputDisabled || chat.connection.minimalMode ? undefined : chat.activatePlan,
+    onPlanCommand: chat.inputDisabled ? undefined : chat.activatePlan,
     onGoalCommand: chat.goalsSupported && !chat.inputDisabled ? chat.activateGoal : undefined,
     onCompact: chat.inputDisabled ? undefined : () => void chat.compactNow(),
     sessionStarted: chat.chat.messages.length > 0 || chat.chat.live !== null,
@@ -1490,13 +1482,12 @@ function AppContent({
     ),
     selectedSkills: chat.selectedSkills,
     onSkills: chat.setSelectedSkills,
-    agentPlugins: chat.connection.minimalMode ? undefined : agentPluginSelection,
+    agentPlugins: agentPluginSelection,
     mcp: {
       load: bridge.getMcpCatalog,
       check: bridge.checkMcpService,
       sessionKey: chat.connection.sessionKey,
       available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
-      explicitOnly: chat.connection.minimalMode,
       openSettings: openMcpSettings,
     },
     draft: chat.draft,
@@ -1592,7 +1583,7 @@ function AppContent({
     model: (
       <ModelPickerPopover
         mobile={mobileWeb}
-        allowUltra={!chat.connection.minimalMode}
+        allowUltra
         {...{
           models: chat.models,
           currentModel: chat.selectedConfiguration.model,
@@ -1625,8 +1616,7 @@ function AppContent({
         sessionId={appSession?.sessionId}
         remoteHost={hostLocal ? undefined : currentService ? serviceLabel(currentService) : (hostAddress ?? '远程服务')}
       />
-      {!chat.connection.minimalMode &&
-        chat.draft.includes(computerMention) &&
+      {chat.draft.includes(computerMention) &&
         (chat.mode === 'plan' || chat.connection.accessMode !== 'full-access') && (
           <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
             操作电脑需要普通任务和完全权限，可在输入框下方切换。
@@ -1665,22 +1655,20 @@ function AppContent({
           {projectSelector}
           {mobileWeb && (
             <>
-              {!chat.connection.minimalMode && (
-                <button
-                  type="button"
-                  disabled={mobilePlanDisabled}
-                  aria-pressed={chat.mode === 'plan'}
-                  onClick={() => chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')}
-                  className={
-                    chat.mode === 'plan'
-                      ? 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-primary/15 px-2 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45'
-                      : 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors active:bg-secondary/70 disabled:opacity-45'
-                  }
-                >
-                  <Lightbulb className="size-3.5 shrink-0" />
-                  <span>计划</span>
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={mobilePlanDisabled}
+                aria-pressed={chat.mode === 'plan'}
+                onClick={() => chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')}
+                className={
+                  chat.mode === 'plan'
+                    ? 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-primary/15 px-2 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45'
+                    : 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors active:bg-secondary/70 disabled:opacity-45'
+                }
+              >
+                <Lightbulb className="size-3.5 shrink-0" />
+                <span>计划</span>
+              </button>
               {mobileAccessControl}
               {mobileSkillCommands.length > 0 && (
                 <Popover>
@@ -1710,7 +1698,13 @@ function AppContent({
                           <button
                             key={skill.name}
                             type="button"
-                            onClick={() => toggleMobileSkill(skill)}
+                            onClick={() =>
+                              chat.setSelectedSkills(
+                                selected
+                                  ? chat.selectedSkills.filter((item) => item.name !== skill.name)
+                                  : [...chat.selectedSkills, skill],
+                              )
+                            }
                             className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm text-foreground/90 active:bg-secondary"
                           >
                             <span className="truncate">/{skill.name}</span>
@@ -1832,7 +1826,7 @@ function AppContent({
             chat.setAttachments((value) => [...value, ...images]),
           onRemoveImage: (id: string) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
           commands: chat.commands,
-          agentPlugins: composerProps.agentPlugins,
+          agentPlugins: agentPluginSelection,
           mcp: composerProps.mcp,
           focusVersion: chat.draftFocusVersion,
           disabled: !ready || chat.inputDisabled,
@@ -2518,7 +2512,6 @@ function AppContent({
           : undefined,
       togglePlanMode:
         chatShortcutsAvailable &&
-        !chat.connection.minimalMode &&
         !sideChatFocused &&
         !chat.busy &&
         !chat.editing &&

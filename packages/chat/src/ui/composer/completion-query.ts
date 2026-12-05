@@ -1,38 +1,19 @@
 import { mcpReferences } from '@pi-meme/contracts/mcp'
-import type { DraftMcpMention } from './mcp-draft'
 
 export const computerMention = '@[电脑]'
 
-export function composerReferences(
-  text: string,
-  selection?: { mentions: DraftMcpMention[]; explicitOnly?: boolean; offset?: number },
-) {
+export function composerReferences(text: string) {
   const files = [...text.matchAll(/(?:^|[\s\uFFFC])(@"([^"\n]+)"|@\[电脑\])/gu)].map((match) => ({
     text: match[1],
     computer: match[1] === computerMention,
     mcp: undefined as string | undefined,
-    selectedMcp: false,
     path: match[2] ?? '',
     start: match.index + match[0].length - match[1].length,
     end: match.index + match[0].length,
   }))
   const servers = mcpReferences(text)
     .filter((ref) => !files.some((file) => file.start <= ref.start && file.end > ref.start))
-    .map((ref) => ({
-      ...ref,
-      computer: false,
-      path: '',
-      mcp: ref.name,
-      selectedMcp: Boolean(
-        selection?.mentions.some(
-          (mention) =>
-            mention.start === ref.start + (selection.offset ?? 0) &&
-            mention.name === ref.name &&
-            mention.revision === ref.revision,
-        ),
-      ),
-    }))
-    .filter((ref) => !selection?.explicitOnly || ref.selectedMcp)
+    .map((ref) => ({ ...ref, computer: false, path: '', mcp: ref.name }))
   return [...files, ...servers].sort((a, b) => a.start - b.start)
 }
 

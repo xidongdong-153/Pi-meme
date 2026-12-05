@@ -27,7 +27,6 @@ export type InteractionAnswer =
   | { cancelled: true }
   | { answers: Array<{ id: string; value: string | null }> }
 export type SessionConfiguration = {
-  minimalMode?: boolean
   agentPlugins?: string[]
   model?: AppModel
   thinkingLevel?: SessionThinkingLevel
@@ -35,6 +34,24 @@ export type SessionConfiguration = {
   accessMode?: AgentAccessMode
   mode?: TaskMode
 }
+export const sessionConfigurationKeys: readonly (keyof SessionConfiguration)[] = [
+  'agentPlugins',
+  'model',
+  'thinkingLevel',
+  'serviceTier',
+  'accessMode',
+  'mode',
+]
+
+/** 已存储的会话或任务配置只恢复当前支持的字段。 */
+export function projectSessionConfiguration<T extends SessionConfiguration>(
+  configuration: T,
+): Pick<T, keyof SessionConfiguration> {
+  return Object.fromEntries(
+    sessionConfigurationKeys.filter((key) => Object.hasOwn(configuration, key)).map((key) => [key, configuration[key]]),
+  ) as Pick<T, keyof SessionConfiguration>
+}
+
 export type AppSession = SessionRef & {
   project?: ProjectRef
   cwd: string

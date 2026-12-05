@@ -1,10 +1,5 @@
 import { mcpAuthorization } from '../shared/authorization'
-import {
-  isMcpReference,
-  type McpReference,
-  type AcquireMcpRefreshLock,
-  type ManualMcpServer,
-} from '@pi-meme/contracts/mcp'
+import type { McpReference, AcquireMcpRefreshLock } from '@pi-meme/contracts/mcp'
 import { serverError } from '../shared/config'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,7 +14,7 @@ import type {
 import type { McpOAuthState } from '@earendil-works/pi-mcp/oauth'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
 import type { PiRuntimePaths } from '@pi-meme/pi-runtime/runtime-paths'
-import { authentication, createMcpTransport } from './connection'
+import { createMcpTransport } from './connection'
 import { loadGlobalMcpConfig } from './private-config'
 
 type ConfigFile = { data?: Record<string, unknown>; error?: string }
@@ -174,17 +169,17 @@ export function createMcpRefreshLocks(): AcquireMcpRefreshLock {
   }
 }
 
-function oauthCredentialKey(name: string, serverUrl: string) {
-  const id = createHash('sha256').update(`${name}\0${serverUrl}`).digest('hex')
-  return `mcp-oauth:${id}`
-}
-
 export class DesktopMcpOAuthCredentials {
   constructor(
     private readonly storage: SecureCredentialStorage,
     private readonly changed?: (key: string, value?: string) => void,
     private readonly acquire: AcquireMcpRefreshLock = createMcpRefreshLocks(),
   ) {}
+
+  private key(name: string, serverUrl: string) {
+    const id = createHash('sha256').update(`${name}\0${serverUrl}`).digest('hex')
+    return `mcp-oauth:${id}`
+  }
 
   private state(key: string): McpOAuthState | undefined {
     const value = this.storage.get(key)
@@ -195,7 +190,7 @@ export class DesktopMcpOAuthCredentials {
   }
 
   forServer(name: string, serverUrl: string) {
-    const key = oauthCredentialKey(name, serverUrl)
+    const key = this.key(name, serverUrl)
     return {
       load: () => this.state(key),
       save: (state: McpOAuthState) => {
@@ -215,11 +210,11 @@ export class DesktopMcpOAuthCredentials {
   }
 
   tokens(name: string, serverUrl: string) {
-    return this.state(oauthCredentialKey(name, serverUrl))?.tokens
+    return this.state(this.key(name, serverUrl))?.tokens
   }
 
   remove(name: string, serverUrl: string) {
-    const key = oauthCredentialKey(name, serverUrl)
+    const key = this.key(name, serverUrl)
     const removed = this.storage.delete(key)
     this.changed?.(key)
     return removed
@@ -270,46 +265,6 @@ export function mcpToolsVisible(config: McpServerConfig) {
   return config.exposure !== 'hidden' || Object.values(config.toolExposure ?? {}).some((mode) => mode !== 'hidden')
 }
 
-function selectedServer(servers: ReturnType<typeof loadDesktopMcpConfig>['servers'], ref: McpReference) {
-  const entry = servers.find((item) => item.name === ref.name && item.revision === ref.revision)
-  if (!entry || !entry.authorized || entry.config.enabled === false || !mcpToolsVisible(entry.config))
-    throw new Error(`MCP 服务 ${ref.name} 已改变或不可用，请移除引用并重新选择`)
-  return entry
-}
-
-export function resolveManualMcpServers(
-  paths: PiRuntimePaths,
-  cwd: string,
-  credentials: SecureCredentialStorage,
-  legacyDisabled: boolean,
-  refs: McpReference[],
-  open: boolean,
-): ManualMcpServer[] {
-  if (!Array.isArray(refs) || !refs.every(isMcpReference)) throw new Error('MCP 服务引用无效，请重新选择')
-  if (!refs.length) return []
-  const { servers } = loadDesktopMcpConfig(paths, cwd, credentials, legacyDisabled)
-  const selected = refs.map((ref) => selectedServer(servers, ref))
-  if (!open) return []
-  return selected.map(({ name, revision, config }) => {
-    const key = 'url' in config && authentication(config) === 'auto' ? oauthCredentialKey(name, config.url) : undefined
-    return { name, revision, config, ...(key && { oauth: { key, value: credentials.get(key) } }) }
-  })
-}
-
-export function desktopMcpConnectionOptions(
-  paths: PiRuntimePaths,
-  credentials: SecureCredentialStorage,
-  acquire?: AcquireMcpRefreshLock,
-): Pick<import('@earendil-works/pi-coding-agent').McpExtensionOptions, 'credentials' | 'createTransport' | 'logPath'> {
-  return {
-    credentials: new DesktopMcpOAuthCredentials(credentials, undefined, acquire) as unknown as NonNullable<
-      import('@earendil-works/pi-coding-agent').McpExtensionOptions['credentials']
-    >,
-    createTransport: (entry, cwd, authProvider) => createMcpTransport(entry.config, cwd, authProvider),
-    logPath: path.join(paths.dataRoot, 'logs', 'mcp.log'),
-  }
-}
-
 export function createDesktopMcpExtension(
   sdk: typeof import('@earendil-works/pi-coding-agent'),
   paths: PiRuntimePaths,
@@ -324,13 +279,22 @@ export function createDesktopMcpExtension(
       registerReferences?.((refs) => {
         const current = loadDesktopMcpConfig(paths, context.cwd, credentials, legacyDisabled)
         for (const ref of refs) {
-          selectedServer(loaded.servers, ref)
-          selectedServer(current.servers, ref)
+          const matches = (entry: (typeof loaded.servers)[number]) =>
+            entry.name === ref.name &&
+            entry.revision === ref.revision &&
+            entry.config.enabled !== false &&
+            mcpToolsVisible(entry.config)
+          if (!loaded.servers.some(matches) || !current.servers.some(matches))
+            throw new Error(`MCP 服务 ${ref.name} 已改变或不可用，请移除引用并重新选择`)
         }
       })
       return loaded
     },
-    ...desktopMcpConnectionOptions(paths, credentials, acquire),
+    credentials: new DesktopMcpOAuthCredentials(credentials, undefined, acquire) as unknown as NonNullable<
+      NonNullable<Parameters<typeof sdk.createMcpExtension>[0]>['credentials']
+    >,
+    createTransport: (entry, cwd, authProvider) => createMcpTransport(entry.config, cwd, authProvider),
+    logPath: path.join(paths.dataRoot, 'logs', 'mcp.log'),
   }
   return {
     name: 'pi-meme-mcp',

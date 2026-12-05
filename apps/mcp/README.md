@@ -54,9 +54,9 @@ pnpm start:mcp --config apps/mcp/config.example.json
 `tools/list` 返回当前 MCP 权限下可见的工具、输入 schema 与读写标注。可用工具组包括项目、会话、模型目录、工作区文件和 Git、定时任务、持续目标、子 Agent、受管服务、计划与交互。每次调用按目标 Host 声明的能力执行。
 
 1. 用 `pi_meme_projects_list` 选定项目。写权限下，调用 `pi_meme_sessions_create` 取得会话引用。创建会话与发送任务是两次独立操作。
-2. 创建会话或首条消息前配置 `minimalMode: true` 可开启极简模式。普通会话的 `thinkingLevel` 支持 `ultra`，模型速度用 `serviceTier`（`inherit`、`standard`、`fast`）。模型是否支持速度切换及极简模式的组合条件由 Host 校验。
+2. 创建会话时可传入模型配置，也可用 `pi_meme_sessions_configure` 修改空闲会话。`thinkingLevel` 支持 `ultra`，模型速度用 `serviceTier`（`inherit`、`standard`、`fast`）。可用档位与速度由 Host 根据模型能力校验。
 3. 通过 `pi_meme_sessions_snapshot` 读取会话状态。Host 返回 `connection.accessRevision` 时，可在 `pi_meme_sessions_submit` 中带回该值。权限修订失效后，重新读取快照并确认当前权限。
-4. 提交需提供 `text`、`delivery` 和稳定的 `idempotencyKey`。`start` 在空闲时启动，`queue` 入队，`steer` 给运行中的任务插话。显式技能通过 `skills` 传入，按正文中的 `U+FFFC` 标记顺序排列。完全权限普通任务中的显式 MCP 选择通过 `mcp` 传入 `{ name, revision, occurrence? }`，对应正文中的 `@[MCP:name#revision]`。同一标记重复时，`occurrence` 从 0 起计。[HostApi](../../docs/host-api.md) · [极简模式](../../docs/sessions.md#极简模式)
+4. 提交需提供 `text`、`delivery` 和稳定的 `idempotencyKey`。`start` 在空闲时启动，`queue` 入队，`steer` 给运行中的任务插话。显式技能通过 `skills` 传入，按正文中的 `U+FFFC` 标记顺序排列。[HostApi 提交与回执](../../docs/host-api.md#提交与回执)
 5. 用返回的 `operationId` 查询 `pi_meme_sessions_receipt`，完成后通过 `pi_meme_sessions_messages` 读取可见输出。`accepted`、`queued`、`running` 都是中间状态。`sessions_control` 的 `continue_task` 继续已中断的当前任务，`resume` 恢复队列调度。
 
 写操作使用调用方提供的 1–128 字符幂等键。网络中断后保留原键，先查询结果。去重范围由 `clientId`、Host 名称、项目范围和独立聊天授权共同决定。项目删除先预览并确认 `revision`，会话删除也需显式确认。文件保存需使用读取时返回的 revision。消息分页遇到 `stale-cursor` 时重新读取当前分支。

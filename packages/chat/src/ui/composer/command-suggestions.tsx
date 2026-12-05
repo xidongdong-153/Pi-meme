@@ -143,9 +143,7 @@ export function CommandSuggestions({
       id="composer-suggestions"
       role="listbox"
       style={{ scrollbarWidth: 'thin', maxHeight: maxHeight ?? 'min(22rem,50vh)' }}
-      aria-label={
-        skillCompletion ? '技能选择' : agentPlugins ? '命令、技能、插件与 MCP 服务选择' : '命令、技能与 MCP 服务选择'
-      }
+      aria-label={skillCompletion ? '技能选择' : '命令、技能、插件与 MCP 服务选择'}
     >
       {skillCompletion ? (
         skills.length ? (
@@ -184,18 +182,16 @@ export function CommandSuggestions({
               )}
             </div>
           )}
-          {agentPlugins && (
-            <div role="group" aria-label="插件">
-              <div className="px-3 pt-2 pb-1 text-xs text-muted-foreground">插件</div>
-              {plugins.length ? (
-                plugins
-              ) : (
-                <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
-                  {agentPlugins.loading ? '正在读取插件…' : '没有匹配的 Agent 插件'}
-                </div>
-              )}
-            </div>
-          )}
+          <div role="group" aria-label="插件">
+            <div className="px-3 pt-2 pb-1 text-xs text-muted-foreground">插件</div>
+            {plugins.length ? (
+              plugins
+            ) : (
+              <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+                {agentPlugins?.loading ? '正在读取插件…' : '没有匹配的 Agent 插件'}
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

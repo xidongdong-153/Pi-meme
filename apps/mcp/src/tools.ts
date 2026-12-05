@@ -48,7 +48,6 @@ const accessMode = z.enum(agentAccessModes)
 const configuration = z
   .object({
     ...messageConfiguration,
-    minimalMode: z.boolean().optional(),
     accessMode: accessMode.optional(),
     mode: z.enum(['default', 'plan']).optional(),
     agentPlugins: z.array(id).max(100).optional(),
@@ -189,7 +188,6 @@ function status(snapshot: Snapshot) {
       status: connection.status,
       accessMode: connection.accessMode,
       taskMode: connection.taskMode,
-      minimalMode: connection.minimalMode,
       accessRevision: connection.accessRevision,
     },
     state: {
@@ -426,7 +424,7 @@ export function createMcpServer(registry: HostRegistry) {
   )
   register(
     'sessions_configure',
-    '配置空闲会话。首发前可设置 minimalMode。权限、任务模式和极简模式的变更需与模型、思考等级、速度及插件变更分开提交。',
+    '配置空闲会话。权限与任务模式的变更需与模型、思考等级、速度及插件变更分开提交。',
     {
       session: sessionRef,
       configuration: configuration.refine((value) => Object.keys(value).length > 0, '配置不能为空'),
@@ -520,7 +518,7 @@ export function createMcpServer(registry: HostRegistry) {
   )
   register(
     'sessions_submit',
-    '发送任务并取得受理回执，可能产生模型费用。start 要求空闲，queue 入队，steer 要求运行中。可携带 snapshot 的 connection.accessRevision。显式技能按正文 U+FFFC 顺序传入，MCP 选择对应正文 @[MCP:name#revision]，occurrence 从 0 起。完成状态用 receipt 查询。',
+    '发送任务并取得受理回执，可能产生模型费用。start 要求空闲，queue 入队，steer 要求运行中。可携带 snapshot 的 connection.accessRevision。显式技能按正文 U+FFFC 顺序传入。完成状态用 receipt 查询。',
     {
       session: sessionRef,
       text,
@@ -529,17 +527,6 @@ export function createMcpServer(registry: HostRegistry) {
       ...messageConfiguration,
       accessRevision: z.number().int().nonnegative().optional(),
       skills: z.array(z.object({ id, revision: id, name: z.string().startsWith('skill:').min(7) }).strict()).optional(),
-      mcp: z
-        .array(
-          z
-            .object({
-              name: z.string().regex(/^[\w-]+$/),
-              revision: z.string().regex(/^[a-f0-9]{64}$/),
-              occurrence: z.number().int().nonnegative().optional(),
-            })
-            .strict(),
-        )
-        .optional(),
       ...mutation,
     },
     async ({ session, idempotencyKey, ...submission }, ctx) => {

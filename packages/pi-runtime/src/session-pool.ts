@@ -145,7 +145,6 @@ type RuntimeSession = {
   temporary?: boolean
   temporaryRoot?: string
   accessMode: AgentAccessMode
-  minimalMode: boolean
   accessReady: Promise<void>
   accessChanging: boolean
   stopping: boolean
@@ -191,10 +190,6 @@ type RuntimeSession = {
   answers: Set<string>
   buffers: Set<DesktopEvent[]>
   stats?: Snapshot['stats']
-}
-
-function commandCacheKey({ cwd, accessMode, minimalMode }: RuntimeSession) {
-  return `${cwd}:${accessMode}:${minimalMode ? 'minimal' : 'standard'}`
 }
 
 export type RuntimeSdkSession = Pick<SdkSession, keyof SdkSession>
@@ -834,7 +829,6 @@ export class PiSessionPool implements PiRuntime {
     record.extensionError = undefined
     record.session.configureInlineExtensions(this.inlineExtensions)
     record.session.configureCapabilities(this.capabilities)
-    record.session.configureMinimalMode(record.minimalMode)
     record.session.configureAccess(record.accessMode)
   }
   constructor(
@@ -970,7 +964,6 @@ export class PiSessionPool implements PiRuntime {
       key,
       temporary: options?.temporary,
       temporaryRoot: options?.temporaryRoot,
-      minimalMode: history?.minimalMode === true,
       accessMode: inheritedMode ?? this.defaultMode,
       accessReady: Promise.resolve(),
       accessChanging: false,
@@ -1087,12 +1080,8 @@ export class PiSessionPool implements PiRuntime {
       key,
     )
     if (sessionFile && !inheritedMode && !record.temporary) {
-      record.accessReady = Promise.all([
-        this.accessStore.get(sessionFile),
-        history ?? readSessionHistory(sessionFile),
-      ]).then(([mode, saved]) => {
+      record.accessReady = this.accessStore.get(sessionFile).then((mode) => {
         record.accessMode = mode
-        record.minimalMode = saved.minimalMode === true
       })
       void record.accessReady.catch(() => {})
     }
@@ -1907,7 +1896,7 @@ export class PiSessionPool implements PiRuntime {
       await this.captureSnapshot(record)
       if (record.sessionFile && !record.temporary) await this.accessStore.set(record.sessionFile, record.accessMode)
       if (!this.sessions.has(record.key)) return
-      this.commands.set(commandCacheKey(record), { value: await record.session.getCommands() })
+      this.commands.set(`${record.cwd}:${record.accessMode}`, { value: await record.session.getCommands() })
       this.notify.sessionsChanged(
         record.sessionFile && !record.temporary ? { paths: [record.sessionFile], kind: 'rewrite' } : undefined,
       )
@@ -1960,17 +1949,8 @@ export class PiSessionPool implements PiRuntime {
     return this.setExecutionPolicy(sessionKey, { accessMode: mode }, expectedRevision)
   }
 
-  setMinimalMode(sessionKey: string, enabled: boolean, expectedRevision?: number) {
-    return this.setExecutionPolicy(sessionKey, { minimalMode: enabled }, expectedRevision)
-  }
-
   private executionPolicy(record: RuntimeSession): SessionExecutionPolicy {
-    return {
-      accessMode: record.accessMode,
-      taskMode: record.state.mode,
-      minimalMode: record.minimalMode,
-      accessRevision: record.modeRevision ?? 0,
-    }
+    return { accessMode: record.accessMode, taskMode: record.state.mode, accessRevision: record.modeRevision ?? 0 }
   }
 
   assertExecutionPolicyRevision(sessionKey: string, expectedRevision: unknown) {
@@ -1980,30 +1960,16 @@ export class PiSessionPool implements PiRuntime {
       throw new Error('会话权限或模式已变化，请重新读取后操作')
   }
 
-  private commitExecutionPolicy(
-    record: RuntimeSession,
-    access: AgentAccessMode,
-    mode: TaskMode,
-    minimalMode = record.minimalMode,
-  ) {
-    if (record.accessMode !== access || record.state.mode !== mode || record.minimalMode !== minimalMode) {
-      this.commands.delete(commandCacheKey(record))
+  private commitExecutionPolicy(record: RuntimeSession, access: AgentAccessMode, mode: TaskMode) {
+    if (record.accessMode !== access || record.state.mode !== mode) {
+      this.commands.delete(`${record.cwd}:${record.accessMode}`)
+      this.commands.delete(`${record.cwd}:${access}`)
       record.accessMode = access
-      record.minimalMode = minimalMode
-      this.commands.delete(commandCacheKey(record))
       record.state = { ...record.state, mode }
-      if (minimalMode && record.state.thinkingLevel === 'ultra')
-        record.state.thinkingLevel = resolveModelThinkingLevel(record.state.model, 'ultra')
       record.modeRevision = (record.modeRevision ?? 0) + 1
       this.handleEvent(record, {
         generation: record.executionGeneration,
-        event: {
-          type: 'access_mode_changed',
-          mode: access,
-          taskMode: mode,
-          minimalMode,
-          revision: record.modeRevision,
-        },
+        event: { type: 'access_mode_changed', mode: access, taskMode: mode, revision: record.modeRevision },
       })
     }
     return this.executionPolicy(record)
@@ -2012,7 +1978,7 @@ export class PiSessionPool implements PiRuntime {
   /** 仅供 Host 恢复已保存的选择；不授予执行能力，也不创建或配置运行时。 */
   async restoreExecutionPolicy(
     sessionKey: string,
-    policy: { accessMode?: AgentAccessMode; mode?: TaskMode; minimalMode?: boolean },
+    policy: { accessMode?: AgentAccessMode; mode?: TaskMode },
     expectedRevision?: number,
   ) {
     if (policy.accessMode !== undefined && !isAgentAccessMode(policy.accessMode)) throw new Error('Agent 访问权限无效')
@@ -2036,17 +2002,15 @@ export class PiSessionPool implements PiRuntime {
     this.assertNotEditing(sessionKey)
     if (!this.isSessionIdle(sessionKey, true) || record.session.connection().status !== 'disconnected')
       throw new Error('只能为未启动且空闲的会话恢复已保存的权限或模式')
-    const previous = { accessMode: record.accessMode, mode: record.state.mode, minimalMode: record.minimalMode }
+    const previous = { accessMode: record.accessMode, mode: record.state.mode }
     const access = savedAccess ?? policy.accessMode ?? previous.accessMode
-    // 已保存会话以 JSONL 标记为准，旧目录快照不能改变已发送会话的模式。
-    const minimal = record.sessionFile ? record.minimalMode : (policy.minimalMode ?? record.minimalMode)
-    const mode = minimal ? 'default' : (policy.mode ?? previous.mode)
-    return { revision: this.commitExecutionPolicy(record, access, mode, minimal).accessRevision, previous }
+    const mode = policy.mode ?? previous.mode
+    return { revision: this.commitExecutionPolicy(record, access, mode).accessRevision, previous }
   }
 
   async setExecutionPolicy(
     sessionKey: string,
-    policy: { accessMode?: AgentAccessMode; mode?: TaskMode; minimalMode?: boolean },
+    policy: { accessMode?: AgentAccessMode; mode?: TaskMode },
     expectedRevision?: number,
     editEntryId?: string,
   ) {
@@ -2059,18 +2023,9 @@ export class PiSessionPool implements PiRuntime {
     if (this.target(sessionKey) !== record) throw new Error('目标会话已关闭，请重新打开后操作')
     this.assertExecutionPolicyRevision(sessionKey, expectedRevision)
     const access = policy.accessMode ?? record.accessMode
-    const minimal = policy.minimalMode ?? record.minimalMode
-    if (typeof minimal !== 'boolean') throw new Error('极简模式选择无效')
-    const mode = policy.mode ?? (minimal ? 'default' : record.state.mode)
-    if (minimal && mode === 'plan') throw new Error('极简会话不支持计划模式')
-    if (
-      minimal !== record.minimalMode &&
-      (record.restored || record.sessionFile || record.firstMessage !== undefined || record.messages.length)
-    )
-      throw new Error('首条消息发送后模式已固定，请新建聊天切换')
+    const mode = policy.mode ?? record.state.mode
     this.assertExecutionAccess(access, mode)
-    if (record.accessMode === access && record.state.mode === mode && record.minimalMode === minimal)
-      return this.executionPolicy(record)
+    if (record.accessMode === access && record.state.mode === mode) return this.executionPolicy(record)
     if (
       !this.isSessionIdle(sessionKey, true) ||
       this.hasPendingGoalInput(sessionKey) ||
@@ -2084,7 +2039,7 @@ export class PiSessionPool implements PiRuntime {
     try {
       await this.collaboration?.beforePolicyChange?.(sessionKey, access, mode)
       const effective = effectiveAgentAccess(access, mode)
-      if (effective !== 'full-access' && (access !== previousAccess || mode !== previousMode)) {
+      if (effective !== 'full-access') {
         const temporary = await mkdtemp(path.join(tmpdir(), 'pi-access-preflight-'))
         try {
           const sandbox = await AccessSandbox.create({
@@ -2116,7 +2071,7 @@ export class PiSessionPool implements PiRuntime {
             await this.accessStore.set(record.sessionFile, previousAccess)
           throw cause
         }
-        return this.commitExecutionPolicy(record, access, mode, minimal)
+        return this.commitExecutionPolicy(record, access, mode)
       }, true)
     } finally {
       record.accessChanging = false
@@ -2469,7 +2424,6 @@ export class PiSessionPool implements PiRuntime {
       sessionKey,
       cwd: record.cwd,
       state: this.runtimeState(record),
-      minimalMode: record.minimalMode,
       accessMode: record.accessMode,
       sessionFile: record.sessionFile,
       sessionId: record.session.getActiveSession().sessionId ?? record.stats?.sessionId,
@@ -2500,7 +2454,6 @@ export class PiSessionPool implements PiRuntime {
       !record.running &&
       !record.accessChanging &&
       !this.edits.has(sessionKey) &&
-      (!record.minimalMode || mode === 'default') &&
       record.state.mode === expected.mode &&
       (record.modeRevision ?? 0) === expected.revision
     )
@@ -2652,23 +2605,20 @@ export class PiSessionPool implements PiRuntime {
   }
   async getCommands() {
     const record = this.active
-    const availableBuiltins = record.minimalMode
-      ? builtinCommands.filter((command) => command.name === 'compact' || command.name === 'name')
-      : builtinCommands
-    const key = commandCacheKey(record)
+    const key = `${record.cwd}:${record.accessMode}`
     if (record.dormant || record.starting) {
       const revision = this.getResourceRevision?.()
       const cached = this.commands.get(key)
-      if (revision !== undefined && cached?.revision === revision) return [...availableBuiltins, ...cached.value]
+      if (revision !== undefined && cached?.revision === revision) return [...builtinCommands, ...cached.value]
       const existing = this.commandReads.get(key)
       if (revision !== undefined && existing?.revision === revision)
-        return [...availableBuiltins, ...(await existing.promise)]
+        return [...builtinCommands, ...(await existing.promise)]
       const read = {
         revision: revision ?? -1,
         promise: (async () => {
           const [snapshot, templates] = await Promise.all([
             this.resourceDiscovery ? this.getResources?.(record.cwd) : undefined,
-            record.minimalMode ? undefined : this.getPromptTemplates?.(),
+            this.getPromptTemplates?.(),
           ])
           const prompts = (templates ?? []).map(({ name, description, sourceInfo }): PiSlashCommand => ({
             name,
@@ -2684,14 +2634,14 @@ export class PiSessionPool implements PiRuntime {
         const value = await read.promise
         if (this.commandReads.get(key) === read && revision === this.getResourceRevision?.())
           this.commands.set(key, { revision, value })
-        return [...availableBuiltins, ...value]
+        return [...builtinCommands, ...value]
       } finally {
         if (this.commandReads.get(key) === read) this.commandReads.delete(key)
       }
     }
     const commands = (await record.session.getCommands()).filter((command) => !command.name.startsWith('pi-desktop-'))
     this.commands.set(key, { value: commands })
-    return [...availableBuiltins, ...commands]
+    return [...builtinCommands, ...commands]
   }
   async setModel(sessionKey: string, model: PiModel) {
     this.assertNotEditing(sessionKey)
@@ -2823,7 +2773,6 @@ export class PiSessionPool implements PiRuntime {
     if (!isSessionThinkingLevel(level)) throw new Error('思考强度无效')
     this.assertNotEditing(sessionKey)
     const record = this.target(sessionKey)
-    if (record.minimalMode && level === 'ultra') throw new Error('极简会话仅支持模型原生思考强度')
     if (record.dormant) {
       await this.warmMetadata(record)
       await record.retiring

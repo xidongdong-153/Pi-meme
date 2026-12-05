@@ -6,8 +6,6 @@ import {
   type PiMessage,
   type PiModel,
 } from '@pi-meme/contracts/pi'
-import { isMcpSelection, type McpSelection } from '@pi-meme/contracts/mcp'
-import { minimalModeEntry } from '@pi-meme/contracts/sessions'
 import { readServiceTierEntry } from '../session-service-tier'
 import { createHash } from 'node:crypto'
 import { projectMessageSources } from './ui-source'
@@ -18,11 +16,9 @@ export const promptRequestEntry = 'pi-meme.prompt-request'
 
 export function readPromptRequest(entry: SessionEntry) {
   if (entry.type !== 'custom' || entry.customType !== promptRequestEntry) return
-  const data = entry.data as { entryId?: unknown; requestId?: unknown; mcp?: unknown } | undefined
-  if (typeof data?.entryId !== 'string') return
-  const requestId = typeof data.requestId === 'string' ? data.requestId : undefined
-  const mcp = Array.isArray(data.mcp) && data.mcp.every(isMcpSelection) ? data.mcp : undefined
-  if (requestId || mcp?.length) return { entryId: data.entryId, requestId, mcp }
+  const data = entry.data as { entryId?: unknown; requestId?: unknown } | undefined
+  if (typeof data?.entryId === 'string' && typeof data.requestId === 'string')
+    return { entryId: data.entryId, requestId: data.requestId }
 }
 
 const revisions = new WeakMap<SessionEntry, { original: string; edited: Map<string, string> }>()
@@ -108,17 +104,15 @@ export function projectStableMessageMetadata(
   const edits = new Map<string, string>()
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   let cursor = leafId ? byId.get(leafId) : undefined
-  let minimal = false
   const seen = new Set<string>()
   while (cursor && !seen.has(cursor.id)) {
     seen.add(cursor.id)
-    if (cursor.type === 'custom' && cursor.customType === minimalModeEntry) minimal = true
     if (cursor.type === 'context_edit' && !edits.has(cursor.targetId)) edits.set(cursor.targetId, cursor.id)
     cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined
   }
   // Resolve the original user input on its native branch, including model switches and explicit resets.
   const speeds = new Map<string, NonNullable<PiMessage['sourceEntry']>['speed']>()
-  const promptRequests = new Map<string, { requestId?: string; mcp?: McpSelection[] }>()
+  const promptRequests = new Map<string, string>()
   let model = initialModel
   let selections: ModelServiceTiers | undefined
   const branch = [...seen].reverse().map((id) => byId.get(id)!)
@@ -127,7 +121,7 @@ export function projectStableMessageMetadata(
     if (entry.type === 'model_change') model = { provider: entry.provider, id: entry.modelId }
     else if (entry.type === 'custom') {
       const receipt = readPromptRequest(entry)
-      if (receipt) promptRequests.set(receipt.entryId, receipt)
+      if (receipt) promptRequests.set(receipt.entryId, receipt.requestId)
       const data = readServiceTierEntry(entry)
       if (data) selections = updateModelServiceTier(data, data.tier, selections)
     } else if (model && entry.type === 'message' && entry.message.role === 'user')
@@ -137,17 +131,15 @@ export function projectStableMessageMetadata(
     const stable =
       sourceEntry.type === 'custom_message' ||
       (sourceEntry.type === 'message' && ['user', 'assistant', 'toolResult'].includes(sourceEntry.message.role))
-    const receipt = promptRequests.get(sourceEntry.id)
     return messages.map((message) =>
       stable
         ? {
             ...message,
-            ...(message.role === 'user' && minimal ? { mcp: receipt?.mcp ?? [] } : {}),
             sourceEntry: {
               id: sourceEntry.id,
               type: sourceEntry.type as 'message' | 'custom_message',
               ...(speeds.has(sourceEntry.id) ? { speed: speeds.get(sourceEntry.id) } : {}),
-              ...(receipt?.requestId ? { promptRequestId: receipt.requestId } : {}),
+              ...(promptRequests.has(sourceEntry.id) ? { promptRequestId: promptRequests.get(sourceEntry.id) } : {}),
               revision: stableMessageRevision(sourceEntry, message, edits.get(sourceEntry.id)),
             },
           }

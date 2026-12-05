@@ -129,11 +129,7 @@ export type SessionSearchMatch = { path: string; excerpt: string }
 export type SessionWindow = { limit: number; before?: string; from?: string; details?: 'deferred' }
 export type SessionMessagePage = { before: string }
 
-/** 会话级标记写入 Pi 自定义条目，只用于恢复运行配置。 */
-export const minimalModeEntry = 'pi-meme.minimal-mode'
-
 export type SessionHistoryData = {
-  minimalMode?: boolean
   visualizationReferences?: import('./visualize').VisualizationRef[]
   historyRevision?: string
   historyDetails?: 'complete' | 'deferred'

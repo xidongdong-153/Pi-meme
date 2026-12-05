@@ -7,9 +7,7 @@ import {
   type ServiceTier,
   type SessionThinkingLevel,
 } from './pi'
-import { validateSkillMarkers, type SkillReference } from './skills'
-import type { McpSelection } from './mcp'
-import { parseGoalCommand } from './goal'
+import type { SkillReference } from './skills'
 
 export type TaskMode = 'default' | 'plan'
 export type ClientProcessingAudit = {
@@ -23,8 +21,6 @@ export type ClientProcessingAudit = {
 }
 export type PromptReceipt = { entryId: string | null }
 export type MessageOptions = MessageConfiguration & {
-  /** 输入框点选的 MCP 服务，随本条消息投递。 */
-  mcp?: McpSelection[]
   /** 发起窗口用于核对本次普通发送的 RPC 请求 ID。 */
   promptRequestId?: string
   /** 仅由 Host 从已认证的提交上下文写入。 */
@@ -50,7 +46,6 @@ export type EditMessageOptions = MessageOptions & MessageConfiguration
 /** 覆盖失败时仍返回已取出的队列，供发起编辑的窗口恢复。 */
 export type EditMessageResult = { recoveredInputs: QueuedInput[]; error?: string }
 export type QueuedInput = {
-  mcp?: McpSelection[]
   sourceClientId?: string
   visualization?: import('./visualize').VisualizationMessageContext
   id: string
@@ -64,6 +59,28 @@ export type QueuedInput = {
   images?: PiImage[]
   skills?: SkillReference[]
 }
+const queuedInputKeys: readonly (keyof QueuedInput)[] = [
+  'sourceClientId',
+  'id',
+  'text',
+  'mode',
+  'configuration',
+  'images',
+  'skills',
+  'clientProcessingAudit',
+  'visualization',
+  'editing',
+  'submitted',
+  'deliveryUncertain',
+]
+
+/** 从已保存的队列检查点恢复仍受支持的输入字段。 */
+export function projectQueuedInput(input: QueuedInput): QueuedInput {
+  return Object.fromEntries(
+    queuedInputKeys.filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]]),
+  ) as QueuedInput
+}
+
 export type PlanDocument = {
   id: string
   sessionId: string
@@ -150,19 +167,6 @@ export function projectBranchPlans(entries: readonly PiSessionEntry[], leafId: s
     entry = entry.parentId ? byId.get(entry.parentId) : undefined
   }
   return checkpoints.reverse()
-}
-
-export function assertMinimalInput(message: string, skills: readonly SkillReference[], options?: MessageOptions) {
-  validateSkillMarkers(message, skills)
-  if (
-    options?.plan ||
-    options?.visualization ||
-    options?.clientProcessingAudit?.length ||
-    parseGoalCommand(message) ||
-    normalizePlanMessage(message, options?.mode ?? 'default').mode === 'plan' ||
-    options?.thinkingLevel === 'ultra'
-  )
-    throw new Error('极简会话不支持此扩展操作或思考档位，请新建普通聊天')
 }
 
 export function isTaskMode(value: unknown): value is TaskMode {

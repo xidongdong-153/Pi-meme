@@ -8,7 +8,7 @@ function isPathWithin(root: string, value: string) {
   return relative === '' || (relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative))
 }
 
-function readContextFile(directory: string, names: string[]): AgentContextFile | undefined {
+export function readDesktopAgentContextFile(directory: string): AgentContextFile | undefined {
   let root: string
   try {
     root = realpathSync(directory)
@@ -17,7 +17,7 @@ function readContextFile(directory: string, names: string[]): AgentContextFile |
     throw cause
   }
 
-  for (const name of names) {
+  for (const name of ['AGENTS.override.md', 'AGENTS.md']) {
     const candidate = path.join(root, name)
     try {
       const resolved = realpathSync(candidate)
@@ -30,15 +30,6 @@ function readContextFile(directory: string, names: string[]): AgentContextFile |
   }
 
   return undefined
-}
-
-export function readDesktopAgentContextFile(directory: string) {
-  return readContextFile(directory, ['AGENTS.override.md', 'AGENTS.md'])
-}
-
-export function readProjectSystemPrompt(cwd: string, name: 'SYSTEM.md' | 'APPEND_SYSTEM.md', fallbackDir?: string) {
-  const project = readContextFile(cwd, [path.join('.pi', name)])
-  return project?.content ?? (fallbackDir ? readContextFile(fallbackDir, [name])?.content : undefined)
 }
 
 /** 只读取 Desktop 与当前项目目录中的 AGENTS 文件，不扫描祖先目录或其他文件名。 */

@@ -59,13 +59,9 @@ paths:
 | `plans`           | `list`，读取已保存计划                                                                                                                                                                                                                                      |
 | `events`          | `read`、`subscribe`                                                                                                                                                                                                                                         |
 
-`sessions.history` 使用 `offset/limit`，默认 100 条、最大 500 条，返回 `totalMessages/nextOffset`。`sessions.configure` 可修改空闲会话的配置。`accessMode`、`mode`、`minimalMode` 可以一起调整。如果还要改变模型、思考档位、速度或 `agentPlugins`，请另行提交这些变更。携带未变化的字段不受此限制。权限切换还会检查等待、排队中的子任务和更高权限后台服务，失败保留原选择。[HostApi 契约](../packages/contracts/src/app-host.ts) · [思考强度与 Ultra](sessions.md#思考强度与-ultra)
+`sessions.history` 使用 `offset/limit`，默认 100 条、最大 500 条，返回 `totalMessages/nextOffset`。`sessions.configure` 可修改空闲会话的配置。`accessMode` 和 `mode` 可以一起调整。如果还要改变模型、思考档位、速度或 `agentPlugins`，请另行提交这些变更。携带未变化的字段不受此限制。权限切换还会检查等待、排队中的子任务和更高权限后台服务，失败保留原选择。[HostApi 契约](../packages/contracts/src/app-host.ts) · [思考强度与 Ultra](sessions.md#思考强度与-ultra)
 
-`SessionConfiguration.minimalMode` 是可选布尔值。调用 `sessions.create` 时传入 `{ project, configuration: { minimalMode: true } }` 即可创建项目内的极简会话，省略该字段则创建普通会话。发送首条消息前，可用 `sessions.configure(ref, { minimalMode: true }, options)` 开启，传 `false` 关闭。首发后模式固定。极简会话使用 `mode: 'default'` 和模型原生思考档位。显式配置 `mode: 'plan'`、`thinkingLevel: 'ultra'` 或非空 `agentPlugins` 时，Host 会拒绝该组合。[极简模式](sessions.md#极简模式)
-
-极简会话通过 `sessions.submit` 显式使用资源。`skills` 携带与正文技能标记对应的 ID、修订和名称。`mcp` 携带 `{ name, revision, occurrence? }` 数组，正文需包含相应的 `@[MCP:name#revision]`。同一标记出现多次时，`occurrence` 标明点选的是第几处，从 0 起计。只有完全权限的普通任务可以调用 MCP，省略 `mcp` 的极简消息仅使用基础工具。[消息选项](../packages/contracts/src/plan.ts) · [MCP 引用](../packages/contracts/src/mcp.ts)
-
-当 `sessions.snapshot` 的 `connection` 带 `taskMode` 和 `accessRevision` 时，调用方可在 `sessions.submit` 附带已读到的 `accessRevision`。Host 对当前运行时修订进行核对，旧值会在接纳前被拒绝。带修订的普通消息沿用 Host 当前的任务模式。普通会话可通过显式 `/plan` 和方案操作提出模式变更。旧调用方可以省略该字段。
+当 `sessions.snapshot` 的 `connection` 带 `taskMode` 和 `accessRevision` 时，调用方可在 `sessions.submit` 附带已读到的 `accessRevision`。Host 对当前运行时修订进行核对，旧值会在接纳前被拒绝。带修订的普通消息沿用 Host 当前的任务模式。显式的 `/plan` 和方案操作仍可以提出模式变更。旧调用方可以省略该字段。
 
 `capabilities().features` 包含 `goals` 时，可以按 `SessionRef` 调用目标接口。`goals.start(ref, { objective, images?, skills?, sourceMessageTimestamp? }, options)` 返回 `{ goal, receipt }`；指定来源时间戳时由 Host 核对当前分支并引用原消息，正文与图片以原生记录为准。已有目标的编辑、暂停、恢复、清除需要 `goalId` 和 `revision`，旧修订会被拒绝。`edit` 只接受新正文且要求执行已停止，保留累计用量和耗时；创建和恢复均以普通模式执行，进入 Plan 会先暂停活跃目标。
 
@@ -219,7 +215,7 @@ sequenceDiagram
 
 ## 提交与回执
 
-`SubmissionInput` 包含 `delivery`、非空 `text`，以及可选 `images`、`skills`、`mode`。模式为 `default` 或 `plan`，每次提交独立保存。
+`SubmissionInput` 包含 `delivery`、非空 `text`，以及可选 `images`、`skills`、`mode`。模式为 `default` 或 `plan`，每次提交独立保存。显式引用技能时，按正文中 `U+FFFC` 标记的顺序在 `skills` 中传入对应的 `id`、`revision` 和 `name`。[技能引用契约](../packages/contracts/src/skills.ts)
 
 | delivery | 调度规则                                         |
 | -------- | ------------------------------------------------ |

@@ -10,7 +10,7 @@ import type { ComposerAttachment } from './image-attachment'
 import { useComposerFiles } from './use-composer-files'
 import { ComposerEditor } from './composer-editor'
 import type { ComposerDraftStore } from './composer-state'
-import { ComposerToolbar, type ComposerToolbarProps } from './composer-toolbar'
+import { ComposerToolbar } from './composer-toolbar'
 import { ComposerAttachments } from './composer-attachments'
 import { ComposerQueues } from './composer-queues'
 
@@ -39,7 +39,6 @@ export type ComposerProps = {
   compact?: boolean
   composerStore?: ComposerDraftStore
   files?: ReturnType<typeof useComposerFiles>
-  minimalMode?: ComposerToolbarProps['minimalMode']
   mode?: TaskMode
   onMode?: (mode: TaskMode) => void
   onPlanCommand?: (text: string) => void
@@ -68,7 +67,6 @@ export type ComposerProps = {
     check: import('@pi-meme/contracts/mcp').McpBridge['checkMcpService']
     sessionKey?: string
     available: boolean
-    explicitOnly?: boolean
     openSettings: (target: import('@pi-meme/contracts/mcp').McpTarget) => void
   }
   draft: string
@@ -129,7 +127,6 @@ export function Composer({
   compact,
   composerStore,
   files: sharedFiles,
-  minimalMode,
   mode,
   onMode,
   onPlanCommand,
@@ -362,15 +359,12 @@ export function Composer({
                 <X className="size-3 shrink-0 opacity-80" />
               </button>
             )}
-            {selectedSkills.map((skill, index) => (
+            {selectedSkills.map((skill) => (
               <button
-                key={`${skill.name}:${index}`}
+                key={skill.name}
                 type="button"
                 disabled={disabled}
-                onClick={() => {
-                  if (composerStore) composerStore.removeSkill(index)
-                  else onSkills(selectedSkills.filter((_, position) => position !== index))
-                }}
+                onClick={() => onSkills(selectedSkills.filter((item) => item.name !== skill.name))}
                 aria-label={`移除技能：${skill.name}`}
                 className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-2.5 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
               >
@@ -443,7 +437,6 @@ export function Composer({
             renderMobilePlusMenu={renderMobilePlusMenu}
             compact={compact}
             goalControl={goalControl}
-            minimalMode={minimalMode}
             mode={mode}
             onMode={onMode}
             running={running}

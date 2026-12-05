@@ -1,9 +1,9 @@
 import { projectBranchVisualizations } from '@pi-meme/contracts/visualize'
 import type { SessionEntry, SessionHeader } from '@earendil-works/pi-coding-agent'
 import type { PiSessionStats } from '@pi-meme/contracts/pi'
-import { projectBranchPlans, type QueuedInput } from '@pi-meme/contracts/plan'
+import { projectBranchPlans, projectQueuedInput, type QueuedInput } from '@pi-meme/contracts/plan'
 
-import { minimalModeEntry, type SessionHistoryData } from '@pi-meme/contracts/sessions'
+import type { SessionHistoryData } from '@pi-meme/contracts/sessions'
 
 import { branchSkillUsages } from './extensions/skill-usage'
 import { projectBranchEntries } from './session-tree-entries'
@@ -170,18 +170,17 @@ export async function projectSessionHistory(
     Array.isArray(controlData.followUp)
       ? {
           stopped: controlData.stopped === true,
-          steering: [...controlData.steering],
-          followUp: [...controlData.followUp],
+          steering: controlData.steering.map(projectQueuedInput),
+          followUp: controlData.followUp.map(projectQueuedInput),
         }
       : undefined
   const delivering = controlData?.delivering as { kind?: 'steering' | 'followUp'; input?: QueuedInput } | undefined
   if (taskControl && delivering?.input?.id && (delivering.kind === 'steering' || delivering.kind === 'followUp'))
-    taskControl[delivering.kind].unshift({ ...delivering.input, deliveryUncertain: true })
+    taskControl[delivering.kind].unshift({ ...projectQueuedInput(delivering.input), deliveryUncertain: true })
   const recovery = findSessionRecovery(history, history.at(-1)?.id ?? null)
   const data: SessionHistoryData = {
     cwd: header.cwd,
     created: header.timestamp,
-    minimalMode: history.some((entry) => entry.type === 'custom' && entry.customType === minimalModeEntry),
     skillUsages: branchSkillUsages(branch),
     recovery: recovery ? { entryId: recovery.entryId, mode: recovery.mode } : undefined,
     taskControl,

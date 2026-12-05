@@ -1,16 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import {
-  ArrowUp,
-  CornerDownLeft,
-  Feather,
-  Lightbulb,
-  LoaderCircle,
-  Play,
-  Plus,
-  RotateCcw,
-  Square,
-  X,
-} from 'lucide-react'
+import { ArrowUp, CornerDownLeft, Lightbulb, LoaderCircle, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
 import type { TaskMode } from '@pi-meme/contracts/plan'
 import type { PiState } from '@pi-meme/contracts/pi'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
@@ -20,7 +9,6 @@ import { cn } from '@pi-meme/ui/lib/utils'
 export type ComposerToolbarProps = {
   mobile?: boolean
   renderMobilePlusMenu?: (actions: { onAddFiles: () => void; close: () => void }) => ReactNode
-  minimalMode?: { enabled: boolean; locked: boolean; toggle: () => void }
   goalControl?: ReactNode
   compact?: boolean
   mode?: TaskMode
@@ -56,7 +44,6 @@ export type ComposerToolbarProps = {
 export function ComposerToolbar({
   mobile = false,
   renderMobilePlusMenu,
-  minimalMode,
   goalControl,
   compact,
   mode,
@@ -171,35 +158,6 @@ export function ComposerToolbar({
             </TooltipTrigger>
             <TooltipContent side="top">添加图片或附件</TooltipContent>
           </Tooltip>
-        )}
-        {minimalMode && (
-          <TooltipHint
-            content={
-              minimalMode.locked
-                ? '会话模式已固定，可在新聊天中切换'
-                : minimalMode.enabled
-                  ? '关闭极简模式'
-                  : '开启极简模式'
-            }
-          >
-            <button
-              type="button"
-              aria-label="极简模式"
-              aria-pressed={minimalMode.enabled}
-              aria-disabled={minimalMode.locked || disabled}
-              onClick={() => {
-                if (!disabled && !minimalMode.locked) minimalMode.toggle()
-              }}
-              className={cn(
-                'inline-flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-ring',
-                mobile ? 'size-9' : 'size-7',
-                minimalMode.enabled ? 'bg-primary/10 text-primary' : 'text-muted-foreground',
-                minimalMode.locked || disabled ? 'cursor-default' : 'cursor-pointer hover:bg-secondary',
-              )}
-            >
-              <Feather aria-hidden="true" className={cn('size-4', minimalMode.enabled && 'fill-primary/35')} />
-            </button>
-          </TooltipHint>
         )}
         {!mobile && !compact && access}
         {!mobile && goalControl}

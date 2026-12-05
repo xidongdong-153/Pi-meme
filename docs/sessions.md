@@ -1,11 +1,9 @@
 ---
-description: 'Pi 会话与 Worker 生命周期、极简模式、思考强度与 Ultra、输入队列、持续子代理、Plan 与 Goal'
+description: 'Pi 会话与 Worker 生命周期、思考强度与 Ultra、输入队列、持续子代理、Plan 与 Goal'
 status: implemented
 paths:
   - 'packages/pi-runtime/src/session-pool.ts'
   - 'packages/pi-runtime/src/sdk/session.ts'
-  - 'packages/pi-runtime/src/sdk/context-files.ts'
-  - 'packages/pi-adapter/src/session-worker.ts'
   - 'packages/pi-runtime/src/agent-conversation.ts'
   - 'packages/pi-runtime/src/safe-session-fork.ts'
   - 'packages/pi-runtime/src/session-thinking.ts'
@@ -38,27 +36,6 @@ paths:
 # 会话与协作
 
 Desktop 和 Web 使用同一 Host 会话实现。Pi SDK 负责原生 JSONL、恢复、分支与压缩；内置历史模块只索引、查询、导出和展示，不提供任意存储替换。源码入口是 [会话池](../packages/pi-runtime/src/session-pool.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts) 和 [历史模块](../packages/history/src/)。
-
-## 极简模式
-
-在新聊天输入框中，点击附件「＋」右侧的羽毛可切换模式。灰色线框表示普通模式，填色表示极简模式。悬停或用 Tab 聚焦可查看提示，聚焦后按空格或 Enter 也能切换。主聊天与侧边聊天均在首条消息发送后锁定模式。要改用另一种模式，请新建聊天。[输入框工具栏](../packages/chat/src/ui/composer/composer-toolbar.tsx)
-
-极简模式默认提供以下 Pi 基础工具。访问权限独立选择，完全权限的消息还可以点选 MCP 服务。
-
-| 访问权限               | 模型可以调用的工具              |
-| ---------------------- | ------------------------------- |
-| 本地只读               | `read`、`bash`                  |
-| 工作区内修改、完全权限 | `read`、`bash`、`edit`、`write` |
-
-表中的 `bash` 在 Windows Host 上为 `powershell`。命令和文件操作仍受所选权限约束，例如本地只读时，通过命令写入项目文件也会被沙箱拒绝。[权限与沙箱](configuration.md#权限与沙箱)
-
-Host 与项目指令沿用设置页的生效顺序。记忆和输入建议按各自开关生效，符合条件的新会话会自动命名。[指令优先级](configuration.md#指令资源与主题) · [记忆设置](memory.md)
-
-输入 `$` 选择技能，或输入 `/` 选择技能与 MCP 服务。发送时，所选技能的正文进入该条用户消息。所选 MCP 只在处理这条消息时提供可见工具，下一条需要再选。打开或关闭候选列表不会向模型注入目录，粘贴 MCP 引用文字也不会授予调用权限。插话改变 MCP 选择时，先完成正在执行的工具批次，再使用新消息的选择。[聊天中的技能](skills-and-extensions.md#聊天中的技能) · [MCP 权限](configuration.md#mcp-配置与授权)
-
-可使用 `/compact` 压缩上下文、`/name` 重命名会话。Host 工具、通用 `codemode`、Agent 插件、提示模板、Plan、Goal、Ultra 和子代理由普通聊天提供。[Worker 装配](../packages/pi-adapter/src/session-worker.ts)
-
-刷新主聊天时，未发送的草稿会恢复极简开关和访问权限。已保存的极简会话在 Pi JSONL 中有 `pi-meme.minimal-mode` 自定义条目，Host 重启后据此恢复，旧会话按普通模式打开。要核对实际请求，发送后点击输入框的上下文圆环，选择「查看上下文窗口」，即可检查主请求的系统提示、工具定义和输入 token。[会话历史投影](../packages/pi-runtime/src/history-projection.ts) · [会话上下文窗口](context-window.md)
 
 ## 会话与 Worker 生命周期
 
@@ -101,7 +78,7 @@ stateDiagram-v2
 
 图中状态描述 Worker 生命周期，不是公开 `AppSession.status` 的枚举。`agent_end` 不表示已经空闲，`agent_settled` 才结束执行。旧 Worker 事件按 generation 隔离，过期启动结果释放；停止响应和结束事件只处理一次。
 
-普通会话的 Worker 在创建时固定技能资源快照与外部插件代次。资源变更发布新修订后，相关任务和未答交互结束才退役旧 Worker；新一轮读取新修订。纯 Agent 插件版本可共存，共享 Server 组切换需等待所属调用和租约释放，详见 [插件生命周期](plugins.md#释放与更新)。
+Worker 创建时固定技能资源快照与外部插件代次。资源变更发布新修订后，相关任务和未答交互结束才退役旧 Worker；新一轮读取新修订。纯 Agent 插件版本可共存，共享 Server 组切换需等待所属调用和租约释放，详见 [插件生命周期](plugins.md#释放与更新)。
 
 模型配置修改保留空闲检查、恢复状态捕获、写文件、重连和恢复顺序。失败保留会话身份、正文和已保存配置。打开历史会话、分叉或重连时，原模型不可用则按新会话的默认顺序选择替代模型。输入框上方会显示原模型和当前替代项。原生思考强度回退使用该模型的设置或全局默认值，并按模型能力调整；已选择的 Ultra 在回退模型支持推理时保留，否则降为关闭。没有可用模型时需要先配置模型。模型与命令缓存随重连失效。
 
@@ -111,7 +88,7 @@ stateDiagram-v2
 
 Ultra 同时为根会话提供主动并行委派提示：有合适的独立工作且协作工具可用时，尽早分派、审阅并整合结果；简单或紧密耦合的任务仍可直接完成。它不改变权限、Plan 限制、子代理容量或一层深度上限，也不授权覆盖子代理默认模型与原生思考强度。子代理只继承原生档位，具体默认与覆盖规则见[持续子代理](#持续子代理)。
 
-主聊天和侧边聊天在普通模式下开放 Ultra。极简模式、模型默认值、子代理默认值和定时任务配置使用模型原生档位。复用模型选择器但未开放 Ultra 的入口，会将已有会话选择映射回原生档位显示。会话策略独立保存在当前 JSONL 分支的检查点中；恢复和分支回退读取该分支状态，派生子代理时剥离根会话的 Ultra 策略与对应提示。
+主聊天和侧边聊天的模型选择器开放 Ultra；模型默认值、子代理默认值和定时任务配置仍只接受原生档位。复用模型选择器但未开放 Ultra 的入口，会将已有会话选择映射回原生档位显示。会话策略独立保存在当前 JSONL 分支的检查点中；恢复和分支回退读取该分支状态，派生子代理时剥离根会话的 Ultra 策略与对应提示。
 
 来源：[档位契约与映射](../packages/contracts/src/pi.ts)、[会话策略与委派提示](../packages/pi-runtime/src/session-thinking.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts)、[模型选择器](../packages/models/src/ui/model-picker-popover.tsx) 和[安全分支](../packages/pi-runtime/src/safe-session-fork.ts)。
 
@@ -133,7 +110,7 @@ Ultra 同时为根会话提供主动并行委派提示：有合适的独立工�
 
 [内置记忆](memory.md)默认关闭。自动学习只接纳普通任务、完全权限、正式根会话的新用户轮次；临时会话、子代理、定时执行和内部续行不作为来源。Host 在轮次开始时签发票据，并在真实 `agent_settled` 后读取当前分支新增的原生条目，不扫描已有历史回填；复制或分叉旧消息不会自动取得新学习授权。
 
-普通会话为每次模型请求临时读取已启用的记忆，发给 provider 前检查记忆代次与作用域修订，不追加到 Pi JSONL，也不改写指令文件。关闭、删除、清空能撤销后续使用及未提交任务，已获准的模型请求和已有聊天内容仍保留。
+记忆为每次模型请求临时提供，发给 provider 前检查记忆代次与作用域修订，不追加到 Pi JSONL，也不改写指令文件。关闭、删除、清空能撤销后续使用及未提交任务，已获准的模型请求和已有聊天内容仍保留。
 
 历史编辑会撤销旧来源；会话删除先持久暂停来源，再按真实删除结果清理或恢复。失去来源支持的自动条目撤销，用户手工锁定条目保留。来源信息包含 `SessionRef`、原生 `entryId` 和内容修订，不能用客户端时间或数组下标代替。详见 [来源与恢复](memory.md#来源删除与恢复)。
 

@@ -156,7 +156,6 @@ export function ServicesApp({
         current.composer.draft === draft.composer.draft &&
         current.composer.attachments === draft.composer.attachments &&
         current.composer.selectedSkills === draft.composer.selectedSkills &&
-        current.composer.mcpMentions === draft.composer.mcpMentions &&
         current.composer.pluginMentions === draft.composer.pluginMentions
       )
         latestSource.clearDraft()

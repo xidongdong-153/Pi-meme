@@ -16,8 +16,6 @@ import {
 } from '@pi-meme/contracts/goal'
 import { skillMessageText } from '@pi-meme/contracts/skills'
 import { messageOptions } from '@pi-meme/contracts/ipc'
-import { validateMcpSelection } from '@pi-meme/contracts/mcp'
-import { assertMinimalInput } from '@pi-meme/contracts/plan'
 import {
   isSessionThinkingLevel,
   isServiceTier,
@@ -29,20 +27,22 @@ import { randomUUID, createHash } from 'node:crypto'
 import path from 'node:path'
 import { realpath } from 'node:fs/promises'
 import { projectUiMessage } from '@pi-meme/contracts/plugin-ui-message'
-import type {
-  AppProject,
-  AppSession,
-  HostApi,
-  HostControlRequest,
-  HostControlResponse,
-  SessionConfiguration,
-  SessionRef,
-  TerminalRef,
-  ProjectRef,
-  WorkspaceRef,
-  SubmissionInput,
-  SubmissionReceipt,
-  MutationOptions,
+import {
+  projectSessionConfiguration,
+  sessionConfigurationKeys,
+  type AppProject,
+  type AppSession,
+  type HostApi,
+  type HostControlRequest,
+  type HostControlResponse,
+  type SessionConfiguration,
+  type SessionRef,
+  type TerminalRef,
+  type ProjectRef,
+  type WorkspaceRef,
+  type SubmissionInput,
+  type SubmissionReceipt,
+  type MutationOptions,
 } from '@pi-meme/contracts/app-host'
 import type { HostEvent } from '@pi-meme/contracts/host'
 import type { PiSessionPool, ClientView } from '@pi-meme/pi-runtime/session-pool'
@@ -236,7 +236,7 @@ export async function createAppControl(options: Options) {
   const assertHost = (ref: { hostId: string }) => {
     if (!ref || ref.hostId !== hostId) throw new Error('目标服务身份不匹配')
   }
-  const record = (value: unknown, keys: string[], label: string): Record<string, unknown> => {
+  const record = (value: unknown, keys: readonly string[], label: string): Record<string, unknown> => {
     if (
       !value ||
       typeof value !== 'object' ||
@@ -257,12 +257,7 @@ export async function createAppControl(options: Options) {
     return value.trim()
   }
   const validateConfiguration = (value: unknown): SessionConfiguration => {
-    const config = record(
-      value,
-      ['agentPlugins', 'model', 'thinkingLevel', 'serviceTier', 'accessMode', 'mode', 'minimalMode'],
-      '会话配置',
-    )
-    if (config.minimalMode !== undefined && typeof config.minimalMode !== 'boolean') throw new Error('极简模式选择无效')
+    const config = record(value, sessionConfigurationKeys, '会话配置')
     if (config.serviceTier !== undefined && !isServiceTier(config.serviceTier)) throw new Error('模型速度无效')
     if (config.accessMode !== undefined && !isAgentAccessMode(config.accessMode)) throw new Error('会话权限无效')
     if (config.mode !== undefined && config.mode !== 'default' && config.mode !== 'plan')
@@ -289,6 +284,7 @@ export async function createAppControl(options: Options) {
     return config as SessionConfiguration
   }
   for (const session of store.state.sessions) {
+    session.configuration = projectSessionConfiguration(session.configuration)
     const model = session.configuration.model
     if (model === undefined) continue
     // Earlier sync calls persisted PiModel capability fields alongside the AppModel contract.
@@ -434,7 +430,6 @@ export async function createAppControl(options: Options) {
       serviceTier: context.state.model?.supportsFastMode || tier !== 'inherit' ? tier : undefined,
       accessMode: context.accessMode,
       mode: context.state.mode,
-      minimalMode: context.executionPolicy.minimalMode,
     }
     const nextName = context.state.sessionName ?? session.name
     const changed =
@@ -447,8 +442,7 @@ export async function createAppControl(options: Options) {
       session.configuration.model?.id !== nextConfig.model?.id ||
       session.configuration.thinkingLevel !== nextConfig.thinkingLevel ||
       session.configuration.accessMode !== nextConfig.accessMode ||
-      session.configuration.mode !== nextConfig.mode ||
-      session.configuration.minimalMode !== nextConfig.minimalMode
+      session.configuration.mode !== nextConfig.mode
     managed.draftServiceTiers = draftTiers
     session.sessionFile = nextFile
     session.configuration = nextConfig
@@ -473,15 +467,8 @@ export async function createAppControl(options: Options) {
     )
       throw new Error('模型标识无效')
     const key = view.sessionKey!
+    if (config.agentPlugins !== undefined) options.validateAgentPlugins(config.agentPlugins, restore)
     const previous = pi.readSessionBinding(key)
-    const minimal = config.minimalMode ?? previous.executionPolicy.minimalMode
-    if (
-      !restore &&
-      minimal &&
-      (config.agentPlugins?.length || config.thinkingLevel === 'ultra' || config.mode === 'plan')
-    )
-      throw new Error('极简会话不支持计划、Ultra 和 Agent 插件')
-    if (!minimal && config.agentPlugins !== undefined) options.validateAgentPlugins(config.agentPlugins, restore)
     if (!restore && (config.model || config.serviceTier !== undefined) && options.models) {
       const available = await options.models.list()
       const requested = config.model ?? previous.state.model
@@ -494,18 +481,10 @@ export async function createAppControl(options: Options) {
     const previousConfiguration = { ...session.configuration }
     let restoredRevision: number | undefined
     let committedRevision: number | undefined
-    let previousPolicy = {
-      accessMode: previous.accessMode,
-      mode: previous.state.mode,
-      minimalMode: previous.executionPolicy.minimalMode,
-    }
+    let previousPolicy = { accessMode: previous.accessMode, mode: previous.state.mode }
     try {
       if (restore) {
-        const restored = await pi.restoreExecutionPolicy(key, {
-          mode: config.mode,
-          accessMode: config.accessMode,
-          minimalMode: config.minimalMode,
-        })
+        const restored = await pi.restoreExecutionPolicy(key, { mode: config.mode, accessMode: config.accessMode })
         if (!restored) {
           await sync(session, view)
           return structuredClone(session)
@@ -514,19 +493,15 @@ export async function createAppControl(options: Options) {
         previousPolicy = restored.previous
       }
       if (active.has(session.sessionId) || busy(key)) throw new Error('会话正在运行，不能修改配置')
-      if (
-        !restore &&
-        (config.mode !== undefined || config.accessMode !== undefined || config.minimalMode !== undefined)
-      ) {
+      if (!restore && (config.mode !== undefined || config.accessMode !== undefined)) {
         const policy = await pi.setExecutionPolicy(
           key,
-          { mode: config.mode, accessMode: config.accessMode, minimalMode: config.minimalMode },
+          { mode: config.mode, accessMode: config.accessMode },
           previous.modeRevision,
         )
         if (policy.accessRevision !== previous.modeRevision) committedRevision = policy.accessRevision
       }
-      if (!minimal && config.agentPlugins !== undefined)
-        await options.configureAgentPlugins(key, config.agentPlugins, { restore })
+      if (config.agentPlugins !== undefined) await options.configureAgentPlugins(key, config.agentPlugins, { restore })
       if (config.model !== undefined) await pi.setModel(key, config.model)
       if (config.thinkingLevel !== undefined) await pi.setThinkingLevel(key, config.thinkingLevel)
       if (config.serviceTier !== undefined && !restore) {
@@ -540,11 +515,7 @@ export async function createAppControl(options: Options) {
     } catch (cause) {
       session.configuration = previousConfiguration
       const current = pi.readSessionBinding(key)
-      if (
-        current.accessMode !== previousPolicy.accessMode ||
-        current.state.mode !== previousPolicy.mode ||
-        current.executionPolicy.minimalMode !== previousPolicy.minimalMode
-      ) {
+      if (current.accessMode !== previousPolicy.accessMode || current.state.mode !== previousPolicy.mode) {
         if (restore) {
           if (restoredRevision !== undefined) await pi.restoreExecutionPolicy(key, previousPolicy, restoredRevision)
         } else if (current.modeRevision === committedRevision)
@@ -666,7 +637,6 @@ export async function createAppControl(options: Options) {
         status: 'idle',
         sessionFile: session.sessionFile,
         accessMode: session.configuration.accessMode,
-        minimalMode: history.minimalMode ?? session.configuration.minimalMode,
       },
       state: live?.state ?? {
         mode: session.configuration.mode ?? 'default',
@@ -692,7 +662,7 @@ export async function createAppControl(options: Options) {
       planDocuments: checkpoints.length ? [checkpoints[checkpoints.length - 1].document] : [],
       ...agents,
       goal: goals.get(session),
-      goalsSupported: !(live?.connection.minimalMode ?? history.minimalMode ?? session.configuration.minimalMode),
+      goalsSupported: true,
       appSession: sessionProjection(session),
     }
   }
@@ -938,7 +908,6 @@ export async function createAppControl(options: Options) {
           else if (input.delivery === 'steer')
             await pi.steer(key, input.text, input.images, input.skills, {
               mode: input.mode,
-              mcp: input.mcp,
               accessRevision: input.accessRevision,
               model: input.model,
               thinkingLevel: input.thinkingLevel,
@@ -953,7 +922,6 @@ export async function createAppControl(options: Options) {
               input.skills,
               messageOptions({
                 mode: input.mode,
-                mcp: input.mcp,
                 accessRevision: input.accessRevision,
                 plan: input.plan,
                 visualization: input.visualization,
@@ -1020,8 +988,6 @@ export async function createAppControl(options: Options) {
       throw new Error('提交正文或投递方式无效')
     if (input.mode !== undefined && input.mode !== 'default' && input.mode !== 'plan') throw new Error('会话模式无效')
     pi.assertExecutionPolicyRevision(key, input.accessRevision)
-    validateMcpSelection(input.text, input.mcp)
-    if (pi.getSessionContext(key).minimalMode) assertMinimalInput(input.text, input.skills ?? [], input)
     if (input.plan) {
       messageOptions({
         mode: input.mode,
@@ -1117,7 +1083,6 @@ export async function createAppControl(options: Options) {
     input: GoalInput,
     operationId: string,
   ): Promise<GoalStartResult> {
-    if (pi.getSessionContext(key).minimalMode) throw new Error('极简会话不支持目标模式')
     if (!pi.isSessionIdle(key) || active.has(session.sessionId) || queues.get(session.sessionId)?.length)
       throw new Error('请等待当前会话停止后再创建目标')
     let inputEntryId: string | undefined
@@ -1527,7 +1492,7 @@ export async function createAppControl(options: Options) {
           record(input, ['project', 'configuration', 'name'], '新会话参数')
           const name = input.name === undefined ? undefined : parseName(input.name)
           const config = input.configuration === undefined ? {} : validateConfiguration(input.configuration)
-          const defaultPlugins = config.minimalMode ? [] : await options.defaultAgentPlugins.getDefaultAgentPlugins()
+          const defaultPlugins = await options.defaultAgentPlugins.getDefaultAgentPlugins()
           options.validateAgentPlugins(config.agentPlugins ?? defaultPlugins, false)
           if (
             config.model &&
@@ -1744,8 +1709,7 @@ export async function createAppControl(options: Options) {
                 const current = pi.readSessionBinding(key)
                 const policyChanged =
                   (config?.accessMode !== undefined && config.accessMode !== current.accessMode) ||
-                  (config?.mode !== undefined && config.mode !== current.state.mode) ||
-                  (config?.minimalMode !== undefined && config.minimalMode !== current.executionPolicy.minimalMode)
+                  (config?.mode !== undefined && config.mode !== current.state.mode)
                 const otherChanged =
                   (config?.model !== undefined &&
                     (config.model?.provider !== current.state.model?.provider ||
@@ -2717,9 +2681,7 @@ export async function createAppControl(options: Options) {
             key.startsWith('temporary:'),
           )
           const project = await projectFor(context.cwd)
-          const agentPlugins = context.executionPolicy.minimalMode
-            ? []
-            : await options.defaultAgentPlugins.getDefaultAgentPlugins()
+          const agentPlugins = await options.defaultAgentPlugins.getDefaultAgentPlugins()
           return {
             hostId,
             sessionId: randomUUID(),

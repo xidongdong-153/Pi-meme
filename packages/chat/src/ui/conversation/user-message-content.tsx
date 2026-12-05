@@ -1,13 +1,11 @@
 import { TooltipHint } from '@pi-meme/ui/components/ui/tooltip'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
-import { skillMarker, skillMessageParts } from '@pi-meme/contracts/skills'
-import type { McpSelection } from '@pi-meme/contracts/mcp'
-import { restoreMcpMentions } from '../composer/mcp-draft'
+import { skillMessageParts } from '@pi-meme/contracts/skills'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { FileReferences } from '../content/file-reference'
 
-export function UserMessageContent({ text, mcp }: { text: string; mcp?: McpSelection[] }) {
+export function UserMessageContent({ text }: { text: string }) {
   const contentId = useId()
   const content = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(false)
@@ -24,32 +22,22 @@ export function UserMessageContent({ text, mcp }: { text: string; mcp?: McpSelec
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [text, mcp])
+  }, [text])
 
-  const parts = skillMessageParts(text)
-  // 点选序号来自发送前的正文，技能展开带入的示例引用不占位置。
-  const mentions = mcp?.length
-    ? restoreMcpMentions(parts.map((part) => (part.type === 'text' ? part.text : skillMarker)).join(''), mcp)
-    : []
-  let draftOffset = 0
   return (
     <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
       <div id={contentId} ref={content} className={cn('pi-content', !expanded && 'max-h-[12lh] overflow-hidden')}>
-        {parts.map((part, index) => {
-          if (part.type === 'text') {
-            const selection = mcp && { mentions, offset: draftOffset, explicitOnly: true }
-            draftOffset += part.text.length
-            return <FileReferences key={index} text={part.text} selection={selection} />
-          }
-          draftOffset += skillMarker.length
-          return (
+        {skillMessageParts(text).map((part, index) =>
+          part.type === 'text' ? (
+            <FileReferences key={index} text={part.text} />
+          ) : (
             <TooltipHint key={index} content={part.path}>
               <span className="inline text-blue-400" aria-label={`技能：${part.name}`}>
                 <Box aria-hidden="true" className="inline-block size-4 align-[-0.125em] mr-1" />${part.name}
               </span>
             </TooltipHint>
-          )
-        })}
+          ),
+        )}
       </div>
       {overflowing && (
         <button

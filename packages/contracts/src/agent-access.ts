@@ -70,18 +70,12 @@ export function isBuiltinAgentToolAllowed(name: string, effectiveAccess: AgentAc
   return required !== undefined && agentAccessRank(effectiveAccess) >= agentAccessRank(required)
 }
 
-export type SessionExecutionPolicy = {
-  accessMode: AgentAccessMode
-  taskMode: TaskMode
-  minimalMode: boolean
-  accessRevision: number
-}
+export type SessionExecutionPolicy = { accessMode: AgentAccessMode; taskMode: TaskMode; accessRevision: number }
 
 export type AgentAccessEvent = {
   type: 'access_mode_changed'
   mode: AgentAccessMode
   taskMode?: TaskMode
-  minimalMode?: boolean
   revision?: number
 }
 

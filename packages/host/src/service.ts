@@ -104,7 +104,7 @@ import { SessionAttentionStore } from '@pi-meme/workspace/server/session-attenti
 import { mergeRuntimeSessions } from '@pi-meme/workspace/server/session-groups'
 import { SessionAttentionService } from './session-attention'
 import { McpConfigStore } from '@pi-meme/mcp/server/config-store'
-import { createMcpRefreshLocks, resolveManualMcpServers } from '@pi-meme/mcp/server/runtime-config'
+import { createMcpRefreshLocks } from '@pi-meme/mcp/server/runtime-config'
 import { optionalRuntimeExtensions } from './runtime-extensions'
 import { RequestRegistry } from './request-registry'
 import { ConnectionCredentialStore } from './connection-credentials'
@@ -142,7 +142,6 @@ const sessionWrites = new Set([
   'pi:follow-up-mode',
   'pi:access-mode',
   'pi:session-mode',
-  'pi:minimal-mode',
   'pi:abort',
   'pi:pause',
   'pi:resume',
@@ -712,7 +711,7 @@ export async function createHost(options: HostOptions = {}) {
       void pi
         .retireSessions((key) => {
           const actor = pi.getSessionContext(key)
-          return !actor.minimalMode && actor.accessMode === 'full-access' && (!cwd || actor.cwd === cwd)
+          return actor.accessMode === 'full-access' && (!cwd || actor.cwd === cwd)
         })
         .catch((cause) => emit('error', { generation: 0, message: `MCP 配置已更新，刷新会话失败：${String(cause)}` }))
       systemChanged()
@@ -746,13 +745,13 @@ export async function createHost(options: HostOptions = {}) {
           : (parentSessionKey && temporaryPathsBySessionKey.get(parentSessionKey)) ||
             (sessionKey && temporaryPathsBySessionKey.get(sessionKey)) ||
             paths
-      const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode, minimalMode) => {
+      const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode) => {
         const contextCaptureTargets = new Map<string, { ref: SessionRef; agent?: ContextWindowAgent }>()
         let contextCaptureClosed = false
         let snapshot =
           (parentSessionKey && workerSnapshots.get(parentSessionKey)) || (await resources.snapshotForExecution(cwd))
         let lease: ReturnType<PluginManager['acquire']> | undefined
-        if (minimalMode || !canUseExternalAgentTools(access, taskMode)) {
+        if (!canUseExternalAgentTools(access, taskMode)) {
           lease = plugins.acquire(() => false)
         } else if (parentSessionKey && workerPlugins.has(parentSessionKey)) {
           lease = plugins.acquire(undefined, workerPlugins.get(parentSessionKey))
@@ -799,16 +798,15 @@ export async function createHost(options: HostOptions = {}) {
         }
         const releaseResource = resources.acquire(snapshot)
         workerSnapshots.set(sessionKey, snapshot)
-        if (!minimalMode)
-          workerReadSnapshots.set(sessionKey, {
-            settings: structuredClone(settings.settings),
-            tools: {
-              codemodeEnabled: true,
-              mcpEnabled: Boolean(settings.settings.mcpEnabled),
-              subagentsEnabled: settings.settings.subagentsEnabled !== false,
-            },
-            instructions: await instructions.snapshot(cwd),
-          })
+        workerReadSnapshots.set(sessionKey, {
+          settings: structuredClone(settings.settings),
+          tools: {
+            codemodeEnabled: true,
+            mcpEnabled: Boolean(settings.settings.mcpEnabled),
+            subagentsEnabled: settings.settings.subagentsEnabled !== false,
+          },
+          instructions: await instructions.snapshot(cwd),
+        })
         workerPlugins.set(sessionKey, lease.descriptors)
         workerPluginIds.set(sessionKey, new Set(lease.retainedIds))
         workers.set(sessionKey, session)
@@ -847,15 +845,6 @@ export async function createHost(options: HostOptions = {}) {
         workerPluginBridges.set(sessionKey, pluginBridge)
         return {
           credentials,
-          resolveManualMcp: (refs, open) =>
-            resolveManualMcpServers(
-              effectivePaths,
-              cwd,
-              credentials,
-              settings.settings.mcpEnabled === false,
-              refs,
-              open,
-            ),
           acquireMcpRefreshLock,
           watchMcpCredentials: (listener) => {
             mcpCredentialListeners.add(listener)
@@ -866,7 +855,7 @@ export async function createHost(options: HostOptions = {}) {
           settings: settings.settings,
           agentEntries: lease.agentEntries,
           resourceSnapshot: snapshot,
-          promptTemplates: minimalMode ? undefined : await readPiPrompts(root),
+          promptTemplates: await readPiPrompts(root),
           workerPath: options.workerPath ?? fileURLToPath(new URL('./session-worker.ts', import.meta.url)),
           memory: async (request, signal) => {
             signal?.throwIfAborted()
@@ -889,9 +878,7 @@ export async function createHost(options: HostOptions = {}) {
             selectedModel,
           ) => {
             const actor = collaboration.goalCaller(session)
-            if (minimalMode && (origin === 'goal' || origin === 'collaboration'))
-              throw new Error('极简会话不支持目标或协作任务')
-            const current = minimalMode ? undefined : await appControl?.goalForRuntime(actor.rootSessionKey)
+            const current = await appControl?.goalForRuntime(actor.rootSessionKey)
             if (
               origin === 'goal' &&
               (!current ||
@@ -916,9 +903,8 @@ export async function createHost(options: HostOptions = {}) {
               else executionClients.delete(admitted.rootSessionKey)
               await appControl?.sessionForRuntime(admitted.rootSessionKey)
             }
-            const run = minimalMode
-              ? undefined
-              : actor.depth === 0
+            const run =
+              actor.depth === 0
                 ? await appControl?.admitGoal(actor.rootSessionKey, origin, expected)
                 : current?.status === 'active'
                   ? await appControl?.goalRunForRuntime(actor.rootSessionKey)
@@ -1910,7 +1896,7 @@ export async function createHost(options: HostOptions = {}) {
         ...value,
         appSession,
         sessionAttention: attention,
-        goalsSupported: !policy?.executionPolicy.minimalMode,
+        goalsSupported: true,
         promptReceiptsSupported: true,
         goal: appSession ? goals.get(appSession) : undefined,
         connection: {
@@ -3300,8 +3286,6 @@ export async function createHost(options: HostOptions = {}) {
                     : undefined
                 if (key && (command || request.method === 'pi:edit-and-prompt'))
                   pi.assertExecutionPolicyRevision(key, accessRevision)
-                if (key && (command || request.method.startsWith('goal:')) && pi.getSessionContext(key).minimalMode)
-                  throw new Error('极简会话不支持目标模式')
                 let result: unknown
                 if (request.method.startsWith('goal:') && key) {
                   const ref = await appControl!.sessionForRuntime(key)
@@ -3357,9 +3341,7 @@ export async function createHost(options: HostOptions = {}) {
                 if (
                   key &&
                   !isTempTarget &&
-                  ['pi:set-service-tier', 'pi:access-mode', 'pi:session-mode', 'pi:minimal-mode'].includes(
-                    request.method,
-                  )
+                  ['pi:set-service-tier', 'pi:access-mode', 'pi:session-mode'].includes(request.method)
                 )
                   await appControl!.sessionForRuntime(key)
                 if (deletion) {
@@ -3390,8 +3372,7 @@ export async function createHost(options: HostOptions = {}) {
                   (request.method === 'pi:set-model' ||
                     request.method === 'pi:set-thinking-level' ||
                     request.method === 'pi:set-service-tier' ||
-                    request.method === 'pi:session-mode' ||
-                    request.method === 'pi:minimal-mode')
+                    request.method === 'pi:session-mode')
                 ) {
                   emit(
                     'connection',
