@@ -4,7 +4,7 @@ import type { ContextRequest } from '@pi-meme/contracts/context-window'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { formatTokenCount } from './thinking-config'
 import { GenerationMetrics, type GenerationMetricsSource } from './generation-metrics'
-import { metricLabels, MetricNotes } from './metric-notes'
+import { metricLabels } from './metric-labels'
 
 const colors = {
   system: 'light-dark(#7c3aed, #c4b5fd)',
@@ -156,7 +156,6 @@ export function ContextUsageRing({
           </button>
         )}
         {generationMetrics && <GenerationMetrics source={generationMetrics} />}
-        <MetricNotes showGeneration={Boolean(generationMetrics)} />
       </PopoverContent>
     </Popover>
   )

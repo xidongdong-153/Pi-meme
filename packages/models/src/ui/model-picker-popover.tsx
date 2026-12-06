@@ -15,8 +15,6 @@ import { cn } from '@pi-meme/ui/lib/utils'
 import { THINKING_LEVEL_LABELS } from './thinking-config'
 import './model-picker-popover.css'
 
-const ULTRA_DESCRIPTION = 'Ultra 使用最高可用思考强度和主动多代理协作，可能增加用量。'
-
 type ParticleProfile = {
   count: number
   speedPxPerSec: number
@@ -147,7 +145,6 @@ export function ModelPickerPopover({
   )
   const speedLabel = nextMessageSpeed ? '下一条消息的 Fast 模式' : 'Fast 模式'
   const speedDescriptionId = React.useId()
-  const thinkingDescriptionId = React.useId()
   const activeLevels: readonly SessionThinkingLevel[] = allowUltra
     ? modelSessionThinkingLevels(selectedModel)
     : modelThinkingLevels(selectedModel)
@@ -173,7 +170,6 @@ export function ModelPickerPopover({
   const currentLevelLabel = THINKING_LEVEL_LABELS[activeLevel] || '中'
   const isMax = activeLevel === 'max'
   const isUltra = activeLevel === 'ultra'
-  const offersUltra = activeLevels.includes('ultra')
   const showParticles = activeLevels.length > 1 && (showFast || isUltra)
   // 用离散档位比例估算轨道距离，避免拖拽期间每帧改写 animationDuration 引起抖动
   const activeStepRatio = activeLevels.length > 1 ? activeIndex / (activeLevels.length - 1) : 0.5
@@ -416,7 +412,7 @@ export function ModelPickerPopover({
             'model-thinking-theme inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
             mobile
               ? 'h-9 w-auto gap-1.5 px-2.5 text-[13px] font-normal bg-transparent text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
-              : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0',
+              : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0 @min-[500px]:h-7 @min-[500px]:w-auto @min-[500px]:px-2.5 @min-[500px]:text-xs @min-[500px]:font-normal @min-[500px]:gap-1.5',
             disabled && 'cursor-not-allowed opacity-60',
             open && 'bg-secondary text-foreground',
           )}
@@ -432,7 +428,18 @@ export function ModelPickerPopover({
               {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-amber-500" />}
             </div>
           ) : (
-            <Brain aria-hidden className="model-thinking-accent size-7 shrink-0 p-1.5" />
+            <>
+              <Brain aria-hidden className="model-thinking-accent size-7 shrink-0 p-1.5 @min-[500px]:hidden" />
+              <div className="hidden min-w-0 max-w-[160px] items-center gap-1 @min-[500px]:inline-flex">
+                <span className="min-w-0 truncate">{displayName}</span>
+                {activeLevels.length > 1 && (
+                  <span className="model-thinking-accent min-w-[1.5em] text-center font-medium shrink-0 text-xs">
+                    {currentLevelLabel}
+                  </span>
+                )}
+                {showFast && <span className="shrink-0 text-[0.6875rem] font-medium">Fast</span>}
+              </div>
+            </>
           )}
         </button>
       </PopoverTrigger>
@@ -484,12 +491,11 @@ export function ModelPickerPopover({
                   disabled={disabled || busy}
                   aria-label="恢复默认思考强度"
                   className={cn(
-                    'inline-flex min-h-7 items-center gap-1 rounded-md px-1 text-xs text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
-                    mobile && 'min-h-9',
+                    'inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
+                    mobile ? 'size-9' : 'size-7',
                   )}
                 >
-                  <RotateCcw aria-hidden className="size-3" />
-                  恢复默认
+                  <RotateCcw aria-hidden className="size-3.5" />
                 </button>
               )}
             </div>
@@ -504,7 +510,6 @@ export function ModelPickerPopover({
                 aria-valuemax={activeLevels.length - 1}
                 aria-valuenow={activeIndex}
                 aria-valuetext={currentLevelLabel}
-                aria-describedby={isMax || offersUltra ? thinkingDescriptionId : undefined}
                 aria-disabled={disabled || busy || activeLevels.length <= 1}
                 tabIndex={0}
                 onKeyDown={handleKeyDown}
@@ -598,13 +603,7 @@ export function ModelPickerPopover({
                 </div>
               </div>
             </div>
-            {(isMax || offersUltra) && (
-              <p id={thinkingDescriptionId} className="px-1 text-xs leading-snug text-muted-foreground">
-                {isMax && '最大是模型的原生最高档位。'}
-                {offersUltra && ULTRA_DESCRIPTION}
-              </p>
-            )}
-            {onSelectServiceTier && modelName && (
+            {onSelectServiceTier && modelName && hasFastControl && (
               <div className="flex flex-col gap-1 border-t border-border/60 pt-1">
                 {supportsFastMode ? (
                   <>
@@ -632,21 +631,15 @@ export function ModelPickerPopover({
                     </p>
                   </>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 px-1 text-xs text-muted-foreground">
-                    <span id={speedDescriptionId}>当前模型不支持 Fast</span>
-                    {serviceTier !== 'inherit' && (
-                      <button
-                        type="button"
-                        aria-label="恢复默认 Fast 设置"
-                        aria-describedby={speedDescriptionId}
-                        onClick={handleToggleFastMode}
-                        disabled={disabled || busy}
-                        className="min-h-7 rounded-md px-1 text-foreground enabled:hover:bg-secondary/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        恢复默认
-                      </button>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    aria-label="恢复默认 Fast 设置"
+                    onClick={handleToggleFastMode}
+                    disabled={disabled || busy}
+                    className="min-h-7 self-end rounded-md px-1 text-xs text-foreground enabled:hover:bg-secondary/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    恢复默认
+                  </button>
                 )}
               </div>
             )}

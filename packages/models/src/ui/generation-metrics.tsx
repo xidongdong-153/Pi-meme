@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { PiGenerationMetrics } from '@pi-meme/contracts/pi'
-import { metricLabels } from './metric-notes'
+import { metricLabels } from './metric-labels'
 
 export type GenerationMetricsSource = {
   subscribe: (listener: () => void) => () => void
