@@ -139,10 +139,9 @@ export function MessageActions({
           aria-disabled={!canFork || undefined}
           aria-describedby={canFork ? undefined : unavailableId}
           onClick={canFork ? onFork : undefined}
-          className={cn(desktopActionClassName, 'gap-1 px-1.5 text-xs')}
+          className={cn(desktopActionClassName, 'w-7')}
         >
           <GitFork className="size-4" />
-          分叉
         </button>
       )}
       {unavailable && (

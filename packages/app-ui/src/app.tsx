@@ -1633,7 +1633,6 @@ function AppContent({
           busy: chat.modelSaving,
           active: active && (mobileWeb || chatVisible),
           openModelsVersion,
-          shortcutLabel: shortcuts.getShortcutLabel('openModelPicker'),
           onSelectModel: (model) => void chat.selectModel(model),
           onSelectThinkingLevel: (level) => void chat.selectThinkingLevel(level),
         }}

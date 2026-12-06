@@ -68,12 +68,7 @@ export function AgentAccessSelector({
 
   return (
     <>
-      <div
-        className={cn(
-          'inline-flex min-w-0 items-center gap-1',
-          disabled && compact && !mobile && 'max-w-24 flex-col items-start gap-0',
-        )}
-      >
+      <div className="inline-flex min-w-0 items-center gap-1">
         <Select
           value={effectiveMode}
           disabled={disabled}
@@ -135,13 +130,7 @@ export function AgentAccessSelector({
             </SelectGroup>
           </SelectContent>
         </Select>
-        <span
-          id={statusId}
-          role="status"
-          className={
-            disabledReason ? 'min-w-0 max-w-28 text-[0.6875rem] leading-tight text-muted-foreground' : 'sr-only'
-          }
-        >
+        <span id={statusId} role="status" className="sr-only">
           {disabledReason}
         </span>
       </div>

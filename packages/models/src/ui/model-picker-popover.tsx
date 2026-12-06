@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, Search, X, Zap } from 'lucide-react'
+import { Brain, Check, ChevronLeft, ChevronRight, RotateCcw, Search, X, Zap } from 'lucide-react'
 import {
   modelSessionThinkingLevels,
   modelThinkingLevels,
@@ -99,7 +99,6 @@ export type ModelPickerPopoverProps = {
   busy?: boolean
   active?: boolean
   openModelsVersion?: number
-  shortcutLabel?: string
   onSelectModel: (model: PiModel) => void
   onSelectThinkingLevel: (level: SessionThinkingLevel) => void
 }
@@ -126,7 +125,6 @@ export function ModelPickerPopover({
   busy = false,
   active = true,
   openModelsVersion,
-  shortcutLabel,
   onSelectModel,
   onSelectThinkingLevel,
 }: ModelPickerPopoverProps) {
@@ -418,31 +416,24 @@ export function ModelPickerPopover({
             'model-thinking-theme inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
             mobile
               ? 'h-9 w-auto gap-1.5 px-2.5 text-[13px] font-normal bg-transparent text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
-              : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0 @min-[500px]:h-7 @min-[500px]:w-auto @min-[500px]:px-2.5 @min-[500px]:text-xs @min-[500px]:font-normal @min-[500px]:gap-1.5',
+              : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0',
             disabled && 'cursor-not-allowed opacity-60',
             open && 'bg-secondary text-foreground',
           )}
         >
-          {!mobile && <Brain aria-hidden className="model-thinking-accent size-7 shrink-0 p-1.5 @min-[500px]:hidden" />}
-          <div
-            className={cn('min-w-0 items-center gap-1.5', mobile ? 'inline-flex' : 'hidden @min-[500px]:inline-flex')}
-          >
-            <div className={cn('flex min-w-0 items-center gap-1', mobile ? 'max-w-[175px]' : 'max-w-[160px]')}>
+          {mobile ? (
+            <div className="flex min-w-0 max-w-[175px] items-center gap-1">
               <span className="min-w-0 truncate">{displayName}</span>
               {activeLevels.length > 1 && (
                 <span className="model-thinking-accent min-w-[1.5em] text-center font-medium shrink-0 text-xs">
                   {currentLevelLabel}
                 </span>
               )}
-              {showFast &&
-                (mobile ? (
-                  <Zap aria-hidden className="size-3 shrink-0 fill-current text-amber-500" />
-                ) : (
-                  <span className="shrink-0 text-[0.6875rem] font-medium">Fast</span>
-                ))}
+              {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-amber-500" />}
             </div>
-            {!mobile && <ChevronDown aria-hidden className="size-3 text-muted-foreground/80 shrink-0 ml-0.5" />}
-          </div>
+          ) : (
+            <Brain aria-hidden className="model-thinking-accent size-7 shrink-0 p-1.5" />
+          )}
         </button>
       </PopoverTrigger>
 
@@ -677,9 +668,6 @@ export function ModelPickerPopover({
                 </button>
                 <span className="min-w-0 text-xs font-semibold leading-tight text-foreground">选择模型</span>
               </div>
-              {shortcutLabel && !mobile && (
-                <kbd className="shrink-0 whitespace-nowrap text-[0.6875rem] text-muted-foreground">{shortcutLabel}</kbd>
-              )}
               {choices.length > 6 && (
                 <button
                   type="button"
