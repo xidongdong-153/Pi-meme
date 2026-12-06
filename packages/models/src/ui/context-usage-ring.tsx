@@ -48,17 +48,20 @@ export function ContextUsageRing({
         : undefined
       : usage?.tokens)
   const window = prompt?.window ?? (request ? undefined : usage?.contextWindow)
-  const hasUsage = typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0
+  const hasUsage = typeof tokens === 'number' && Number.isFinite(tokens) && tokens > 0
   const used = hasUsage ? Math.round(tokens) : 0
   const capacity = typeof window === 'number' && Number.isFinite(window) && window > 0 ? window : 0
   const percent = hasUsage && capacity ? Math.min(100, Math.max(0, Math.round((used / capacity) * 100))) : undefined
   const counted = prompt ? prompt.counted : Boolean(request?.usage)
-  const usedLabel = hasUsage ? `${counted ? '' : '~'}${formatTokenCount(used)}` : '—'
+  const usedLabel = `${counted ? '' : '~'}${formatTokenCount(used)}`
   const parts = prompt?.parts.filter((part) => part.tokens > 0) ?? []
   const size = 18
   const center = size / 2
   const radius = center - 2.2
   const circumference = 2 * Math.PI * radius
+
+  // 新会话的统计会给出 0 个 token；没有真实用量时不渲染空圆环。
+  if (!hasUsage) return null
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -106,9 +109,7 @@ export function ContextUsageRing({
         <div className="flex items-center justify-between text-xs">
           <div>
             <span className="text-muted-foreground">{metricLabels.context} </span>
-            <span className="font-semibold">
-              {percent === undefined ? (hasUsage ? '容量未知' : '待统计') : `${percent}%`}
-            </span>
+            <span className="font-semibold">{percent === undefined ? '容量未知' : `${percent}%`}</span>
           </div>
           <div className="text-muted-foreground/80 font-mono text-[0.6875rem]">
             {capacity ? `${usedLabel} / ${formatTokenCount(capacity)}` : usedLabel}
