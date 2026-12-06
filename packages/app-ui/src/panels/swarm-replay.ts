@@ -32,13 +32,37 @@ type Projection = {
 export type ReplayTimeline = {
   frames: ReplayFrame[]
   posts: SwarmPost[]
+  postFrameIndexes: number[]
   throughSeq: number
   checkpoints: Projection[]
 }
 
 const checkpointInterval = 64
-export const replayIntervalMs = 640
-export const replaySpeeds = [0.5, 1, 2, 4] as const
+const replayIntervalMs = 640
+export const replaySpeeds = [0.5, 1, 2, 4, 8] as const
+export type ReplayTiming = { pace: 'uniform' | 'recorded'; speed: number }
+
+export function replayFrameTime(frame?: ReplayFrame) {
+  const event = frame?.event
+  return event?.type === 'post_added' ? event.post.createdAt : event?.createdAt
+}
+
+export function replayDelayMs(
+  timing: ReplayTiming,
+  currentTime: string | undefined,
+  nextTime: string | undefined,
+  recordedLimits = { minimum: 60, maximum: 900, gap: 1600 },
+) {
+  const uniformDelay = replayIntervalMs / timing.speed
+  if (timing.pace === 'uniform') return uniformDelay
+  const gap = Date.parse(nextTime ?? '') - Date.parse(currentTime ?? '')
+  if (!Number.isFinite(gap)) return uniformDelay
+  // Compress long silences and leave enough time to render posts with the same timestamp.
+  return Math.min(
+    recordedLimits.maximum,
+    Math.max(recordedLimits.minimum, Math.min(gap, recordedLimits.gap) / timing.speed),
+  )
+}
 
 function copyProjection(projection?: Projection): Projection {
   return {
@@ -73,6 +97,7 @@ function applyEvent(projection: Projection, event: GraphEvent) {
 export function createReplayTimeline(teamId: string, history?: readonly SwarmEvent[]): ReplayTimeline {
   const frames: ReplayFrame[] = []
   const posts: SwarmPost[] = []
+  const postFrameIndexes: number[] = []
   const checkpoints: Projection[] = []
   const projection = copyProjection()
   let throughSeq = 0
@@ -84,10 +109,13 @@ export function createReplayTimeline(teamId: string, history?: readonly SwarmEve
     if (event.type === 'delivery_updated') continue
     if (frames.length % checkpointInterval === 0) checkpoints.push(copyProjection(projection))
     applyEvent(projection, event)
-    if (event.type === 'post_added') posts.push(event.post)
+    if (event.type === 'post_added') {
+      posts.push(event.post)
+      postFrameIndexes.push(frames.length)
+    }
     frames.push({ event, postCount: posts.length })
   }
-  return { frames, posts, throughSeq, checkpoints }
+  return { frames, posts, postFrameIndexes, throughSeq, checkpoints }
 }
 
 export function projectReplayFrame(timeline: ReplayTimeline, index: number): SwarmGraphState | undefined {

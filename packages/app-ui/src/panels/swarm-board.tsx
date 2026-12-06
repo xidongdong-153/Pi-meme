@@ -1,8 +1,16 @@
-import { memo, useCallback, useDeferredValue, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, AtSign, Check, ListFilter, Quote, Send, X } from 'lucide-react'
+import { useCallback, useDeferredValue, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, AtSign, Check, ListFilter, Quote, Send, SquarePen, X } from 'lucide-react'
 import type { MutationOptions } from '@pi-meme/contracts/app-host'
-import type { SwarmDelivery, SwarmPost, SwarmPostInput, SwarmSnapshot } from '@pi-meme/contracts/swarm'
-import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
+import type {
+  SwarmActor,
+  SwarmDelivery,
+  SwarmMember,
+  SwarmMention,
+  SwarmPost,
+  SwarmPostInput,
+  SwarmSnapshot,
+} from '@pi-meme/contracts/swarm'
+import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import {
@@ -15,76 +23,49 @@ import {
 import { Switch } from '@pi-meme/ui/components/ui/switch'
 import { Textarea } from '@pi-meme/ui/components/ui/textarea'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { SwarmInlineDetails, SwarmSearch, SwarmSelect, SwarmTextButton } from './swarm-controls'
+import { SwarmBoardPost, swarmPostAuthorName } from './swarm-board-post'
+import { SwarmSearch, SwarmSelect } from './swarm-controls'
 import { useSwarmMutation } from './swarm-data'
-import { taskGraphStatus } from './swarm-graph-data'
+import { memberGraphStatus, taskGraphStatus } from './swarm-graph-data'
 
-const dateFormat = new Intl.DateTimeFormat('zh-CN', {
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-const postToken = /((?<![\w#])#\d+\b)/gu
 const postSearch = /^#(\d+)$/
-const deliveryLabels: Record<SwarmDelivery['state'], string> = {
-  pending: '待投递',
-  delivered: '已送达',
-  history_only: '已留档',
-  failed: '投递失败',
-  blocked: '投递受阻',
+const postPageSize = 200
+type BoardFilters = { query: string; author: string; recipient: string; hiddenAuthors: ReadonlySet<string> }
+type BoardWindow = { seq: number; revision?: number; filters: BoardFilters; query: string }
+type BoardAuthor = { key: string; name: string; count: number; member?: SwarmMember }
+const emptyFilters: BoardFilters = { query: '', author: '', recipient: '', hiddenAuthors: new Set() }
+
+function authorKey(actor: SwarmActor) {
+  return actor.kind === 'member' ? `member:${actor.memberId}` : actor.kind
 }
 
-const emptyFilters = { query: '', author: '', recipient: '' }
+function matchesRecipient(post: SwarmPost, recipient: string) {
+  switch (recipient) {
+    case '':
+      return true
+    case 'none':
+      return post.mentions.length === 0
+    case 'all':
+      return post.mentions.some((mention) => mention.kind === 'all')
+    default:
+      return post.recipientMemberIds.includes(recipient.slice('member:'.length))
+  }
+}
 
-const PostText = memo(
-  ({
-    post,
-    postSeqs,
-    onOpenPost,
-  }: {
-    post: SwarmPost
-    postSeqs: ReadonlySet<number>
-    onOpenPost: (seq: number) => void
-  }) => {
-    const [expanded, setExpanded] = useState(false)
-    const excerpt = post.text.slice(0, 420).split('\n', 6).join('\n')
-    const preview = /^\d/.test(post.text.charAt(excerpt.length)) ? excerpt.replace(/#\d*$/, '') : excerpt
-    const clipped = preview.length < post.text.length
-    return (
-      <div>
-        <p className="whitespace-pre-wrap text-[13px] leading-relaxed select-text [overflow-wrap:anywhere]">
-          {(expanded ? post.text : preview).split(postToken).map((chunk, index) => {
-            const seq = Number(postSearch.exec(chunk)?.[1])
-            return post.references.includes(seq) && postSeqs.has(seq) ? (
-              <SwarmTextButton
-                key={`${index}:${seq}`}
-                className="inline align-baseline font-mono text-[13px]"
-                onClick={() => onOpenPost(seq)}
-              >
-                {chunk}
-              </SwarmTextButton>
-            ) : (
-              chunk
-            )
-          })}
-          {clipped && !expanded && '…'}
-        </p>
-        {clipped && (
-          <Button
-            size="xs"
-            variant="link"
-            className="px-0"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? '收起正文' : '展开全文'}
-          </Button>
-        )}
-      </div>
-    )
-  },
-)
+function activityLabel(author: BoardAuthor) {
+  const { name, count, member } = author
+  const model = member?.model
+  return [
+    name,
+    member && (member.role === 'coordinator' ? '协调者' : '成员'),
+    model && `${model.provider}/${model.name || model.id}`,
+    member?.thinkingLevel && THINKING_LEVEL_LABELS[member.thinkingLevel],
+    member && memberGraphStatus[member.status].label,
+    `${count} 条消息`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 export type SwarmPostRequest = { seq: number; revision: number }
 
@@ -108,8 +89,10 @@ export function SwarmBoard({
   onPost,
 }: SwarmBoardProps) {
   const filterId = useId()
+  const composerId = useId()
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [filters, setFilters] = useState({ ...emptyFilters, revision: postRequest?.revision })
+  const [isComposerOpen, setComposerOpen] = useState(false)
   const [text, setText] = useState('')
   const [mentions, setMentions] = useState<string[]>([])
   const [threadId, setThreadId] = useState('')
@@ -117,23 +100,41 @@ export function SwarmBoard({
   const [sentSeq, setSentSeq] = useState<number>()
   const scroll = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
+  const composerTrigger = useRef<HTMLButtonElement>(null)
   const [following, setFollowing] = useState(true)
-  const resolvedJump = useRef<number>(undefined)
+  const [atLatest, setAtLatest] = useState(true)
+  const atLatestRef = useRef(true)
+  const [resolvedJump, setResolvedJump] = useState<number>()
+  const [boardWindow, setBoardWindow] = useState<BoardWindow>()
+  const prependAnchor = useRef<{ seq: number; top: number }>(undefined)
   const mutation = useSwarmMutation()
   const disabled = Boolean(disabledReason || mutation.busy)
+  const hasDraft = Boolean(text || mentions.length || quotedPost || threadId)
+  const canOpenComposer = !disabledReason || hasDraft
+  const composerVisible = isComposerOpen && canOpenComposer
   const activeFilters = filters.revision === postRequest?.revision ? filters : emptyFilters
-  const { query: selectedQuery, author: authorFilter, recipient: recipientFilter } = activeFilters
-  const filterCount = Number(Boolean(authorFilter)) + Number(Boolean(recipientFilter))
-  const updateFilters = (changes: Partial<typeof emptyFilters>) =>
+  const { query: selectedQuery, author: authorFilter, recipient: recipientFilter, hiddenAuthors } = activeFilters
+  const filterCount = Number(Boolean(authorFilter)) + Number(Boolean(recipientFilter)) + hiddenAuthors.size
+  const updateFilters = (changes: Partial<BoardFilters>) =>
     setFilters({ ...activeFilters, ...changes, revision: postRequest?.revision })
   const deferredQuery = useDeferredValue(selectedQuery)
-  const query = deferredQuery.trim().toLocaleLowerCase()
-  const sequenceQuery = postSearch.exec(query)?.[1]
+  const query = activeFilters === emptyFilters ? '' : deferredQuery.trim().toLocaleLowerCase()
+  const sequenceQuery = Number(postSearch.exec(query)?.[1])
   const memberById = useMemo(
     () => new Map(snapshot.members.map((member) => [member.memberId, member])),
     [snapshot.members],
   )
   const groupById = useMemo(() => new Map(snapshot.groups.map((group) => [group.groupId, group])), [snapshot.groups])
+  const mentionName = useCallback(
+    (target: string) =>
+      target === 'all' ? 'all' : (memberById.get(target)?.name ?? groupById.get(target)?.name ?? target),
+    [memberById, groupById],
+  )
+  const postMentionName = useCallback(
+    (mention: SwarmMention) =>
+      mentionName(mention.kind === 'all' ? 'all' : mention.kind === 'member' ? mention.memberId : mention.groupId),
+    [mentionName],
+  )
   const threadById = useMemo(
     () => new Map(snapshot.threads.map((thread) => [thread.threadId, thread])),
     [snapshot.threads],
@@ -178,71 +179,132 @@ export function SwarmBoard({
     }
     return byPost
   }, [snapshot.deliveries])
-  const postSeqs = useMemo(() => new Set(snapshot.posts.map((post) => post.seq)), [snapshot.posts])
-  const authorFor = useCallback(
-    (post: SwarmPost) => {
-      if (post.author.kind === 'member') {
-        const member = memberById.get(post.author.memberId)
-        return { key: `member:${post.author.memberId}`, name: member?.name ?? post.author.memberId, member }
+  const members = useMemo(
+    () => snapshot.members.toSorted((a, b) => a.role.localeCompare(b.role) || a.name.localeCompare(b.name)),
+    [snapshot.members],
+  )
+  const postBySeq = useMemo(() => new Map(snapshot.posts.map((post) => [post.seq, post])), [snapshot.posts])
+  const authors = useMemo(() => {
+    const byKey = new Map<string, BoardAuthor>()
+    for (const member of members) {
+      const key = `member:${member.memberId}`
+      byKey.set(key, { key, name: member.name, count: 0, member })
+    }
+    for (const post of snapshot.posts) {
+      const key = authorKey(post.author)
+      const author = byKey.get(key)
+      if (author) {
+        author.count += 1
+      } else {
+        byKey.set(key, { key, name: swarmPostAuthorName(post, memberById), count: 1 })
       }
-      return { key: post.author.kind, name: post.author.kind === 'user' ? '用户' : '系统', member: undefined }
-    },
-    [memberById],
-  )
-  const authors = useMemo(
-    () =>
-      new Map(
-        snapshot.posts.map((post) => {
-          const author = authorFor(post)
-          return [author.key, author.name] as const
-        }),
-      ),
-    [snapshot.posts, authorFor],
-  )
+    }
+    return [...byKey.values()]
+  }, [members, memberById, snapshot.posts])
   const posts = useMemo(
     () =>
       snapshot.posts.filter((post) => {
-        const author = authorFor(post)
-        if (authorFilter && author.key !== authorFilter) {
+        const key = authorKey(post.author)
+        if (
+          hiddenAuthors.has(key) ||
+          (authorFilter && key !== authorFilter) ||
+          !matchesRecipient(post, recipientFilter)
+        )
           return false
-        }
-        if (recipientFilter && !post.recipientMemberIds.includes(recipientFilter)) {
-          return false
-        }
-        if (sequenceQuery) {
-          return post.seq === Number(sequenceQuery)
-        }
-        return !query || `${author.name}\n${post.text}`.toLocaleLowerCase().includes(query)
+        if (!query || sequenceQuery === post.seq) return true
+        const name = swarmPostAuthorName(post, memberById)
+        const author = post.author.kind === 'member' ? `@${name}` : name
+        return (
+          author.toLocaleLowerCase().includes(query) ||
+          post.text.toLocaleLowerCase().includes(query) ||
+          post.mentions.some((mention) => `@${postMentionName(mention)}`.toLocaleLowerCase().includes(query))
+        )
       }),
-    [snapshot.posts, authorFor, authorFilter, recipientFilter, sequenceQuery, query],
+    [snapshot.posts, memberById, postMentionName, authorFilter, recipientFilter, hiddenAuthors, sequenceQuery, query],
   )
-  const posted = posts.length > 0
-  const lastSeq = posts.at(-1)?.seq
-  const canJump = postRequest ? postSeqs.has(postRequest.seq) : false
-  const targetVisible = postRequest ? posts.some((post) => post.seq === postRequest.seq) : false
+  const revision = postRequest?.revision
+  const pendingJump = postRequest && resolvedJump !== revision ? postRequest : undefined
+  const targetIndex = pendingJump ? posts.findIndex((post) => post.seq === pendingJump.seq) : -1
+  const recentStart = Math.max(0, posts.length - postPageSize)
+  const rememberedStart =
+    boardWindow?.revision === revision && boardWindow?.filters === activeFilters && boardWindow.query === query
+      ? posts.findIndex((post) => post.seq === boardWindow.seq)
+      : -1
+  // 外部引用可以定位到还没有展开的较早窗口，窗口增量仍按整页计算。
+  const targetStart =
+    targetIndex < 0
+      ? recentStart
+      : Math.max(0, posts.length - Math.ceil((posts.length - targetIndex) / postPageSize) * postPageSize)
+  const start = Math.min(rememberedStart === -1 ? recentStart : rememberedStart, targetStart)
+  const firstPost = posts[start]
+  const canJump = postRequest ? postBySeq.has(postRequest.seq) : false
+  const rememberWindow = useCallback(
+    (seq: number) => setBoardWindow({ seq, revision, filters: activeFilters, query }),
+    [revision, activeFilters, query],
+  )
+  const updateLatest = useCallback((list: HTMLDivElement) => {
+    const latest = list.scrollHeight - list.scrollTop - list.clientHeight <= 24
+    atLatestRef.current = latest
+    setAtLatest(latest)
+    return latest
+  }, [])
 
   useLayoutEffect(() => {
     const list = scroll.current
     if (!visible || !list) {
       return
     }
-    if (postRequest && targetVisible && resolvedJump.current !== postRequest.revision) {
-      const node = list.querySelector<HTMLElement>(`[data-post-seq="${postRequest.seq}"]`)
+    if (pendingJump && firstPost) {
+      const node = list.querySelector<HTMLElement>(`[data-post-seq="${pendingJump.seq}"]`)
       if (node) {
-        resolvedJump.current = postRequest.revision
-        setFollowing(false)
+        setResolvedJump(pendingJump.revision)
+        rememberWindow(firstPost.seq)
         node.focus({ preventScroll: true })
         list.scrollTop += node.getBoundingClientRect().top - list.getBoundingClientRect().top - 8
+        updateLatest(list)
         return
       }
     }
-    if (following) {
+    const anchor = prependAnchor.current
+    if (anchor) {
+      prependAnchor.current = undefined
+      const node = list.querySelector<HTMLElement>(`[data-post-seq="${anchor.seq}"]`)
+      if (node) {
+        list.scrollTop += node.getBoundingClientRect().top - anchor.top
+        node.focus({ preventScroll: true })
+        updateLatest(list)
+        return
+      }
+    }
+    if (following && atLatestRef.current) {
       list.scrollTop = list.scrollHeight
     }
-  }, [visible, postRequest, targetVisible, lastSeq, following, query, authorFilter, recipientFilter])
+    updateLatest(list)
+  }, [visible, pendingJump, posts, firstPost, following, filtersOpen, composerVisible, rememberWindow, updateLatest])
 
-  const mentionName = (target: string) =>
-    target === 'all' ? 'all' : (memberById.get(target)?.name ?? groupById.get(target)?.name ?? target)
+  function showEarlier() {
+    const list = scroll.current
+    if (!list || !firstPost) return
+    const node = list.querySelector<HTMLElement>(`[data-post-seq="${firstPost.seq}"]`)
+    if (node) prependAnchor.current = { seq: firstPost.seq, top: node.getBoundingClientRect().top }
+    rememberWindow(posts[Math.max(0, start - postPageSize)].seq)
+  }
+
+  function goLatest() {
+    const list = scroll.current
+    if (!list) return
+    list.scrollTop = list.scrollHeight
+    updateLatest(list)
+  }
+
+  const openComposer = useCallback((post?: SwarmPost) => {
+    if (post) {
+      setQuotedPost(post)
+      setThreadId(post.threadId ?? '')
+    }
+    setComposerOpen(true)
+    requestAnimationFrame(() => composer.current?.focus({ preventScroll: true }))
+  }, [])
   const mentionItem = (target: string, name: string) => (
     <DropdownMenuItem
       key={target}
@@ -258,7 +320,7 @@ export function SwarmBoard({
     <div className="flex min-h-0 flex-1 flex-col text-xs">
       <form
         role="search"
-        className="swarm-column flex shrink-0 flex-wrap items-center gap-2 py-3"
+        className="swarm-column flex shrink-0 flex-wrap items-center gap-2 py-2.5"
         onSubmit={(event) => {
           event.preventDefault()
           const seq = Number(postSearch.exec(selectedQuery.trim())?.[1])
@@ -269,55 +331,105 @@ export function SwarmBoard({
       >
         <SwarmSearch
           label="搜索帖子或跳转帖号"
-          className="min-w-32 flex-1"
+          className="flex-1"
           value={selectedQuery}
-          placeholder="搜索消息，或输入 #帖号回车"
+          placeholder="搜索"
           onChange={(query) => updateFilters({ query })}
         />
         <Button
-          size="sm"
+          size="icon"
           variant={filtersOpen || filterCount ? 'secondary' : 'ghost'}
+          className="relative shrink-0 text-muted-foreground"
+          aria-label={filterCount ? `筛选（已选 ${filterCount} 项）` : '筛选'}
+          title="筛选"
           aria-expanded={filtersOpen}
           aria-controls={filterId}
           onClick={() => setFiltersOpen(!filtersOpen)}
         >
-          <ListFilter /> 筛选{filterCount > 0 && <span className="tabular-nums">{filterCount}</span>}
-        </Button>
-        <div
-          id={filterId}
-          hidden={!filtersOpen}
-          className={filtersOpen ? 'flex w-full flex-wrap items-center gap-2' : 'hidden'}
-        >
-          <SwarmSelect
-            compact
-            className="w-auto min-w-24 flex-1"
-            label="按发帖人筛选"
-            value={authorFilter}
-            options={[
-              { value: '', label: '全部发帖人' },
-              ...Array.from(authors, ([value, label]) => ({ value, label })),
-            ]}
-            onValueChange={(author) => updateFilters({ author })}
-          />
-          <SwarmSelect
-            compact
-            className="w-auto min-w-24 flex-1"
-            label="按收件人筛选"
-            value={recipientFilter}
-            options={[
-              { value: '', label: '全部收件人' },
-              ...snapshot.members.map((member) => ({ value: member.memberId, label: member.name })),
-            ]}
-            onValueChange={(recipient) => updateFilters({ recipient })}
-          />
-          <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-            跟随
-            <Switch label="跟随最新消息" checked={following} onChange={setFollowing} />
-          </label>
+          <ListFilter aria-hidden="true" />
           {filterCount > 0 && (
-            <Button size="xs" variant="ghost" onClick={() => updateFilters({ author: '', recipient: '' })}>
-              清除筛选
-            </Button>
+            <span aria-hidden="true" className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary" />
+          )}
+        </Button>
+        <div id={filterId} hidden={!filtersOpen} className={filtersOpen ? 'w-full min-w-0 space-y-1.5' : 'hidden'}>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <SwarmSelect
+              compact
+              className="w-auto min-w-24 max-w-36 flex-1 border-transparent bg-transparent hover:bg-secondary/60"
+              label="按发送者筛选"
+              value={authorFilter}
+              options={[
+                { value: '', label: '任意发送者' },
+                ...authors.map((author) => ({ value: author.key, label: `来自 ${author.name}` })),
+              ]}
+              onValueChange={(author) => updateFilters({ author })}
+            />
+            <SwarmSelect
+              compact
+              className="w-auto min-w-24 max-w-36 flex-1 border-transparent bg-transparent hover:bg-secondary/60"
+              label="按接收者筛选"
+              value={recipientFilter}
+              options={[
+                { value: '', label: '任意接收者' },
+                { value: 'none', label: '未提及任何人' },
+                { value: 'all', label: '发送给 @all' },
+                ...members.map((member) => ({ value: `member:${member.memberId}`, label: `发给 ${member.name}` })),
+              ]}
+              onValueChange={(recipient) => updateFilters({ recipient })}
+            />
+            {filterCount > 0 && (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => updateFilters({ ...emptyFilters, query: selectedQuery })}
+              >
+                清除筛选
+              </Button>
+            )}
+            <label className="ml-auto inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <Switch
+                label="跟随最新消息"
+                checked={following}
+                onChange={(next) => {
+                  if (next) goLatest()
+                  else if (firstPost) rememberWindow(firstPost.seq)
+                  setFollowing(next)
+                }}
+              />
+              跟随
+            </label>
+          </div>
+          {authors.length > 0 && (
+            <div
+              role="group"
+              aria-label="显示或隐藏各成员的消息"
+              className="swarm-board-author-filters flex gap-1.5 overflow-x-auto px-0.5 py-1"
+            >
+              {authors.map((author) => {
+                const shown = !hiddenAuthors.has(author.key)
+                return (
+                  <Button
+                    key={author.key}
+                    size="xs"
+                    variant="ghost"
+                    className={cn(
+                      'shrink-0 gap-1.5 rounded-full border border-border px-2.5',
+                      shown ? 'bg-secondary/70 text-foreground' : 'text-muted-foreground',
+                    )}
+                    aria-pressed={shown}
+                    title={`${activityLabel(author)} · ${shown ? '点击隐藏该成员的消息' : '点击显示该成员的消息'}`}
+                    onClick={() => {
+                      const next = new Set(hiddenAuthors)
+                      if (shown) next.add(author.key)
+                      else next.delete(author.key)
+                      updateFilters({ hiddenAuthors: next })
+                    }}
+                  >
+                    {author.name} <span className="text-muted-foreground tabular-nums">{author.count}</span>
+                  </Button>
+                )
+              })}
+            </div>
           )}
         </div>
       </form>
@@ -326,156 +438,89 @@ export function SwarmBoard({
           找不到帖子 #{postRequest.seq}
         </p>
       )}
-      <div
-        ref={scroll}
-        className="min-h-0 flex-1 overflow-auto overscroll-contain"
-        onScroll={(event) => {
-          const list = event.currentTarget
-          if (visible && following && list.scrollHeight - list.scrollTop - list.clientHeight > 40) {
-            setFollowing(false)
-          }
-        }}
-      >
-        {posted ? (
-          <ol aria-label="Swarm 帖子" className="swarm-column divide-y divide-border/60">
-            {posts.map((post) => {
-              const author = authorFor(post)
-              const deliveries = deliveriesByPost.get(post.postId) ?? []
-              const thread = post.threadId ? threadById.get(post.threadId) : undefined
-              const focused = post.seq === postRequest?.seq
-              const readCount = deliveries.filter((delivery) => delivery.readAt).length
-              const deliveredCount = deliveries.filter((delivery) => delivery.state === 'delivered').length
-              return (
-                <li key={post.postId}>
-                  <article
-                    aria-label={`帖子 #${post.seq}，${author.name}`}
-                    tabIndex={-1}
-                    data-post-seq={post.seq}
-                    className={cn(
-                      'space-y-2 rounded-md px-2 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-                      focused && 'bg-primary/8',
-                    )}
-                  >
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      {author.member ? (
-                        <SwarmTextButton
-                          className="min-w-0 gap-1.5 text-foreground hover:text-primary"
-                          onClick={() => onOpenMember(author.member!.memberId)}
-                        >
-                          <AgentAvatar
-                            seed={author.member.memberId}
-                            name={author.name}
-                            avatar={author.member.avatar}
-                            className="size-4 shrink-0"
-                          />
-                          <span className="truncate">@{author.name}</span>
-                        </SwarmTextButton>
-                      ) : (
-                        <span className="font-medium">{author.name}</span>
-                      )}
-                      {post.mentions.length > 0 && (
-                        <>
-                          <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-                          <div className="contents text-xs text-primary">
-                            {post.mentions.map((mention) => {
-                              if (mention.kind === 'member') {
-                                return (
-                                  <SwarmTextButton
-                                    key={`member:${mention.memberId}`}
-                                    className="[overflow-wrap:anywhere]"
-                                    onClick={() => onOpenMember(mention.memberId)}
-                                  >
-                                    @{mentionName(mention.memberId)}
-                                  </SwarmTextButton>
-                                )
-                              }
-                              const name = mention.kind === 'all' ? 'all' : mentionName(mention.groupId)
-                              return (
-                                <span
-                                  key={mention.kind === 'all' ? 'all' : `group:${mention.groupId}`}
-                                  className="[overflow-wrap:anywhere]"
-                                >
-                                  @{name}
-                                </span>
-                              )
-                            })}
-                          </div>
-                        </>
-                      )}
-                      <div className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
-                        <SwarmTextButton
-                          className="shrink-0 font-mono text-[11px] text-muted-foreground hover:text-foreground"
-                          onClick={() => onOpenPost(post.seq)}
-                        >
-                          #{post.seq}
-                        </SwarmTextButton>
-                        <span aria-hidden="true">·</span>
-                        <time dateTime={post.createdAt}>{dateFormat.format(new Date(post.createdAt))}</time>
-                      </div>
-                    </div>
-                    {thread && (
-                      <div className="truncate text-[11px] text-muted-foreground" title={thread.title}>
-                        {thread.title}
-                      </div>
-                    )}
-                    <PostText post={post} postSeqs={postSeqs} onOpenPost={onOpenPost} />
-                    {post.references.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                        <span>引用</span>
-                        {post.references.map((seq) => (
-                          <SwarmTextButton key={seq} className="font-mono" onClick={() => onOpenPost(seq)}>
-                            #{seq}
-                          </SwarmTextButton>
-                        ))}
-                      </div>
-                    )}
-                    <div className="flex flex-wrap items-start gap-x-3 gap-y-1 text-muted-foreground">
-                      {deliveries.length > 0 && (
-                        <SwarmInlineDetails
-                          title={`已送达 ${deliveredCount}/${deliveries.length}${readCount ? ` · 已读 ${readCount}` : ''}`}
-                        >
-                          <ul className="space-y-1">
-                            {deliveries.map((delivery) => (
-                              <li key={delivery.deliveryId} className="[overflow-wrap:anywhere]">
-                                {memberById.get(delivery.memberId)?.name ?? delivery.memberId} ·{' '}
-                                {delivery.readAt ? '已读' : deliveryLabels[delivery.state]}
-                                {delivery.error ? ` · ${delivery.error}` : ''}
-                              </li>
-                            ))}
-                          </ul>
-                        </SwarmInlineDetails>
-                      )}
-                      {!disabledReason && (
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          disabled={mutation.busy}
-                          aria-label={`引用帖子 #${post.seq}`}
-                          className="ml-auto h-6 gap-1 px-1.5 text-muted-foreground [&_svg]:size-3"
-                          onClick={() => {
-                            setQuotedPost(post)
-                            setThreadId(post.threadId ?? '')
-                            composer.current?.focus()
-                          }}
-                        >
-                          <Quote aria-hidden="true" className="size-3" /> 引用
-                        </Button>
-                      )}
-                    </div>
-                  </article>
-                </li>
-              )
-            })}
-          </ol>
-        ) : (
-          <p role="status" className="swarm-column py-5 text-muted-foreground">
-            {query || authorFilter || recipientFilter ? '没有匹配的帖子。' : '还没有帖子。'}
-          </p>
-        )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scroll}
+          role="region"
+          aria-label="Swarm 消息列表"
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-auto overscroll-contain"
+          onScroll={(event) => {
+            if (!visible) return
+            const latest = updateLatest(event.currentTarget)
+            if (!latest && rememberedStart < 0 && firstPost) rememberWindow(firstPost.seq)
+          }}
+        >
+          {firstPost ? (
+            <div className={cn('swarm-column', (!atLatest || (canOpenComposer && !composerVisible)) && 'pb-11')}>
+              {start > 0 && (
+                <div className="flex justify-center pb-2">
+                  <Button size="sm" variant="secondary" onClick={showEarlier}>
+                    显示更早的 {Math.min(start, postPageSize)} 条（还有 {start} 条）
+                  </Button>
+                </div>
+              )}
+              <ol aria-label="Swarm 帖子" className="space-y-0.5">
+                {posts.slice(start).map((post) => (
+                  <li key={post.postId}>
+                    <SwarmBoardPost
+                      post={post}
+                      members={memberById}
+                      postBySeq={postBySeq}
+                      deliveries={deliveriesByPost.get(post.postId)}
+                      thread={post.threadId ? threadById.get(post.threadId)?.title : undefined}
+                      focused={post.seq === postRequest?.seq}
+                      canQuote={!disabled}
+                      mentionName={postMentionName}
+                      onOpenMember={onOpenMember}
+                      onOpenPost={onOpenPost}
+                      onQuote={openComposer}
+                    />
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : (
+            <p role="status" className="swarm-column py-5 text-muted-foreground">
+              {query || filterCount ? '没有匹配的帖子。' : '还没有帖子。'}
+            </p>
+          )}
+        </div>
+        <div className="swarm-column pointer-events-none absolute inset-x-0 bottom-2 flex justify-end gap-1.5">
+          {!atLatest && firstPost && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="pointer-events-auto rounded-full border border-border"
+              aria-label="跳到最新消息"
+              onClick={() => {
+                goLatest()
+                scroll.current?.focus({ preventScroll: true })
+              }}
+            >
+              <ArrowDown aria-hidden="true" /> 最新
+            </Button>
+          )}
+          {canOpenComposer && !composerVisible && (
+            <Button
+              ref={composerTrigger}
+              size="sm"
+              variant="outline"
+              className="pointer-events-auto rounded-full bg-card"
+              aria-controls={composerId}
+              aria-expanded={false}
+              onClick={() => openComposer()}
+            >
+              <SquarePen aria-hidden="true" /> {hasDraft ? '继续编辑' : '写消息'}
+            </Button>
+          )}
+        </div>
       </div>
       <form
+        id={composerId}
         aria-label="发布 Swarm 消息"
         aria-busy={mutation.busy}
+        hidden={!composerVisible}
         className="swarm-column shrink-0 py-2.5"
         onSubmit={async (event) => {
           event.preventDefault()
@@ -529,17 +574,33 @@ export function SwarmBoard({
               ))}
             </div>
           )}
-          <Textarea
-            ref={composer}
-            value={text}
-            rows={2}
-            maxLength={32000}
-            aria-label="消息正文"
-            className="min-h-12 resize-none border-0 bg-transparent px-1.5 py-1 text-[13px] leading-relaxed shadow-none focus-visible:ring-0"
-            placeholder="写一条团队消息…"
-            disabled={disabled}
-            onChange={(event) => setText(event.target.value)}
-          />
+          <div className="relative">
+            <Textarea
+              ref={composer}
+              value={text}
+              rows={2}
+              maxLength={32000}
+              aria-label="消息正文"
+              className="min-h-12 resize-none border-0 bg-transparent py-1 pr-8 pl-1.5 text-[13px] leading-relaxed shadow-none focus-visible:ring-0"
+              placeholder="写一条团队消息…"
+              disabled={disabled}
+              onChange={(event) => setText(event.target.value)}
+            />
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="absolute top-0 right-0 text-muted-foreground"
+              aria-label="收起消息编辑框"
+              title="收起消息编辑框"
+              onClick={() => {
+                setComposerOpen(false)
+                requestAnimationFrame(() => composerTrigger.current?.focus({ preventScroll: true }))
+              }}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Check,
   ChevronRight,
@@ -12,7 +12,7 @@ import {
   Plus,
   UserRoundPlus,
 } from 'lucide-react'
-import type { SwarmMember, SwarmSnapshot, SwarmTask } from '@pi-meme/contracts/swarm'
+import type { SwarmMember, SwarmPost, SwarmSnapshot, SwarmTask } from '@pi-meme/contracts/swarm'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import {
@@ -29,19 +29,57 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { SwarmInlineDetails, SwarmTextButton } from './swarm-controls'
-import { memberGraphStatus, taskGraphStatus } from './swarm-graph-data'
+import { taskGraphStatus } from './swarm-graph-data'
 
 type SwarmOverviewProps = {
   snapshot: SwarmSnapshot
   disabledReason?: string
   children: ReactNode
   onOpenMember: (memberId: string) => void
+  onOpenMembers: () => void
   onOpenPost: (seq: number) => void
   onAddMember: () => void
   onAddGroup: () => void
   onAddTask: () => void
   onEditTask: (task: SwarmTask) => void
   onStartSwarm?: () => void
+}
+
+const taskPreviewLimit = 8
+const memberPreviewLimit = 5
+const memberNameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
+function TaskMark({ task }: { task: SwarmTask }) {
+  const status = taskGraphStatus[task.status]
+  const Icon = task.status === 'completed' ? Check : status.tone === 'muted' ? Circle : CircleDot
+  return (
+    <Icon aria-hidden="true" className="size-3.5 shrink-0" style={{ color: `var(--swarm-graph-${status.tone})` }} />
+  )
+}
+
+function TaskAssignee({ member }: { member: SwarmMember }) {
+  return (
+    <span
+      className="inline-flex min-w-0 max-w-36 items-center gap-1.5 rounded-full bg-secondary/60 px-1.5 py-0.5 text-xs text-muted-foreground"
+      title={`@${member.name}`}
+    >
+      <AgentAvatar seed={member.memberId} name={member.name} avatar={member.avatar} className="size-4" />
+      <span className="truncate">{member.name}</span>
+    </span>
+  )
+}
+
+function threadStatus(tasks: readonly SwarmTask[]) {
+  const first = tasks[0]?.status
+  if (!first) return undefined
+  if (tasks.every((task) => task.status === first)) return taskGraphStatus[first]
+  if (tasks.some((task) => task.status === 'running' || task.status === 'queued')) {
+    return { label: '进行中', tone: 'teal' }
+  }
+  if (tasks.some((task) => task.status === 'failed' || task.status === 'interrupted')) {
+    return { label: '待处理', tone: 'red' }
+  }
+  return { label: '待完成', tone: 'muted' }
 }
 
 function RedispatchPrompt({ taskId, memberId }: { taskId: string; memberId: string }) {
@@ -106,45 +144,41 @@ function TaskRow({
     <li
       id={id}
       tabIndex={-1}
-      className="space-y-1.5 px-3.5 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      className="space-y-1.5 px-3.5 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{task.title}</span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <i
-            aria-hidden="true"
-            className="size-1.5 rounded-full"
-            style={{ backgroundColor: `var(--swarm-graph-${status.tone})` }}
-          />
-          {status.label}
+      <div className="flex min-w-0 items-center gap-2">
+        <TaskMark task={task} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium [overflow-wrap:anywhere]">{task.title}</span>
+          <span className={cn('block text-xs text-muted-foreground', task.status === 'completed' && 'sr-only')}>
+            {[status.label, group].filter(Boolean).join(' · ')}
+          </span>
         </span>
+        {member && (
+          <SwarmTextButton
+            className="min-w-0 max-w-[37%] text-muted-foreground hover:text-foreground"
+            aria-label={`查看成员 ${member.name}`}
+            onClick={() => onOpenMember(member.memberId)}
+          >
+            <TaskAssignee member={member} />
+          </SwarmTextButton>
+        )}
         {canEdit && !['completed', 'cancelled', 'running', 'waiting'].includes(task.status) && (
           <Button size="icon-sm" variant="ghost" aria-label={`管理任务 ${task.title}`} onClick={() => onEdit(task)}>
             <Pencil />
           </Button>
         )}
       </div>
-      {(member || group) && (
-        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          {member && (
-            <SwarmTextButton
-              className="text-muted-foreground hover:text-foreground [overflow-wrap:anywhere]"
-              onClick={() => onOpenMember(member.memberId)}
-            >
-              @{member.name}
-            </SwarmTextButton>
+      {(task.report || (task.description && task.description !== task.title)) && (
+        <SwarmInlineDetails title={task.report ? '任务结果' : '任务说明'}>
+          {task.description && task.description !== task.title && (
+            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground select-text [overflow-wrap:anywhere]">
+              {task.description}
+            </p>
           )}
-          {group && <span>{group}</span>}
-        </div>
-      )}
-      {task.description && task.description !== task.title && (
-        <p className="whitespace-pre-wrap text-muted-foreground leading-relaxed select-text [overflow-wrap:anywhere]">
-          {task.description}
-        </p>
-      )}
-      {task.report && (
-        <SwarmInlineDetails title="任务结果">
-          <p className="whitespace-pre-wrap leading-relaxed select-text [overflow-wrap:anywhere]">{task.report}</p>
+          {task.report && (
+            <p className="whitespace-pre-wrap leading-relaxed select-text [overflow-wrap:anywhere]">{task.report}</p>
+          )}
         </SwarmInlineDetails>
       )}
       {task.error && <p className="whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]">{task.error}</p>}
@@ -160,6 +194,7 @@ export function SwarmOverview({
   disabledReason,
   children,
   onOpenMember,
+  onOpenMembers,
   onOpenPost,
   onAddMember,
   onAddGroup,
@@ -169,14 +204,32 @@ export function SwarmOverview({
 }: SwarmOverviewProps) {
   const { team, tasks, groups, members, threads } = snapshot
   const id = useId()
-  const [showAllMembers, setShowAllMembers] = useState(false)
   const [showGoal, setShowGoal] = useState(false)
+  const [showAllTasks, setShowAllTasks] = useState(false)
+  const firstRevealedTask = useRef<HTMLButtonElement>(null)
+  const [memberFilter, setMemberFilter] = useState<string>()
   const [openThreads, setOpenThreads] = useState<ReadonlySet<string>>(() => new Set())
   const memberById = useMemo(() => new Map(members.map((member) => [member.memberId, member])), [members])
   const groupNames = useMemo(() => new Map(groups.map((group) => [group.groupId, group.name])), [groups])
+  const workers = useMemo(
+    () =>
+      members
+        .filter((member) => member.role === 'member' && member.status !== 'removed')
+        .sort((a, b) => memberNameOrder.compare(a.name, b.name)),
+    [members],
+  )
+  const selectedMember = workers.find((member) => member.memberId === memberFilter)
+  const visibleTasks = useMemo(
+    () => (selectedMember ? tasks.filter((task) => task.memberId === selectedMember.memberId) : tasks),
+    [selectedMember, tasks],
+  )
+  const recentTasks = useMemo(
+    () => visibleTasks.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [visibleTasks],
+  )
   const topics = useMemo(() => {
     const byThread = new Map(threads.map((thread) => [thread.threadId, { ...thread, tasks: [] as SwarmTask[] }]))
-    for (const task of tasks) {
+    for (const task of visibleTasks) {
       const topic = byThread.get(task.threadId)
       if (topic) topic.tasks.push(task)
       else
@@ -188,20 +241,25 @@ export function SwarmOverview({
           tasks: [task],
         })
     }
-    return [...byThread.values()]
-  }, [threads, tasks])
+    return [...byThread.values()].filter((topic) => !selectedMember || topic.tasks.length > 0)
+  }, [threads, visibleTasks, selectedMember])
   const usedGroups = new Set([...topics.map((topic) => topic.groupId), ...tasks.map((task) => task.groupId)])
-  const emptyGroups = groups.filter((group) => !usedGroups.has(group.groupId))
-  const done = tasks.filter((task) => task.status === 'completed').length
-  const running = tasks.filter((task) => task.status === 'queued' || task.status === 'running').length
-  const review = tasks.filter((task) => task.status === 'in_review').length
+  const emptyGroups = selectedMember ? [] : groups.filter((group) => !usedGroups.has(group.groupId))
+  const done = visibleTasks.filter((task) => task.status === 'completed').length
+  const postsByMember = useMemo(() => {
+    const latest = new Map<string, SwarmPost>()
+    for (const post of snapshot.posts) {
+      if (post.author.kind === 'member' && post.seq > (latest.get(post.author.memberId)?.seq ?? 0)) {
+        latest.set(post.author.memberId, post)
+      }
+    }
+    return latest
+  }, [snapshot.posts])
   const coordinator = memberById.get(team.coordinatorMemberId)
-  const coordinatorPost = snapshot.posts.findLast(
-    (post) => post.author.kind === 'member' && post.author.memberId === team.coordinatorMemberId,
-  )
-  const workers = members.filter((member) => member.role === 'member')
+  const coordinatorPost = postsByMember.get(team.coordinatorMemberId)
   const goal = team.goal.trim()
   const [headline, ...lines] = goal.split('\n')
+  const goalDescription = lines.join('\n').trim()
   const longGoal = goal.length > 180 || lines.length > 3
   function changeThread(threadId: string, open: boolean) {
     setOpenThreads((current) => {
@@ -223,7 +281,7 @@ export function SwarmOverview({
   return (
     <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
       <div className="swarm-column space-y-3 py-4 text-[13px]">
-        <section aria-label="蜂群目标" className="swarm-card px-3.5 py-3">
+        <section aria-label="蜂群目标" className="swarm-card swarm-goal px-3.5 py-3">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <h3 className="swarm-caption">目标</h3>
             {onStartSwarm && (
@@ -234,10 +292,8 @@ export function SwarmOverview({
           </div>
           <div className={cn('select-text [overflow-wrap:anywhere]', longGoal && !showGoal && 'line-clamp-3')}>
             <p className="text-[15px] font-semibold leading-relaxed">{headline}</p>
-            {lines.length > 0 && (
-              <p className="mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground">
-                {lines.join('\n').trim()}
-              </p>
+            {goalDescription && (
+              <p className="mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground">{goalDescription}</p>
             )}
           </div>
           {longGoal && (
@@ -252,70 +308,97 @@ export function SwarmOverview({
             </Button>
           )}
         </section>
-        {tasks.length ? (
+        {tasks.length > 0 && (
           <CollapsibleSection
             className="swarm-card"
             triggerClassName="px-3.5 py-2 text-[13px]"
             contentClassName="gap-0 p-0"
             title={
               <span className="flex min-w-0 items-center gap-2.5">
-                {done === tasks.length ? (
+                {visibleTasks.length > 0 && done === visibleTasks.length ? (
                   <Check className="size-5 rounded-full bg-[var(--color-success)]/15 p-0.5 text-[var(--color-success)]" />
                 ) : (
                   <CircleDot className="size-4 text-primary" />
                 )}
                 <span className="min-w-0 flex-1 text-muted-foreground">
                   <strong className="font-semibold text-foreground tabular-nums">
-                    {done} / {tasks.length}
+                    {done} / {visibleTasks.length}
                   </strong>{' '}
                   项任务已完成
                 </span>
+                {visibleTasks.length > 0 && done !== visibleTasks.length && (
+                  <span
+                    aria-hidden="true"
+                    className="swarm-topic-meter h-1 w-12 shrink-0 overflow-hidden rounded-full bg-secondary"
+                  >
+                    <span
+                      className="block h-full rounded-full bg-[var(--color-success)]"
+                      style={{ width: `${(done / visibleTasks.length) * 100}%` }}
+                    />
+                  </span>
+                )}
               </span>
             }
           >
-            {(running > 0 || review > 0) && (
-              <p className="flex flex-wrap gap-x-3 border-t border-border px-3.5 py-2 text-xs text-muted-foreground">
-                {running > 0 && <span>{running} 项运行或排队</span>}
-                {review > 0 && <span>{review} 项待复核</span>}
-              </p>
+            {recentTasks.length === 0 && (
+              <p className="border-t border-border px-3.5 py-2 text-xs text-muted-foreground">该成员暂无任务。</p>
             )}
             <ul className="divide-y divide-border/60 border-t border-border">
-              {tasks.map((task) => {
+              {(showAllTasks ? recentTasks : recentTasks.slice(0, taskPreviewLimit)).map((task, index) => {
                 const status = taskGraphStatus[task.status]
                 const assignee = memberById.get(task.memberId ?? '')
-                const Icon = task.status === 'completed' ? Check : Circle
                 return (
                   <li key={task.taskId}>
                     <Button
+                      ref={index === taskPreviewLimit ? firstRevealedTask : undefined}
                       variant="ghost"
                       size="sm"
                       aria-label={`查看任务 ${task.title}，${status.label}${assignee ? `，@${assignee.name}` : ''}`}
-                      className="h-auto w-full justify-start rounded-none px-3.5 py-2 text-left font-normal focus-visible:ring-inset [&_svg]:size-3.5"
+                      className="h-auto w-full justify-start rounded-none px-3.5 py-2 text-left font-normal focus-visible:ring-inset"
                       onClick={() => locateTask(task)}
                     >
-                      <Icon
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0"
-                        style={{ color: `var(--swarm-graph-${status.tone})` }}
-                      />
+                      <TaskMark task={task} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate">{task.title}</span>
-                        {assignee && (
-                          <span className="block truncate text-[11px] text-muted-foreground">@{assignee.name}</span>
+                        <span className="block truncate font-medium">{task.title}</span>
+                        {(task.error || task.report) && (
+                          <span
+                            className={cn(
+                              'block truncate text-xs',
+                              task.error ? 'text-destructive' : 'text-muted-foreground',
+                            )}
+                          >
+                            {task.error || task.report}
+                          </span>
                         )}
                       </span>
-                      <span className="text-xs text-muted-foreground">{status.label}</span>
+                      {task.status !== 'completed' && (
+                        <span className="shrink-0 text-xs text-muted-foreground">{status.label}</span>
+                      )}
+                      {assignee && <TaskAssignee member={assignee} />}
                     </Button>
                   </li>
                 )
               })}
             </ul>
+            {!showAllTasks && recentTasks.length > taskPreviewLimit && (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="m-1.5 self-start text-muted-foreground"
+                onClick={() => {
+                  setShowAllTasks(true)
+                  window.requestAnimationFrame(() => firstRevealedTask.current?.focus({ preventScroll: true }))
+                }}
+              >
+                再显示 {recentTasks.length - taskPreviewLimit} 项任务
+              </Button>
+            )}
           </CollapsibleSection>
-        ) : null}
+        )}
         {children}
-        <section aria-label="任务主题" className="space-y-2 pt-1.5">
+        <section aria-label="线程" className="space-y-2 pt-1.5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-semibold">任务主题</h3>
+            <h3 className="font-semibold">线程</h3>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="xs" variant="ghost" disabled={Boolean(disabledReason)}>
@@ -334,18 +417,11 @@ export function SwarmOverview({
           </div>
           {topics.map((topic) => {
             const completed = topic.tasks.filter((task) => task.status === 'completed').length
-            const firstStatus = topic.tasks[0]?.status
-            const status =
-              firstStatus && topic.tasks.every((task) => task.status === firstStatus)
-                ? taskGraphStatus[firstStatus]
-                : undefined
+            const status = threadStatus(topic.tasks)
             const description =
               topic.tasks.find((task) => task.error)?.error ??
               topic.tasks.find((task) => task.description && task.description !== topic.title)?.description
-            const assignee = topic.tasks.length === 1 ? memberById.get(topic.tasks[0].memberId ?? '') : undefined
-            const summary = [groupNames.get(topic.groupId ?? ''), assignee && `@${assignee.name}`, description]
-              .filter(Boolean)
-              .join(' · ')
+            const summary = [groupNames.get(topic.groupId ?? ''), description].filter(Boolean).join(' · ')
             return (
               <Collapsible
                 key={topic.threadId}
@@ -365,26 +441,28 @@ export function SwarmOverview({
                         className="size-1.5 shrink-0 rounded-full"
                         style={{ backgroundColor: `var(--swarm-graph-${status?.tone ?? 'muted'})` }}
                       />
-                      <span className="min-w-0 flex-1 truncate font-medium" title={topic.title}>
+                      <span className="min-w-0 truncate font-medium" title={topic.title}>
                         {topic.title}
                       </span>
                       {status && <span className="shrink-0 text-[11px] text-muted-foreground">{status.label}</span>}
-                      {topic.tasks.length > 0 && (
-                        <span
-                          aria-hidden="true"
-                          className="swarm-topic-meter h-1 w-6 shrink-0 overflow-hidden rounded-full bg-secondary"
-                        >
+                      <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                        {topic.tasks.length > 0 && (
                           <span
-                            className="block h-full rounded-full bg-[var(--color-success)]"
-                            style={{ width: `${(completed / topic.tasks.length) * 100}%` }}
-                          />
+                            aria-hidden="true"
+                            className="swarm-topic-meter h-1 w-6 shrink-0 overflow-hidden rounded-full bg-secondary"
+                          >
+                            <span
+                              className="block h-full rounded-full bg-[var(--color-success)]"
+                              style={{ width: `${(completed / topic.tasks.length) * 100}%` }}
+                            />
+                          </span>
+                        )}
+                        <span
+                          aria-label={`已完成 ${completed} 项，共 ${topic.tasks.length} 项`}
+                          className="text-[11px] text-muted-foreground tabular-nums"
+                        >
+                          {completed}/{topic.tasks.length}
                         </span>
-                      )}
-                      <span
-                        aria-label={`已完成 ${completed} 项，共 ${topic.tasks.length} 项`}
-                        className="shrink-0 text-[11px] text-muted-foreground tabular-nums"
-                      >
-                        {completed}/{topic.tasks.length}
                       </span>
                       <ChevronRight
                         aria-hidden="true"
@@ -441,56 +519,87 @@ export function SwarmOverview({
             </Button>
           </div>
           {coordinator && (
-            <div className="flex items-start gap-2.5">
+            <div className="flex items-start gap-2.5 rounded-lg bg-secondary/40 px-2.5 py-2">
               <AgentAvatar
                 seed={coordinator.memberId}
                 name={coordinator.name}
                 avatar={coordinator.avatar}
-                className="size-8 rounded-md bg-secondary p-1"
+                className="swarm-avatar size-8"
               />
               <div className="min-w-0 flex-1">
                 <SwarmTextButton
                   className="text-foreground hover:text-primary"
+                  title={`@${coordinator.name}`}
                   onClick={() => onOpenMember(coordinator.memberId)}
                 >
-                  协调者 · @{coordinator.name}
+                  协调者
                 </SwarmTextButton>
                 {coordinatorPost && (
                   <SwarmTextButton
-                    className="mt-1 block w-full truncate text-left font-normal text-muted-foreground hover:text-foreground"
+                    className="mt-0.5 block w-full text-left font-normal text-muted-foreground hover:text-foreground"
                     aria-label={`查看协调者的帖子 #${coordinatorPost.seq}`}
                     onClick={() => onOpenPost(coordinatorPost.seq)}
                   >
-                    #{coordinatorPost.seq} {coordinatorPost.text}
+                    <span className="line-clamp-3 leading-relaxed [overflow-wrap:anywhere]">
+                      {coordinatorPost.text}
+                    </span>
                   </SwarmTextButton>
                 )}
               </div>
             </div>
           )}
           {workers.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {(showAllMembers ? workers : workers.slice(0, 5)).map((member) => (
-                <Button
-                  key={member.memberId}
-                  variant="outline"
-                  size="xs"
-                  title={member.duty}
-                  aria-label={`查看成员 ${member.name}，${memberGraphStatus[member.status].label}`}
-                  className="max-w-full gap-1 rounded-full shadow-none"
-                  onClick={() => onOpenMember(member.memberId)}
-                >
-                  <AgentAvatar seed={member.memberId} name={member.name} avatar={member.avatar} className="size-4" />
-                  <span className="truncate">@{member.name}</span>
-                </Button>
-              ))}
-              {workers.length > 5 && (
+            <div role="group" aria-label="按成员筛选任务" className="flex flex-wrap gap-1.5">
+              <Button
+                size="xs"
+                variant="outline"
+                className="gap-1.5 rounded-full shadow-none aria-pressed:border-primary/45 aria-pressed:bg-primary/10"
+                aria-pressed={!selectedMember}
+                onClick={() => setMemberFilter(undefined)}
+              >
+                <span className="flex -space-x-1.5" aria-hidden="true">
+                  {workers.slice(0, memberPreviewLimit).map((member) => (
+                    <AgentAvatar
+                      key={member.memberId}
+                      seed={member.memberId}
+                      name={member.name}
+                      avatar={member.avatar}
+                      className="size-4 rounded-full bg-secondary ring-1 ring-background"
+                    />
+                  ))}
+                </span>
+                全部
+              </Button>
+              {workers.slice(0, memberPreviewLimit).map((member) => {
+                const preview = postsByMember.get(member.memberId)?.text.trim().replace(/\s+/g, ' ')
+                const label = `@${member.name}`
+                return (
+                  <Button
+                    key={member.memberId}
+                    variant="outline"
+                    size="xs"
+                    title={
+                      preview ? `${label} · ${preview.slice(0, 160)}${preview.length > 160 ? '…' : ''}` : member.duty
+                    }
+                    aria-label={label}
+                    aria-pressed={selectedMember?.memberId === member.memberId}
+                    className="max-w-full gap-1 rounded-full shadow-none aria-pressed:border-primary/45 aria-pressed:bg-primary/10"
+                    onClick={() => setMemberFilter(member.memberId)}
+                  >
+                    <AgentAvatar seed={member.memberId} name={member.name} avatar={member.avatar} className="size-4" />
+                    <span className="truncate">{label}</span>
+                  </Button>
+                )
+              })}
+              {workers.length > memberPreviewLimit && (
                 <Button
                   size="xs"
                   variant="ghost"
-                  aria-expanded={showAllMembers}
-                  onClick={() => setShowAllMembers(!showAllMembers)}
+                  aria-label={`查看其余 ${workers.length - memberPreviewLimit} 位成员`}
+                  className="rounded-full text-muted-foreground"
+                  onClick={onOpenMembers}
                 >
-                  {showAllMembers ? '收起成员' : `+${workers.length - 5} 位成员`}
+                  +{workers.length - memberPreviewLimit}
                 </Button>
               )}
             </div>

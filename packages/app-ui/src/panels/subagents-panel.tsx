@@ -9,6 +9,7 @@ import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
 import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
+import { Badge } from '@pi-meme/ui/components/ui/badge'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import {
   DropdownMenu,
@@ -55,14 +56,15 @@ export type SwarmPanelProps = FileScope & {
   openRequest?: { agentId: string; revision: number }
 }
 
-type ConversationTarget = { agentId: string; memberId?: string }
+type ConversationTarget = { agentId: string; memberId?: string; returnTo?: 'graphs' }
 
 type ReadOnlyConversationProps = FileScope & {
   bridge: DesktopBridge
   agentId: string
-  name?: string
+  member?: Pick<SwarmMember, 'memberId' | 'name' | 'avatar'>
   read?: () => Promise<Snapshot>
   rootCwd?: string | null
+  backToGraph?: boolean
   onBack: () => void
   onOpenAgent: (agentId: string) => void
 }
@@ -74,7 +76,18 @@ export function agentStatusLabel(agent: AgentSummary) {
 }
 
 const ReadOnlyConversation = memo(
-  ({ bridge, agentId, name, read, rootCwd, onBack, onOpenAgent, files, fileSession }: ReadOnlyConversationProps) => {
+  ({
+    bridge,
+    agentId,
+    member,
+    read,
+    rootCwd,
+    backToGraph,
+    onBack,
+    onOpenAgent,
+    files,
+    fileSession,
+  }: ReadOnlyConversationProps) => {
     const [store] = useState(
       () =>
         new AgentConversationStore(
@@ -99,58 +112,79 @@ const ReadOnlyConversation = memo(
       () => (sharedFileSession ? (path: string) => files.preview(sharedFileSession, path) : undefined),
       [files, sharedFileSession],
     )
-    const displayName = view.agent ? formatAgentName(view.agent.name) : name || '成员对话'
+    const displayName = member ? `@${member.name}` : view.agent ? formatAgentName(view.agent.name) : '成员对话'
     const status = view.agent ? agentStatusLabel(view.agent) : undefined
     const model = view.agent?.model?.name || view.agent?.model?.id
     const thinking = view.agent?.thinkingLevel ? THINKING_LEVEL_LABELS[view.agent.thinkingLevel] : undefined
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <header className="pi-content flex min-h-12 min-w-0 shrink-0 items-center gap-2 border-b border-border px-2 py-2 text-xs">
-          <Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onBack} aria-label="返回 Swarm 成员">
-            <ArrowLeft />
-          </Button>
-          <AgentAvatar
-            seed={agentId}
-            name={view.agent?.name || name}
-            avatar={view.agent?.avatar}
-            className="size-6 shrink-0"
-          />
-          <div className="min-w-0 flex-1 leading-relaxed">
-            <p className="font-medium [overflow-wrap:anywhere]">{displayName}</p>
-            <p className="flex flex-wrap gap-x-2 text-muted-foreground">
-              {status && (
-                <span role="status" className={view.agent?.status === 'failed' ? 'text-destructive' : undefined}>
-                  {status}
-                </span>
-              )}
-              {model && (
-                <span className="[overflow-wrap:anywhere]">
-                  {model}
-                  {thinking ? ` · ${thinking}` : ''}
-                </span>
-              )}
-              <span>只读</span>
+      <div className="swarm-member-conversation flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="swarm-member-conversation-top shrink-0">
+          <header className="swarm-column pt-3">
+            <div className="flex min-w-0 items-center gap-2.5 border-b border-border/70 pb-2.5">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className="shrink-0 text-muted-foreground"
+                onClick={onBack}
+                aria-label={backToGraph ? '返回关系图' : '返回 Swarm 成员'}
+                title={backToGraph ? '返回关系图' : '返回成员列表'}
+              >
+                <ArrowLeft aria-hidden="true" />
+              </Button>
+              <AgentAvatar
+                seed={member?.memberId ?? agentId}
+                name={member?.name ?? view.agent?.name}
+                avatar={member ? member.avatar : view.agent?.avatar}
+                className="swarm-avatar size-8"
+              />
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-[13px] font-semibold" title={displayName}>
+                  {displayName}
+                </h3>
+                {(status || model) && (
+                  <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+                    {status && (
+                      <span role="status" className={view.agent?.status === 'failed' ? 'text-destructive' : undefined}>
+                        {status}
+                      </span>
+                    )}
+                    {status && model && <span aria-hidden="true">·</span>}
+                    {model && (
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {model}
+                        {thinking ? ` · ${thinking}` : ''}
+                      </span>
+                    )}
+                  </p>
+                )}
+              </div>
+              <Badge
+                variant="outline"
+                className="shrink-0 bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground"
+              >
+                只读
+              </Badge>
+            </div>
+          </header>
+          {view.loading && (
+            <p role="status" className="swarm-column ui-loading-delayed pt-2 text-xs text-muted-foreground">
+              正在读取对话…
             </p>
-          </div>
-        </header>
-        {view.loading && (
-          <p role="status" className="ui-loading-delayed p-3 text-xs text-muted-foreground">
-            正在读取对话…
-          </p>
-        )}
-        {(view.error || copyError) && (
-          <ErrorLine
-            message={view.error || copyError}
-            className="p-2"
-            actions={
-              view.error ? (
-                <Button size="xs" variant="ghost" onClick={() => void store.refresh()}>
-                  重试
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
+          )}
+          {(view.error || copyError) && (
+            <ErrorLine
+              message={view.error || copyError}
+              className="swarm-column pt-2"
+              actions={
+                view.error ? (
+                  <Button size="xs" variant="ghost" onClick={() => void store.refresh()}>
+                    重试
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
+        </div>
         <Conversation
           chat={view.chat}
           agent={view.agent}
@@ -296,6 +330,8 @@ function SwarmTeamViews({
   visible,
   disabledReason,
   onOpenMember,
+  onOpenMembers,
+  onOpenConversation,
   onOpenPost,
   onManage,
   onSelectGraphs,
@@ -310,6 +346,8 @@ function SwarmTeamViews({
   visible: boolean
   disabledReason?: string
   onOpenMember: (memberId: string) => void
+  onOpenMembers: () => void
+  onOpenConversation: (memberId: string) => boolean
   onOpenPost: (seq: number) => void
   onManage: (request: SwarmManagementRequest) => void
   onSelectGraphs: () => void
@@ -344,6 +382,7 @@ function SwarmTeamViews({
           snapshot={snapshot}
           disabledReason={disabledReason}
           onOpenMember={onOpenMember}
+          onOpenMembers={onOpenMembers}
           onOpenPost={onOpenPost}
           onAddMember={() => onManage({ kind: 'add' })}
           onAddGroup={() => onManage({ kind: 'group' })}
@@ -355,6 +394,7 @@ function SwarmTeamViews({
             snapshot={snapshot}
             timeline={timeline}
             loading={history.loading}
+            visible={visible && tab === 'overview'}
             onOpenReplay={(seq) => {
               setReplayRequest({ seq })
               onSelectGraphs()
@@ -376,6 +416,7 @@ function SwarmTeamViews({
               visible={visible && tab === 'graphs'}
               onOpenPost={onOpenPost}
               onOpenMember={onOpenMember}
+              onOpenConversation={onOpenConversation}
             />
           </div>
         </div>
@@ -469,14 +510,21 @@ function SwarmContent({
     setMemberRequest((current) => ({ memberId, revision: (current?.revision ?? 0) + 1 }))
     setTab('members')
   }
+  const openMembers = () => {
+    setConversation(undefined)
+    setTab('members')
+    window.requestAnimationFrame(() => document.getElementById(`${id}-tab-members`)?.focus({ preventScroll: true }))
+  }
   const openAgent = (agentId: string) => {
-    setConversation({ agentId })
+    setConversation((current) => ({ agentId, returnTo: current?.returnTo }))
     setTab('members')
   }
-  const openConversation = (member: SwarmMember) => {
-    if (member.agentId) {
-      setConversation({ agentId: member.agentId, memberId: member.memberId })
-    }
+  const openConversation = (member: SwarmMember, returnTo?: 'graphs') => {
+    if (!member.agentId || !member.cwd || member.role === 'coordinator') return false
+    setConversation({ agentId: member.agentId, memberId: member.memberId, returnTo })
+    setTab('members')
+    if (returnTo) window.requestAnimationFrame(() => document.getElementById(`${id}-tab-members`)?.focus())
+    return true
   }
 
   const member = snapshot?.members.find(
@@ -575,14 +623,17 @@ function SwarmContent({
         : '实时'
   return (
     <section aria-label="Swarm" className="swarm-panel flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-border">
+      <header className="shrink-0 border-b border-border bg-secondary/25">
         <div className="swarm-column">
           {snapshot && (
             <div className="flex min-w-0 items-center gap-2 pt-3 pb-1">
               <h2 className="min-w-0 flex-1 truncate text-sm font-semibold" title={snapshot.team.title || '蜜蜂模式'}>
                 {snapshot.team.title || '蜜蜂模式'}
               </h2>
-              <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+              <span
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary/70 px-2 py-0.5 text-[11px] text-muted-foreground"
+                role="status"
+              >
                 <span
                   aria-hidden="true"
                   className={cn(
@@ -634,7 +685,7 @@ function SwarmContent({
                   className={cn(
                     'relative min-h-10 min-w-0 gap-1 rounded-none px-0 text-[13px] hover:bg-transparent focus-visible:ring-inset',
                     selected
-                      ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-current'
+                      ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                   onClick={() => setTab(key)}
@@ -659,7 +710,9 @@ function SwarmContent({
                 >
                   <span>{label}</span>
                   {count > 0 && (
-                    <span className="text-[11px] font-normal text-muted-foreground tabular-nums">{count}</span>
+                    <span className="rounded-full bg-secondary px-1 text-[10px] font-medium text-muted-foreground tabular-nums">
+                      {count}
+                    </span>
                   )}
                 </Button>
               )
@@ -695,6 +748,11 @@ function SwarmContent({
           visible={visible}
           disabledReason={disabledReason}
           onOpenMember={openMember}
+          onOpenMembers={openMembers}
+          onOpenConversation={(memberId) => {
+            const member = snapshot.members.find((entry) => entry.memberId === memberId)
+            return member ? openConversation(member, 'graphs') : false
+          }}
           onOpenPost={openPost}
           onManage={setManagement}
           onSelectGraphs={() => {
@@ -801,10 +859,17 @@ function SwarmContent({
             fileSession={fileSession}
             rootCwd={rootCwd}
             agentId={conversation.agentId}
-            name={member?.name}
+            member={member}
             read={memberId && teamId ? readMember : undefined}
+            backToGraph={conversation.returnTo === 'graphs'}
             onOpenAgent={openAgent}
-            onBack={() => setConversation(undefined)}
+            onBack={() => {
+              setConversation(undefined)
+              if (conversation.returnTo === 'graphs') {
+                setTab('graphs')
+                window.requestAnimationFrame(() => document.getElementById(`${id}-tab-graphs`)?.focus())
+              }
+            }}
           />
         )}
       </SwarmTabContent>

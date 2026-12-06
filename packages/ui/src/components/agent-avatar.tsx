@@ -35,6 +35,16 @@ const roles = [
   { variant: 0, pattern: /(?:^|[_-])(?:general|helper|generalist)(?:$|[_-])|通用/i },
 ]
 
+export function resolveAgentAvatar(seed: string, name?: string, avatar?: AgentAvatarScene) {
+  // 未识别职责时保留最初 8 张头像的分配结果，扩充图库不改变旧身份的头像。
+  let hash = 2166136261
+  for (const character of seed) hash = Math.imul(hash ^ character.codePointAt(0)!, 16777619) >>> 0
+  const configured = avatar ? agentAvatarScenes.indexOf(avatar) : -1
+  const variant =
+    configured >= 0 ? configured : (roles.find(({ pattern }) => pattern.test(name ?? ''))?.variant ?? hash % 8)
+  return { src: agentAvatars[variant], variant }
+}
+
 export const AgentAvatar = React.memo(
   ({
     seed,
@@ -47,19 +57,14 @@ export const AgentAvatar = React.memo(
     avatar?: AgentAvatarScene
     className?: string
   }) => {
-    // 未识别职责时保留最初 8 张头像的分配结果，扩充图库不改变旧身份的头像。
-    let hash = 2166136261
-    for (const character of seed) hash = Math.imul(hash ^ character.codePointAt(0)!, 16777619) >>> 0
-    const configured = avatar ? agentAvatarScenes.indexOf(avatar) : -1
-    const variant =
-      configured >= 0 ? configured : (roles.find(({ pattern }) => pattern.test(name ?? ''))?.variant ?? hash % 8)
+    const { src, variant } = resolveAgentAvatar(seed, name, avatar)
     return (
       <img
         aria-hidden
         alt=""
         data-agent-avatar=""
         data-variant={variant}
-        src={agentAvatars[variant]}
+        src={src}
         className={cn('size-6 shrink-0 object-contain', className)}
         draggable={false}
       />

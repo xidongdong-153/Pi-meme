@@ -27,14 +27,14 @@
   background-color: var(--swarm-graph-paper);
   background-image: radial-gradient(
     circle at 1px 1px,
-    color-mix(in srgb, var(--swarm-graph-line) 38%, transparent) 0.75px,
+    color-mix(in srgb, var(--swarm-graph-line) 18%, transparent) 0.75px,
     transparent 0.75px
   );
   background-size: 16px 16px;
 }
 
 .swarm-graph-viewport {
-  max-height: min(54dvh, 36rem);
+  max-height: min(58dvh, 39rem);
   overflow: auto;
 }
 
@@ -55,6 +55,7 @@
   display: block;
   width: 100%;
   height: auto;
+  margin-inline: auto;
 }
 
 .swarm-graph-item {
@@ -62,8 +63,8 @@
   outline: none;
 }
 
-.swarm-graph-item[data-dimmed='true'] {
-  opacity: 0.43;
+.swarm-graph-item[data-dimmed='true']:not(:hover, :focus-visible) {
+  opacity: 0.4;
 }
 
 .swarm-graph-item .swarm-graph-hit {
@@ -79,26 +80,73 @@
   pointer-events: stroke;
 }
 
-.swarm-graph-item:hover .swarm-graph-hit,
-.swarm-graph-item:focus-visible .swarm-graph-hit,
-.swarm-graph-item[aria-pressed='true'] .swarm-graph-hit {
+.swarm-graph-item:not([data-edge='true']):hover .swarm-graph-hit {
+  stroke: var(--swarm-graph-muted);
+}
+
+.swarm-graph-item:not([data-edge='true']):is(:focus-visible, [aria-pressed='true']) .swarm-graph-hit {
+  fill: color-mix(in srgb, var(--primary) 9%, transparent);
   stroke: var(--ring);
 }
 
-.swarm-graph-item[data-edge='true']:hover .swarm-graph-hit,
-.swarm-graph-item[data-edge='true']:focus-visible .swarm-graph-hit,
-.swarm-graph-item[data-edge='true'][aria-pressed='true'] .swarm-graph-hit {
-  stroke: color-mix(in srgb, var(--ring) 30%, transparent);
+.swarm-graph-item[data-related='true']:not([data-edge='true']) .swarm-graph-hit {
+  stroke: var(--swarm-graph-teal);
+  stroke-width: 1.4;
 }
 
-.swarm-graph-legend-done {
+.swarm-graph-item[data-edge='true']:is(:hover, :focus-visible, [aria-pressed='true'], [data-related='true'])
+  .swarm-graph-marks
+  > path:first-child {
+  stroke: var(--swarm-graph-teal);
+  opacity: 1;
+}
+
+.swarm-graph-item[data-edge='true']:is(:hover, :focus-visible, [aria-pressed='true'], [data-related='true'])
+  .swarm-graph-marks
+  > path:nth-child(2) {
+  fill: var(--swarm-graph-teal);
+  opacity: 1;
+}
+
+.swarm-graph-item[data-edge='true']:focus-visible .swarm-graph-hit {
+  stroke: color-mix(in srgb, var(--ring) 19%, transparent);
+}
+
+.swarm-graph-legend-mark {
+  position: relative;
+  width: 1rem;
+  border-block-start: 1px solid currentColor;
+}
+
+.swarm-graph-legend-mark[data-kind='done'] {
   color: var(--swarm-graph-green);
 }
 
-.swarm-graph-legend-message {
+.swarm-graph-legend-mark[data-kind='message'] {
   color: var(--swarm-graph-teal);
 }
 
-.swarm-graph-legend-waiting {
+.swarm-graph-legend-mark[data-kind='waiting'] {
   color: var(--swarm-graph-amber);
+}
+
+.swarm-graph-legend-mark:is([data-kind='waiting'], [data-kind='broadcast']) {
+  border-block-start-style: dashed;
+}
+
+.swarm-graph-legend-mark:is([data-kind='waiting'], [data-kind='direct'], [data-kind='broadcast'])::after {
+  position: absolute;
+  inset-block-start: -0.22rem;
+  inset-inline-end: 0;
+  border: 0.2rem solid transparent;
+  border-inline-start-color: currentColor;
+  border-inline-end: 0;
+  content: '';
+}
+
+.swarm-graph-legend-mark[data-kind='note'] {
+  width: 0.9rem;
+  height: 0.625rem;
+  border: 1px dashed currentColor;
+  border-radius: 999px;
 }

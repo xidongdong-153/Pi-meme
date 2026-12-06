@@ -13,6 +13,16 @@ function graphColor(color: GraphColor | undefined) {
 
 function GraphShape({ mark }: { mark: GraphMark }) {
   switch (mark.shape) {
+    case 'avatar':
+      return (
+        <image
+          href={mark.src}
+          x={mark.at.x - mark.size / 2}
+          y={mark.at.y - mark.size / 2}
+          width={mark.size}
+          height={mark.size}
+        />
+      )
     case 'path':
       return (
         <path
@@ -63,6 +73,10 @@ function GraphShape({ mark }: { mark: GraphMark }) {
           fontSize={mark.size}
           fontWeight={mark.weight}
           textAnchor={mark.align}
+          paintOrder={mark.halo ? 'stroke' : undefined}
+          stroke={mark.halo ? graphColor(mark.halo) : undefined}
+          strokeWidth={mark.halo ? 3 : undefined}
+          strokeLinejoin={mark.halo ? 'round' : undefined}
         >
           {mark.text}
         </text>
@@ -105,6 +119,8 @@ export function SwarmGraphScene({
 }) {
   if (scene.empty) return <p className="swarm-graph-empty">{scene.empty}</p>
   const selectedKey = graphTargetKey(selected)
+  const selectedItem = selectedKey ? scene.items.find((item) => graphTargetKey(item.target) === selectedKey) : undefined
+  const selectedSource = selected?.kind === 'broadcast' ? selected.id : undefined
   return (
     <div className="swarm-graph-viewport" role="region" aria-label={title} tabIndex={0}>
       <svg
@@ -114,11 +130,17 @@ export function SwarmGraphScene({
         viewBox={`0 0 ${scene.width} ${scene.height}`}
         width={scene.width}
         height={scene.height}
-        style={{ minWidth: scene.width * 0.82 }}
+        style={{ maxWidth: scene.width, minWidth: scene.width * 0.74 }}
       >
         {scene.items.map((item) => {
           const { target, hit } = item
-          const pressed = target && graphTargetKey(target) === selectedKey
+          const pressed = target && item === selectedItem
+          const related =
+            selectedItem &&
+            (item.endpoints?.includes(selectedItem.key) ||
+              selectedItem.endpoints?.includes(item.key) ||
+              (selectedSource &&
+                (item.key === selectedSource || (item.broadcast && item.endpoints?.[0] === selectedSource))))
           const select = target ? () => onSelect(target) : undefined
           return (
             <g
@@ -130,12 +152,13 @@ export function SwarmGraphScene({
               aria-pressed={pressed}
               aria-hidden={target ? undefined : true}
               data-edge={hit?.edge}
-              data-dimmed={selected?.kind === 'edge' && target?.kind === 'edge' && !pressed ? 'true' : undefined}
+              data-related={related ? 'true' : undefined}
+              data-dimmed={selectedItem && hit?.edge && !pressed && !related ? 'true' : undefined}
               onClick={select}
               onKeyDown={select ? (event) => selectWithKeyboard(event, select) : undefined}
             >
               {item.label && <title>{item.label}</title>}
-              <g aria-hidden="true" pointerEvents="none">
+              <g className="swarm-graph-marks" aria-hidden="true" pointerEvents="none">
                 {item.marks.map((mark, i) => (
                   <GraphShape key={i} mark={mark} />
                 ))}

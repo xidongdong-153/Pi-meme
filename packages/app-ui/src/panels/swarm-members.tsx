@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronRight, Ellipsis, MessageSquareText, UserRoundPlus } from 'lucide-react'
+import { ChevronRight, Ellipsis, UserRoundPlus } from 'lucide-react'
 import type {
   SwarmMember,
   SwarmMemberStatus,
@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { SwarmInlineDetails, SwarmSearch, SwarmTextButton } from './swarm-controls'
+import { SwarmSearch, SwarmTextButton } from './swarm-controls'
 import { memberGraphStatus } from './swarm-graph-data'
 
 export const memberStatuses: Record<SwarmMemberStatus, string> = {
@@ -88,93 +88,129 @@ function MemberRow({
   const canManage = !disabledReason && !coordinator && member.status !== 'removed'
   // 排队时已有 agentId，只有实际登记的成员会话才有 cwd。
   const canOpen = !coordinator && member.agentId && member.cwd
-  const model =
-    member.model &&
+  const workspaceNotice =
+    member.status === 'removed' && member.workspaceNotice ? '工作副本已保留' : member.workspaceNotice
+  const status = memberStatuses[member.status]
+  const statusColor = `var(--swarm-graph-${memberGraphStatus[member.status].tone})`
+  const needsAttention =
+    member.status === 'failed' || member.status === 'interrupted' || member.status === 'waiting_input'
+  const roleOrDuty = coordinator ? '协调者' : member.duty?.trim()
+  const model = member.model
+    ? `${member.model.provider}/${member.model.id}${member.thinkingLevel ? `:${member.thinkingLevel}` : ''}`
+    : undefined
+  const modelTitle =
+    model &&
     [
-      member.model.name || member.model.id,
-      member.model.provider,
+      model,
+      member.model?.name !== member.model?.id && member.model?.name,
       member.thinkingLevel && THINKING_LEVEL_LABELS[member.thinkingLevel],
     ]
       .filter(Boolean)
       .join(' · ')
+
   return (
     <li
       id={id}
       tabIndex={-1}
       className={cn(
-        'flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-2.5 hover:bg-secondary/45 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-        coordinator && 'swarm-card',
+        'swarm-member-row relative flex min-w-0 items-start gap-2.5 rounded-lg px-1.5 py-2.5 hover:bg-secondary/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
         focused && 'bg-primary/8',
       )}
     >
-      <AgentAvatar
-        seed={member.memberId}
-        name={member.name}
-        avatar={member.avatar}
-        className="size-9 shrink-0 rounded-lg bg-secondary p-1"
-      />
+      <div className="relative shrink-0" title={status}>
+        <AgentAvatar
+          seed={member.memberId}
+          name={member.name}
+          avatar={member.avatar}
+          className="swarm-avatar size-10"
+        />
+        <span
+          aria-hidden="true"
+          className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-background"
+          style={{ backgroundColor: statusColor }}
+        />
+        {!needsAttention && <span className="sr-only">{status}</span>}
+      </div>
       <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          {canOpen ? (
-            <SwarmTextButton
-              aria-label={`查看 ${member.name} 的对话`}
-              title="查看成员对话"
-              className="min-w-0 text-[13px] font-semibold text-foreground hover:text-primary"
-              onClick={() => onOpenConversation(member)}
-            >
-              <span className="truncate">@{member.name}</span>
-              <MessageSquareText aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-            </SwarmTextButton>
-          ) : (
-            <span className="min-w-0 truncate font-semibold">@{member.name}</span>
-          )}
-          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-            <i
-              aria-hidden="true"
-              className="size-1.5 rounded-full"
-              style={{ backgroundColor: `var(--swarm-graph-${memberGraphStatus[member.status].tone})` }}
-            />
-            {memberStatuses[member.status]}
-          </span>
-          {model && (
-            <span
-              className="swarm-member-model min-w-0 truncate font-mono text-[10px] text-muted-foreground"
-              title={model}
-            >
-              {model}
-            </span>
+        <div className="swarm-member-heading">
+          <div className="swarm-member-identity flex min-w-0 items-baseline gap-x-2 gap-y-0.5">
+            {canOpen ? (
+              <SwarmTextButton
+                aria-label={`查看 ${member.name} 的对话`}
+                title="查看成员对话"
+                className="min-w-0 text-[13px] font-semibold text-foreground hover:text-primary"
+                onClick={() => onOpenConversation(member)}
+              >
+                <span className="truncate">@{member.name}</span>
+              </SwarmTextButton>
+            ) : (
+              <span className="min-w-0 truncate font-semibold" title={member.name}>
+                @{member.name}
+              </span>
+            )}
+            {roleOrDuty && (
+              <span className="min-w-0 truncate text-xs text-muted-foreground" title={roleOrDuty}>
+                {roleOrDuty}
+              </span>
+            )}
+            {needsAttention && (
+              <span className="shrink-0 text-[11px]" style={{ color: statusColor }}>
+                {status}
+              </span>
+            )}
+          </div>
+          {(model || lastPost) && (
+            <div className="swarm-member-meta flex min-w-0 items-baseline gap-1.5 font-mono text-[11px] text-muted-foreground">
+              {model && (
+                <span className="min-w-0 truncate" title={modelTitle}>
+                  {model}
+                </span>
+              )}
+              {model && lastPost && (
+                <span aria-hidden="true" className="shrink-0">
+                  ·
+                </span>
+              )}
+              {lastPost && (
+                <SwarmTextButton
+                  className="shrink-0 font-mono text-[11px] text-muted-foreground hover:text-primary"
+                  aria-label={`查看 ${member.name} 最后发的帖子 #${lastPost.seq}`}
+                  onClick={() => onOpenPost(lastPost.seq)}
+                >
+                  #{lastPost.seq}
+                </SwarmTextButton>
+              )}
+            </div>
           )}
         </div>
-        {member.duty && <p className="text-xs leading-relaxed [overflow-wrap:anywhere]">{member.duty}</p>}
-        {lastPost && (
-          <SwarmTextButton
-            className="w-full min-w-0 items-baseline gap-1.5 text-left font-normal text-muted-foreground hover:text-foreground"
-            aria-label={`查看 ${member.name} 最后发的帖子 #${lastPost.seq}`}
-            onClick={() => onOpenPost(lastPost.seq)}
-          >
-            <span className="shrink-0 font-mono text-[11px]">#{lastPost.seq}</span>
-            <span className="truncate">{lastPost.text}</span>
-          </SwarmTextButton>
+        {group && (
+          <p className="truncate text-[11px] text-muted-foreground" title={group}>
+            {group}
+          </p>
         )}
-        <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground">
-          {member.cwd ? (
-            <SwarmInlineDetails title={workspaceLabels[member.workspace]}>
-              <p className="font-mono select-text [overflow-wrap:anywhere]">{member.cwd}</p>
-            </SwarmInlineDetails>
-          ) : (
-            <span>{workspaceLabels[member.workspace]}</span>
-          )}
-          {group && <span className="min-w-0 [overflow-wrap:anywhere]">{group}</span>}
-        </div>
-        {member.workspaceNotice && (
-          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{member.workspaceNotice}</p>
+        {workspaceNotice && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{workspaceNotice}</p>}
+        {lastPost && (
+          <p
+            className={cn(
+              'text-[13px] leading-relaxed text-muted-foreground select-text',
+              coordinator ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate',
+            )}
+          >
+            {lastPost.text.replace(/\s+/g, ' ').trim()}
+          </p>
         )}
       </div>
       {canManage && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={`管理 ${member.name}`}>
-              <Ellipsis />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="swarm-member-menu size-6 shrink-0 text-muted-foreground [&_svg]:size-3.5"
+              aria-label={`管理 ${member.name}`}
+              title="管理成员"
+            >
+              <Ellipsis aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -227,7 +263,7 @@ export function SwarmMembers({
   const lastPostByMember = useMemo(() => {
     const latest = new Map<string, SwarmPost>()
     for (const post of snapshot.posts) {
-      if (post.author.kind === 'member') {
+      if (post.author.kind === 'member' && post.seq > (latest.get(post.author.memberId)?.seq ?? 0)) {
         latest.set(post.author.memberId, post)
       }
     }
@@ -241,6 +277,7 @@ export function SwarmMembers({
       ),
     )
     .sort((a, b) => (lastPostByMember.get(b.memberId)?.seq ?? 0) - (lastPostByMember.get(a.memberId)?.seq ?? 0))
+  const teamSize = snapshot.members.filter((member) => member.role === 'member' && member.status !== 'removed').length
   const sections = [
     { key: 'coordinator', title: '协调者', entries: matching.filter((member) => member.role === 'coordinator') },
     {
@@ -265,11 +302,16 @@ export function SwarmMembers({
       member.focus({ preventScroll: true })
       scroll.current.scrollTop += member.getBoundingClientRect().top - scroll.current.getBoundingClientRect().top - 8
     }
-  }, [id, visible, memberRequest, snapshot.members])
+  }, [id, visible, memberRequest, snapshot.members, retiredOpen])
 
   return (
-    <div ref={scroll} className="min-h-0 flex-1 overflow-auto overscroll-contain">
-      <div className="swarm-column space-y-4 py-3 text-[13px]">
+    <div
+      ref={scroll}
+      role="region"
+      aria-label="Swarm 成员列表"
+      className="min-h-0 flex-1 overflow-auto overscroll-contain"
+    >
+      <div className="swarm-column space-y-2.5 py-3 text-[13px]">
         <div className="flex flex-wrap items-center gap-2">
           <SwarmSearch
             label="搜索 Swarm 成员"
@@ -278,10 +320,17 @@ export function SwarmMembers({
             placeholder="搜索成员"
             onChange={(value) => setSearch({ value, revision })}
           />
-          <Button size="xs" className="ml-auto" variant="outline" disabled={Boolean(disabledReason)} onClick={onAdd}>
-            <UserRoundPlus /> 添加成员
-          </Button>
-          {disabledReason && <p className="w-full text-muted-foreground">{disabledReason}</p>}
+          {snapshot.team.status !== 'closed' && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={Boolean(disabledReason)}
+              title={disabledReason}
+              onClick={onAdd}
+            >
+              <UserRoundPlus aria-hidden="true" /> 添加成员
+            </Button>
+          )}
         </div>
         {query && matching.length === 0 && (
           <p role="status" className="text-muted-foreground">
@@ -332,11 +381,16 @@ export function SwarmMembers({
               </Collapsible>
             )
           return (
-            <section key={key} aria-label={title} className="space-y-1.5">
-              <h3 className="swarm-caption">
-                {title}
-                {key === 'members' && ` · ${entries.length}`}
-              </h3>
+            <section
+              key={key}
+              aria-label={title}
+              className={cn('space-y-1', key === 'coordinator' && 'border-b border-border pb-2')}
+            >
+              {key === 'members' && (
+                <h3 className="swarm-caption flex items-baseline gap-1.5 px-1.5">
+                  {title} <span className="font-mono tabular-nums">{teamSize}</span>
+                </h3>
+              )}
               {entries.length ? (
                 rows
               ) : (

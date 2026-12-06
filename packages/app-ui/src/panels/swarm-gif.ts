@@ -1,20 +1,29 @@
+import { formatDurationChinese } from '@pi-meme/chat/ui/model/activity-summary'
 import { SwarmGifEncoder } from './swarm-gif-encoder'
 import { buildSwarmGraph, type SwarmGraphOptions } from './swarm-graph-data'
 import type { GraphColor, GraphMark, GraphScene } from './swarm-graph-layout'
-import { projectReplayFrame, replayIntervalMs, replayTime, type ReplayTimeline } from './swarm-replay'
+import {
+  projectReplayFrame,
+  replayDelayMs,
+  replayFrameTime,
+  replayTime,
+  type ReplayTimeline,
+  type ReplayTiming,
+} from './swarm-replay'
 
-type GifPalette = Record<GraphColor | 'paper', string> & { font: string }
+type GifPalette = Record<GraphColor, string> & { font: string }
 
 type GifOptions = {
   palette: GifPalette
-  speed: number
+  timing: ReplayTiming
   signal: AbortSignal
   onProgress: (completed: number, total: number) => void
 }
 
-type GifFrame = { scene: GraphScene; title: string; caption: string }
+type GifFrame = { scene: GraphScene; title: string; caption: string; delay: number }
+type GifAvatars = ReadonlyMap<string, HTMLImageElement | undefined>
 
-const graphColors: Record<GraphColor | 'paper', string> = {
+const graphColors: Record<GraphColor, string> = {
   paper: '#0e0f11',
   panel: '#141619',
   ink: '#d4d7dc',
@@ -25,19 +34,27 @@ const graphColors: Record<GraphColor | 'paper', string> = {
   green: '#78b693',
   red: '#e88b91',
 }
-const maxFrames = 120
+const maxSampledFrames = 200
 
 export function readSwarmGifPalette(root: HTMLElement): GifPalette {
   const style = getComputedStyle(root)
   const palette: GifPalette = { ...graphColors, font: style.fontFamily || 'system-ui, sans-serif' }
-  for (const color of Object.keys(graphColors) as (GraphColor | 'paper')[]) {
+  for (const color of Object.keys(graphColors) as GraphColor[]) {
     palette[color] = style.getPropertyValue(`--swarm-graph-${color}`).trim() || graphColors[color]
   }
   return palette
 }
 
-function drawMark(context: CanvasRenderingContext2D, mark: GraphMark, palette: GifPalette) {
+function drawMark(context: CanvasRenderingContext2D, mark: GraphMark, palette: GifPalette, avatars: GifAvatars) {
   switch (mark.shape) {
+    case 'avatar': {
+      const image = avatars.get(mark.src)
+      if (image) {
+        context.globalAlpha = 1
+        context.drawImage(image, mark.at.x - mark.size / 2, mark.at.y - mark.size / 2, mark.size, mark.size)
+      }
+      break
+    }
     case 'path': {
       const path = new Path2D(mark.d)
       context.globalAlpha = mark.opacity ?? 1
@@ -66,13 +83,21 @@ function drawMark(context: CanvasRenderingContext2D, mark: GraphMark, palette: G
         context.stroke()
       }
       break
-    case 'text':
+    case 'text': {
       context.globalAlpha = 1
       context.fillStyle = palette[mark.color]
       context.font = `${mark.weight ?? 500} ${mark.size}px ${palette.font}`
       context.textAlign = mark.align === 'middle' ? 'center' : (mark.align ?? 'start')
-      context.fillText(mark.text, mark.at.x, mark.at.y)
+      const text = mark.maxWidth ? textToWidth(context, mark.text, mark.maxWidth) : mark.text
+      if (mark.halo) {
+        context.strokeStyle = palette[mark.halo]
+        context.lineWidth = 3
+        context.setLineDash([])
+        context.strokeText(text, mark.at.x, mark.at.y)
+      }
+      context.fillText(text, mark.at.x, mark.at.y)
       break
+    }
   }
 }
 
@@ -87,7 +112,13 @@ function textToWidth(context: CanvasRenderingContext2D, value: string, maxWidth:
   return `${result}…`
 }
 
-function drawFrame(context: CanvasRenderingContext2D, frame: GifFrame, palette: GifPalette, scale: number) {
+function drawFrame(
+  context: CanvasRenderingContext2D,
+  frame: GifFrame,
+  palette: GifPalette,
+  scale: number,
+  avatars: GifAvatars,
+) {
   const { width, height } = context.canvas
   context.fillStyle = palette.paper
   context.fillRect(0, 0, width, height)
@@ -115,7 +146,7 @@ function drawFrame(context: CanvasRenderingContext2D, frame: GifFrame, palette: 
   context.lineCap = 'round'
   context.lineJoin = 'round'
   for (const item of frame.scene.items) {
-    for (const mark of item.marks) drawMark(context, mark, palette)
+    for (const mark of item.marks) drawMark(context, mark, palette, avatars)
   }
   context.restore()
 }
@@ -124,11 +155,53 @@ function yieldToPage() {
   return new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0))
 }
 
+function firstGifFrame({ frames }: ReplayTimeline) {
+  const first = frames[0]?.event
+  const second = frames[1]?.event
+  // Team creation and the coordinator are recorded together at the start of the board.
+  return first?.type === 'team_updated' &&
+    second?.type === 'member_updated' &&
+    second.member.memberId === first.team.coordinatorMemberId &&
+    second.createdAt === first.createdAt
+    ? 1
+    : 0
+}
+
+function gifPostDelay(
+  timing: ReplayTiming,
+  samplingRatio: number,
+  currentTime: string | undefined,
+  nextTime: string | undefined,
+) {
+  if (timing.pace === 'recorded' && nextTime) {
+    return replayDelayMs(timing, currentTime, nextTime, {
+      minimum: samplingRatio > 1 ? 240 : 60,
+      maximum: 1400,
+      gap: 2000,
+    })
+  }
+  const interval = replayDelayMs(timing, undefined, undefined)
+  return Math.min(1400, Math.max(240, interval * samplingRatio))
+}
+
 export async function buildSwarmGif(timeline: ReplayTimeline, graph: SwarmGraphOptions, options: GifOptions) {
-  const frameCount = timeline.frames.length
-  if (!frameCount) throw new Error('暂无可回放的事件')
-  const total = Math.min(frameCount, maxFrames)
+  const { frames, posts, postFrameIndexes } = timeline
+  if (!frames.length) throw new Error('暂无可回放的事件')
+  const firstIndex = firstGifFrame(timeline)
+  const replayIndexes = posts.length ? postFrameIndexes : frames.map((_, index) => index).slice(firstIndex)
+  const sampleCount = Math.min(replayIndexes.length, maxSampledFrames)
+  const samplingRatio = replayIndexes.length / sampleCount
+  const sampledIndexes = Array.from({ length: sampleCount }, (_, order) => {
+    const sampleIndex = sampleCount === 1 ? 0 : Math.round((order * (replayIndexes.length - 1)) / (sampleCount - 1))
+    return replayIndexes[sampleIndex]
+  })
+  const frameIndexes = posts.length ? [firstIndex, ...sampledIndexes] : sampledIndexes
+  const total = frameIndexes.length + 1
+  const elapsed = formatDurationChinese(
+    Date.parse(posts.at(-1)?.createdAt ?? '') - Date.parse(posts[0]?.createdAt ?? ''),
+  )
   const rendered: GifFrame[] = []
+  const avatarSources = new Set<string>()
   const view = graph.view === 'hive' ? '蜂巢' : '提及图'
   let maxWidth = 0
   let maxHeight = 0
@@ -136,22 +209,45 @@ export async function buildSwarmGif(timeline: ReplayTimeline, graph: SwarmGraphO
   for (let order = 0; order < total; order++) {
     if (order % 8 === 0) await yieldToPage()
     options.signal.throwIfAborted()
-    const index = total === 1 ? 0 : Math.round((order * (frameCount - 1)) / (total - 1))
+    const overview = order === frameIndexes.length
+    const index = overview ? frames.length - 1 : frameIndexes[order]
     const state = projectReplayFrame(timeline, index)
     if (!state) throw new Error('无法读取回放位置')
-    const { scene } = buildSwarmGraph(state, graph)
+    const { scene } = buildSwarmGraph(overview ? { ...state, highlightedPost: undefined } : state, graph)
+    for (const item of scene.items) {
+      for (const mark of item.marks) {
+        if (mark.shape === 'avatar') avatarSources.add(mark.src)
+      }
+    }
+    const time = replayFrameTime(frames[index])
     const latestPost = state.posts.at(-1)
-    const caption = [
-      view,
-      replayTime(timeline.frames[index].event.createdAt),
-      latestPost ? `#${latestPost.seq}` : '尚无帖子',
-    ]
-      .filter(Boolean)
-      .join(' · ')
-    rendered.push({ scene, caption, title: state.team?.title || state.team?.goal || 'Swarm' })
+    const position = `${state.posts.length} / ${posts.length}`
+    const caption = overview
+      ? [view, '总览', `${posts.length} 条消息`, `${state.members.length} 名成员`, elapsed].filter(Boolean).join(' · ')
+      : [view, position, latestPost ? `#${latestPost.seq}` : '尚无帖子', replayTime(time)].filter(Boolean).join(' · ')
+    const delay = overview
+      ? Math.max(900, 1800 / options.timing.speed)
+      : order === 0
+        ? Math.max(220, 600 / options.timing.speed)
+        : gifPostDelay(options.timing, samplingRatio, time, replayFrameTime(frames[frameIndexes[order + 1]]))
+    rendered.push({ scene, caption, delay, title: state.team?.title || state.team?.goal || 'Swarm' })
     maxWidth = Math.max(maxWidth, scene.width)
     maxHeight = Math.max(maxHeight, scene.height)
   }
+  const avatars = new Map(
+    await Promise.all(
+      Array.from(avatarSources, async (src) => {
+        const image = new Image()
+        image.src = src
+        const decoded = await image.decode().then(
+          () => image,
+          () => undefined,
+        )
+        return [src, decoded] as const
+      }),
+    ),
+  )
+  options.signal.throwIfAborted()
 
   const scale = Math.min(1, 740 / maxWidth, 650 / maxHeight)
   const canvas = document.createElement('canvas')
@@ -160,15 +256,13 @@ export async function buildSwarmGif(timeline: ReplayTimeline, graph: SwarmGraphO
   const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
   if (!context) throw new Error('当前浏览器无法绘制 GIF')
   const encoder = new SwarmGifEncoder(canvas.width, canvas.height)
-  const frameDelay = replayIntervalMs / options.speed
   for (const [order, frame] of rendered.entries()) {
     options.signal.throwIfAborted()
-    drawFrame(context, frame, options.palette, scale)
-    const delay = order === rendered.length - 1 ? Math.max(900, frameDelay) : frameDelay
-    encoder.addFrame(context.getImageData(0, 0, canvas.width, canvas.height).data, delay)
+    drawFrame(context, frame, options.palette, scale, avatars)
+    encoder.addFrame(context.getImageData(0, 0, canvas.width, canvas.height).data, frame.delay)
     options.onProgress(order + 1, total)
     await yieldToPage()
   }
   options.signal.throwIfAborted()
-  return { blob: encoder.finish(), sampled: frameCount > total }
+  return { blob: encoder.finish(), frameCount: total, sampled: replayIndexes.length > sampleCount }
 }

@@ -126,7 +126,7 @@ export function SwarmSearch({
         role="searchbox"
         enterKeyHint="search"
         aria-label={label}
-        className="h-8 pr-8 pl-8 text-xs"
+        className="h-8 border-transparent bg-secondary/60 pr-8 pl-8 text-[13px] shadow-none"
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}

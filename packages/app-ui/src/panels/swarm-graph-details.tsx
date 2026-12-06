@@ -140,6 +140,7 @@ export function SwarmGraphDetails({
       const edge = model.edges.find((entry) => entry.id === selected.id)
       if (!edge) return null
       title = `${model.nodes.get(edge.from)?.name} → ${model.nodes.get(edge.to)?.name}`
+      status = edge.broadcast ? '通过 @all' : undefined
       posts = edge.posts
       break
     }
@@ -148,8 +149,9 @@ export function SwarmGraphDetails({
       posts = state.posts.filter((post) => post.author.kind === selected.id)
       break
     case 'broadcast':
-      title = '@all'
-      posts = state.posts.filter((post) => post.mentions.some((mention) => mention.kind === 'all'))
+      if (model.view !== 'mentions') return null
+      title = `${model.nodes.get(selected.id)?.name} 的 @all 广播`
+      posts = model.broadcasts.get(selected.id) ?? []
       break
   }
   const latestPost = posts.at(-1)
