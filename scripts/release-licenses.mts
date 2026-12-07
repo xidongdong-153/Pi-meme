@@ -39,7 +39,7 @@ export async function writeThirdPartyLicenses(repo: string, output: string) {
         for (const file of (await readdir(resolved, { withFileTypes: true })).sort((a, b) =>
           a.name.localeCompare(b.name),
         )) {
-          if (!/^(?:licen[cs]e|copying|notice|copyright)(?:[.\-_]|$)/i.test(file.name)) continue
+          if (!/(?:^|[.\-_])(?:licen[cs]e|copying|notice|copyright)(?:[.\-_]|$)/i.test(file.name)) continue
           if (file.isFile())
             sections.push(`\n--- ${file.name} ---\n${await readFile(path.join(resolved, file.name), 'utf8')}`)
           else if (file.isDirectory()) {

@@ -72,25 +72,25 @@ system_read({ operation: 'capabilities.describe', args: ['sessions.history'] })
 
 ID 与标题以 [settings-page.tsx](../packages/app-ui/src/settings/settings-page.tsx) 为准。`account` 是“个人资料”，`profile` 是“用量”，不能按英文 ID 猜业务。
 
-| 设置 ID / 标题              | 读取操作                                                                                                  | 数据与可用性                                                                                 |
-| --------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `general` 常规              | `settings.general`、`permissions.status`、`storage.info/status`                                           | 输入与展示开关、默认权限、执行权限、存储来源；客户端维护状态未观察时为 unknown               |
-| `shortcuts` 快捷键          | `shortcuts.list`                                                                                          | 发起客户端的默认、自定义与最终绑定                                                           |
-| `account` 个人资料          | `profile.get/avatar`                                                                                      | 执行 Host 的公开资料、修订；头像单独读，getter 不创建目录                                    |
-| `appearance` 外观           | `appearance.get/effective`、`themes.list/get`                                                             | 外观 Host 的保存配置，以及发起客户端实际主题、系统偏好、预览与 pending                       |
-| `profile` 用量              | `usage.get/summary/details`                                                                               | Host 本地统计、每日 Token、已知费用与不完整状态；不读取提供商远程账单                        |
-| `models` 模型               | `models.list/providers/defaults/authStatus`                                                               | 可用目录、保存提供商、默认选择和凭据存在性；不返回地址、头、Key 或刷新认证                   |
-| `image-generation` 图片生成 | `imageGeneration.config`                                                                                  | 图片模型与默认选择、配置存在性；不生图或调用测试连接                                         |
-| `subagents` Swarm           | `settings.agent`、`subagents.settings/catalog`                                                            | 默认模型、思考档位、旧定义目录和安全诊断                                                     |
-| `instructions` 指令         | `instructions.get/configured/captured/effective`                                                          | 保存来源、本轮捕获与生效范围；正文显式分片，捕获缺失为 unknown                               |
-| `memory` 记忆               | `memory.status/list/search/get/sources`                                                                   | 开关、预算、当前项目任务及可见条目/来源；不向 Agent 提供其他项目正文                         |
-| `skills` 技能               | `resources.catalog/detail/readSkill/files/file`                                                           | 技能策略、SKILL.md 和包内文件；大字段/目录分片，不创建资源快照                               |
-| `plugins` 插件              | `plugins.list/get/status/dependencies/permissions/session/diagnostics/defaults`、`client.plugins.ui.list` | 安装、授权、依赖、项目状态、本轮代次、已加载 UI 元数据分别读取；不执行私有渲染或任意插件业务 |
-| `mcp` MCP                   | `mcp.get/status/tools`                                                                                    | 保存配置与本轮加载信息；没有工具捕获时为 unknown，不为了查询建立 MCP 连接                    |
-| `browser` 浏览器            | `browser.settings.get/history.list/downloads.list/downloads.get/permissions.list/data.status`             | 发起 Desktop 的本地浏览器档案；Web/无客户端不支持，Cookie/网站存储正文为 not-inspected       |
-| `computer` 电脑操控         | `computer.windows/snapshot/screenshot`                                                                    | Apple 芯片的 macOS Desktop 上已授权的应用。开关、系统权限和长期授权由用户在本机设置管理      |
-| `host` 远程                 | `client.connections.list/status`、`client.ssh.capabilities/list`                                          | 入口缓存连接与 SSH 管理能力；不重连、不探测、不返回 token/身份文件                           |
-| `about` 关于                | `host.runtime/modules/diagnostics`、`host.capabilities`                                                   | 执行 Host 的产品版本、分发形态、最近一次成功更新检查，以及 Pi 运行时、装配模块与诊断         |
+| 设置 ID / 标题              | 读取操作                                                                                                  | 数据与可用性                                                                                                                |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `general` 常规              | `settings.general`、`permissions.status`、`storage.info/status`                                           | 输入与展示开关、默认权限、执行权限、存储来源；客户端维护状态未观察时为 unknown                                              |
+| `shortcuts` 快捷键          | `shortcuts.list`                                                                                          | 发起客户端的默认、自定义与最终绑定                                                                                          |
+| `account` 个人资料          | `profile.get/avatar`                                                                                      | 执行 Host 的公开资料、修订；头像单独读，getter 不创建目录                                                                   |
+| `appearance` 外观           | `appearance.get/effective`、`themes.list/get`                                                             | 外观 Host 的保存配置，以及发起客户端实际主题、系统偏好、预览与 pending                                                      |
+| `profile` 用量              | `usage.get/summary/details`                                                                               | Host 本地统计、每日 Token、已知费用与不完整状态；不读取提供商远程账单                                                       |
+| `models` 模型               | `models.list/providers/defaults/authStatus`                                                               | 可用目录、保存提供商、默认选择和凭据存在性；不返回地址、头、Key 或刷新认证                                                  |
+| `image-generation` 图片生成 | `imageGeneration.config`                                                                                  | 图片模型与默认选择、配置存在性；不生图或调用测试连接                                                                        |
+| `subagents` Swarm           | `settings.agent`、`subagents.settings/catalog`                                                            | 默认模型、思考档位、旧定义目录和安全诊断                                                                                    |
+| `instructions` 指令         | `instructions.get/configured/captured/effective`                                                          | 保存来源、本轮捕获与生效范围；正文显式分片，捕获缺失为 unknown                                                              |
+| `memory` 记忆               | `memory.status/list/search/get/sources`                                                                   | 开关、预算、当前项目任务及可见条目/来源；不向 Agent 提供其他项目正文                                                        |
+| `skills` 技能               | `resources.catalog/detail/readSkill/files/file`                                                           | 技能策略、SKILL.md 和包内文件；大字段/目录分片，不创建资源快照                                                              |
+| `plugins` 插件              | `plugins.list/get/status/dependencies/permissions/session/diagnostics/defaults`、`client.plugins.ui.list` | 安装、授权、依赖、项目状态、本轮代次、已加载 UI 元数据分别读取；不执行私有渲染或任意插件业务                                |
+| `mcp` MCP                   | `mcp.get/status/tools`                                                                                    | 保存配置与本轮加载信息；没有工具捕获时为 unknown，不为了查询建立 MCP 连接                                                   |
+| `browser` 浏览器            | `browser.settings.get/history.list/downloads.list/downloads.get/permissions.list/data.status`             | 发起 Desktop 的本地浏览器档案；Web/无客户端不支持，Cookie/网站存储正文为 not-inspected                                      |
+| `computer` 电脑操控         | `computer.apps/windows/snapshot/screenshot/verify`                                                        | macOS（arm64 / x64）与 Windows（x64 / arm64）Desktop；开启「设置 → 电脑操控」总开关与系统权限后在完全权限普通任务中后台可用 |
+| `host` 远程                 | `client.connections.list/status`、`client.ssh.capabilities/list`                                          | 入口缓存连接与 SSH 管理能力；不重连、不探测、不返回 token/身份文件                                                          |
+| `about` 关于                | `host.runtime/modules/diagnostics`、`host.capabilities`                                                   | 执行 Host 的产品版本、分发形态、最近一次成功更新检查，以及 Pi 运行时、装配模块与诊断                                        |
 
 补充读取包括 `tools.execution` 和 `sandbox.status`：保存的工具开关、Worker 捕获值、任务有效权限与启动时缓存的沙箱能力分别返回。配置存在性不表示正在生效；凭据存在不表示有效；未捕获工具或未观察客户端状态不以成功空列表替代。
 

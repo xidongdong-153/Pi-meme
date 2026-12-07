@@ -8,6 +8,7 @@
  * - quickjs-wasi：codemode 的 wasm。
  * - @silvia-odwyer/photon-node：附件图片缩放。
  * - esbuild 与当前平台的 @esbuild 包：校验导入扩展的依赖与构建产物。
+ * - @trycua/cua-driver、@ubjs/core、@ubjs/node 与当前平台原生包：Desktop 电脑操控原生驱动。
  *
  * 单独调试：
  *   node scripts/copy-pi-runtime.mjs /tmp/pi-runtime-check
@@ -42,6 +43,7 @@ function piPackageFilter(source) {
 
 export async function copyPiRuntime(targetDir) {
   const keyringAbi = process.platform === 'linux' ? '-gnu' : process.platform === 'win32' ? '-msvc' : ''
+  const cuaAbi = process.platform === 'linux' ? '-gnu' : process.platform === 'win32' ? '-msvc' : ''
   const packages = [
     { name: piPackage, filter: piPackageFilter },
     ...chordPackagePaths(sourceRoot).map((name) => ({ name, filter: copyFilter })),
@@ -54,6 +56,28 @@ export async function copyPiRuntime(targetDir) {
     { name: 'esbuild', filter: copyFilter },
     { name: `@esbuild/${process.platform}-${process.arch}`, filter: copyFilter },
   ]
+  const requireCua =
+    (process.platform === 'darwin' || process.platform === 'win32') &&
+    (process.arch === 'arm64' || process.arch === 'x64')
+  const cuaPackages = [
+    '@trycua/cua-driver',
+    '@ubjs/core',
+    '@ubjs/node',
+    `@trycua/cua-driver-${process.platform}-${process.arch}${cuaAbi}`,
+  ]
+  for (const name of cuaPackages) {
+    const source = path.join(sourceRoot, ...name.split('/'))
+    try {
+      await fs.access(source)
+      packages.push({ name, filter: copyFilter })
+    } catch {
+      if (requireCua) {
+        throw new Error(
+          `缺少电脑操控运行时包 ${name}（目标平台 ${process.platform}-${process.arch}），请先执行 pnpm install`,
+        )
+      }
+    }
+  }
   const copied = []
   for (const entry of packages) {
     const source = path.join(sourceRoot, ...entry.name.split('/'))

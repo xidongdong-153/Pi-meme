@@ -21,7 +21,7 @@ import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sess
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import { BrowserFavicon } from '@pi-meme/browser/ui/browser-omnibox'
 import { BrowserPanel } from '@pi-meme/browser/ui/browser-panel'
-import { ComputerActivity, ComputerSettings } from './settings/computer-use'
+import { ComputerSettings } from './settings/computer-use'
 import { computerMention } from '@pi-meme/chat/ui/composer/completion-query'
 import { BrowserSettings } from '@pi-meme/browser/ui/browser-settings'
 import { useBrowser } from '@pi-meme/browser/ui/use-browser'
@@ -1653,11 +1653,6 @@ function AppContent({
     </div>
   ) : (
     <div data-testid="composer-area">
-      <ComputerActivity
-        hostId={hostId}
-        sessionId={appSession?.sessionId}
-        remoteHost={hostLocal ? undefined : currentService ? serviceLabel(currentService) : (hostAddress ?? '远程服务')}
-      />
       {chat.draft.includes(computerMention) &&
         (chat.mode === 'plan' || chat.connection.accessMode !== 'full-access') && (
           <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
@@ -2664,7 +2659,6 @@ function AppContent({
     if (section === 'computer')
       return (
         <ComputerSettings
-          hostId={hostId}
           onTry={() => {
             chat.setDraft((draft) =>
               draft.includes(computerMention)

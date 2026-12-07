@@ -144,14 +144,6 @@ export function useSystemClient(
           if (!computer || !request.executionId) throw new SystemReadError('not-supported', '当前客户端不支持电脑操控')
           if (request.operation === 'computer.end') return computer.release(request.registrationId, request.executionId)
           await context.confirmPending()
-          const decision = await computer.authorize(request)
-          if (!decision.ok) throw new SystemReadError(decision.code, decision.message, decision.details)
-          try {
-            await context.confirmPending()
-          } catch (cause) {
-            await computer.stop(request.executionId)
-            throw cause
-          }
           const reply = await computer.execute(request)
           if (!reply.ok) throw new SystemReadError(reply.code, reply.message, reply.details)
           return reply.result

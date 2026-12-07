@@ -111,9 +111,115 @@ const browserBatchUsage = {
   ],
 }
 
+const computerSnapshotUsage = {
+  forms: {
+    byWindowId: '[app,windowId]',
+    withOptions:
+      '[app,{windowId?,query?,since?,includeScreenshot?,maxElements?,maxDepth?,maxImageDimension?,timeoutMs?,treeFormat?}]',
+  },
+  options: {
+    query: '不区分大小写的子串过滤（支持 a|b），大窗口优先使用以减少控件数量',
+    since: '传 "latest" 或上次 snapshot_id，仅返回增删改（+ / ~ / -）或 no_change',
+    treeFormat: '"markdown"（默认，最省 token）| "elements" | "both"（体积约翻倍）',
+    includeScreenshot: '设为 true 时同时返回窗口截图与结构化快照 meta',
+    limits: 'maxElements: 1..2000，maxDepth: 1..64，maxImageDimension: 0..4096，timeoutMs: 100..30000',
+  },
+  coordinates: {
+    windowBounds: '桌面逻辑坐标（screen points，与 computer.windows.bounds / computer.windowFrame 一致）',
+    elementFrame: 'elements[].frame 为无障碍原始框（滚动区可能超出视口或为文档坐标）',
+    screenshotPixels: 'click / drag / scroll 像素坐标必须使用最近一次窗口截图像素（window-screenshot-pixels）',
+  },
+  tokenLifecycle:
+    '同一窗口重新 snapshot 会作废该窗口旧 element_token；computer.screenshot 与 computer.verify 不会作废已有 element_token。',
+  examples: [
+    ['Finder', { query: '下载', maxElements: 80 }],
+    ['Finder', { windowId: '123', since: 'latest', includeScreenshot: true }],
+  ],
+  guidance: [
+    'computer.* 同一时刻仅允许串行单次调用，禁止并发发出。',
+    '读取返回的 element_token（如 s0000002a:11）用于 computer.click / computer.setValue。',
+    'truncated:true 时请加 query 或调小 maxElements / maxDepth 后重读。',
+  ],
+}
+
+const computerVerifyUsage = {
+  forms: {
+    standalone: '[app,windowId,expect,{timeoutMs?,stableSamples?,includeScreenshot?}?]',
+  },
+  predicates: {
+    window: '{titleContains?,titleEquals?,focused?,minimized?,visible?}',
+    element: '{role?,labelContains?,labelEquals?,valueContains?,valueEquals?,enabled?,selected?,exists?}',
+  },
+  bounds: {
+    expect: '1..8 条断言（逻辑与），每条需包含 window 或 element',
+    native:
+      '原生 fast-path（仅 element role/labelContains/valueEquals/enabled/selected/exists:true 或空 window）上限 timeoutMs: 0..10000（默认 5000）、stableSamples: 1..5（默认 2）',
+    extended:
+      '扩展断言（titleContains/titleEquals/focused/minimized/visible/labelEquals/valueContains/exists:false）上限 timeoutMs: 0..30000、stableSamples: 1..10',
+  },
+  examples: [
+    [
+      'TextEdit',
+      '123',
+      [{ window: { visible: true, titleContains: '未命名' } }],
+      { timeoutMs: 5000, stableSamples: 2 },
+    ],
+    [
+      'TextEdit',
+      '123',
+      [{ element: { role: 'button', labelContains: '保存', enabled: true } }],
+      { includeScreenshot: true },
+    ],
+  ],
+  guidance: [
+    'role 匹配不区分大小写且兼容可选 AX 前缀（如 textArea 与 AXTextArea 等价），建议优先取 snapshot 中的实际 role。',
+    '扩展轮询走独立只读会话，不会作废主会话的 element_token 或 since:"latest" 基线。',
+    'status 返回 passed / failed / unknown / timed_out；传 includeScreenshot:true 可同时返回截图与校验结果 meta。',
+    '操作返回 delivery_uncertain 或 retry:unsafe 时，优先用 verify 或 snapshot 回读确认状态。',
+  ],
+}
+
+const computerBatchUsage = {
+  forms: {
+    standalone: '[app,windowId,steps,{observe?}?]',
+  },
+  steps: [
+    '{tool:"click",args:{ref,button?,count?:1..3,delivery?}}',
+    '{tool:"click",args:{x,y,captureId?,button?,count?:1..3,delivery?}}',
+    '{tool:"setValue",args:{ref,text}}',
+    '{tool:"type",args:{text}}',
+    '{tool:"press",args:{key,modifiers?,focus?}}',
+    '{tool:"scroll",args:{direction:"up"|"down"|"left"|"right",x?,y?,amount?:1..50,by?:"line"|"page",delivery?}}',
+    '{tool:"drag",args:{from:{x,y},to:{x,y},button?,durationMs?:1..10000,steps?:1..200,modifiers?}}',
+    '{tool:"menu",args:{path:string[],delivery?}}',
+    '{tool:"windowFrame",args:{x,y,width,height}}',
+  ],
+  examples: [
+    [
+      'TextEdit',
+      '123',
+      [
+        { tool: 'click', args: { ref: 's0000002a:11' } },
+        { tool: 'setValue', args: { ref: 's0000002a:14', text: 'Hello' } },
+        { tool: 'press', args: { key: 'Return' } },
+      ],
+      { observe: true },
+    ],
+  ],
+  execution: [
+    '必须通过 system_write 调用，且与其它 computer.* 操作严格串行（同一时刻仅允许一次调用）。',
+    '若步骤中含 click/scroll/drag 的像素坐标，需使用最近一次窗口截图像素坐标（window-screenshot-pixels）；windowFrame 使用桌面逻辑坐标。',
+    '按顺序执行（最多 20 步），遇错即停并返回 completed/total、已完成 steps 与失败 error.stepIndex/tool/code/details。',
+    '默认在全部步骤成功后采集 since:"latest" 增量快照（observation）；若后置快照超出预算，会返回 observationTruncated:true 与 truncationHint。',
+  ],
+}
+
 const operationUsage = new Map<string, object>([
   ['browser.waitFor', browserWaitUsage],
   ['browser.batch', browserBatchUsage],
+  ['computer.snapshot', computerSnapshotUsage],
+  ['computer.verify', computerVerifyUsage],
+  ['computer.batch', computerBatchUsage],
 ])
 
 export type SystemOperationContext = {

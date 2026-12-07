@@ -74,18 +74,16 @@ ipcRenderer.on('platform:lifecycle-cancel', (_event, request: PlatformPrepareReq
 })
 const platform: PlatformAdapter = {
   browser,
-  ...(process.platform === 'darwin' && process.arch === 'arm64'
+  ...((process.platform === 'darwin' || process.platform === 'win32') &&
+  (process.arch === 'arm64' || process.arch === 'x64')
     ? {
         computer: {
           state: () => ipcRenderer.invoke('computer:state'),
           enable: (enabled) => ipcRenderer.invoke('computer:enable', enabled),
-          revoke: (hostId, appId) => ipcRenderer.invoke('computer:revoke', hostId, appId),
+          setAgentCursor: (enabled) => ipcRenderer.invoke('computer:agent-cursor', enabled),
           permission: (kind) => ipcRenderer.invoke('computer:permission', kind),
-          authorize: (request) => ipcRenderer.invoke('computer:authorize', request),
           execute: (request) => ipcRenderer.invoke('computer:execute', request),
           release: (id, run) => ipcRenderer.invoke('computer:release', id, run),
-          respond: (id, value) => ipcRenderer.invoke('computer:respond', id, value),
-          stop: (id) => ipcRenderer.invoke('computer:stop', id),
           onChange: (listener) => {
             const notify = () => listener()
             ipcRenderer.on('computer:changed', notify)

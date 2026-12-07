@@ -1,5 +1,4 @@
 import type { ActivityItem } from './types'
-import type { ComputerSnapshotSurface } from '@pi-meme/contracts/computer-use'
 
 export type ToolKind =
   'command' | 'read' | 'write' | 'edit' | 'search' | 'image' | 'image-generation' | 'computer' | 'generic'
@@ -140,23 +139,46 @@ export type ComputerToolInfo = {
   action: string
   app: string
   windowId?: string
-  surface?: ComputerSnapshotSurface
+  query?: string
+  since?: string
   ref?: string
+  coordinates?: { x: number; y: number; captureId?: string }
+  dragTo?: { x: number; y: number }
   text?: string
   key?: string
+  modifiers?: string[]
+  delivery?: string
+  button?: string
+  count?: number
+  direction?: string
+  amount?: number
+  scrollBy?: string
+  menuPath?: string[]
+  stepsCount?: number
+  stepTools?: string[]
+  expectCount?: number
+  frame?: { x: number; y: number; width: number; height: number }
   isWrite: boolean
 }
 
-const computerWriteActions = new Set(['launch', 'click', 'setValue', 'press'])
-const computerSurfaceLabels = {
-  window: '界面控件',
-  menubar: '应用菜单栏',
-  menu: '原生菜单',
-  sheet: '窗口对话框',
-} satisfies Record<ComputerSnapshotSurface, string>
+const computerWriteActions = new Set([
+  'launch',
+  'click',
+  'setValue',
+  'type',
+  'press',
+  'scroll',
+  'drag',
+  'menu',
+  'windowFrame',
+  'batch',
+])
 
-export function computerSurfaceLabel(surface: ComputerSnapshotSurface | undefined) {
-  return computerSurfaceLabels[surface ?? 'window']
+const computerDirectionLabels: Record<string, string> = {
+  up: '上',
+  down: '下',
+  left: '左',
+  right: '右',
 }
 
 function objectRecord(value: unknown): Record<string, unknown> | undefined {
@@ -165,6 +187,43 @@ function objectRecord(value: unknown): Record<string, unknown> | undefined {
 
 function resultString(value: unknown) {
   return typeof value === 'string' && value ? value : undefined
+}
+
+function finiteNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function stringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value.filter((item): item is string => typeof item === 'string' && item.length > 0)
+  return items.length > 0 ? items : undefined
+}
+
+function parsePoint(value: unknown): { x: number; y: number; captureId?: string } | undefined {
+  const rec = objectRecord(value)
+  if (!rec) return undefined
+  const x = finiteNumber(rec.x)
+  const y = finiteNumber(rec.y)
+  if (x === undefined || y === undefined) return undefined
+  const captureId = resultString(rec.captureId)
+  return captureId ? { x, y, captureId } : { x, y }
+}
+
+function parseFrame(value: unknown): { x: number; y: number; width: number; height: number } | undefined {
+  const rec = objectRecord(value)
+  if (!rec) return undefined
+  const x = finiteNumber(rec.x)
+  const y = finiteNumber(rec.y)
+  const width = finiteNumber(rec.width)
+  const height = finiteNumber(rec.height)
+  if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined
+  return { x, y, width, height }
+}
+
+function formatKeyCombo(key: string | undefined, modifiers: string[] | undefined): string | undefined {
+  if (!key) return undefined
+  if (!modifiers?.length) return key
+  return [...modifiers, key].join('+')
 }
 
 export function parseComputerTool(item: ActivityItem): ComputerToolInfo | undefined {
@@ -176,27 +235,130 @@ export function parseComputerTool(item: ActivityItem): ComputerToolInfo | undefi
   if (!operation.startsWith('computer.')) return
   const action = operation.slice('computer.'.length)
   const opArgs = Array.isArray(args?.args) ? args.args : []
-  const app = typeof opArgs[0] === 'string' ? opArgs[0] : ''
+  const app = action === 'apps' ? '' : typeof opArgs[0] === 'string' ? opArgs[0] : ''
   const second = resultString(opArgs[1])
   const third = typeof opArgs[2] === 'string' ? opArgs[2] : undefined
+
   const snapshotOptions = action === 'snapshot' ? objectRecord(opArgs[1]) : undefined
-  const surface = resultString(snapshotOptions?.surface)
-  const windowAction = action === 'click' ? objectRecord(opArgs[2]) : undefined
+  const clickTargetObj = action === 'click' ? objectRecord(opArgs[1]) : undefined
+  const clickOptions = action === 'click' ? objectRecord(opArgs[2]) : undefined
+  const setValueOptions = action === 'setValue' ? objectRecord(opArgs[3]) : undefined
+  const pressOptions = action === 'press' ? objectRecord(opArgs[3]) : undefined
+  const scrollOptions = action === 'scroll' ? objectRecord(opArgs[3]) : undefined
+  const dragOptions = action === 'drag' ? objectRecord(opArgs[4]) : undefined
+  const menuOptions = action === 'menu' ? objectRecord(opArgs[3]) : undefined
+
+  const windowId =
+    action === 'snapshot'
+      ? (second ?? resultString(snapshotOptions?.windowId))
+      : action === 'screenshot' ||
+          action === 'verify' ||
+          action === 'type' ||
+          action === 'press' ||
+          action === 'scroll' ||
+          action === 'drag' ||
+          action === 'menu' ||
+          action === 'windowFrame' ||
+          action === 'batch'
+        ? second
+        : action === 'click'
+          ? (resultString(clickTargetObj?.windowId) ?? resultString(clickOptions?.windowId))
+          : action === 'setValue'
+            ? resultString(setValueOptions?.windowId)
+            : undefined
+
+  const coordinates =
+    action === 'click'
+      ? parsePoint(clickTargetObj)
+      : action === 'scroll'
+        ? parsePoint(scrollOptions)
+        : action === 'drag'
+          ? parsePoint(opArgs[2])
+          : undefined
+
+  const dragTo = action === 'drag' ? parsePoint(opArgs[3]) : undefined
+
+  const batchSteps = action === 'batch' && Array.isArray(opArgs[2]) ? opArgs[2] : undefined
+  const stepTools = batchSteps
+    ?.map((step) => resultString(objectRecord(step)?.tool))
+    .filter((tool): tool is string => Boolean(tool))
+
   return {
     operation,
     action,
     app,
-    windowId:
-      action === 'snapshot' || action === 'screenshot' || action === 'press'
-        ? (second ?? resultString(snapshotOptions?.windowId))
-        : resultString(windowAction?.windowId),
-    surface:
-      surface && Object.hasOwn(computerSurfaceLabels, surface) ? (surface as ComputerSnapshotSurface) : undefined,
+    windowId,
+    query: resultString(snapshotOptions?.query),
+    since: resultString(snapshotOptions?.since),
     ref: action === 'click' || action === 'setValue' ? second : undefined,
-    text: action === 'setValue' ? third : undefined,
+    coordinates,
+    dragTo: dragTo ? { x: dragTo.x, y: dragTo.y } : undefined,
+    text: action === 'setValue' || action === 'type' ? third : undefined,
     key: action === 'press' ? third : undefined,
+    modifiers: stringArray(pressOptions?.modifiers ?? dragOptions?.modifiers),
+    delivery: resultString(clickOptions?.delivery ?? scrollOptions?.delivery ?? menuOptions?.delivery),
+    button: resultString(clickOptions?.button ?? dragOptions?.button),
+    count: finiteNumber(clickOptions?.count),
+    direction: action === 'scroll' ? resultString(opArgs[2]) : undefined,
+    amount: finiteNumber(scrollOptions?.amount),
+    scrollBy: resultString(scrollOptions?.by),
+    menuPath: action === 'menu' ? stringArray(opArgs[2]) : undefined,
+    stepsCount: batchSteps?.length,
+    stepTools: stepTools?.length ? stepTools : undefined,
+    expectCount: action === 'verify' && Array.isArray(opArgs[2]) ? opArgs[2].length : undefined,
+    frame: action === 'windowFrame' ? parseFrame(opArgs[2]) : undefined,
     isWrite: computerWriteActions.has(action),
   }
+}
+
+function normalizeEffect(value: unknown): string | undefined {
+  return resultString(value)
+}
+
+function normalizeCommitted(value: unknown): string | undefined {
+  return resultString(value)
+}
+
+export type ComputerBatchStepResult = {
+  index: number
+  tool: string
+  ok?: boolean
+  effect?: string
+  result?: Record<string, unknown>
+}
+
+export type ComputerBatchResult = {
+  ok?: boolean
+  completed?: number
+  total?: number
+  steps: ComputerBatchStepResult[]
+  observation?: Record<string, unknown>
+  observationError?: string
+  observationTruncated?: boolean
+  errorStepIndex?: number
+  errorStepTool?: string
+}
+
+function parseBatchSteps(value: unknown): ComputerBatchStepResult[] {
+  if (!Array.isArray(value)) return []
+  const steps: ComputerBatchStepResult[] = []
+  for (let idx = 0; idx < value.length; idx++) {
+    const item = objectRecord(value[idx])
+    if (!item) continue
+    const tool = resultString(item.tool)
+    if (!tool) continue
+    const index = finiteNumber(item.index) ?? idx
+    const stepResult = objectRecord(item.result)
+    const stepEffect = normalizeEffect(item.effect ?? stepResult?.effect)
+    steps.push({
+      index,
+      tool,
+      ...(typeof item.ok === 'boolean' ? { ok: item.ok } : {}),
+      ...(stepEffect ? { effect: stepEffect } : {}),
+      ...(stepResult ? { result: stepResult } : {}),
+    })
+  }
+  return steps
 }
 
 export function parseComputerResult(result: unknown) {
@@ -212,21 +374,65 @@ export function parseComputerResult(result: unknown) {
   const record = objectRecord(parsed)
   const err = objectRecord(record?.error)
   const details = objectRecord(err?.details)
-  const disposition = objectRecord(record?.disposition)
   const resolvedTarget = objectRecord(record?.resolvedTarget)
+  const deliveryObj = objectRecord(record?.delivery)
+  const deliveryStr = resultString(details?.delivery ?? record?.delivery)
+  const deliveryMode = resultString(deliveryObj?.mode)
+  const effect = normalizeEffect(record?.effect)
+  const route = resultString(record?.route)
+  const hint = resultString(record?.hint ?? err?.hint)
+  const summary = resultString(record?.summary)
+  const committed = normalizeCommitted(record?.committed)
+  const errorMessage = resultString(err?.message) ?? (effect === 'refused' ? (summary ?? hint) : undefined)
+  const errorStepIndex = finiteNumber(err?.stepIndex)
+  const errorStepTool = resultString(err?.tool)
+  const observation = objectRecord(record?.observation)
+  const observationError = resultString(record?.observationError)
+  const observationTruncated =
+    typeof record?.observationTruncated === 'boolean' ? record.observationTruncated : undefined
+  const hasBatchFields =
+    record !== undefined &&
+    (typeof record.completed === 'number' ||
+      typeof record.total === 'number' ||
+      Array.isArray(record.steps) ||
+      observation !== undefined ||
+      observationError !== undefined ||
+      observationTruncated !== undefined ||
+      errorStepIndex !== undefined)
+  const batch: ComputerBatchResult | undefined = hasBatchFields
+    ? {
+        ok: typeof record.ok === 'boolean' ? record.ok : undefined,
+        completed: finiteNumber(record.completed),
+        total: finiteNumber(record.total),
+        steps: parseBatchSteps(record.steps),
+        observation,
+        observationError,
+        observationTruncated,
+        errorStepIndex,
+        errorStepTool,
+      }
+    : undefined
   return {
     parsed,
     rawText,
-    delivery: resultString(details?.delivery ?? disposition?.delivery),
-    retry: resultString(details?.retry ?? disposition?.retry),
-    target: resultString(resolvedTarget?.name),
+    effect,
+    route,
+    delivery: deliveryStr ?? deliveryMode,
+    deliveryMode,
+    deliveredCount: finiteNumber(deliveryObj?.deliveredCount),
+    retry: resultString(details?.retry),
+    hint,
+    summary,
+    committed,
+    target: resultString(resolvedTarget?.name ?? resolvedTarget?.label),
+    batch,
     error: err
       ? {
           code: resultString(err.code),
-          message: resultString(err.message),
+          message: errorMessage,
           nativeCode: resultString(details?.nativeCode),
           phase: resultString(details?.phase),
-          recovery: resultString(details?.recovery),
+          recovery: resultString(details?.recovery ?? err.hint ?? record?.hint),
         }
       : undefined,
   }
@@ -235,29 +441,79 @@ export function parseComputerResult(result: unknown) {
 function computerSummary(info: ComputerToolInfo, result: unknown): string {
   const app = info.app || '应用'
   if (info.isWrite && result) {
-    const { delivery, error } = parseComputerResult(result)
-    if (error) return `${app} 的操作失败`
-    if (delivery === 'delivered_unverified' || delivery === 'delivery_uncertain') return `${app} 的操作结果待确认`
+    const { effect, delivery, error, batch } = parseComputerResult(result)
+    if (
+      info.action === 'batch' &&
+      batch?.ok === false &&
+      typeof batch.completed === 'number' &&
+      typeof batch.total === 'number'
+    ) {
+      return typeof batch.errorStepIndex === 'number'
+        ? `已在 ${app} 中完成 ${batch.completed}/${batch.total} 步（第 ${batch.errorStepIndex + 1} 步失败）`
+        : `已在 ${app} 中完成 ${batch.completed}/${batch.total} 步（执行失败）`
+    }
+    if (error || effect === 'refused') return `${app} 的操作失败`
+    if (effect === 'partial') return `${app} 的操作部分完成`
+    if (effect === 'unverifiable' || effect === 'suspected_noop' || delivery === 'delivery_uncertain') {
+      return `${app} 的操作结果待确认`
+    }
     if (delivery === 'not_delivered') return `${app} 的操作未送达`
   }
   switch (info.action) {
+    case 'apps': {
+      const { parsed } = parseComputerResult(result)
+      const count = Array.isArray(parsed) ? parsed.length : undefined
+      return count !== undefined ? `已查看 ${count} 个本机应用` : '已查看本机应用列表'
+    }
     case 'windows': {
       const { parsed } = parseComputerResult(result)
       const count = Array.isArray(parsed) ? parsed.length : undefined
       return count !== undefined ? `已查看 ${app} 的 ${count} 个窗口` : `已查看 ${app} 的窗口`
     }
-    case 'snapshot':
-      return `已读取 ${app} 的${computerSurfaceLabel(info.surface)}`
+    case 'snapshot': {
+      if (info.since) return `已查看 ${app} 的界面变更`
+      if (info.query) return `已在 ${app} 中检索 “${info.query}”`
+      return `已读取 ${app} 的窗口控件`
+    }
     case 'screenshot':
       return `已截取 ${app} 的窗口`
+    case 'verify': {
+      const status = resultString(objectRecord(parseComputerResult(result).parsed)?.status)
+      if (status === 'passed') return `已校验 ${app} 状态（通过）`
+      if (status === 'failed' || status === 'timed_out') return `校验 ${app} 状态未通过`
+      if (status === 'unknown') return `校验 ${app} 状态未知`
+      return `已校验 ${app} 的窗口状态`
+    }
     case 'launch':
-      return objectRecord(parseComputerResult(result).parsed)?.window ? `已打开 ${app} 的窗口` : `已启动 ${app}`
+      return `已打开 ${app}`
     case 'click':
+      if (info.coordinates && !info.ref) {
+        return `已点击 ${app} (${Math.round(info.coordinates.x)}, ${Math.round(info.coordinates.y)})`
+      }
       return `已点击 ${app} 中的控件`
     case 'setValue':
       return `已在 ${app} 中填写内容`
-    case 'press':
-      return info.key ? `已向 ${app} 发送按键 ${info.key}` : `已向 ${app} 发送按键`
+    case 'type':
+      return `已向 ${app} 输入文本`
+    case 'press': {
+      const combo = formatKeyCombo(info.key, info.modifiers)
+      return combo ? `已向 ${app} 发送按键 ${combo}` : `已向 ${app} 发送按键`
+    }
+    case 'scroll': {
+      const dir = info.direction ? computerDirectionLabels[info.direction] : undefined
+      return dir ? `已在 ${app} 中向${dir}滚动` : `已滚动 ${app} 的窗口`
+    }
+    case 'drag':
+      return `已在 ${app} 中完成拖拽`
+    case 'menu':
+      return info.menuPath?.length ? `已触发 ${app} 菜单 ${info.menuPath.join(' › ')}` : `已触发 ${app} 的菜单项`
+    case 'windowFrame':
+      return `已调整 ${app} 的窗口位置`
+    case 'batch': {
+      const { batch } = parseComputerResult(result)
+      const count = batch?.completed ?? info.stepsCount
+      return count ? `已在 ${app} 中批量执行 ${count} 步操作` : `已批量操作 ${app}`
+    }
     default:
       return info.app ? `已操作 ${info.app}` : '已操作电脑'
   }
