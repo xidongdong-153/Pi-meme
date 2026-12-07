@@ -11,6 +11,7 @@ import { skillMarker } from '@pi-meme/contracts/skills'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { editorCaret, editorSelection, readEditorText, setEditorCaret, setEditorSelection } from './rich-draft'
 import { adjacentPluginToken, editorPluginPositions, movePluginPositions } from './editor-plugin-tokens'
+import { swarmCommandToken } from './editor-swarm-token'
 import { applyEditorTransaction, editorDraftNodes, editorMatchesDraft } from './composer-editor-transaction'
 import type { ComposerDraftData } from './composer-state'
 
@@ -115,6 +116,7 @@ export function ComposerEditor({
     completeFile,
     replaceFileQuery,
     skillCompletion,
+    commandQuery,
     suggestionIndex,
     completeItem,
     keyDown,
@@ -238,7 +240,8 @@ export function ComposerEditor({
       focus: (selection?: { anchor: number; focus: number }) => {
         if (!editor.current || composing.current) return
         editor.current.focus()
-        if (selection) setEditorSelection(editor.current, selection)
+        const target = selection ?? composerStore.getSnapshot().selection
+        if (target) setEditorSelection(editor.current, target)
       },
       applyEdit: (next: ComposerDraftData, selection?: { anchor: number; focus: number }) => {
         const element = editor.current
@@ -249,6 +252,7 @@ export function ComposerEditor({
           element.getAttribute('contenteditable') === 'false'
         )
           throw new Error('当前输入框不可执行编辑事务')
+        if (!element.getClientRects().length) return selection ?? composerStore.getSnapshot().selection
         nativeEdit.current = true
         try {
           return applyEditorTransaction(element, composerStore.getSnapshot(), next, pluginOptions.current, selection)
@@ -262,6 +266,16 @@ export function ComposerEditor({
       if (composerStore.editor === bound) composerStore.editor = null
     }
   }, [composerStore, editor, sessionKey])
+
+  useEffect(() => {
+    const element = editor.current
+    if (!element) return
+    const handleBeforeInput = (event: InputEvent) => {
+      if (!mobile && !composing.current && event.inputType === 'insertParagraph') event.preventDefault()
+    }
+    element.addEventListener('beforeinput', handleBeforeInput)
+    return () => element.removeEventListener('beforeinput', handleBeforeInput)
+  }, [editor, mobile, sessionKey])
 
   function updateSelection() {
     if (composing.current) return
@@ -283,7 +297,7 @@ export function ComposerEditor({
     const selection = window.getSelection()
     if (!selection?.rangeCount || !editor.current?.contains(selection.getRangeAt(0).commonAncestorContainer)) return
     const contents = selection.getRangeAt(0).cloneContents()
-    if (!contents.querySelector('[data-file-token]')) return
+    if (!contents.querySelector('[data-file-token], [data-swarm-token]')) return
     event.preventDefault()
     event.clipboardData.setData('text/plain', readEditorText(contents))
     if (event.type === 'cut') {
@@ -324,6 +338,7 @@ export function ComposerEditor({
           matches={matches}
           mcpStatus={mcpStatus}
           skillCompletion={skillCompletion}
+          commandQuery={commandQuery}
           agentPlugins={agentPlugins}
           suggestionIndex={suggestionIndex}
           onComplete={completeItem}
@@ -376,6 +391,20 @@ export function ComposerEditor({
                 )
               return
             }
+          }
+          const swarm = swarmCommandToken(draft)
+          if (
+            window.getSelection()?.isCollapsed &&
+            swarm &&
+            (event.key === 'Backspace' ? swarm.end === caret : event.key === 'Delete' && swarm.start === caret)
+          ) {
+            event.preventDefault()
+            onDraft(draft.slice(0, swarm.start) + draft.slice(swarm.end))
+            setDraftCaret(swarm.start)
+            requestAnimationFrame(() => {
+              if (editor.current) setEditorCaret(editor.current, swarm.start)
+            })
+            return
           }
           const tokenIndex = event.key === 'Backspace' ? caret - 1 : event.key === 'Delete' ? caret : -1
           const file = composerReferences(draft).find((reference) =>

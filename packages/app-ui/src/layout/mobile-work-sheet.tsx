@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { Blocks, FileCode2, FileDiff, Lightbulb, Maximize2, Minimize2, Network, Paperclip } from 'lucide-react'
+import { Blocks, FileCode2, FileDiff, Lightbulb, Maximize2, Minimize2, Paperclip } from 'lucide-react'
+import { builtinCommandIcons } from '@pi-meme/assets/builtin'
 import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
 
@@ -12,13 +13,20 @@ export type MobileWorkSheetSection = {
   content: ReactNode | ((visible: boolean) => ReactNode)
 }
 
-const TAB_ICONS: Record<MobileWorkSheetTab, typeof Lightbulb> = {
+const TAB_ICONS: Record<Exclude<MobileWorkSheetTab, 'swarm'>, typeof Lightbulb> = {
   plan: Lightbulb,
   changes: FileDiff,
   sources: Paperclip,
   file: FileCode2,
-  swarm: Network,
   context: Blocks,
+}
+
+function renderTabIcon(id: MobileWorkSheetTab) {
+  if (id === 'swarm') {
+    return <img src={builtinCommandIcons.swarm} alt="" draggable={false} className="size-3.5 shrink-0 object-contain" />
+  }
+  const Icon = TAB_ICONS[id]
+  return <Icon className="size-3.5 shrink-0" />
 }
 
 export function MobileWorkSheet({
@@ -130,7 +138,6 @@ export function MobileWorkSheet({
             className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--surface-hairline)] px-4 pb-2.5"
           >
             {sections.map((section) => {
-              const Icon = TAB_ICONS[section.id]
               const selected = resolved?.id === section.id
               return (
                 <button
@@ -148,7 +155,7 @@ export function MobileWorkSheet({
                       : 'text-muted-foreground active:bg-secondary/60 active:text-foreground',
                   )}
                 >
-                  <Icon className="size-3.5 shrink-0" />
+                  {renderTabIcon(section.id)}
                   <span>{section.label}</span>
                   {section.badge !== undefined && section.badge > 0 && (
                     <span className="rounded-full bg-foreground/10 px-1.5 text-[10px] tabular-nums">

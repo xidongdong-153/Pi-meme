@@ -5,17 +5,31 @@ import { composerDocument } from './composer-document'
 import { createEditorToken, editorPluginPositions } from './editor-plugin-tokens'
 import { editorSelection, readEditorText, setEditorSelection } from './rich-draft'
 import { fileReferenceNodes } from './editor-file-tokens'
+import { createSwarmEditorToken, swarmCommandToken } from './editor-swarm-token'
 import { composerReferences } from './completion-query'
 
 type Selection = { anchor: number; focus: number }
-type EditorInline = ComposerInline | { kind: 'file'; text: string }
+type EditorInline = ComposerInline | { kind: 'file'; text: string } | { kind: 'swarm'; text: string }
 function units(value: ComposerDraftData) {
+  let seenDraftContent = false
   return composerDocument(value).flatMap<EditorInline>((part) => {
-    if (part.kind !== 'text') return [part]
+    if (part.kind !== 'text') {
+      if (part.kind === 'skill') seenDraftContent = true
+      return [part]
+    }
     const result: EditorInline[] = []
     const textUnits = (text: string) => Array.from(text, (text): EditorInline => ({ kind: 'text', text }))
     let offset = 0
+    if (!seenDraftContent) {
+      seenDraftContent = true
+      const swarm = swarmCommandToken(part.text)
+      if (swarm) {
+        result.push({ kind: 'swarm', text: swarm.text })
+        offset = swarm.end
+      }
+    }
     for (const reference of composerReferences(part.text)) {
+      if (reference.start < offset) continue
       result.push(...textUnits(part.text.slice(offset, reference.start)), { kind: 'file', text: reference.text })
       offset = reference.end
     }
@@ -26,7 +40,11 @@ function key(part: EditorInline) {
   return JSON.stringify(part)
 }
 function length(parts: EditorInline[]) {
-  return parts.reduce((size, part) => size + (part.kind === 'text' || part.kind === 'file' ? part.text.length : 1), 0)
+  return parts.reduce(
+    (size, part) =>
+      size + (part.kind === 'text' || part.kind === 'file' || part.kind === 'swarm' ? part.text.length : 1),
+    0,
+  )
 }
 function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPluginOption[]) {
   const result: Node[] = []
@@ -35,6 +53,8 @@ function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPl
       const previous = result.at(-1)
       if (previous?.nodeType === Node.TEXT_NODE) previous.textContent += part.text
       else result.push(document.createTextNode(part.text))
+    } else if (part.kind === 'swarm') {
+      result.push(createSwarmEditorToken(part.text))
     } else if (part.kind === 'file') {
       result.push(...fileReferenceNodes(part.text))
     } else if (part.kind === 'agent-plugin') {
@@ -65,6 +85,13 @@ export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftDat
   if (
     files.length !== references.length ||
     files.some((token, index) => token.dataset.fileToken !== references[index].text)
+  )
+    return false
+  const swarms = [...element.querySelectorAll<HTMLElement>('[data-swarm-token]')]
+  const expectedSwarm = swarmCommandToken(value.draft)
+  if (
+    swarms.length !== Number(Boolean(expectedSwarm)) ||
+    (expectedSwarm && swarms[0].dataset.swarmToken !== expectedSwarm.text)
   )
     return false
   const skills = [...element.querySelectorAll<HTMLElement>('[data-skill-token]')]

@@ -531,11 +531,17 @@ export function WorkspacePanels({
         : value
     })
   }, [browserIdsKey, storageKey, setLayout])
+  const pendingFocus = useRef(false)
   useEffect(() => {
     if (!focusComposerRequest) return
-    if (unified) setToolActive(false)
-    requestAnimationFrame(() => onFocusComposer?.())
+    pendingFocus.current = true
+    if (unified && showTool) setToolActive(false)
   }, [focusComposerRequest])
+  useEffect(() => {
+    if (!pendingFocus.current || (unified && showTool)) return
+    pendingFocus.current = false
+    onFocusComposer?.()
+  }, [focusComposerRequest, unified, showTool, onFocusComposer])
   const changeSidebar = useCallback(
     (open: boolean, width: number) => {
       if (!unified && open && containerWidth - width < 480 + 280) setLayout((value) => ({ ...value, open: false }))
@@ -1148,7 +1154,7 @@ export function WorkspacePanels({
                               onClick={() => open(panel.id, 'launcher')}
                               className="group flex min-h-20 min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-border/40 bg-secondary/40 p-3.5 text-left text-sm text-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                             >
-                              <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground group-hover:text-foreground [&>svg]:size-4">
+                              <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground group-hover:text-foreground [&>svg]:size-4 [&>img]:size-4 [&>img]:object-contain">
                                 {panel.icon}
                               </span>
                               <span className="w-full truncate text-xs font-medium">{panel.title}</span>

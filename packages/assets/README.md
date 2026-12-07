@@ -9,7 +9,7 @@
 | `files/agents/`                    | Swarm 成员场景，见下表                 | 256 × 256，20 张透明 PNG     |
 | `files/system-plugins/`            | 草图、Git、文件、终端                  | 256 × 256，4 张透明 PNG      |
 | `files/system-skills/`             | 技能创建、插件创建                     | 256 × 256，2 张透明 PNG      |
-| `files/commands/`                  | 斜杠菜单的内置命令                     | 256 × 256，4 张透明 PNG      |
+| `files/commands/`                  | 斜杠菜单的内置命令                     | 256 × 256，5 张透明 PNG      |
 | `files/profile/default-avatar.png` | 默认用户头像                           | 512 × 512，透明 PNG          |
 | `files/brand/`                     | 界面品牌图标，深浅主题共用同一透明图案 | 128 × 128，2 张透明 PNG      |
 | `files/desktop/dock/`              | Dock 图标，深浅两版                    | 512 × 512，2 张透明 PNG      |
@@ -71,7 +71,8 @@ ICNS 包含 16、32、64、128、256、512、1024px 表示；ICO 包含 16、32�
 | ---------- | ---- | ------------------------ |
 | `/plan`    | 计划 | 展开紫色路线图，爪子指图 |
 | `/goal`    | 目标 | 抱着珊瑚红靶心与黄色箭   |
+| `/swarm`   | 蜂群 | 白猫戴触角、带翅膀和蜂纹 |
 | `/compact` | 压缩 | 双爪将文件压进黄色纸盒   |
 | `/name`    | 命名 | 举着青绿色空白名牌       |
 
-[图标预览](command-icons-preview.png) 展示四张图及深浅底色下的小尺寸效果。
+[图标预览](command-icons-preview.png) 展示计划、目标、压缩和命名图标在深浅底色下的小尺寸效果。

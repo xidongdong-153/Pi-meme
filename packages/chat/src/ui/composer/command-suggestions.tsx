@@ -10,7 +10,7 @@ import { useSuggestionPlacement } from './use-suggestion-placement'
 const builtinCommandLabels: Record<string, string> = {
   plan: '计划',
   goal: '目标',
-  swarm: '发起 Swarm',
+  swarm: 'swarm',
   compact: '压缩',
   name: '命名',
 }
@@ -18,6 +18,7 @@ const builtinCommandLabels: Record<string, string> = {
 export function CommandSuggestions({
   matches,
   skillCompletion,
+  commandQuery,
   mcpStatus,
   agentPlugins,
   suggestionIndex,
@@ -26,6 +27,7 @@ export function CommandSuggestions({
   matches: CompletionItem[]
   mcpStatus?: string
   skillCompletion: boolean
+  commandQuery?: string
   agentPlugins?: ComposerAgentPlugins
   suggestionIndex: number
   onComplete: (item: CompletionItem) => void
@@ -75,6 +77,10 @@ export function CommandSuggestions({
     const serviceUnavailable = item.kind === 'mcp' && item.action === 'unavailable'
     const disabled = pluginUnavailable || serviceUnavailable
     const skillPath = item.kind === 'skill' ? command?.sourceInfo.path : undefined
+    const queryMatchLength =
+      item.kind === 'command' && commandQuery && title.toLowerCase().startsWith(commandQuery.toLowerCase())
+        ? commandQuery.length
+        : 0
     return (
       <button
         key={key}
@@ -117,7 +123,14 @@ export function CommandSuggestions({
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-baseline gap-2">
               <span className={cn('min-w-0 font-medium [overflow-wrap:anywhere]', resource && 'max-w-[45%]')}>
-                {title}
+                {queryMatchLength > 0 ? (
+                  <>
+                    <span className="text-sky-400">{title.slice(0, queryMatchLength)}</span>
+                    {title.slice(queryMatchLength)}
+                  </>
+                ) : (
+                  title
+                )}
               </span>
               <span
                 className={cn(

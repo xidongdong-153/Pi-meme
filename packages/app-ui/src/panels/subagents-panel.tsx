@@ -621,6 +621,44 @@ function SwarmContent({
       : snapshot?.team.status === 'closed'
         ? '已结束'
         : '实时'
+  if (!snapshot && !(historyConfirmed && legacyAgents.length > 0) && !emptyNotice && !feed.error) {
+    return (
+      <section aria-label="Swarm" className="swarm-panel flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+          <svg viewBox="0 0 36 32" fill="none" aria-hidden="true" className="mb-3.5 size-9 text-muted-foreground/45">
+            <line x1="18" y1="9" x2="9" y2="23" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2.5" />
+            <line x1="18" y1="9" x2="27" y2="23" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2.5" />
+            <line x1="11" y1="25" x2="25" y2="25" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2.5" />
+            <circle cx="18" cy="6" r="3" stroke="currentColor" strokeWidth="1.5" fill="var(--background)" />
+            <circle cx="8" cy="25" r="3" stroke="currentColor" strokeWidth="1.5" fill="var(--background)" />
+            <circle cx="28" cy="25" r="3" stroke="currentColor" strokeWidth="1.5" fill="var(--background)" />
+          </svg>
+          <h3 className="text-sm font-semibold text-foreground">当前对话暂无蜂群</h3>
+          <p className="mt-2 max-w-xs text-xs leading-relaxed text-muted-foreground">
+            当前对话发起的 Swarm 会自动显示在这里，包含协作看板、成员与 @ 提及关系图。使用{' '}
+            {onStartSwarm ? (
+              <button
+                type="button"
+                onClick={onStartSwarm}
+                className="inline-flex cursor-pointer items-center rounded border border-border/80 bg-secondary/80 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                /swarm
+              </button>
+            ) : (
+              <code className="inline-flex items-center rounded border border-border/80 bg-secondary/80 px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                /swarm
+              </code>
+            )}{' '}
+            开始。
+          </p>
+          <p role="status" className="mt-4 inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground/50" />
+            {connected ? '正在监听蜂群动态' : '离线，恢复连接后自动同步'}
+          </p>
+        </div>
+      </section>
+    )
+  }
   return (
     <section aria-label="Swarm" className="swarm-panel flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="shrink-0 border-b border-border bg-secondary/25">

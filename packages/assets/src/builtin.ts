@@ -42,6 +42,7 @@ export const systemSkillIcons: Record<string, string> = {
 export const builtinCommandIcons: Record<string, string> = {
   plan: new URL('../files/commands/plan.png', import.meta.url).href,
   goal: new URL('../files/commands/goal.png', import.meta.url).href,
+  swarm: new URL('../files/commands/swarm.png', import.meta.url).href,
   compact: new URL('../files/commands/compact.png', import.meta.url).href,
   name: new URL('../files/commands/name.png', import.meta.url).href,
 }

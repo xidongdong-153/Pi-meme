@@ -199,7 +199,10 @@ export function useCommandCompletion({
             (plan && '计划模式'.startsWith(prefix)) ||
             (candidate.source === 'builtin' &&
               candidate.name === 'goal' &&
-              ['目标', '目标模式'].some((name) => name.startsWith(prefix)))
+              ['目标', '目标模式'].some((name) => name.startsWith(prefix))) ||
+            (candidate.source === 'builtin' &&
+              candidate.name === 'swarm' &&
+              ['蜜蜂', '蜂群'].some((name) => name.startsWith(prefix)))
             ? [{ kind: 'command', command: candidate }]
             : []
         })
@@ -477,6 +480,7 @@ export function useCommandCompletion({
     completeFile,
     replaceFileQuery,
     skillCompletion,
+    commandQuery: query?.kind === 'command' ? query.query : undefined,
     suggestionIndex: activeIndex,
     completeItem,
     keyDown,

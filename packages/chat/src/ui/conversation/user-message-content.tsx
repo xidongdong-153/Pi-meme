@@ -1,7 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Box, ChevronDown } from 'lucide-react'
+import { builtinCommandIcons } from '@pi-meme/assets/builtin'
 import { skillMessageParts } from '@pi-meme/contracts/skills'
 import { cn } from '@pi-meme/ui/lib/utils'
+import { swarmBadgeIconClassName, swarmCommandToken } from '../composer/editor-swarm-token'
 import { FileReferences } from '../content/file-reference'
 
 export function UserMessageContent({ text }: { text: string }) {
@@ -9,6 +11,8 @@ export function UserMessageContent({ text }: { text: string }) {
   const content = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [overflowing, setOverflowing] = useState(false)
+  const swarm = swarmCommandToken(text)
+  const bodyText = swarm ? text.slice(swarm.end) : text
 
   useLayoutEffect(() => {
     const element = content.current
@@ -26,7 +30,13 @@ export function UserMessageContent({ text }: { text: string }) {
   return (
     <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
       <div id={contentId} ref={content} className={cn('pi-content', !expanded && 'max-h-[12lh] overflow-hidden')}>
-        {skillMessageParts(text).map((part, index) =>
+        {swarm && (
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-white/15 px-1.5 py-0.5 mr-1.5 text-[0.92em] font-medium align-baseline">
+            <img src={builtinCommandIcons.swarm} alt="" draggable={false} className={swarmBadgeIconClassName} />
+            swarm
+          </span>
+        )}
+        {skillMessageParts(bodyText).map((part, index) =>
           part.type === 'text' ? (
             <FileReferences key={index} text={part.text} />
           ) : (

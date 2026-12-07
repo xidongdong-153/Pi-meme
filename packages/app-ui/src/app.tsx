@@ -125,6 +125,7 @@ import {
   type PanelLayoutState,
 } from './layout/panel-layout'
 import { useAgentPluginSelection } from './plugins/use-agent-plugin-selection'
+import { builtinCommandIcons } from '@pi-meme/assets/builtin'
 import {
   Activity,
   Blocks,
@@ -138,7 +139,6 @@ import {
   PieChart,
   Sparkles,
   TerminalSquare,
-  Network,
   ListTree,
   NotebookPen,
   GitFork,
@@ -1382,7 +1382,12 @@ function AppContent({
                 }}
                 className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-foreground transition-colors active:bg-secondary disabled:opacity-45"
               >
-                <Network className="size-4 shrink-0 text-muted-foreground" />
+                <img
+                  src={builtinCommandIcons.swarm}
+                  alt=""
+                  draggable={false}
+                  className="size-4 shrink-0 object-contain"
+                />
                 <span className="min-w-0 flex-1 font-medium">发起 Swarm</span>
               </button>
             )}
@@ -2412,7 +2417,7 @@ function AppContent({
     {
       id: 'builtin:swarm',
       title: 'Swarm',
-      icon: <Network />,
+      icon: <img src={builtinCommandIcons.swarm} alt="" draggable={false} className="size-4 object-contain" />,
       location: 'right',
       scope: 'session',
       launcher: chat.swarmSupported || subagents.length > 0 ? 'auto' : 'hidden',
