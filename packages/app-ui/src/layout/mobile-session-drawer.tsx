@@ -50,6 +50,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { buildSidebarModel, SidebarEntry, SidebarProjectEntry } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
 import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
+import { SessionUnreadDot } from '@pi-meme/workspace/ui/sidebar/session-unread-dot'
 import { ProjectDetails } from '@pi-meme/workspace/ui/sidebar/project-details'
 import { SettingsDirectory, type SettingsSection } from '../settings/settings-page'
 import type { UserProfile } from '../settings/user-profile'
@@ -300,7 +301,9 @@ export function MobileSessionDrawer({
   const renderSessionRow = (serviceId: string, session: PiSessionSummary, indented = false, projectName?: string) => {
     const offline = Boolean(disconnectedServiceIds?.has(serviceId))
     const active = isSessionActive(serviceId, session)
-    const needsInput = Boolean((session.inputUnread ?? session.needsInput) && !offline)
+    const hasInputUnread = Boolean(session.inputUnread ?? session.needsInput)
+    const needsInput = hasInputUnread && !offline
+    const unread = Boolean(!hasInputUnread && session.unread)
     const running = Boolean(session.running && !session.isPaused && !session.needsInput && !offline)
     const title = formatSessionTitle(session)
     const canOperate = (multiServiceActions || serviceId === activeServiceId) && !offline
@@ -331,9 +334,10 @@ export function MobileSessionDrawer({
           <span className="min-w-0 flex-1 truncate">{title}</span>
           {needsInput ? (
             <span aria-label="等待回复" className="size-2 shrink-0 rounded-full bg-primary" />
-          ) : running ? (
-            <Loader2 aria-label="运行中" className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+          ) : unread ? (
+            <SessionUnreadDot size="sm" label="会话有未读回复" />
           ) : null}
+          {running && <Loader2 aria-label="运行中" className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
         </button>
 
         <DropdownMenu>

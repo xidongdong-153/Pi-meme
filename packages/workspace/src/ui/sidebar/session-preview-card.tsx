@@ -3,12 +3,14 @@ import { Clock, Folder } from 'lucide-react'
 import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
 import { Popover, PopoverAnchor, PopoverContent } from '@pi-meme/ui/components/ui/popover'
 import { formatSessionTitle } from './session-title'
+import { SessionUnreadDot } from './session-unread-dot'
 
 export type SessionPreviewCardProps = {
   open: boolean
   anchorRef: RefObject<HTMLElement | null>
   session: PiSessionSummary
   projectName?: string
+  unread?: boolean
 }
 
 function formatPreviewUpdatedAt(value: string): string {
@@ -24,7 +26,7 @@ function formatPreviewUpdatedAt(value: string): string {
   return `更新于 ${yearPrefix}${month}月${day}日, ${hours}:${minutes}`
 }
 
-export function SessionPreviewCard({ open, anchorRef, session, projectName }: SessionPreviewCardProps) {
+export function SessionPreviewCard({ open, anchorRef, session, projectName, unread }: SessionPreviewCardProps) {
   const lastRectRef = useRef<DOMRect | null>(null)
 
   useLayoutEffect(() => {
@@ -52,6 +54,7 @@ export function SessionPreviewCard({ open, anchorRef, session, projectName }: Se
   const displayProjectName =
     session.workspaceKind === 'standalone' || !projectName || projectName === '无项目' ? undefined : projectName
   const updatedAt = formatPreviewUpdatedAt(session.completedAt ?? session.modified ?? session.created)
+  const isUnread = unread ?? Boolean(!(session.inputUnread ?? session.needsInput) && session.unread)
 
   return (
     <Popover open={open} modal={false}>
@@ -70,7 +73,7 @@ export function SessionPreviewCard({ open, anchorRef, session, projectName }: Se
           <p className="text-xs font-semibold leading-relaxed text-popover-foreground break-words [overflow-wrap:anywhere]">
             {fullTitle}
           </p>
-          {(displayProjectName || updatedAt) && (
+          {(displayProjectName || updatedAt || isUnread) && (
             <div className="space-y-1 text-[11px] text-muted-foreground">
               {displayProjectName && (
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -82,6 +85,12 @@ export function SessionPreviewCard({ open, anchorRef, session, projectName }: Se
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Clock aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/80" />
                   <span className="truncate tabular-nums">{updatedAt}</span>
+                </div>
+              )}
+              {isUnread && (
+                <div data-session-preview-unread="" className="flex items-center gap-1.5 min-w-0">
+                  <SessionUnreadDot size="sm" />
+                  <span>未读</span>
                 </div>
               )}
             </div>

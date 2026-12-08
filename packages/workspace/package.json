@@ -15,6 +15,7 @@
     "./ui/sidebar/projects-section": "./src/ui/sidebar/projects-section.tsx",
     "./ui/sidebar/recents-section": "./src/ui/sidebar/recents-section.tsx",
     "./ui/sidebar/session-item": "./src/ui/sidebar/session-item.tsx",
+    "./ui/sidebar/session-unread-dot": "./src/ui/sidebar/session-unread-dot.tsx",
     "./ui/sidebar/session-title": "./src/ui/sidebar/session-title.ts",
     "./ui/sidebar/sidebar": "./src/ui/sidebar/sidebar.tsx",
     "./ui/use-sessions": "./src/ui/use-sessions.ts",

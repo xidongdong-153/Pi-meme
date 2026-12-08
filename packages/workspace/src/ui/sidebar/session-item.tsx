@@ -8,6 +8,7 @@ import type { SidebarDragProps } from './sidebar-controls'
 import type { SidebarSource } from './sidebar-source'
 import { SidebarMoreMenu, SidebarRowMenu, type MenuTarget } from './sidebar-menus'
 import { SessionPreviewCard } from './session-preview-card'
+import { SessionUnreadDot } from './session-unread-dot'
 
 function formatCompactRelativeTime(value: string): string {
   const timestamp = Date.parse(value)
@@ -133,8 +134,9 @@ export function SessionItem({
     if (!isActive) prefetchTimer.current = setTimeout(() => onPrefetchSession?.(session.path), 120)
   }
 
-  const needsInput = (session.inputUnread ?? session.needsInput) && (!source || source.connected)
-  const unread = !needsInput && session.unread
+  const hasInputUnread = Boolean(session.inputUnread ?? session.needsInput)
+  const needsInput = hasInputUnread && (!source || source.connected)
+  const unread = Boolean(!hasInputUnread && session.unread)
   const phase = sessionActivityPhase(session)
   const isRunning = (phase === 'running' || phase === 'submitting') && (!source || source.connected)
   const relativeTime = formatCompactRelativeTime(session.completedAt ?? session.modified ?? session.created)
@@ -160,7 +162,7 @@ export function SessionItem({
             : variant === 'project'
               ? 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground'
               : 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground',
-          'has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
+          'data-[state=open]:bg-secondary/45 data-[state=open]:text-foreground has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
           source && !source.connected && 'opacity-65',
           dragProps?.draggable && 'cursor-grab active:cursor-grabbing',
         )}
@@ -185,16 +187,13 @@ export function SessionItem({
         </button>
 
         {hasRightMeta && (
-          <div className="ml-2 flex max-w-36 shrink-0 items-center justify-end gap-1.5 overflow-hidden pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0">
+          <div className="ml-2 flex max-w-36 shrink-0 items-center justify-end gap-1.5 overflow-hidden pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-data-[state=open]:ml-0 group-data-[state=open]:max-w-0 group-data-[state=open]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0">
             {needsInput ? (
-              <span
-                role="status"
-                className="shrink-0 rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] text-blue-500"
-              >
+              <span role="status" className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">
                 需要用户输入
               </span>
             ) : unread ? (
-              <span role="img" aria-label="会话有未读回复" className="size-2 shrink-0 rounded-full bg-blue-500" />
+              <SessionUnreadDot label="会话有未读回复" />
             ) : null}
             {isRunning && <SyncedSpinner />}
             {session.scheduledTask && (
@@ -218,7 +217,7 @@ export function SessionItem({
                 <Globe aria-hidden="true" className="size-3.5" />
               </span>
             )}
-            {!needsInput && relativeTime && (
+            {!needsInput && !unread && relativeTime && (
               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/75">{relativeTime}</span>
             )}
           </div>
@@ -229,8 +228,8 @@ export function SessionItem({
           draggable={false}
           className={cn(
             'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5',
-            'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-has-[[data-state=open]]:opacity-100',
-            'pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-has-[[data-state=open]]:pointer-events-auto',
+            'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[state=open]:opacity-100 group-has-[[data-state=open]]:opacity-100',
+            'pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-data-[state=open]:pointer-events-auto group-has-[[data-state=open]]:pointer-events-auto',
             'transition-opacity duration-150 ease-out motion-reduce:transition-none',
           )}
         >
@@ -260,6 +259,7 @@ export function SessionItem({
           anchorRef={rowRef}
           session={session}
           projectName={projectName}
+          unread={unread}
         />
       </div>
     </SidebarRowMenu>
