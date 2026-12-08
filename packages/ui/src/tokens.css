@@ -384,6 +384,18 @@ textarea {
   animation: sidebar-spin 1s linear infinite;
 }
 
+/* 会话/项目行悬停、聚焦或菜单展开时，标题右缘在进入右侧操作按钮区前平滑渐隐，兼容深浅双主题与半透明侧栏。 */
+.sidebar-row-fade:hover .sidebar-title-fade,
+.sidebar-row-fade:has(:focus-visible) .sidebar-title-fade,
+.sidebar-row-fade:has([data-state='open']) .sidebar-title-fade {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    black max(0px, calc(100% - 78px)),
+    transparent max(0px, calc(100% - 50px))
+  );
+  mask-image: linear-gradient(to right, black max(0px, calc(100% - 78px)), transparent max(0px, calc(100% - 50px)));
+}
+
 @keyframes ui-loading-enter {
   from {
     opacity: 0;

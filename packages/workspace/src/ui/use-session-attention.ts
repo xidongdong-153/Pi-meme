@@ -3,6 +3,42 @@ import type { WorkspaceBridge } from '@pi-meme/contracts/desktop'
 import type { PiMessage } from '@pi-meme/contracts/pi'
 import type { SessionAttention, PiSessionsSnapshot } from '@pi-meme/contracts/sessions'
 
+const SUPPRESSED_UNREAD_STORAGE_KEY = 'pi-meme:manual-unread-suppressed'
+
+function readSuppressedUnread(scope: string): string | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(SUPPRESSED_UNREAD_STORAGE_KEY)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as { scope?: unknown; key?: unknown }
+    return parsed.scope === scope && typeof parsed.key === 'string' ? parsed.key : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function writeSuppressedUnread(scope: string, key: string) {
+  try {
+    window.sessionStorage.setItem(SUPPRESSED_UNREAD_STORAGE_KEY, JSON.stringify({ scope, key }))
+  } catch {
+    // 忽略受限环境下的 sessionStorage 写入失败
+  }
+}
+
+function clearSuppressedUnread(expectedScope?: string) {
+  try {
+    if (!expectedScope) {
+      window.sessionStorage.removeItem(SUPPRESSED_UNREAD_STORAGE_KEY)
+      return
+    }
+    const raw = window.sessionStorage.getItem(SUPPRESSED_UNREAD_STORAGE_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as { scope?: unknown }
+    if (parsed.scope === expectedScope) window.sessionStorage.removeItem(SUPPRESSED_UNREAD_STORAGE_KEY)
+  } catch {
+    // 忽略受限环境下的 sessionStorage 访问失败
+  }
+}
+
 /** 仅确认当前正文已呈现的 Host 内容版本；未读状态始终取 Host 返回值。 */
 export function useSessionAttention(
   snapshot: PiSessionsSnapshot | null,
@@ -53,27 +89,59 @@ export function useSessionAttention(
     )
       ? current.completionToken
       : undefined
+  const clearManualUnread = Boolean(!running && current?.unread && !source && !current.completionToken)
   const observedInputs = current?.inputUnread
     ? [...new Set(inputRequestIds.filter((id) => current.inputRequestIds.includes(id)))].sort()
     : []
   const observation = JSON.stringify({ completionToken, inputRequestIds: observedInputs })
   const scope = JSON.stringify([hostId, sessionId])
+  const currentUnread = current?.unread
+  const unreadKey = current ? (current.completionToken ?? '__manual__') : undefined
   const attempts = useRef<{
     scope: string
     pending: Map<string, Promise<SessionAttention>>
     confirmed: Map<string, SessionAttention>
+    lastUnread?: boolean
+    lastToken?: string
+    suppressedKey?: string
   }>({
     scope,
     pending: new Map(),
     confirmed: new Map(),
+    suppressedKey: hostId && sessionId ? readSuppressedUnread(scope) : undefined,
   })
 
   useEffect(() => {
-    if (attempts.current.scope !== scope) attempts.current = { scope, pending: new Map(), confirmed: new Map() }
+    if (attempts.current.scope !== scope) {
+      attempts.current = {
+        scope,
+        pending: new Map(),
+        confirmed: new Map(),
+        suppressedKey: hostId && sessionId ? readSuppressedUnread(scope) : undefined,
+      }
+    }
     if (!visible || !viewedPath || !connected || !hostId || !sessionId) return
-    const observed = JSON.parse(observation) as { completionToken?: string; inputRequestIds: string[] }
-    if (!observed.completionToken && !observed.inputRequestIds.length) return
+    // 切换到其他会话后清除原会话的抑制标记，确保切回原会话时恢复自动已读。
+    if (!readSuppressedUnread(scope)) clearSuppressedUnread()
     const state = attempts.current
+    if (unreadKey !== undefined) {
+      if (state.lastUnread === false && currentUnread === true && state.lastToken === unreadKey) {
+        state.suppressedKey = unreadKey
+        writeSuppressedUnread(scope, unreadKey)
+        state.confirmed.clear()
+      } else if (currentUnread === false || (state.suppressedKey && state.suppressedKey !== unreadKey)) {
+        state.suppressedKey = undefined
+        clearSuppressedUnread(scope)
+      }
+      state.lastUnread = currentUnread
+      state.lastToken = unreadKey
+    }
+    const suppressed = unreadKey !== undefined && state.suppressedKey === unreadKey
+    const parsed = JSON.parse(observation) as { completionToken?: string; inputRequestIds: string[] }
+    const observed = suppressed ? { inputRequestIds: parsed.inputRequestIds } : parsed
+    const allowClearManual = !suppressed && clearManualUnread
+    if (!observed.completionToken && !observed.inputRequestIds.length && !allowClearManual) return
+    const requestKey = `${JSON.stringify(observed)}#${allowClearManual ? 'manual' : 'normal'}`
     let active = true
     let waiting = false
     let notified = false
@@ -84,20 +152,20 @@ export function useSessionAttention(
       if (!active || waiting || notified || document.hidden || !document.hasFocus()) return
       waiting = true
       try {
-        let result = state.confirmed.get(observation)
+        let result = state.confirmed.get(requestKey)
         if (!result) {
-          let pending = state.pending.get(observation)
+          let pending = state.pending.get(requestKey)
           if (!pending) {
             const request = bridge.markSessionRead({ hostId, sessionId }, observed).then((value) => {
               if (value.session.hostId !== hostId || value.session.sessionId !== sessionId)
                 throw new Error('已读响应的会话身份不匹配')
-              state.confirmed.set(observation, value)
+              state.confirmed.set(requestKey, value)
               return value
             })
             pending = request.finally(() => {
-              if (state.pending.get(observation) === pending) state.pending.delete(observation)
+              if (state.pending.get(requestKey) === pending) state.pending.delete(requestKey)
             })
-            state.pending.set(observation, pending)
+            state.pending.set(requestKey, pending)
           }
           // effect 关闭不取消已发送业务；接替者等待同一请求，再接管成功通知或有限重试。
           result = await pending
@@ -136,7 +204,20 @@ export function useSessionAttention(
       window.removeEventListener('focus', resume)
       window.removeEventListener('blur', resume)
     }
-  }, [bridge, connected, hostId, observation, onAttention, scope, sessionId, viewedPath, visible])
+  }, [
+    bridge,
+    clearManualUnread,
+    connected,
+    currentUnread,
+    hostId,
+    observation,
+    onAttention,
+    scope,
+    sessionId,
+    unreadKey,
+    viewedPath,
+    visible,
+  ])
 
   return snapshot
 }

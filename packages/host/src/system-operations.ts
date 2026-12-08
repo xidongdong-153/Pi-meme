@@ -483,6 +483,9 @@ export function createSystemOperations(context: SystemOperationContext) {
     ([observed, ref], mutation) =>
       api.sessions.markRead(target(ref), observed as Parameters<HostApi['sessions']['markRead']>[1], mutation),
   )
+  register('sessions.markUnread', '将会话标记为未读', '[SessionRef?]', true, 'session', ([ref], mutation) =>
+    api.sessions.markUnread(target(ref), mutation),
+  )
   register(
     'sessions.messages',
     '分页读取会话可见消息',

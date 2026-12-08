@@ -1,7 +1,7 @@
 import { SidebarMenus, type SidebarMenuBridge } from './sidebar-menus'
 import type { SettingsBridge, WorkspaceBridge, WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
 import { useMemo, useState } from 'react'
-import { ChevronDown, Search, SquarePen } from 'lucide-react'
+import { ChevronDown, Plus, Search, SquarePen } from 'lucide-react'
 import type { PiSessionsSnapshot } from '@pi-meme/contracts/sessions'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { BrandMark } from '@pi-meme/ui/components/brand-mark'
@@ -44,6 +44,7 @@ export type SidebarProps = {
   onNewSessionInProject: (targetCwd: string) => void
   onSwitchSession: (sessionPath: string) => void
   onTogglePin: (targetPath: string) => void
+  onMarkUnread?: (sessionPath: string) => void
   onPrefetchSession: (sessionPath: string) => void
   onSettings: () => void
 }
@@ -75,6 +76,7 @@ export function Sidebar({
   onNewSessionInProject,
   onSwitchSession,
   onTogglePin,
+  onMarkUnread,
   onPrefetchSession,
   onSettings,
 }: SidebarProps) {
@@ -101,7 +103,7 @@ export function Sidebar({
   useSidebarManualOrders(model, preferences, loaded, save)
   const [showAllProjects, setShowAllProjects] = useState(false)
   const [recentsLimit, setRecentsLimit] = useState(8)
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set([cwd]))
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set())
   const [expandedProjectItemLimits, setExpandedProjectItemLimits] = useState<Set<string>>(() => new Set())
 
   const toggleProject = (targetCwd: string) => {
@@ -142,6 +144,7 @@ export function Sidebar({
     onNewSessionInProject: openNewSession,
     onSwitchSession,
     onTogglePin,
+    onMarkUnread,
     onPrefetchSession,
   }
   const sortable = preferences.sortMode === 'manual'
@@ -160,6 +163,8 @@ export function Sidebar({
     />
   )
 
+  const hasPinned = model.pinned.length > 0
+
   return (
     <SidebarMenus
       canOpenProject={canOpenProject}
@@ -167,6 +172,7 @@ export function Sidebar({
       pinnedPaths={sessionsSnapshot?.pinnedPaths ?? []}
       onNewSession={openNewSession}
       onTogglePin={onTogglePin}
+      onMarkUnread={onMarkUnread}
       onChanged={onMenuChanged}
       onDeleted={onMenuDeleted}
     >
@@ -252,6 +258,7 @@ export function Sidebar({
                 onToggle={() => {
                   void save({ collapsed: { pinned: !preferences.collapsed.pinned } })
                 }}
+                persistentActions={preferencesMenu}
                 projectProps={projectProps}
                 expandedProjects={expandedProjects}
                 expandedProjectItemLimits={expandedProjectItemLimits}
@@ -273,7 +280,7 @@ export function Sidebar({
                   onToggleAllProjects={() => setShowAllProjects((value) => !value)}
                   ready={ready}
                   onDirectory={onDirectory}
-                  menu={preferencesMenu}
+                  persistentActions={!hasPinned ? preferencesMenu : undefined}
                   projectProps={projectProps}
                   expandedProjects={expandedProjects}
                   expandedProjectItemLimits={expandedProjectItemLimits}
@@ -297,24 +304,23 @@ export function Sidebar({
                 activeSessionPath={effectiveActivePath}
                 onSwitchSession={onSwitchSession}
                 onTogglePin={onTogglePin}
+                onMarkUnread={onMarkUnread}
                 onPrefetchSession={onPrefetchSession}
                 sessionsLoading={sessionsLoading}
                 sortable={sortable}
                 onReorder={(keys) => onReorderSessions('recents', keys)}
-                actions={
-                  preferences.groupMode === 'merged' && (
-                    <>
-                      {preferencesMenu}
-                      <button
-                        type="button"
-                        aria-label="新聊天"
-                        onClick={onNewSession}
-                        className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      >
-                        <SquarePen className="size-3.5" />
-                      </button>
-                    </>
-                  )
+                persistentActions={
+                  <>
+                    {!hasPinned && preferences.groupMode === 'merged' && preferencesMenu}
+                    <button
+                      type="button"
+                      aria-label="新建会话"
+                      onClick={onNewSession}
+                      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  </>
                 }
               />
             </div>

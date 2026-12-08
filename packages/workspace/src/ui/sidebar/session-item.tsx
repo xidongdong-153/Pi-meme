@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Clock, GitFork, Globe, Loader2, MessageCircle, Pin, PinOff } from 'lucide-react'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { sessionActivityPhase, type PiSessionSummary } from '@pi-meme/contracts/sessions'
@@ -7,6 +7,18 @@ import { SidebarTitle } from './sidebar-title'
 import type { SidebarDragProps } from './sidebar-controls'
 import type { SidebarSource } from './sidebar-source'
 import { SidebarMoreMenu, SidebarRowMenu, type MenuTarget } from './sidebar-menus'
+import { SessionPreviewCard } from './session-preview-card'
+
+function formatCompactRelativeTime(value: string): string {
+  const timestamp = Date.parse(value)
+  if (!Number.isFinite(timestamp)) return ''
+  const diffMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000))
+  if (diffMinutes < 60) return `${Math.max(1, diffMinutes)}m`
+  if (diffMinutes < 1440) return `${Math.floor(diffMinutes / 60)}h`
+  if (diffMinutes < 43200) return `${Math.floor(diffMinutes / 1440)}d`
+  if (diffMinutes < 525600) return `${Math.floor(diffMinutes / 43200)}mo`
+  return `${Math.floor(diffMinutes / 525600)}y`
+}
 
 function SyncedSpinner() {
   const ref = useRef<HTMLSpanElement>(null)
@@ -42,20 +54,10 @@ function ForkBadge({ session }: { session: PiSessionSummary }) {
   )
 }
 
-export function SessionItem({
-  session,
-  projectName,
-  variant,
-  isActive,
-  isPinned = false,
-  dragProps,
-  source,
-  onSwitchSession,
-  onTogglePin,
-  onPrefetchSession,
-}: {
+export type SessionItemProps = {
   session: PiSessionSummary
   projectName?: string
+  projectCwd?: string
   variant: 'pinned' | 'project' | 'recent'
   isActive: boolean
   isPinned?: boolean
@@ -63,40 +65,102 @@ export function SessionItem({
   source?: SidebarSource
   onSwitchSession: (path: string) => void
   onTogglePin?: (path: string) => void
+  onMarkUnread?: () => void
   onPrefetchSession?: (path: string) => void
-}) {
+}
+
+export function SessionItem({
+  session,
+  projectName,
+  projectCwd,
+  variant,
+  isActive,
+  isPinned = false,
+  dragProps,
+  source,
+  onSwitchSession,
+  onTogglePin,
+  onMarkUnread,
+  onPrefetchSession,
+}: SessionItemProps) {
+  const rowRef = useRef<HTMLDivElement>(null)
   const prefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+
   const cancelPrefetch = () => {
     if (prefetchTimer.current !== undefined) clearTimeout(prefetchTimer.current)
     prefetchTimer.current = undefined
   }
-  useEffect(() => cancelPrefetch, [session.path, isActive])
+  const cancelPreviewTimer = () => {
+    if (previewTimer.current !== undefined) clearTimeout(previewTimer.current)
+    previewTimer.current = undefined
+  }
+  const closePreview = () => {
+    cancelPreviewTimer()
+    setPreviewOpen(false)
+  }
+
+  useEffect(() => {
+    return () => {
+      cancelPrefetch()
+      cancelPreviewTimer()
+    }
+  }, [session.path, isActive])
+
+  const handleMenuOpenChange = (open: boolean) => {
+    setMenuOpen(open)
+    if (open) closePreview()
+  }
+
   const handleMouseEnter = () => {
     cancelPrefetch()
     if (!isActive) prefetchTimer.current = setTimeout(() => onPrefetchSession?.(session.path), 120)
+    cancelPreviewTimer()
+    if (!menuOpen) {
+      previewTimer.current = setTimeout(setPreviewOpen, 300, true)
+    }
   }
+
+  const handleMouseLeave = () => {
+    cancelPrefetch()
+    closePreview()
+  }
+
+  const handleFocus = () => {
+    cancelPrefetch()
+    if (!isActive) prefetchTimer.current = setTimeout(() => onPrefetchSession?.(session.path), 120)
+  }
+
   const needsInput = (session.inputUnread ?? session.needsInput) && (!source || source.connected)
   const unread = !needsInput && session.unread
   const phase = sessionActivityPhase(session)
   const isRunning = (phase === 'running' || phase === 'submitting') && (!source || source.connected)
-  const hasRightMeta = Boolean(isRunning || session.scheduledTask || (source && variant !== 'project'))
+  const relativeTime = formatCompactRelativeTime(session.completedAt ?? session.modified ?? session.created)
+  const hasRightMeta = Boolean(
+    needsInput || unread || isRunning || session.scheduledTask || (source && variant !== 'project') || relativeTime,
+  )
   const title = formatSessionTitle(session)
-  const target: MenuTarget = { kind: 'session', session, source, projectName }
+  const target: MenuTarget = { kind: 'session', session, source, projectName, projectCwd, onMarkUnread }
   const pinned = variant === 'pinned' || isPinned
 
   return (
-    <SidebarRowMenu target={target}>
+    <SidebarRowMenu target={target} onOpenChange={handleMenuOpenChange}>
       <div
+        ref={rowRef}
         {...dragProps}
         onMouseEnter={handleMouseEnter}
-        onMouseLeave={cancelPrefetch}
+        onMouseLeave={handleMouseLeave}
+        onPointerDown={closePreview}
         className={cn(
-          'group relative flex w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
+          'group sidebar-row-fade relative flex w-full min-w-0 items-center rounded-lg px-2 py-1.5 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
           isActive
-            ? 'bg-secondary/50 font-medium text-foreground'
+            ? 'bg-secondary/60 font-medium text-foreground'
             : variant === 'project'
-              ? 'text-muted-foreground hover:bg-secondary/30 hover:text-foreground'
-              : 'text-foreground/85 hover:bg-secondary/30 hover:text-foreground',
+              ? 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground'
+              : 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground',
+          'has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
           source && !source.connected && 'opacity-65',
           dragProps?.draggable && 'cursor-grab active:cursor-grabbing',
         )}
@@ -105,10 +169,13 @@ export function SessionItem({
         <button
           type="button"
           aria-current={isActive ? 'true' : undefined}
-          onClick={() => onSwitchSession(session.path)}
-          onFocus={handleMouseEnter}
+          onClick={() => {
+            closePreview()
+            onSwitchSession(session.path)
+          }}
+          onFocus={handleFocus}
           onBlur={cancelPrefetch}
-          className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden py-0.5 pr-1 text-left rounded cursor-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="sidebar-title-fade flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left rounded cursor-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           {variant === 'pinned' && (
             <MessageCircle aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -116,18 +183,19 @@ export function SessionItem({
           <SidebarTitle>{title}</SidebarTitle>
           <ForkBadge session={session} />
         </button>
-        {needsInput ? (
-          <span
-            role="status"
-            className="ml-1.5 shrink-0 rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] text-blue-500"
-          >
-            需要用户输入
-          </span>
-        ) : unread ? (
-          <span role="img" aria-label="会话有未读回复" className="ml-1.5 size-2 shrink-0 rounded-full bg-blue-500" />
-        ) : null}
+
         {hasRightMeta && (
-          <div className="ml-1.5 flex max-w-24 shrink-0 items-center justify-end gap-1 overflow-hidden pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0">
+          <div className="ml-2 flex max-w-36 shrink-0 items-center justify-end gap-1.5 overflow-hidden pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0">
+            {needsInput ? (
+              <span
+                role="status"
+                className="shrink-0 rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] text-blue-500"
+              >
+                需要用户输入
+              </span>
+            ) : unread ? (
+              <span role="img" aria-label="会话有未读回复" className="size-2 shrink-0 rounded-full bg-blue-500" />
+            ) : null}
             {isRunning && <SyncedSpinner />}
             {session.scheduledTask && (
               <span
@@ -150,43 +218,49 @@ export function SessionItem({
                 <Globe aria-hidden="true" className="size-3.5" />
               </span>
             )}
+            {!needsInput && relativeTime && (
+              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/75">{relativeTime}</span>
+            )}
           </div>
         )}
-        {!needsInput && (
-          <>
-            <span
-              aria-hidden="true"
-              className="w-0 shrink-0 transition-[width] duration-150 ease-out motion-reduce:transition-none group-hover:w-[26px] group-has-[:focus-visible]:w-[26px] group-has-[[data-state=open]]:w-[26px]"
-            />
-            <div
-              data-sidebar-drag-ignore
-              draggable={false}
+
+        <div
+          data-sidebar-drag-ignore
+          draggable={false}
+          className={cn(
+            'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5',
+            'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-has-[[data-state=open]]:opacity-100',
+            'pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-has-[[data-state=open]]:pointer-events-auto',
+            'transition-opacity duration-150 ease-out motion-reduce:transition-none',
+          )}
+        >
+          {onTogglePin && (
+            <button
+              type="button"
+              disabled={Boolean(source?.disabledReason)}
+              aria-label={`${pinned ? '取消置顶会话' : '置顶会话'}：${title}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                closePreview()
+                onTogglePin(session.path)
+              }}
               className={cn(
-                'absolute right-8 top-1/2 -translate-y-1/2 rounded',
-                'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-has-[[data-state=open]]:opacity-100',
-                'pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-has-[[data-state=open]]:pointer-events-auto',
-                'transition-opacity duration-150 ease-out motion-reduce:transition-none',
+                'inline-flex size-6 items-center justify-center rounded-full hover:bg-secondary/80 hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                pinned ? 'text-primary' : 'text-muted-foreground',
               )}
             >
-              <button
-                type="button"
-                disabled={Boolean(source?.disabledReason)}
-                aria-label={`${pinned ? '取消置顶会话' : '置顶会话'}：${title}`}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onTogglePin?.(session.path)
-                }}
-                className={cn(
-                  'inline-flex size-6 items-center justify-center rounded hover:bg-secondary/70 hover:text-foreground cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                  pinned ? 'text-primary' : 'text-muted-foreground',
-                )}
-              >
-                {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-              </button>
-            </div>
-          </>
-        )}
-        <SidebarMoreMenu target={target} className="shrink-0 opacity-100" />
+              {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+            </button>
+          )}
+          <SidebarMoreMenu target={target} onOpenChange={handleMenuOpenChange} className="opacity-100" />
+        </div>
+
+        <SessionPreviewCard
+          open={previewOpen && !menuOpen}
+          anchorRef={rowRef}
+          session={session}
+          projectName={projectName}
+        />
       </div>
     </SidebarRowMenu>
   )

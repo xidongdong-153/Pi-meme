@@ -267,6 +267,7 @@ export interface WorkspaceBridge {
     ref: import('./app-host').SessionRef,
     observed: import('./sessions').SessionReadObservation,
   ) => Promise<import('./sessions').SessionAttention>
+  markSessionUnread: (ref: import('./app-host').SessionRef) => Promise<import('./sessions').SessionAttention>
   onSessionsChanged: (callback: () => void) => () => void
   newSession: (input?: SelectWorkspace) => Promise<SessionSelectionResult>
   restoreSession: (ref: import('./app-host').SessionRef, window?: SessionWindow) => Promise<SessionSelectionResult>

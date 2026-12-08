@@ -1690,6 +1690,11 @@ export class HostClient {
         for (const callback of this.sessionsListeners) callback()
         return result
       },
+      markSessionUnread: async (ref) => {
+        const result = await this.host.sessions.markUnread(ref, { idempotencyKey: crypto.randomUUID() })
+        for (const callback of this.sessionsListeners) callback()
+        return result
+      },
       newSession: (input) => this.selection('pi:new-session', input ? [input] : []),
       restoreSession: (ref, window) => this.selection('pi:restore-session', window ? [ref, window] : [ref], null),
       switchSession: (path, window) => this.selection('pi:switch-session', window ? [path, window] : [path]),

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { SidebarEntry } from './sidebar-model'
 import { SidebarSection, SidebarSortable } from './sidebar-controls'
 import { ProjectItem, type ProjectItemProps } from './project-item'
@@ -7,6 +8,8 @@ export function PinnedSection({
   entries,
   collapsed,
   onToggle,
+  actions,
+  persistentActions,
   projectProps,
   expandedProjects,
   expandedProjectItemLimits,
@@ -20,6 +23,8 @@ export function PinnedSection({
   entries: SidebarEntry[]
   collapsed: boolean
   onToggle: () => void
+  actions?: ReactNode
+  persistentActions?: ReactNode
   projectProps: Pick<
     ProjectItemProps,
     | 'cwd'
@@ -29,6 +34,7 @@ export function PinnedSection({
     | 'onNewSessionInProject'
     | 'onSwitchSession'
     | 'onTogglePin'
+    | 'onMarkUnread'
     | 'onPrefetchSession'
   >
   expandedProjects: Set<string>
@@ -43,8 +49,15 @@ export function PinnedSection({
   if (!entries.length) return null
   const keys = entries.map((entry) => entry.key)
   return (
-    <SidebarSection id="pinned" title="置顶" collapsed={collapsed} onToggle={onToggle}>
-      <div className="space-y-1">
+    <SidebarSection
+      id="pinned"
+      title="已置顶"
+      collapsed={collapsed}
+      onToggle={onToggle}
+      actions={actions}
+      persistentActions={persistentActions}
+    >
+      <div className="space-y-0.5">
         {entries.map((entry) => (
           <SidebarSortable
             key={entry.key}
@@ -83,6 +96,9 @@ export function PinnedSection({
                   }
                   onSwitchSession={projectProps.onSwitchSession}
                   onTogglePin={projectProps.onTogglePin}
+                  onMarkUnread={
+                    projectProps.onMarkUnread ? () => projectProps.onMarkUnread?.(entry.session.path) : undefined
+                  }
                   onPrefetchSession={projectProps.onPrefetchSession}
                 />
               )

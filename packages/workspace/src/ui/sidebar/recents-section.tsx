@@ -1,8 +1,8 @@
+import type { ReactNode } from 'react'
 import type { SidebarSessionEntry } from './sidebar-model'
 import { SidebarSection, SidebarSortable } from './sidebar-controls'
 import { SessionItem } from './session-item'
 import type { SidebarProps } from './sidebar'
-import { Fragment, type ReactNode } from 'react'
 
 export function recentGroup(session: SidebarSessionEntry['session'], today: Date): string {
   const time = Date.parse(session.completedAt ?? session.created)
@@ -23,6 +23,7 @@ export function RecentsSection({
   activeSessionPath,
   onSwitchSession,
   onTogglePin,
+  onMarkUnread,
   onPrefetchSession,
   sessionsLoading,
   collapsed,
@@ -30,9 +31,16 @@ export function RecentsSection({
   sortable,
   onReorder,
   actions,
+  persistentActions,
 }: Pick<
   SidebarProps,
-  'activeSessionId' | 'activeSessionPath' | 'onSwitchSession' | 'onTogglePin' | 'onPrefetchSession' | 'sessionsLoading'
+  | 'activeSessionId'
+  | 'activeSessionPath'
+  | 'onSwitchSession'
+  | 'onTogglePin'
+  | 'onMarkUnread'
+  | 'onPrefetchSession'
+  | 'sessionsLoading'
 > & {
   recentsLimit: number
   onChangeLimit: (limit: number) => void
@@ -42,48 +50,58 @@ export function RecentsSection({
   sortable: boolean
   onReorder: (keys: string[]) => void
   actions?: ReactNode
+  persistentActions?: ReactNode
 }) {
   const keys = entries.map((entry) => entry.key)
   const visibleRecents = entries.filter(
     ({ session }, index) =>
       index < recentsLimit || session.running || session.path === activeSessionPath || session.id === activeSessionId,
   )
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const groups = sortable ? [] : visibleRecents.map((entry) => recentGroup(entry.session, today))
+  const hiddenCount = entries.length - visibleRecents.length
+  const showExpandToggle = recentsLimit > 8 || hiddenCount > 0
+
   return (
-    <SidebarSection id="recents" title="最近" collapsed={collapsed} onToggle={onToggle} actions={actions}>
-      <div className="space-y-1">
-        {visibleRecents.map((entry, index) => (
-          <Fragment key={entry.key}>
-            {groups[index] && groups[index] !== groups[index - 1] && (
-              <div className="px-2 pb-1 pt-2 text-[0.6875rem] text-muted-foreground/60">{groups[index]}</div>
+    <SidebarSection
+      id="recents"
+      title="会话列表"
+      collapsed={collapsed}
+      onToggle={onToggle}
+      alwaysShowChevron
+      actions={actions}
+      persistentActions={persistentActions}
+    >
+      <div className="space-y-0.5">
+        {visibleRecents.map((entry) => (
+          <SidebarSortable
+            key={entry.key}
+            itemKey={entry.key}
+            listKey="recents"
+            keys={keys}
+            enabled={sortable}
+            onReorder={onReorder}
+          >
+            {(dragProps) => (
+              <SessionItem
+                dragProps={dragProps}
+                session={entry.session}
+                projectName={entry.projectName}
+                variant="recent"
+                isActive={activeSessionId === entry.session.id || activeSessionPath === entry.session.path}
+                onSwitchSession={onSwitchSession}
+                onTogglePin={onTogglePin}
+                onMarkUnread={onMarkUnread ? () => onMarkUnread(entry.session.path) : undefined}
+                onPrefetchSession={onPrefetchSession}
+              />
             )}
-            <SidebarSortable itemKey={entry.key} listKey="recents" keys={keys} enabled={sortable} onReorder={onReorder}>
-              {(dragProps) => (
-                <SessionItem
-                  dragProps={dragProps}
-                  session={entry.session}
-                  projectName={entry.projectName}
-                  variant="recent"
-                  isActive={activeSessionId === entry.session.id || activeSessionPath === entry.session.path}
-                  onSwitchSession={onSwitchSession}
-                  onTogglePin={onTogglePin}
-                  onPrefetchSession={onPrefetchSession}
-                />
-              )}
-            </SidebarSortable>
-          </Fragment>
+          </SidebarSortable>
         ))}
-        {entries.length > 8 && (
+        {showExpandToggle && (
           <button
             type="button"
-            onClick={() =>
-              onChangeLimit(recentsLimit >= entries.length ? 8 : Math.min(recentsLimit + 8, entries.length))
-            }
-            className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer transition-colors w-full text-left"
+            onClick={() => onChangeLimit(hiddenCount > 0 ? entries.length : 8)}
+            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
           >
-            <span>{recentsLimit >= entries.length ? '收起' : '加载更多'}</span>
+            <span>{hiddenCount > 0 ? `再显示 ${hiddenCount} 项` : '收起'}</span>
           </button>
         )}
         {entries.length === 0 && !sessionsLoading && (

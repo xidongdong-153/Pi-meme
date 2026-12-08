@@ -1,5 +1,16 @@
 import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react'
-import { Copy, FolderOpen, Info, MoreHorizontal, Pencil, Pin, PinOff, SquarePen, Trash2 } from 'lucide-react'
+import {
+  Copy,
+  FolderOpen,
+  Info,
+  MessageSquareDot,
+  MoreVertical,
+  Pencil,
+  Pin,
+  PinOff,
+  SquarePen,
+  Trash2,
+} from 'lucide-react'
 import type { DesktopBridge, ProjectApp, WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
 import type { PiProjectGroup, PiSessionSummary } from '@pi-meme/contracts/sessions'
 import * as Context from '@pi-meme/ui/components/ui/context-menu'
@@ -23,7 +34,14 @@ import { ProjectDetails } from './project-details'
 
 export type MenuTarget =
   | { kind: 'project'; project: PiProjectGroup }
-  | { kind: 'session'; session: PiSessionSummary; source?: SidebarSource; projectName?: string }
+  | {
+      kind: 'session'
+      session: PiSessionSummary
+      source?: SidebarSource
+      projectName?: string
+      projectCwd?: string
+      onMarkUnread?: () => void
+    }
 export type SidebarMenuBridge = Pick<
   DesktopBridge,
   | 'getProjectApps'
@@ -46,6 +64,7 @@ type MenuState = {
   loadApps: () => void
   onNewSession: (cwd: string) => void
   onTogglePin: (path: string) => void
+  onMarkUnread?: (sessionPath: string) => void
   details: (target: MenuTarget) => void
   rename: (target: MenuTarget) => void
   remove: (target: MenuTarget) => void
@@ -68,6 +87,7 @@ export function SidebarMenus({
   pinnedPaths,
   onNewSession,
   onTogglePin,
+  onMarkUnread,
   onChanged,
   onDeleted,
   canOpenProject,
@@ -82,6 +102,7 @@ export function SidebarMenus({
   pinnedPaths: string[]
   onNewSession: (cwd: string) => void
   onTogglePin: (path: string) => void
+  onMarkUnread?: (sessionPath: string) => void
   onChanged: () => Promise<void>
   onDeleted: (result: WorkspaceDeletionResult) => Promise<void>
 }) {
@@ -181,6 +202,7 @@ export function SidebarMenus({
     appsError,
     onNewSession,
     onTogglePin,
+    onMarkUnread,
     loadApps: async () => {
       if (!canOpenProject || appsLock.current) return
       appsLock.current = true
@@ -357,81 +379,182 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
   const Sub = kind === 'context' ? Context.ContextMenuSub : Dropdown.DropdownMenuSub
   const SubTrigger = kind === 'context' ? Context.ContextMenuSubTrigger : Dropdown.DropdownMenuSubTrigger
   const SubContent = kind === 'context' ? Context.ContextMenuSubContent : Dropdown.DropdownMenuSubContent
-  const path = target.kind === 'project' ? target.project.cwd : target.session.path
+  const itemClassName = 'rounded-xl'
+  const subContentClassName = 'min-w-44 rounded-2xl p-1.5'
+
+  if (target.kind === 'session') {
+    const { session } = target
+    const sessionPinned = menus.pinnedPaths.includes(session.path)
+    const sessionProjectCwd =
+      target.projectCwd ??
+      (session.workspaceKind === 'standalone' ? undefined : (session.sourceProjectCwd ?? session.cwd) || undefined)
+    const projectPinned = Boolean(sessionProjectCwd && menus.pinnedPaths.includes(sessionProjectCwd))
+    const handleMarkUnread =
+      target.onMarkUnread ?? (menus.onMarkUnread ? () => menus.onMarkUnread?.(session.path) : undefined)
+    const showMarkUnread = Boolean(handleMarkUnread && !session.unread)
+    const fullTitle = formatSessionTitle(session, { full: true })
+
+    return (
+      <>
+        {menus.disabledReason && (
+          <p className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">{menus.disabledReason}</p>
+        )}
+        <Item className={itemClassName} disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
+          <Pencil />
+          重命名
+        </Item>
+        <Item
+          className={itemClassName}
+          disabled={Boolean(menus.disabledReason)}
+          onSelect={() => menus.onTogglePin(session.path)}
+        >
+          {sessionPinned ? <PinOff /> : <Pin />}
+          {sessionPinned ? '取消置顶此会话' : '置顶此会话'}
+        </Item>
+        {sessionProjectCwd && (
+          <Item
+            className={itemClassName}
+            disabled={Boolean(menus.disabledReason)}
+            onSelect={() => menus.onTogglePin(sessionProjectCwd)}
+          >
+            {projectPinned ? <PinOff /> : <Pin />}
+            {projectPinned ? '取消置顶项目' : '置顶项目'}
+          </Item>
+        )}
+        {showMarkUnread && (
+          <Item
+            className={itemClassName}
+            disabled={Boolean(menus.disabledReason)}
+            onSelect={() => handleMarkUnread?.()}
+          >
+            <MessageSquareDot />
+            标记为未读
+          </Item>
+        )}
+        <Item className={itemClassName} onSelect={() => menus.details(target)}>
+          <Info />
+          会话详情
+        </Item>
+        <Separator />
+        <Sub>
+          <SubTrigger className={cn(itemClassName, 'data-[state=open]:bg-secondary')}>
+            <Copy />
+            复制
+          </SubTrigger>
+          <SubContent className={subContentClassName}>
+            <Item className={itemClassName} onSelect={() => menus.copy(fullTitle)}>
+              复制标题
+            </Item>
+            {sessionProjectCwd && (
+              <Item className={itemClassName} onSelect={() => menus.copy(sessionProjectCwd)}>
+                复制项目路径
+              </Item>
+            )}
+            <Item className={itemClassName} onSelect={() => menus.copy(session.path)}>
+              复制会话路径
+            </Item>
+            <Item className={itemClassName} onSelect={() => menus.copy(session.id)}>
+              复制会话 ID
+            </Item>
+          </SubContent>
+        </Sub>
+        <Separator />
+        <Item
+          disabled={Boolean(menus.disabledReason)}
+          className={cn(itemClassName, 'text-destructive data-[highlighted]:text-destructive')}
+          onSelect={() => menus.remove(target)}
+        >
+          <Trash2 />
+          永久删除
+        </Item>
+      </>
+    )
+  }
+
+  const path = target.project.cwd
   const pinned = menus.pinnedPaths.includes(path)
   return (
     <>
       {menus.disabledReason && (
-        <p className="max-w-64 px-2 py-1 text-xs text-muted-foreground">{menus.disabledReason}</p>
+        <p className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">{menus.disabledReason}</p>
       )}
-      {target.kind === 'project' && (
-        <Item disabled={Boolean(menus.disabledReason)} onSelect={() => menus.onNewSession(target.project.cwd)}>
-          <SquarePen />
-          新建会话
-        </Item>
-      )}
-      <Item onSelect={() => menus.details(target)}>
-        <Info />
-        {target.kind === 'project' ? '项目详情' : '会话详情'}
+      <Item
+        className={itemClassName}
+        disabled={Boolean(menus.disabledReason)}
+        onSelect={() => menus.onNewSession(target.project.cwd)}
+      >
+        <SquarePen />
+        新建会话
       </Item>
-      {target.kind === 'session' && (
-        <Item disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
-          <Pencil />
-          重命名
-        </Item>
-      )}
-      <Item disabled={Boolean(menus.disabledReason)} onSelect={() => menus.onTogglePin(path)}>
+      <Item className={itemClassName} onSelect={() => menus.details(target)}>
+        <Info />
+        项目详情
+      </Item>
+      <Item className={itemClassName} disabled={Boolean(menus.disabledReason)} onSelect={() => menus.onTogglePin(path)}>
         {pinned ? <PinOff /> : <Pin />}
         {pinned ? '取消置顶' : '置顶'}
       </Item>
-      {target.kind === 'project' && (
-        <>
-          <Item disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
-            <Pencil />
-            编辑名称
-          </Item>
-          {menus.canOpenProject && (
-            <Sub>
-              <SubTrigger>
-                <FolderOpen />
-                在…打开
-              </SubTrigger>
-              <SubContent>
-                {menus.appsLoading && !menus.apps.length && <Item disabled>正在识别应用…</Item>}
-                {menus.appsError && (
-                  <div role="alert" className="px-2.5 py-2 text-xs text-destructive break-words">
-                    {menus.appsError}
-                  </div>
-                )}
-                {menus.apps.map((app) => (
-                  <Item key={app.id} onSelect={() => menus.open(app.id, target.project.cwd)}>
-                    {app.name}
-                  </Item>
-                ))}
-              </SubContent>
-            </Sub>
-          )}
-          <Item onSelect={() => menus.copy(target.project.cwd)}>
-            <Copy />
-            复制项目路径
-          </Item>
-        </>
+      <Item className={itemClassName} disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
+        <Pencil />
+        编辑名称
+      </Item>
+      {menus.canOpenProject && (
+        <Sub>
+          <SubTrigger className={cn(itemClassName, 'data-[state=open]:bg-secondary')}>
+            <FolderOpen />
+            在…打开
+          </SubTrigger>
+          <SubContent className={subContentClassName}>
+            {menus.appsLoading && !menus.apps.length && (
+              <Item className={itemClassName} disabled>
+                正在识别应用…
+              </Item>
+            )}
+            {menus.appsError && (
+              <div role="alert" className="px-2.5 py-2 text-xs text-destructive break-words">
+                {menus.appsError}
+              </div>
+            )}
+            {menus.apps.map((app) => (
+              <Item key={app.id} className={itemClassName} onSelect={() => menus.open(app.id, target.project.cwd)}>
+                {app.name}
+              </Item>
+            ))}
+          </SubContent>
+        </Sub>
       )}
+      <Item className={itemClassName} onSelect={() => menus.copy(target.project.cwd)}>
+        <Copy />
+        复制项目路径
+      </Item>
       <Separator />
-      <Item disabled={Boolean(menus.disabledReason)} className="text-destructive" onSelect={() => menus.remove(target)}>
+      <Item
+        disabled={Boolean(menus.disabledReason)}
+        className={cn(itemClassName, 'text-destructive data-[highlighted]:text-destructive')}
+        onSelect={() => menus.remove(target)}
+      >
         <Trash2 />
-        {target.kind === 'project' ? '移除项目并删除全部会话' : '永久删除'}
+        移除项目并删除全部会话
       </Item>
     </>
   )
 }
 
-export function SidebarRowMenu({ target, children }: { target: MenuTarget; children: ReactNode }) {
+export function SidebarRowMenu({
+  target,
+  onOpenChange,
+  children,
+}: {
+  target: MenuTarget
+  onOpenChange?: (open: boolean) => void
+  children: ReactNode
+}) {
   const menus = useSidebarMenus()
   const row = useRef<HTMLDivElement>(null)
   return (
     <Context.ContextMenu
       onOpenChange={(open) => {
+        onOpenChange?.(open)
         if (open)
           menus.dialogTrigger.current =
             row.current?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]') ??
@@ -444,6 +567,7 @@ export function SidebarRowMenu({ target, children }: { target: MenuTarget; child
         {children}
       </Context.ContextMenuTrigger>
       <Context.ContextMenuContent
+        className="min-w-48 rounded-2xl p-1.5"
         onCloseAutoFocus={(event) => {
           if (menus.dialogOpening.current) {
             menus.dialogOpening.current = false
@@ -456,13 +580,22 @@ export function SidebarRowMenu({ target, children }: { target: MenuTarget; child
     </Context.ContextMenu>
   )
 }
-export function SidebarMoreMenu({ target, className }: { target: MenuTarget; className?: string }) {
+export function SidebarMoreMenu({
+  target,
+  className,
+  onOpenChange,
+}: {
+  target: MenuTarget
+  className?: string
+  onOpenChange?: (open: boolean) => void
+}) {
   const menus = useSidebarMenus()
   const trigger = useRef<HTMLButtonElement>(null)
   const name = target.kind === 'project' ? target.project.name : formatSessionTitle(target.session)
   return (
     <Dropdown.DropdownMenu
       onOpenChange={(open) => {
+        onOpenChange?.(open)
         if (open) menus.dialogTrigger.current = trigger.current
         if (open && target.kind === 'project') menus.loadApps()
       }}
@@ -476,17 +609,17 @@ export function SidebarMoreMenu({ target, className }: { target: MenuTarget; cla
           draggable={false}
           onClick={(event) => event.stopPropagation()}
           className={cn(
-            'inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary/70 hover:text-foreground cursor-pointer transition-[opacity,color,background-color] duration-150 ease-out opacity-0 group-hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-            target.kind === 'session' && 'group-has-[:focus-visible]:opacity-100 data-[state=open]:opacity-100',
+            'inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary/80 hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground cursor-pointer transition-[opacity,color,background-color] duration-150 ease-out motion-reduce:transition-none opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 data-[state=open]:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
             className,
           )}
         >
-          <MoreHorizontal className="size-3.5" />
+          <MoreVertical className="size-3.5" />
         </button>
       </Dropdown.DropdownMenuTrigger>
       <Dropdown.DropdownMenuContent
         align="start"
-        sideOffset={4}
+        sideOffset={6}
+        className="min-w-48 rounded-2xl p-1.5"
         onCloseAutoFocus={(event) => {
           if (menus.dialogOpening.current) {
             menus.dialogOpening.current = false

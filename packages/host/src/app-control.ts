@@ -133,6 +133,7 @@ type Options = {
       session: AppSession,
       observed: import('@pi-meme/contracts/sessions').SessionReadObservation,
     ) => Promise<import('@pi-meme/contracts/sessions').SessionAttention>
+    markUnread: (session: AppSession) => Promise<import('@pi-meme/contracts/sessions').SessionAttention>
   }
   lifecycle: {
     renameProject: (cwd: string, name: string) => Promise<unknown>
@@ -1210,6 +1211,7 @@ export async function createAppControl(options: Options) {
     )
   const sessionTargetMethods = new Set([
     'sessions.markRead',
+    'sessions.markUnread',
     'sessions.configure',
     'sessions.submit',
     'swarm.create',
@@ -1644,6 +1646,10 @@ export async function createAppControl(options: Options) {
       markRead: (ref, observed, opts) =>
         mutate(clientId, 'sessions.markRead', [ref, observed], opts, () =>
           options.sessionAttention.markRead(getSession(ref, clientId), observed),
+        ),
+      markUnread: (ref, opts) =>
+        mutate(clientId, 'sessions.markUnread', [ref], opts, () =>
+          options.sessionAttention.markUnread(getSession(ref, clientId)),
         ),
       snapshot: (ref) =>
         readTarget(
@@ -2389,6 +2395,7 @@ export async function createAppControl(options: Options) {
     'sessions.setPinned',
     'sessions.delete',
     'sessions.markRead',
+    'sessions.markUnread',
     'sessions.configure',
     'sessions.submit',
     'sessions.stop',

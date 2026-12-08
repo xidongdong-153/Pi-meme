@@ -1,5 +1,5 @@
 import { SidebarMoreMenu, SidebarRowMenu, type MenuTarget } from './sidebar-menus'
-import { Folder, FolderOpen, Globe, Pin, PinOff, SquarePen } from 'lucide-react'
+import { Folder, FolderOpen, Globe, Plus } from 'lucide-react'
 import type { SidebarSource } from './sidebar-source'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { PiProjectGroup } from '@pi-meme/contracts/sessions'
@@ -26,6 +26,7 @@ export type ProjectItemProps = {
   onToggleItems: () => void
   onNewSessionInProject: (cwd: string) => void
   onTogglePin: (path: string) => void
+  onMarkUnread?: (sessionPath: string) => void
   onSwitchSession: (path: string) => void
   onPrefetchSession: (path: string) => void
 }
@@ -36,7 +37,7 @@ export function ProjectItem({
   source,
   cwd,
   isExpanded,
-  isPinned,
+  isPinned: _isPinned,
   isItemsExpandedAll,
   pinnedSet,
   activeSessionId,
@@ -48,6 +49,7 @@ export function ProjectItem({
   onToggleItems,
   onNewSessionInProject,
   onTogglePin,
+  onMarkUnread,
   onSwitchSession,
   onPrefetchSession,
 }: ProjectItemProps) {
@@ -63,7 +65,8 @@ export function ProjectItem({
           session.path === activeSessionPath ||
           session.id === activeSessionId,
       )
-  const hasMoreSessions = project.sessions.length > sessionThreshold
+  const hiddenSessionsCount = project.sessions.length - visibleSessions.length
+  const showExpandToggle = isItemsExpandedAll ? project.sessions.length > sessionThreshold : hiddenSessionsCount > 0
   const isContentVisible = !onSelectProject && isExpanded && project.sessions.length > 0
   const serviceId = explicitServiceId ?? sortable?.serviceId ?? 'local'
   const sessionKeys = project.sessions.map((session) => sidebarItemKey(serviceId, 'session', session.path))
@@ -74,10 +77,11 @@ export function ProjectItem({
         <div
           {...dragProps}
           className={cn(
-            'group relative flex w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
+            'group sidebar-row-fade relative flex w-full min-w-0 items-center rounded-lg px-2 py-1.5 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
             isCurrentCwd
-              ? 'bg-secondary/50 font-medium text-foreground'
-              : 'text-foreground/85 hover:bg-secondary/30 hover:text-foreground',
+              ? 'bg-secondary/50 font-semibold text-foreground'
+              : 'text-foreground/90 hover:bg-secondary/45 hover:text-foreground',
+            'has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
             source && !source.connected && 'opacity-65',
             dragProps?.draggable && 'cursor-grab active:cursor-grabbing',
           )}
@@ -87,7 +91,7 @@ export function ProjectItem({
             type="button"
             onClick={() => (onSelectProject ? onSelectProject(project.cwd) : onToggle())}
             aria-expanded={onSelectProject ? undefined : isExpanded}
-            className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden py-0.5 pr-1 text-left rounded cursor-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="sidebar-title-fade flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left rounded cursor-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             {!onSelectProject && isExpanded ? (
               <FolderOpen
@@ -98,7 +102,7 @@ export function ProjectItem({
             ) : (
               <Folder data-project-folder-icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             )}
-            <SidebarTitle className="font-medium">{project.name}</SidebarTitle>
+            <SidebarTitle className="font-semibold">{project.name}</SidebarTitle>
           </button>
 
           {source && (
@@ -120,66 +124,46 @@ export function ProjectItem({
             </span>
           )}
 
-          <span
-            aria-hidden="true"
-            className="w-0 shrink-0 transition-[width] duration-150 ease-out motion-reduce:transition-none group-hover:w-[52px] group-has-[:focus-visible]:w-[52px] group-has-[[data-state=open]]:w-[52px]"
-          />
-
-          {/* 悬浮操作按钮组：采用绝对定位浮在右侧，hover/focus-visible/open 时浮现，遮盖在最右侧，不挤压项目名称 */}
+          {/* 悬浮操作按钮组：hover/focus-visible/open 时浮现，顺序为 ⋮ 与 + */}
           <div
             data-sidebar-drag-ignore
             draggable={false}
             className={cn(
-              'absolute right-8 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded',
+              'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5',
               'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-has-[[data-state=open]]:opacity-100',
               'pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-has-[[data-state=open]]:pointer-events-auto',
               'transition-opacity duration-150 ease-out motion-reduce:transition-none',
             )}
           >
+            <SidebarMoreMenu target={target} className="opacity-100" />
             <button
               type="button"
               disabled={Boolean(source?.disabledReason)}
               aria-label={`在项目中新建会话：${project.name}`}
-              onClick={(e) => {
-                e.stopPropagation()
+              onClick={(event) => {
+                event.stopPropagation()
                 onNewSessionInProject(project.cwd)
               }}
-              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary/70 hover:text-foreground cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary/80 hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <SquarePen className="size-3.5" />
-            </button>
-
-            <button
-              type="button"
-              disabled={Boolean(source?.disabledReason)}
-              aria-label={`${isPinned ? '取消置顶项目' : '置顶项目'}：${project.name}`}
-              onClick={(e) => {
-                e.stopPropagation()
-                onTogglePin(project.cwd)
-              }}
-              className={cn(
-                'inline-flex size-6 items-center justify-center rounded hover:bg-secondary/70 hover:text-foreground cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                isPinned ? 'text-primary' : 'text-muted-foreground',
-              )}
-            >
-              {isPinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+              <Plus className="size-3.5" />
             </button>
           </div>
-          <SidebarMoreMenu target={target} className="shrink-0 opacity-100" />
         </div>
       </SidebarRowMenu>
-      {/* 展开的会话列表：默认展示前 5 个，支持展开显示。常驻挂载以便折叠时行高缓动 */}
+
+      {/* 展开的会话列表：无左侧竖线，缩进对齐项目名，默认展示前 5 项 */}
       {!onSelectProject && (
         <div
           aria-hidden={!isContentVisible}
           inert={!isContentVisible}
           className={cn(
-            'grid transition-[grid-template-rows,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+            'grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
             isContentVisible ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
           )}
         >
           <div className="min-h-0 overflow-hidden">
-            <div className="ml-3.5 space-y-0.5 border-l border-border/50 pl-2 py-0.5">
+            <div className="space-y-0.5 pl-5 py-0.5">
               {visibleSessions.map((session) => (
                 <SidebarSortable
                   key={session.path}
@@ -195,25 +179,27 @@ export function ProjectItem({
                       session={session}
                       variant="project"
                       projectName={project.name}
+                      projectCwd={project.cwd}
                       source={source}
                       isActive={activeSessionId === session.id || activeSessionPath === session.path}
                       isPinned={pinnedSet?.has(session.path) ?? false}
                       onSwitchSession={onSwitchSession}
                       onTogglePin={onTogglePin}
+                      onMarkUnread={onMarkUnread ? () => onMarkUnread(session.path) : undefined}
                       onPrefetchSession={onPrefetchSession}
                     />
                   )}
                 </SidebarSortable>
               ))}
 
-              {/* 项目内部展开显示更多会话 */}
-              {hasMoreSessions && (
+              {/* 项目内部展开/收起更多会话 */}
+              {showExpandToggle && (
                 <button
                   type="button"
                   onClick={() => onToggleItems()}
-                  className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer transition-colors w-full text-left"
+                  className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
                 >
-                  <span>{isItemsExpandedAll ? '收起' : '展开显示'}</span>
+                  <span>{isItemsExpandedAll ? '收起' : `再显示 ${hiddenSessionsCount} 项`}</span>
                 </button>
               )}
             </div>

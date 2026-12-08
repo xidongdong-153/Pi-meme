@@ -215,6 +215,7 @@ export type HostApi = {
       observed: import('./sessions').SessionReadObservation,
       options: MutationOptions,
     ) => Promise<import('./sessions').SessionAttention>
+    markUnread: (ref: SessionRef, options: MutationOptions) => Promise<import('./sessions').SessionAttention>
     snapshot: (ref: SessionRef) => Promise<Snapshot & { controlCursor: EventCursor }>
     history: (
       ref: SessionRef,

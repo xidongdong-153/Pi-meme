@@ -111,7 +111,16 @@ export class SessionAttentionService {
       // 过期提问不影响新提问；仅确认请求中明确列出且仍属于该会话的项。
       inputRequestIds: input.inputRequestIds?.filter((id) => current.inputRequestIds.includes(id)),
     }
-    if (await this.store.markRead(session.sessionId, observed)) this.changed()
+    const clearManualUnread = !current.completionToken && !summary?.running
+    if (await this.store.markRead(session.sessionId, observed, clearManualUnread)) this.changed()
+    return this.get(session)
+  }
+
+  async markUnread(session: AppSession) {
+    const { snapshot } = await this.read()
+    const summary = this.findSummary(session, this.summaryIndex(snapshot))
+    const current = this.project(session, summary)
+    if (await this.store.markUnread(session.sessionId, current.completionToken)) this.changed()
     return this.get(session)
   }
 

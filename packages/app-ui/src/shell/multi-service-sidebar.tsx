@@ -1,11 +1,10 @@
-import { Fragment, useId, useState } from 'react'
-import { Plus, Search, SquarePen } from 'lucide-react'
+import { useId, useState } from 'react'
+import { FolderPlus, Plus, Search, SquarePen } from 'lucide-react'
 import type { ClientService } from '@pi-meme/contracts/host'
 import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contracts/settings'
 import { BrandMark } from '@pi-meme/ui/components/brand-mark'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { ProjectItem } from '@pi-meme/workspace/ui/sidebar/project-item'
-import { recentGroup } from '@pi-meme/workspace/ui/sidebar/recents-section'
 import { SessionItem } from '@pi-meme/workspace/ui/sidebar/session-item'
 import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
 import {
@@ -84,6 +83,28 @@ export function MultiServiceSidebar({
       return next
     })
   const saveOrder = (listKey: string, keys: string[]) => onPreferencesChange({ orders: { [listKey]: keys } })
+  const markUnreadFor = (serviceId: string, sessionPath: string) => {
+    const service = servicesById.get(serviceId)
+    if (!service || service.clientStatus !== 'connected') return
+    const controller = controllers.get(serviceId)
+    const snapshot = controller?.sessions ?? service.sessions
+    const targetSession = snapshot
+      ? [
+          ...snapshot.recents,
+          ...(snapshot.standaloneSessions ?? []),
+          ...snapshot.projects.flatMap((project) => project.sessions),
+        ].find((item) => item.path === sessionPath)
+      : undefined
+    const ref =
+      targetSession?.attention?.session ??
+      (service.hostId && targetSession?.id ? { hostId: service.hostId, sessionId: targetSession.id } : undefined)
+    if (!ref) return
+    const bridge = registry.get(serviceId).bridge
+    void bridge
+      .markSessionUnread(ref)
+      .then(() => registry.refresh(serviceId))
+      .catch(() => {})
+  }
 
   const renderSession = (entry: SidebarSessionEntry, pinned: boolean, dragProps?: SidebarDragProps) => {
     const { serviceId, session } = entry
@@ -92,6 +113,8 @@ export function MultiServiceSidebar({
     const snapshot = controller?.sessions ?? service.sessions
     const activePath = controller?.switchingToPath ?? snapshot?.activeSessionPath
     const source = sourceFor(service, session.sourceProjectCwd ?? session.cwd)
+    const projectCwd =
+      session.workspaceKind === 'standalone' ? undefined : (session.sourceProjectCwd ?? session.cwd) || undefined
     return (
       <SidebarMenus
         canOpenProject={service.local && registry.get(serviceId).nativePlatformAvailable}
@@ -100,6 +123,7 @@ export function MultiServiceSidebar({
         disabledReason={source?.disabledReason}
         onNewSession={(cwd) => onActivate(serviceId, (chat) => chat.newSessionInProject(cwd))}
         onTogglePin={(path) => void controller?.togglePin(path)}
+        onMarkUnread={(path) => markUnreadFor(serviceId, path)}
         onChanged={async () => {
           await controller?.refreshMenu()
         }}
@@ -113,6 +137,7 @@ export function MultiServiceSidebar({
             dragProps={dragProps}
             session={session}
             projectName={entry.projectName}
+            projectCwd={projectCwd}
             variant={pinned ? 'pinned' : 'recent'}
             isActive={
               activeId === serviceId &&
@@ -121,6 +146,7 @@ export function MultiServiceSidebar({
             isPinned={pinned}
             onSwitchSession={(path) => onActivate(serviceId, (chat) => chat.switchSession(path))}
             onTogglePin={(path) => void controller?.togglePin(path)}
+            onMarkUnread={() => markUnreadFor(serviceId, session.path)}
             onPrefetchSession={(path) => {
               if (service.clientStatus === 'connected') {
                 const bridge = registry.get(serviceId).bridge
@@ -154,6 +180,7 @@ export function MultiServiceSidebar({
         disabledReason={source?.disabledReason}
         onNewSession={openNewSession}
         onTogglePin={(path) => void controller?.togglePin(path)}
+        onMarkUnread={(path) => markUnreadFor(serviceId, path)}
         onChanged={async () => {
           await controller?.refreshMenu()
           await registry.refresh(serviceId)
@@ -190,6 +217,7 @@ export function MultiServiceSidebar({
               onReorder: (keys) => saveOrder(`project:${key}`, keys),
             }}
             onTogglePin={(path) => void controller?.togglePin(path)}
+            onMarkUnread={(path) => markUnreadFor(serviceId, path)}
             onSwitchSession={(path) => onActivate(serviceId, (chat) => chat.switchSession(path))}
             onPrefetchSession={(path) => {
               if (service.clientStatus === 'connected') {
@@ -234,12 +262,17 @@ export function MultiServiceSidebar({
   const projectKeys = model.projects.map((entry) => entry.key)
   const pinnedKeys = model.pinned.map((entry) => entry.key)
   const recentKeys = model.recents.map((entry) => entry.key)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const recentGroups = manual ? [] : visibleRecents.map((entry) => recentGroup(entry.session, today))
+  const hiddenProjectsCount = model.projects.length - visibleProjects.length
+  const showProjectsToggle = showAllProjects ? model.projects.length > 5 : hiddenProjectsCount > 0
+  const hiddenRecentsCount = model.recents.length - visibleRecents.length
+  const showRecentsToggle = recentsLimit > 8 || hiddenRecentsCount > 0
   const showInitialLoading = sessionsLoading && !model.pinned.length && !model.projects.length && !model.recents.length
   const toggleSection = (id: keyof SidebarPreferences['collapsed']) =>
     onPreferencesChange({ collapsed: { [id]: !preferences.collapsed[id] } })
+  const hasPinned = model.pinned.length > 0
+  const preferencesMenu = (
+    <SidebarPreferencesMenu preferences={preferences} disabled={!preferencesLoaded} onChange={onPreferencesChange} />
+  )
 
   return (
     <aside
@@ -299,14 +332,15 @@ export function MultiServiceSidebar({
           </div>
         ) : (
           <div className="space-y-4 py-2 w-full min-w-0">
-            {model.pinned.length > 0 && (
+            {hasPinned && (
               <SidebarSection
                 id="pinned"
-                title="置顶"
+                title="已置顶"
                 collapsed={preferences.collapsed.pinned}
                 onToggle={() => toggleSection('pinned')}
+                persistentActions={preferencesMenu}
               >
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {model.pinned.map((entry) => renderEntry(entry, 'pinned', pinnedKeys, true))}
                 </div>
               </SidebarSection>
@@ -314,40 +348,34 @@ export function MultiServiceSidebar({
             {preferences.groupMode === 'projects' && (
               <SidebarSection
                 id="projects"
-                title="项目"
+                title="项目列表"
                 collapsed={preferences.collapsed.projects}
                 onToggle={() => toggleSection('projects')}
                 actions={
-                  <>
-                    <SidebarPreferencesMenu
-                      preferences={preferences}
-                      disabled={!preferencesLoaded}
-                      onChange={onPreferencesChange}
-                    />
-                    <button
-                      type="button"
-                      aria-label="新建项目"
-                      disabled={activePaused}
-                      aria-describedby={activePaused ? pauseNoticeId : undefined}
-                      onClick={() =>
-                        void (active?.openProjectDialog ? active.openProjectDialog() : active?.chooseDirectory())
-                      }
-                      className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <Plus className="size-3.5" />
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    aria-label="添加项目"
+                    disabled={activePaused}
+                    aria-describedby={activePaused ? pauseNoticeId : undefined}
+                    onClick={() =>
+                      void (active?.openProjectDialog ? active.openProjectDialog() : active?.chooseDirectory())
+                    }
+                    className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    <FolderPlus className="size-3.5" />
+                  </button>
                 }
+                persistentActions={!hasPinned ? preferencesMenu : undefined}
               >
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {visibleProjects.map((entry) => renderEntry(entry, 'projects', projectKeys))}
-                  {model.projects.length > 5 && (
+                  {showProjectsToggle && (
                     <button
                       type="button"
                       onClick={() => setShowAllProjects((value) => !value)}
-                      className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer rounded transition-colors w-full text-left"
+                      className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
                     >
-                      <span>{showAllProjects ? '收起' : '展开显示'}</span>
+                      <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
                     </button>
                   )}
                 </div>
@@ -355,53 +383,35 @@ export function MultiServiceSidebar({
             )}
             <SidebarSection
               id="recents"
-              title="最近"
+              title="会话列表"
               collapsed={preferences.collapsed.recents}
               onToggle={() => toggleSection('recents')}
-              actions={
-                preferences.groupMode === 'merged' && (
-                  <>
-                    <SidebarPreferencesMenu
-                      preferences={preferences}
-                      disabled={!preferencesLoaded}
-                      onChange={onPreferencesChange}
-                    />
-                    <button
-                      type="button"
-                      aria-label="新聊天"
-                      disabled={activePaused}
-                      aria-describedby={activePaused ? pauseNoticeId : undefined}
-                      onClick={() => onActivate(activeId, (chat) => chat.newSession())}
-                      className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <SquarePen className="size-3.5" />
-                    </button>
-                  </>
-                )
-              }
-            >
-              <div className="space-y-1">
-                {visibleRecents.map((entry, index) => (
-                  <Fragment key={entry.key}>
-                    {recentGroups[index] && recentGroups[index] !== recentGroups[index - 1] && (
-                      <div className="px-2 pb-1 pt-2 text-[0.6875rem] text-muted-foreground/60">
-                        {recentGroups[index]}
-                      </div>
-                    )}
-                    {renderEntry(entry, 'recents', recentKeys)}
-                  </Fragment>
-                ))}
-                {model.recents.length > 8 && (
+              alwaysShowChevron
+              persistentActions={
+                <>
+                  {!hasPinned && preferences.groupMode === 'merged' && preferencesMenu}
                   <button
                     type="button"
-                    onClick={() =>
-                      setRecentsLimit((limit) =>
-                        limit >= model.recents.length ? 8 : Math.min(limit + 8, model.recents.length),
-                      )
-                    }
-                    className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer rounded transition-colors w-full text-left"
+                    aria-label="新建会话"
+                    disabled={activePaused}
+                    aria-describedby={activePaused ? pauseNoticeId : undefined}
+                    onClick={() => onActivate(activeId, (chat) => chat.newSession())}
+                    className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   >
-                    <span>{recentsLimit >= model.recents.length ? '收起' : '加载更多'}</span>
+                    <Plus className="size-3.5" />
+                  </button>
+                </>
+              }
+            >
+              <div className="space-y-0.5">
+                {visibleRecents.map((entry) => renderEntry(entry, 'recents', recentKeys))}
+                {showRecentsToggle && (
+                  <button
+                    type="button"
+                    onClick={() => setRecentsLimit(hiddenRecentsCount > 0 ? model.recents.length : 8)}
+                    className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                  >
+                    <span>{hiddenRecentsCount > 0 ? `再显示 ${hiddenRecentsCount} 项` : '收起'}</span>
                   </button>
                 )}
                 {model.recents.length === 0 && !sessionsLoading && (

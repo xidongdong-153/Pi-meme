@@ -1906,6 +1906,21 @@ function AppContent({
         onNewSessionInProject: (targetCwd) => void newSession(targetCwd),
         onSwitchSession: (sessionPath) => void switchSession(sessionPath),
         onTogglePin: (targetPath) => void chat.togglePin(targetPath),
+        onMarkUnread: (sessionPath) => {
+          const snapshot = chat.sessions
+          const targetSession = snapshot
+            ? [
+                ...snapshot.recents,
+                ...(snapshot.standaloneSessions ?? []),
+                ...snapshot.projects.flatMap((item) => item.sessions),
+              ].find((item) => item.path === sessionPath)
+            : undefined
+          const ref =
+            targetSession?.attention?.session ??
+            (hostId && targetSession?.id ? { hostId, sessionId: targetSession.id } : undefined)
+          if (!ref) return
+          void bridge.markSessionUnread(ref).catch((cause) => chat.setError(String(cause)))
+        },
         onPrefetchSession: (sessionPath) => void bridge.prefetchSession(sessionPath).catch(() => {}),
         onSettings: () => openSettings('general'),
       }}

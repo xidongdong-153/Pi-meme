@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
-import { ArrowDownUp, ChevronRight, Folder, GripVertical, List, MoreHorizontal, PanelLeft } from 'lucide-react'
+import { ArrowDownUp, ChevronRight, Folder, GripVertical, List, PanelLeft, SlidersHorizontal } from 'lucide-react'
 import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contracts/settings'
 import * as Dropdown from '@pi-meme/ui/components/ui/dropdown-menu'
 import { cn } from '@pi-meme/ui/lib/utils'
@@ -11,6 +11,8 @@ export function SidebarSection({
   collapsed,
   onToggle,
   actions,
+  persistentActions,
+  alwaysShowChevron = false,
   children,
 }: {
   id: 'pinned' | 'projects' | 'recents'
@@ -18,6 +20,8 @@ export function SidebarSection({
   collapsed: boolean
   onToggle: () => void
   actions?: ReactNode
+  persistentActions?: ReactNode
+  alwaysShowChevron?: boolean
   children: ReactNode
 }) {
   const contentId = useId()
@@ -29,26 +33,37 @@ export function SidebarSection({
           onClick={onToggle}
           aria-expanded={!collapsed}
           aria-controls={contentId}
-          className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+          className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded cursor-pointer"
         >
           <span className="truncate">{title}</span>
           <span
             className={cn(
-              'inline-flex size-3 shrink-0 items-center justify-center transition-[opacity,rotate] duration-200 ease-out motion-reduce:transition-none',
+              'inline-flex size-3 shrink-0 items-center justify-center transition-[opacity,rotate] duration-150 ease-out motion-reduce:transition-none',
               collapsed
                 ? 'opacity-80 group-hover/section-header:opacity-100'
-                : 'rotate-90 opacity-0 group-hover/section-header:opacity-100 group-has-[:focus-visible]/section-header:opacity-100',
+                : alwaysShowChevron
+                  ? 'rotate-90 opacity-70 group-hover/section-header:opacity-100'
+                  : 'rotate-90 opacity-0 group-hover/section-header:opacity-100 group-has-[:focus-visible]/section-header:opacity-100',
             )}
           >
             <ChevronRight aria-hidden="true" className="block size-3" />
           </span>
         </button>
-        {actions && (
-          <div
-            data-sidebar-section-actions
-            className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-200 ease-out motion-reduce:transition-none group-hover/section-header:opacity-100 group-has-[:focus-visible]/section-header:opacity-100 group-has-[[data-state=open]]/section-header:opacity-100"
-          >
-            {actions}
+        {(actions || persistentActions) && (
+          <div className="flex shrink-0 items-center gap-0.5">
+            {actions && (
+              <div
+                data-sidebar-section-actions
+                className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-out motion-reduce:transition-none group-hover/section-header:opacity-100 group-has-[:focus-visible]/section-header:opacity-100 group-has-[[data-state=open]]/section-header:opacity-100"
+              >
+                {actions}
+              </div>
+            )}
+            {persistentActions && (
+              <div data-sidebar-section-persistent-actions className="flex shrink-0 items-center gap-0.5">
+                {persistentActions}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -83,9 +98,9 @@ export function SidebarPreferencesMenu({
           type="button"
           aria-label="侧边栏显示选项"
           disabled={disabled}
-          className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
+          className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
         >
-          <MoreHorizontal className="size-3.5" />
+          <SlidersHorizontal className="size-3.5" />
         </button>
       </Dropdown.DropdownMenuTrigger>
       <Dropdown.DropdownMenuContent

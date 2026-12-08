@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { FolderPlus } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SidebarProjectEntry } from './sidebar-model'
 import { SidebarSection, SidebarSortable } from './sidebar-controls'
@@ -13,6 +13,7 @@ export function ProjectsSection({
   ready,
   onDirectory,
   menu,
+  persistentActions,
   projectProps,
   expandedProjects,
   expandedProjectItemLimits,
@@ -32,6 +33,7 @@ export function ProjectsSection({
   ready: boolean
   onDirectory: () => void
   menu?: ReactNode
+  persistentActions?: ReactNode
   projectProps: Pick<
     ProjectItemProps,
     | 'cwd'
@@ -41,6 +43,7 @@ export function ProjectsSection({
     | 'onNewSessionInProject'
     | 'onSwitchSession'
     | 'onTogglePin'
+    | 'onMarkUnread'
     | 'onPrefetchSession'
   >
   expandedProjects: Set<string>
@@ -67,10 +70,13 @@ export function ProjectsSection({
               session.id === projectProps.activeSessionId,
           ),
       )
+  const hiddenProjectsCount = entries.length - visibleProjects.length
+  const showExpandToggle = showAllProjects ? entries.length > 5 : hiddenProjectsCount > 0
+
   return (
     <SidebarSection
       id="projects"
-      title="项目"
+      title="项目列表"
       collapsed={collapsed}
       onToggle={onToggle}
       actions={
@@ -80,15 +86,16 @@ export function ProjectsSection({
             type="button"
             onClick={onDirectory}
             disabled={!ready}
-            aria-label="新建项目"
-            className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            aria-label="添加项目"
+            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            <Plus className="size-3.5" />
+            <FolderPlus className="size-3.5" />
           </button>
         </>
       }
+      persistentActions={persistentActions}
     >
-      <div className="space-y-1">
+      <div className="space-y-0.5">
         {visibleProjects.map(({ key, serviceId, project }) => (
           <SidebarSortable
             key={key}
@@ -118,13 +125,13 @@ export function ProjectsSection({
             )}
           </SidebarSortable>
         ))}
-        {entries.length > 5 && (
+        {showExpandToggle && (
           <button
             type="button"
             onClick={onToggleAllProjects}
-            className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer transition-colors w-full text-left"
+            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
           >
-            <span>{showAllProjects ? '收起' : '展开显示'}</span>
+            <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
           </button>
         )}
       </div>
