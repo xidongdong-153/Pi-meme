@@ -104,6 +104,8 @@ export function WorkspaceContent({
   }, [connection.sessionKey, active, switching, hasConversation, isNewChat])
   const isStandalone = connection.workspaceKind === 'standalone' || !connection.cwd
   const projectName = (connection.sourceProjectCwd ?? connection.cwd).split(/[\\/]/).filter(Boolean).pop() || '当前项目'
+  const showConnectionState = !ready && (!hasConnected || connection.status === 'disconnected')
+  const showComposerDock = hasConversation || !showConnectionState
   return (
     <section className="relative flex flex-1 min-h-0 min-w-0 flex-col bg-background" aria-label="工作区">
       {notice}
@@ -135,7 +137,7 @@ export function WorkspaceContent({
             </ErrorBoundary>
           </div>
           {!hasConversation &&
-            (!ready && (!hasConnected || connection.status === 'disconnected') ? (
+            (showConnectionState ? (
               <div className="flex flex-1 flex-col items-center justify-center p-6 min-h-0">
                 {connection.status === 'connecting' ? (
                   <div className="w-full max-w-sm text-center space-y-5 animate-in fade-in duration-300">
@@ -228,8 +230,6 @@ export function WorkspaceContent({
                       )}
                     </h1>
                   </div>
-
-                  <div className="pt-2 text-left">{composer}</div>
                 </div>
               </div>
             ))}
@@ -245,8 +245,8 @@ export function WorkspaceContent({
         )}
       </div>
 
-      {/* 对话流底部的输入区 Dock（移动端在首页也固定吸附底部，与对话态位置一致） */}
-      {(hasConversation || (mobile && ready)) && (
+      {/* 固定在底部的输入区 Dock（空态与对话态位置一致，避免切换跳动） */}
+      {showComposerDock && (
         <div
           className={
             mobile

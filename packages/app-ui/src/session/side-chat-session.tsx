@@ -230,10 +230,14 @@ export function SideChatSession({
       allowUltra
       models={chat.models}
       currentModel={chat.selectedConfiguration.model}
+      defaultModel={chat.defaultModel}
       thinkingLevel={chat.selectedConfiguration.thinkingLevel}
+      defaultThinkingLevel={chat.defaultThinkingLevel}
       serviceTier={chat.selectedConfiguration.serviceTier}
       nextMessageSpeed={chat.chat.running || chat.chat.paused || chat.chat.queuePaused}
       onSelectServiceTier={chat.selectServiceTier}
+      onResetDefaults={chat.resetModelDefaults}
+      onOpen={chat.refreshModelDefaults}
       disabled={chat.modelPickerDisabled || locked}
       busy={chat.modelSaving}
       active={Boolean(target)}

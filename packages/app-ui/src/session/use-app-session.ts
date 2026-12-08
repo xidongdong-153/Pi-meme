@@ -25,7 +25,12 @@ import type {
   ThinkingLevel,
   ServiceTier,
 } from '@pi-meme/contracts/pi'
-import { modelServiceTier, updateModelServiceTier, resolveSessionThinkingLevel } from '@pi-meme/contracts/pi'
+import {
+  modelServiceTier,
+  updateModelServiceTier,
+  resolveModelThinkingLevel,
+  resolveSessionThinkingLevel,
+} from '@pi-meme/contracts/pi'
 import { applyEvent as reduceEvent, emptyChat, fromSnapshot } from '@pi-meme/chat/ui/model/state'
 import type { ChatState } from '@pi-meme/chat/ui/model/types'
 import { useChatSession, type ComposerSnapshot } from '@pi-meme/chat/ui/use-chat-session'
@@ -97,6 +102,8 @@ export function useAppSession(
   const [hasConnected, setHasConnected] = useState(false)
   const [state, setState] = useState<PiState | null>(null)
   const [models, setModels] = useState<PiModel[]>([])
+  const [defaultModel, setDefaultModel] = useState<PiModel | null>(null)
+  const [defaultThinkingLevel, setDefaultThinkingLevel] = useState<ThinkingLevel | null>(null)
   const [thinkingLevels, setThinkingLevels] = useState<ThinkingLevel[]>([])
   const [sessionStats, setSessionStats] = useState<PiSessionStats | null>(null)
   const statsRequest = useRef(0)
@@ -152,6 +159,23 @@ export function useAppSession(
   const current = useRef(connection)
   const displayed = useRef(connection)
   const mounted = useRef(false)
+  const defaultsRequest = useRef(0)
+  const refreshModelDefaults = useCallback(() => {
+    if (!connected) return
+    const request = ++defaultsRequest.current
+    void Promise.all([
+      bridge.getDefaultModel().catch(() => null),
+      bridge.getDefaultThinkingLevel().catch(() => null),
+    ]).then(([model, level]) => {
+      if (!mounted.current || request !== defaultsRequest.current) return
+      setDefaultModel(model)
+      setDefaultThinkingLevel(level)
+    })
+  }, [bridge, connected])
+  useEffect(() => {
+    if (!connected || !foreground) return
+    refreshModelDefaults()
+  }, [connected, foreground, models.length, refreshModelDefaults])
   const actionLock = useRef(false)
   const modelSelection = useRef<Promise<boolean> | null>(null)
   const modelSaveError = useRef<unknown>(undefined)
@@ -1606,6 +1630,249 @@ export function useAppSession(
     return pending
   }
 
+  const selectModel = (model: PiModel) => {
+    if (chat.editSubmitting) return Promise.resolve(false)
+    if (draftSettings) {
+      chat.updateConfiguration({
+        model,
+        serviceTier: modelServiceTier(model, state?.modelServiceTiers),
+        thinkingLevel: resolveSessionThinkingLevel(model, chat.selectedConfiguration.thinkingLevel ?? 'medium'),
+      })
+      return Promise.resolve(true)
+    }
+    const savedDraft = saveIdleDraft({
+      model,
+      serviceTier: modelServiceTier(model, state?.modelServiceTiers),
+      thinkingLevel: resolveSessionThinkingLevel(model, chat.selectedConfiguration.thinkingLevel ?? 'medium'),
+    })
+    if (savedDraft) return savedDraft
+    if (!current.current.sessionKey || actionLock.current || selection.current.current) return Promise.resolve(false)
+    if (
+      state?.model?.provider === model.provider &&
+      state.model.id === model.id &&
+      !state.modelSelectionRequired &&
+      !state.modelFallback
+    )
+      return Promise.resolve(true)
+    const previousModel = state?.model
+    const previousRequired = state?.modelSelectionRequired
+    setModelSaving(true)
+    modelSaveError.current = undefined
+    const pending = action(async (key, owns) => {
+      setState((value) => value && { ...value, model, modelSelectionRequired: false })
+      try {
+        await Promise.allSettled([speedSelection.current, thinkingSelection.current])
+        const selected = await bridge.setModel(key, model)
+        if (!owns()) return
+        setState((value) => value && { ...value, model: selected, modelSelectionRequired: false })
+        await refresh()
+        const levels = await bridge.getAvailableThinkingLevels().catch(() => [])
+        if (!owns()) return
+        setThinkingLevels(levels)
+      } catch (cause) {
+        modelSaveError.current = cause
+        if (owns())
+          setState((value) => value && { ...value, model: previousModel, modelSelectionRequired: previousRequired })
+        throw cause
+      }
+    }, false)
+    modelSelection.current = pending
+    void pending.then(() => {
+      if (modelSelection.current === pending) modelSelection.current = null
+      if (mounted.current) setModelSaving(false)
+    })
+    return pending
+  }
+
+  const selectServiceTier = (tier: ServiceTier) => {
+    if (chat.editSubmitting) return
+    if (draftSettings) {
+      chat.updateConfiguration({ serviceTier: tier })
+      return
+    }
+    if (saveIdleDraft({ serviceTier: tier })) return
+    const model = state?.model
+    const { sessionKey: key, generation } = current.current
+    if (!model || !key || actionLock.current || selection.current.current || preview.current) return
+    const owns = () =>
+      mounted.current && current.current.sessionKey === key && current.current.generation === generation
+    synchronization.current.cancel()
+    setError('')
+    setState(
+      (value) => value && { ...value, modelServiceTiers: updateModelServiceTier(model, tier, value.modelServiceTiers) },
+    )
+    speedSaveError.current = undefined
+    const modelPending = modelSelection.current
+    const pending = Promise.resolve(speedSelection.current)
+      .catch(() => {})
+      .then(async () => {
+        if (modelPending && !(await modelPending)) throw modelSaveError.current ?? new Error('模型切换失败')
+        await bridge.setServiceTier(key, model, tier)
+      })
+    speedSelection.current = pending
+    void pending.catch(async (cause) => {
+      if (!owns() || speedSelection.current !== pending) return
+      speedSaveError.current = cause
+      setError(String(cause))
+      const saved = await bridge
+        .getSnapshot()
+        .then((snapshot) => snapshot.state.modelServiceTiers)
+        .catch(() => state?.modelServiceTiers)
+      if (owns() && speedSelection.current === pending)
+        setState((value) => value && { ...value, modelServiceTiers: saved })
+    })
+  }
+
+  const selectThinkingLevel = (level: SessionThinkingLevel) => {
+    if (chat.editSubmitting) return
+    if (draftSettings) {
+      chat.updateConfiguration({ thinkingLevel: level })
+      return
+    }
+    if (saveIdleDraft({ thinkingLevel: level })) return
+    const key = current.current.sessionKey
+    const generation = current.current.generation
+    const owns = () =>
+      mounted.current && key === current.current.sessionKey && generation === current.current.generation
+    if (!key || actionLock.current || selection.current.current || preview.current) return
+    const request = ++thinkingRequest.current
+    const previousLevel = state?.thinkingLevel
+    synchronization.current.cancel()
+    setError('')
+    setState((value) => value && { ...value, thinkingLevel: level })
+    thinkingSaveError.current = undefined
+    const modelPending = modelSelection.current
+    const pending = Promise.resolve(thinkingSelection.current)
+      .catch(() => {})
+      .then(async () => {
+        if (modelPending && !(await modelPending)) throw modelSaveError.current ?? new Error('模型切换失败')
+        await bridge.setThinkingLevel(key, level)
+        const snapshot = await bridge.getSnapshot()
+        if (owns() && request === thinkingRequest.current) {
+          setState((value) => value && { ...value, thinkingLevel: snapshot.state.thinkingLevel })
+          setThinkingLevels(snapshot.thinkingLevels ?? [])
+        }
+      })
+    thinkingSelection.current = pending
+    void pending.catch(async (cause) => {
+      if (owns() && request === thinkingRequest.current) {
+        thinkingSaveError.current = cause
+        setError(String(cause))
+        const savedLevel = await bridge
+          .getSnapshot()
+          .then((snapshot) => snapshot.state.thinkingLevel)
+          .catch(() => previousLevel)
+        if (owns() && request === thinkingRequest.current)
+          setState((value) => value && { ...value, thinkingLevel: savedLevel })
+      }
+    })
+  }
+
+  const resetModelDefaults = () => {
+    if (chat.editSubmitting) return
+    const resolvedDefault = defaultModel
+      ? models.find((m) => m.provider === defaultModel.provider && m.id === defaultModel.id)
+      : undefined
+    const targetModel = resolvedDefault ?? chat.selectedConfiguration.model ?? state?.model
+    const targetThinking = resolveModelThinkingLevel(targetModel, defaultThinkingLevel ?? 'medium')
+    if (draftSettings) {
+      chat.updateConfiguration({
+        ...(targetModel ? { model: targetModel } : {}),
+        thinkingLevel: targetThinking,
+        serviceTier: 'inherit',
+      })
+      return
+    }
+    if (
+      saveIdleDraft({
+        ...(targetModel ? { model: targetModel } : {}),
+        thinkingLevel: targetThinking,
+        serviceTier: 'inherit',
+      })
+    )
+      return
+    const needsModelChange = Boolean(
+      resolvedDefault &&
+      (state?.model?.provider !== resolvedDefault.provider ||
+        state?.model?.id !== resolvedDefault.id ||
+        state?.modelSelectionRequired ||
+        state?.modelFallback),
+    )
+    const needsThinkingChange = state?.thinkingLevel !== targetThinking
+    const needsServiceTierChange = Boolean(
+      targetModel && modelServiceTier(targetModel, state?.modelServiceTiers) !== 'inherit',
+    )
+    if (!needsModelChange && !needsThinkingChange && !needsServiceTierChange) return
+    if (!current.current.sessionKey || actionLock.current || selection.current.current || preview.current) return
+    const previousModel = state?.model
+    const previousRequired = state?.modelSelectionRequired
+    const previousThinking = state?.thinkingLevel
+    const previousTiers = state?.modelServiceTiers
+    const previousWrites = [modelSelection.current, thinkingSelection.current, speedSelection.current]
+    const request = ++thinkingRequest.current
+    setModelSaving(true)
+    modelSaveError.current = undefined
+    thinkingSaveError.current = undefined
+    speedSaveError.current = undefined
+    const pending = action(async (key, owns) => {
+      setState(
+        (value) =>
+          value && {
+            ...value,
+            ...(needsModelChange && resolvedDefault ? { model: resolvedDefault, modelSelectionRequired: false } : {}),
+            ...(needsThinkingChange || needsModelChange ? { thinkingLevel: targetThinking } : {}),
+            ...(needsServiceTierChange && targetModel
+              ? { modelServiceTiers: updateModelServiceTier(targetModel, 'inherit', value.modelServiceTiers) }
+              : {}),
+          },
+      )
+      try {
+        await Promise.allSettled(previousWrites)
+        if (needsModelChange && resolvedDefault) {
+          const selected = await bridge.setModel(key, resolvedDefault)
+          if (!owns()) return
+          setState((value) => value && { ...value, model: selected, modelSelectionRequired: false })
+        }
+        if (needsThinkingChange || needsModelChange) {
+          await bridge.setThinkingLevel(key, targetThinking)
+        }
+        if (needsServiceTierChange && targetModel) {
+          await bridge.setServiceTier(key, targetModel, 'inherit')
+        }
+        if (!owns()) return
+        await refresh()
+        const levels = await bridge.getAvailableThinkingLevels().catch(() => [])
+        if (owns() && request === thinkingRequest.current) setThinkingLevels(levels)
+      } catch (cause) {
+        modelSaveError.current = cause
+        if (owns()) {
+          const saved = await bridge.getSnapshot().catch(() => null)
+          if (owns()) {
+            setState((value) =>
+              value
+                ? saved
+                  ? saved.state
+                  : {
+                      ...value,
+                      model: previousModel,
+                      modelSelectionRequired: previousRequired,
+                      thinkingLevel: previousThinking,
+                      modelServiceTiers: previousTiers,
+                    }
+                : value,
+            )
+          }
+        }
+        throw cause
+      }
+    }, false)
+    modelSelection.current = pending
+    void pending.then(() => {
+      if (modelSelection.current === pending) modelSelection.current = null
+      if (mounted.current) setModelSaving(false)
+    })
+  }
+
   return {
     bindDraftSession,
     hasUnstoredDraft: drafts.hasUnstoredInput,
@@ -1670,6 +1937,10 @@ export function useAppSession(
     hasConnected,
     state,
     models,
+    defaultModel,
+    defaultThinkingLevel,
+    refreshModelDefaults,
+    resetModelDefaults,
     commands: supportedCommands,
     uiPlugins,
     refreshSnapshot: refresh,
@@ -1893,142 +2164,9 @@ export function useAppSession(
         const next = await bridge.setFollowUpMode(key, mode)
         if (owns()) setState(next)
       }),
-    selectModel: (model: PiModel) => {
-      if (chat.editSubmitting) return Promise.resolve(false)
-      if (draftSettings) {
-        chat.updateConfiguration({
-          model,
-          serviceTier: modelServiceTier(model, state?.modelServiceTiers),
-          thinkingLevel: resolveSessionThinkingLevel(model, chat.selectedConfiguration.thinkingLevel ?? 'medium'),
-        })
-        return Promise.resolve(true)
-      }
-      const savedDraft = saveIdleDraft({
-        model,
-        serviceTier: modelServiceTier(model, state?.modelServiceTiers),
-        thinkingLevel: resolveSessionThinkingLevel(model, chat.selectedConfiguration.thinkingLevel ?? 'medium'),
-      })
-      if (savedDraft) return savedDraft
-      if (!current.current.sessionKey || actionLock.current || selection.current.current) return Promise.resolve(false)
-      if (
-        state?.model?.provider === model.provider &&
-        state.model.id === model.id &&
-        !state.modelSelectionRequired &&
-        !state.modelFallback
-      )
-        return Promise.resolve(true)
-      const previousModel = state?.model
-      const previousRequired = state?.modelSelectionRequired
-      setModelSaving(true)
-      modelSaveError.current = undefined
-      const pending = action(async (key, owns) => {
-        setState((value) => value && { ...value, model, modelSelectionRequired: false })
-        try {
-          await Promise.allSettled([speedSelection.current, thinkingSelection.current])
-          const selected = await bridge.setModel(key, model)
-          if (!owns()) return
-          setState((value) => value && { ...value, model: selected, modelSelectionRequired: false })
-          await refresh()
-          const levels = await bridge.getAvailableThinkingLevels().catch(() => [])
-          if (!owns()) return
-          setThinkingLevels(levels)
-        } catch (cause) {
-          modelSaveError.current = cause
-          if (owns())
-            setState((value) => value && { ...value, model: previousModel, modelSelectionRequired: previousRequired })
-          throw cause
-        }
-      }, false)
-      modelSelection.current = pending
-      void pending.then(() => {
-        if (modelSelection.current === pending) modelSelection.current = null
-        if (mounted.current) setModelSaving(false)
-      })
-      return pending
-    },
-    selectServiceTier: (tier: ServiceTier) => {
-      if (chat.editSubmitting) return
-      if (draftSettings) {
-        chat.updateConfiguration({ serviceTier: tier })
-        return
-      }
-      if (saveIdleDraft({ serviceTier: tier })) return
-      const model = state?.model
-      const { sessionKey: key, generation } = current.current
-      if (!model || !key || actionLock.current || selection.current.current || preview.current) return
-      const owns = () =>
-        mounted.current && current.current.sessionKey === key && current.current.generation === generation
-      synchronization.current.cancel()
-      setError('')
-      setState(
-        (value) =>
-          value && { ...value, modelServiceTiers: updateModelServiceTier(model, tier, value.modelServiceTiers) },
-      )
-      speedSaveError.current = undefined
-      const modelPending = modelSelection.current
-      const pending = Promise.resolve(speedSelection.current)
-        .catch(() => {})
-        .then(async () => {
-          if (modelPending && !(await modelPending)) throw modelSaveError.current ?? new Error('模型切换失败')
-          await bridge.setServiceTier(key, model, tier)
-        })
-      speedSelection.current = pending
-      void pending.catch(async (cause) => {
-        if (!owns() || speedSelection.current !== pending) return
-        speedSaveError.current = cause
-        setError(String(cause))
-        const saved = await bridge
-          .getSnapshot()
-          .then((snapshot) => snapshot.state.modelServiceTiers)
-          .catch(() => state?.modelServiceTiers)
-        if (owns() && speedSelection.current === pending)
-          setState((value) => value && { ...value, modelServiceTiers: saved })
-      })
-    },
-    selectThinkingLevel: (level: SessionThinkingLevel) => {
-      if (chat.editSubmitting) return
-      if (draftSettings) {
-        chat.updateConfiguration({ thinkingLevel: level })
-        return
-      }
-      if (saveIdleDraft({ thinkingLevel: level })) return
-      const key = current.current.sessionKey
-      const generation = current.current.generation
-      const owns = () =>
-        mounted.current && key === current.current.sessionKey && generation === current.current.generation
-      if (!key || actionLock.current || selection.current.current || preview.current) return
-      const request = ++thinkingRequest.current
-      const previousLevel = state?.thinkingLevel
-      synchronization.current.cancel()
-      setError('')
-      setState((value) => value && { ...value, thinkingLevel: level })
-      thinkingSaveError.current = undefined
-      const modelPending = modelSelection.current
-      const pending = Promise.resolve(thinkingSelection.current)
-        .catch(() => {})
-        .then(async () => {
-          if (modelPending && !(await modelPending)) throw modelSaveError.current ?? new Error('模型切换失败')
-          await bridge.setThinkingLevel(key, level)
-          const snapshot = await bridge.getSnapshot()
-          if (owns() && request === thinkingRequest.current) {
-            setState((value) => value && { ...value, thinkingLevel: snapshot.state.thinkingLevel })
-            setThinkingLevels(snapshot.thinkingLevels ?? [])
-          }
-        })
-      thinkingSelection.current = pending
-      void pending.catch(async (cause) => {
-        if (owns() && request === thinkingRequest.current) {
-          thinkingSaveError.current = cause
-          setError(String(cause))
-          const savedLevel = await bridge
-            .getSnapshot()
-            .then((snapshot) => snapshot.state.thinkingLevel)
-            .catch(() => previousLevel)
-          if (owns() && request === thinkingRequest.current)
-            setState((value) => value && { ...value, thinkingLevel: savedLevel })
-        }
-      })
-    },
+    selectModel,
+    selectServiceTier,
+    selectThinkingLevel,
     thinkingLevels,
     sessionStats,
   }

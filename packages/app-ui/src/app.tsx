@@ -1630,10 +1630,14 @@ function AppContent({
         {...{
           models: chat.models,
           currentModel: chat.selectedConfiguration.model,
+          defaultModel: chat.defaultModel,
           thinkingLevel: chat.selectedConfiguration.thinkingLevel,
+          defaultThinkingLevel: chat.defaultThinkingLevel,
           serviceTier: chat.selectedConfiguration.serviceTier,
           nextMessageSpeed: chat.chat.running || chat.chat.paused || chat.chat.queuePaused,
           onSelectServiceTier: chat.selectServiceTier,
+          onResetDefaults: chat.resetModelDefaults,
+          onOpen: chat.refreshModelDefaults,
           disabled: chat.modelPickerDisabled,
           busy: chat.modelSaving,
           active: active && (mobileWeb || chatVisible),
@@ -3299,7 +3303,23 @@ function AppContent({
                 (model) => model.provider === configuration.model.provider && model.id === configuration.model.id,
               ) ?? configuration.model
             }
+            defaultModel={chat.defaultModel}
             thinkingLevel={configuration.thinkingLevel}
+            defaultThinkingLevel={chat.defaultThinkingLevel}
+            onOpen={chat.refreshModelDefaults}
+            onResetDefaults={() => {
+              const targetModel =
+                (chat.defaultModel &&
+                  chat.models.find(
+                    (model) => model.provider === chat.defaultModel!.provider && model.id === chat.defaultModel!.id,
+                  )) ||
+                configuration.model
+              onChange({
+                ...configuration,
+                model: targetModel,
+                thinkingLevel: resolveModelThinkingLevel(targetModel, chat.defaultThinkingLevel ?? 'medium'),
+              })
+            }}
             disabled={false}
             onSelectModel={(model) =>
               onChange({
@@ -3838,7 +3858,23 @@ function AppContent({
                     (model) => model.provider === configuration.model.provider && model.id === configuration.model.id,
                   ) ?? configuration.model
                 }
+                defaultModel={chat.defaultModel}
                 thinkingLevel={configuration.thinkingLevel}
+                defaultThinkingLevel={chat.defaultThinkingLevel}
+                onOpen={chat.refreshModelDefaults}
+                onResetDefaults={() => {
+                  const targetModel =
+                    (chat.defaultModel &&
+                      chat.models.find(
+                        (model) => model.provider === chat.defaultModel!.provider && model.id === chat.defaultModel!.id,
+                      )) ||
+                    configuration.model
+                  onChange({
+                    ...configuration,
+                    model: targetModel,
+                    thinkingLevel: resolveModelThinkingLevel(targetModel, chat.defaultThinkingLevel ?? 'medium'),
+                  })
+                }}
                 disabled={false}
                 onSelectModel={(model) =>
                   onChange({

@@ -8,6 +8,7 @@ import {
   type PiModel,
   type SessionThinkingLevel,
   type ServiceTier,
+  type ThinkingLevel,
 } from '@pi-meme/contracts/pi'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { Input } from '@pi-meme/ui/components/ui/input'
@@ -15,53 +16,43 @@ import { cn } from '@pi-meme/ui/lib/utils'
 import { THINKING_LEVEL_LABELS } from './thinking-config'
 import './model-picker-popover.css'
 
-type ParticleProfile = {
+type SparkleProfile = {
   count: number
   speedPxPerSec: number
   sizeScale: number
   glowBlur: number
 }
 
-// 思考强度从低到高递进的粒子流配置（开启 Fast 模式时每一个思考强度均生效）
-const FAST_PARTICLE_PROFILES: Record<SessionThinkingLevel, ParticleProfile> = {
-  off: { count: 4, speedPxPerSec: 26, sizeScale: 0.85, glowBlur: 3 },
-  minimal: { count: 5, speedPxPerSec: 36, sizeScale: 0.88, glowBlur: 3.5 },
-  low: { count: 6, speedPxPerSec: 54, sizeScale: 0.94, glowBlur: 4 },
-  medium: { count: 8, speedPxPerSec: 78, sizeScale: 1, glowBlur: 4.5 },
-  high: { count: 10, speedPxPerSec: 110, sizeScale: 1.05, glowBlur: 5 },
-  xhigh: { count: 12, speedPxPerSec: 148, sizeScale: 1.08, glowBlur: 5.5 },
-  max: { count: 14, speedPxPerSec: 190, sizeScale: 1.12, glowBlur: 6 },
-  ultra: { count: 16, speedPxPerSec: 232, sizeScale: 1.15, glowBlur: 6.5 },
-}
-
-// Ultra 未开启 Fast 时的基础星尘流配置（同样向左流动，节奏更克制优雅）
-const ULTRA_BASE_PARTICLE_PROFILE: ParticleProfile = {
-  count: 12,
-  speedPxPerSec: 108,
-  sizeScale: 1.05,
-  glowBlur: 5,
+// Fast 开启时，蓝条内柔和星光按思考强度递进
+const FAST_SPARKLE_PROFILES: Record<SessionThinkingLevel, SparkleProfile> = {
+  off: { count: 4, speedPxPerSec: 24, sizeScale: 0.85, glowBlur: 3 },
+  minimal: { count: 5, speedPxPerSec: 32, sizeScale: 0.88, glowBlur: 3.5 },
+  low: { count: 6, speedPxPerSec: 44, sizeScale: 0.94, glowBlur: 4 },
+  medium: { count: 8, speedPxPerSec: 60, sizeScale: 1, glowBlur: 4.5 },
+  high: { count: 10, speedPxPerSec: 78, sizeScale: 1.04, glowBlur: 5 },
+  xhigh: { count: 12, speedPxPerSec: 96, sizeScale: 1.06, glowBlur: 5.5 },
+  max: { count: 14, speedPxPerSec: 116, sizeScale: 1.1, glowBlur: 6 },
+  ultra: { count: 16, speedPxPerSec: 136, sizeScale: 1.12, glowBlur: 6.5 },
 }
 
 // [top%, baseSizePx, phase(0~1), speedScale, driftYPx, opacity]
-const FLOW_PARTICLES: readonly (readonly [number, number, number, number, number, number])[] = [
-  [30, 2.4, 0.12, 1.12, -1.6, 0.9],
-  [68, 1.8, 0.58, 0.86, 1.8, 0.72],
-  [46, 2.8, 0.34, 1.2, -1.2, 0.95],
-  [78, 1.6, 0.81, 0.82, -1.4, 0.65],
-  [22, 2.2, 0.47, 1.04, 1.5, 0.84],
-  [58, 2.6, 0.93, 1.15, -1.8, 0.88],
-  [36, 1.7, 0.23, 0.88, 1.6, 0.68],
-  [72, 2.5, 0.69, 1.1, -1.5, 0.86],
-  [24, 3.0, 0.05, 1.24, 1.2, 0.96],
-  [52, 1.9, 0.41, 0.92, -2.0, 0.75],
-  [82, 2.2, 0.18, 1.02, -1.2, 0.8],
-  [38, 2.7, 0.76, 1.18, 1.7, 0.92],
-  [64, 1.6, 0.29, 0.84, 1.4, 0.64],
-  [18, 2.4, 0.88, 1.14, 1.8, 0.88],
-  [48, 3.1, 0.63, 1.26, -1.6, 0.96],
-  [74, 2.0, 0.09, 0.96, -1.8, 0.78],
-  [28, 1.7, 0.52, 0.85, 1.5, 0.68],
-  [60, 2.6, 0.97, 1.22, -1.3, 0.9],
+const SPARKLE_SPECS: readonly (readonly [number, number, number, number, number, number])[] = [
+  [30, 2.2, 0.12, 1.12, -1.4, 0.9],
+  [68, 1.6, 0.58, 0.86, 1.6, 0.72],
+  [46, 2.6, 0.34, 1.2, -1.1, 0.95],
+  [76, 1.5, 0.81, 0.82, -1.2, 0.65],
+  [24, 2.0, 0.47, 1.04, 1.3, 0.84],
+  [58, 2.4, 0.93, 1.15, -1.6, 0.88],
+  [36, 1.6, 0.23, 0.88, 1.4, 0.68],
+  [72, 2.3, 0.69, 1.1, -1.3, 0.86],
+  [26, 2.7, 0.05, 1.24, 1.1, 0.94],
+  [52, 1.8, 0.41, 0.92, -1.8, 0.75],
+  [80, 2.0, 0.18, 1.02, -1.1, 0.8],
+  [38, 2.5, 0.76, 1.18, 1.5, 0.92],
+  [64, 1.5, 0.29, 0.84, 1.2, 0.64],
+  [20, 2.2, 0.88, 1.14, 1.6, 0.88],
+  [48, 2.8, 0.63, 1.26, -1.4, 0.95],
+  [74, 1.9, 0.09, 0.96, -1.6, 0.78],
 ]
 
 const KNOWN_PROVIDER_LABELS: Record<string, string> = {
@@ -87,11 +78,15 @@ export type ModelPickerPopoverProps = {
   mobile?: boolean
   models: PiModel[]
   currentModel?: PiModel
+  defaultModel?: PiModel | null
   thinkingLevel?: SessionThinkingLevel
+  defaultThinkingLevel?: ThinkingLevel | null
   /** 仅聊天输入框开放 Ultra；模型默认、定时任务等配置继续使用原生档位。 */
   allowUltra?: boolean
   serviceTier?: ServiceTier
   onSelectServiceTier?: (tier: ServiceTier) => void
+  onResetDefaults?: () => void
+  onOpen?: () => void
   nextMessageSpeed?: boolean
   disabled: boolean
   busy?: boolean
@@ -114,10 +109,14 @@ export function ModelPickerPopover({
   mobile = false,
   models,
   currentModel,
+  defaultModel,
   thinkingLevel = 'medium',
+  defaultThinkingLevel,
   serviceTier = 'inherit',
   nextMessageSpeed,
   onSelectServiceTier,
+  onResetDefaults,
+  onOpen,
   allowUltra = false,
   disabled,
   busy = false,
@@ -134,26 +133,31 @@ export function ModelPickerPopover({
   const [dragRatio, setDragRatio] = React.useState<number | null>(null)
   const isDragging = dragRatio !== null
 
+  const modelKey = (m: PiModel) => `${m.provider}:${m.id}`
+
   const selectedModel =
     models.find((model) => model.provider === currentModel?.provider && model.id === currentModel.id) ?? currentModel
+  const resolvedDefaultModel = React.useMemo(() => {
+    if (!defaultModel) return undefined
+    return models.find((model) => model.provider === defaultModel.provider && model.id === defaultModel.id)
+  }, [defaultModel, models])
+
   const supportsFastMode = Boolean(selectedModel?.supportsFastMode)
-  const hasFastControl = Boolean(onSelectServiceTier && (supportsFastMode || serviceTier !== 'inherit'))
+  const canToggleFast = Boolean(onSelectServiceTier && (supportsFastMode || serviceTier !== 'inherit'))
   const showFast = Boolean(
     onSelectServiceTier &&
     supportsFastMode &&
     (serviceTier === 'fast' || (serviceTier === 'inherit' && selectedModel?.defaultServiceTier === 'fast')),
   )
-  const speedLabel = nextMessageSpeed ? '下一条消息的 Fast 模式' : 'Fast 模式'
-  const speedDescriptionId = React.useId()
+
   const activeLevels: readonly SessionThinkingLevel[] = allowUltra
     ? modelSessionThinkingLevels(selectedModel)
     : modelThinkingLevels(selectedModel)
-  const openMobileModelList = mobile && activeLevels.length <= 1 && !hasFastControl
-  const currentIndex = activeLevels.indexOf(
-    allowUltra
-      ? resolveSessionThinkingLevel(selectedModel, thinkingLevel)
-      : resolveModelThinkingLevel(selectedModel, thinkingLevel),
-  )
+  const openMobileModelList = mobile && activeLevels.length <= 1 && !canToggleFast
+  const resolvedCurrentLevel = allowUltra
+    ? resolveSessionThinkingLevel(selectedModel, thinkingLevel)
+    : resolveModelThinkingLevel(selectedModel, thinkingLevel)
+  const currentIndex = Math.max(0, activeLevels.indexOf(resolvedCurrentLevel))
 
   // 离散步进比例
   const stepRatio = activeLevels.length > 1 ? currentIndex / (activeLevels.length - 1) : 0.5
@@ -168,16 +172,15 @@ export function ModelPickerPopover({
 
   const activeLevel = activeLevels[activeIndex] || thinkingLevel
   const currentLevelLabel = THINKING_LEVEL_LABELS[activeLevel] || '中'
-  const isMax = activeLevel === 'max'
-  const isUltra = activeLevel === 'ultra'
-  const showParticles = activeLevels.length > 1 && (showFast || isUltra)
+  const showSparkles = activeLevels.length > 1 && showFast
+
   // 用离散档位比例估算轨道距离，避免拖拽期间每帧改写 animationDuration 引起抖动
   const activeStepRatio = activeLevels.length > 1 ? activeIndex / (activeLevels.length - 1) : 0.5
-  const flowParticles = React.useMemo(() => {
-    if (!showParticles) return []
-    const profile = isUltra && !showFast ? ULTRA_BASE_PARTICLE_PROFILE : FAST_PARTICLE_PROFILES[activeLevel]
+  const sparkles = React.useMemo(() => {
+    if (!showSparkles) return []
+    const profile = FAST_SPARKLE_PROFILES[activeLevel]
     const travelDistancePx = Math.max(24, activeStepRatio * 200)
-    return FLOW_PARTICLES.slice(0, profile.count).map(([top, baseSize, phase, speedScale, driftY, opacity]) => {
+    return SPARKLE_SPECS.slice(0, profile.count).map(([top, baseSize, phase, speedScale, driftY, opacity]) => {
       const duration = Number((travelDistancePx / (profile.speedPxPerSec * speedScale)).toFixed(2))
       const delay = Number((-phase * duration).toFixed(2))
       const size = Number((baseSize * profile.sizeScale).toFixed(2))
@@ -193,9 +196,8 @@ export function ModelPickerPopover({
         staticX,
       }
     })
-  }, [showParticles, isUltra, showFast, activeLevel, activeStepRatio])
+  }, [showSparkles, activeLevel, activeStepRatio])
 
-  const modelKey = (m: PiModel) => `${m.provider}:${m.id}`
   const choices = React.useMemo(() => {
     if (!currentModel) return models
     if (!models.some((m) => modelKey(m) === modelKey(currentModel))) {
@@ -203,6 +205,7 @@ export function ModelPickerPopover({
     }
     return models
   }, [models, currentModel])
+
   const search = query.trim().toLocaleLowerCase()
   const groups = React.useMemo(() => {
     const map = new Map<string, PiModel[]>()
@@ -233,6 +236,15 @@ export function ModelPickerPopover({
   const modelName = selectedModel?.name || currentModel?.name || selectedModel?.id
   const displayName = modelName || '选择模型'
 
+  // 重置目标与是否已处于默认状态
+  const resetTargetModel = resolvedDefaultModel ?? selectedModel
+  const resetTargetThinking = resolveModelThinkingLevel(resetTargetModel, defaultThinkingLevel ?? 'medium')
+  const isDefaultModel =
+    !resolvedDefaultModel || (selectedModel !== undefined && modelKey(selectedModel) === modelKey(resolvedDefaultModel))
+  const isDefaultThinking = activeLevels.length <= 1 || resolvedCurrentLevel === resetTargetThinking
+  const isDefaultServiceTier = !onSelectServiceTier || serviceTier === 'inherit'
+  const isAtDefault = isDefaultModel && isDefaultThinking && isDefaultServiceTier
+
   // 处理滑块拖动或点击
   const trackRef = React.useRef<HTMLDivElement>(null)
   const thumbRef = React.useRef<HTMLDivElement>(null)
@@ -245,12 +257,12 @@ export function ModelPickerPopover({
     if (disabled || busy || activeLevels.length <= 1 || event.button !== 0 || gestureRef.current) return
     const track = trackRef.current?.getBoundingClientRect()
     const thumb = thumbRef.current?.getBoundingClientRect()
-    if (!track || !thumb || track.width <= 24) return
+    if (!track || !thumb || track.width <= 28) return
     const onThumb = event.clientX >= thumb.left && event.clientX <= thumb.right
     const gesture: SliderGesture = {
       pointerId: event.pointerId,
-      left: track.left + 12,
-      width: track.width - 24,
+      left: track.left + 14,
+      width: track.width - 28,
       offset: onThumb ? event.clientX - (thumb.left + thumb.width / 2) : 0,
       startX: event.clientX,
       dragging: onThumb,
@@ -320,16 +332,28 @@ export function ModelPickerPopover({
     }
   }
 
-  // 默认级别重置
-  const handleResetLevel = () => {
-    onSelectThinkingLevel(resolveModelThinkingLevel(selectedModel, 'medium'))
+  const handleResetDefaults = () => {
+    if (disabled || busy || isAtDefault) return
+    if (onResetDefaults) {
+      onResetDefaults()
+      return
+    }
+    if (resolvedDefaultModel && !isDefaultModel) {
+      onSelectModel(resolvedDefaultModel)
+    }
+    if (resolvedCurrentLevel !== resetTargetThinking) {
+      onSelectThinkingLevel(resetTargetThinking)
+    }
+    if (onSelectServiceTier && serviceTier !== 'inherit') {
+      onSelectServiceTier('inherit')
+    }
   }
 
-  // 快速模式二态开关（开 / 不开）
+  // 快速模式二态开关（开 / 关）
   const handleToggleFastMode = () => {
     if (disabled || busy || !onSelectServiceTier) return
     if (!supportsFastMode) {
-      onSelectServiceTier('inherit')
+      if (serviceTier !== 'inherit') onSelectServiceTier('inherit')
       return
     }
     if (showFast) {
@@ -338,6 +362,18 @@ export function ModelPickerPopover({
       onSelectServiceTier('fast')
     }
   }
+
+  const fastAriaLabel = !supportsFastMode
+    ? serviceTier !== 'inherit'
+      ? '恢复默认 Fast 设置'
+      : '当前模型不支持 Fast 模式'
+    : nextMessageSpeed
+      ? showFast
+        ? '关闭下一条消息的 Fast 模式'
+        : '开启下一条消息的 Fast 模式'
+      : showFast
+        ? '关闭 Fast 模式'
+        : '开启 Fast 模式'
 
   const triggerRef = React.useRef<HTMLButtonElement>(null)
   const contentRef = React.useRef<HTMLDivElement>(null)
@@ -348,7 +384,11 @@ export function ModelPickerPopover({
     if (!ownerDocument) return
     const dismissOutside = (event: PointerEvent) => {
       const path = event.composedPath()
-      if (path.includes(triggerRef.current!) || path.includes(contentRef.current!)) return
+      if (
+        (triggerRef.current && path.includes(triggerRef.current)) ||
+        (contentRef.current && path.includes(contentRef.current))
+      )
+        return
       closedByOutsidePointer.current = true
       gestureRef.current = null
       setDragRatio(null)
@@ -374,9 +414,10 @@ export function ModelPickerPopover({
       setView('models')
       setQuery('')
       setShowSearch(false)
+      onOpen?.()
       setOpen(true)
     }
-  }, [active, openModelsVersion, disabled, busy])
+  }, [active, openModelsVersion, disabled, busy, onOpen])
 
   // 切页时连同 Portal 立即卸载，避免退场动画继续跟随已经隐藏的触发器定位。
   if (!active) return null
@@ -392,6 +433,7 @@ export function ModelPickerPopover({
           setQuery('')
           setShowSearch(false)
           setView(openMobileModelList ? 'models' : 'thinking')
+          onOpen?.()
         }
         setOpen(nextOpen)
       }}
@@ -404,12 +446,11 @@ export function ModelPickerPopover({
           aria-busy={busy || undefined}
           aria-label={
             modelName
-              ? `${modelName}，思考强度 ${currentLevelLabel}${showFast ? '，Fast 已开启' : ''}，打开模型设置`
+              ? `${modelName}${activeLevels.length > 1 ? `，思考强度 ${currentLevelLabel}` : ''}${showFast ? '，Fast 已开启' : ''}，打开模型设置`
               : '选择模型与思考强度'
           }
-          data-thinking-level={activeLevel}
           className={cn(
-            'model-thinking-theme inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
+            'inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
             mobile
               ? 'h-9 w-auto gap-1.5 px-2.5 text-[13px] font-normal bg-transparent text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
               : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0 @min-[500px]:h-7 @min-[500px]:w-auto @min-[500px]:px-2.5 @min-[500px]:text-xs @min-[500px]:font-normal @min-[500px]:gap-1.5',
@@ -418,26 +459,22 @@ export function ModelPickerPopover({
           )}
         >
           {mobile ? (
-            <div className="flex min-w-0 max-w-[175px] items-center gap-1">
+            <div className="flex min-w-0 max-w-[185px] items-center gap-1.5">
+              {showFast && <Zap aria-hidden className="size-3.5 shrink-0 fill-current text-foreground" />}
               <span className="min-w-0 truncate">{displayName}</span>
               {activeLevels.length > 1 && (
-                <span className="model-thinking-accent min-w-[1.5em] text-center font-medium shrink-0 text-xs">
-                  {currentLevelLabel}
-                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">{currentLevelLabel}</span>
               )}
-              {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-amber-500" />}
             </div>
           ) : (
             <>
-              <Brain aria-hidden className="model-thinking-accent size-7 shrink-0 p-1.5 @min-[500px]:hidden" />
-              <div className="hidden min-w-0 max-w-[160px] items-center gap-1 @min-[500px]:inline-flex">
+              <Brain aria-hidden className="size-7 shrink-0 p-1.5 text-foreground/85 @min-[500px]:hidden" />
+              <div className="hidden min-w-0 max-w-[200px] items-center gap-1.5 @min-[500px]:inline-flex">
+                {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-foreground" />}
                 <span className="min-w-0 truncate">{displayName}</span>
                 {activeLevels.length > 1 && (
-                  <span className="model-thinking-accent min-w-[1.5em] text-center font-medium shrink-0 text-xs">
-                    {currentLevelLabel}
-                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{currentLevelLabel}</span>
                 )}
-                {showFast && <span className="shrink-0 text-[0.6875rem] font-medium">Fast</span>}
               </div>
             </>
           )}
@@ -455,211 +492,218 @@ export function ModelPickerPopover({
         collisionPadding={12}
         avoidCollisions={true}
         className={cn(
-          'flex max-h-[min(24rem,var(--radix-popover-content-available-height,calc(100dvh-100px)))] max-w-[calc(100vw-24px)] flex-col rounded-2xl border-border/80 bg-popover p-3 shadow-xl select-none',
+          'flex max-w-[calc(100vw-24px)] flex-col rounded-2xl border-border/80 bg-popover p-3 shadow-xl select-none',
           mobile ? 'w-[min(calc(100vw-28px),340px)]' : 'w-64',
         )}
       >
         {view === 'thinking' ? (
-          <div
-            className="model-thinking-panel model-thinking-theme flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain px-1 select-none"
-            data-thinking-level={activeLevel}
-            data-fast-mode={showFast ? 'on' : 'off'}
-          >
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setView('models')}
-              aria-label={modelName ? `${modelName}，切换模型` : '选择模型'}
-              className={cn(
-                'flex w-full items-center justify-between gap-2 rounded-lg bg-secondary/40 px-2 py-1.5 text-left font-mono text-xs leading-snug text-foreground hover:bg-secondary/70 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-                mobile && 'min-h-11 active:bg-secondary/60',
-              )}
-            >
-              <span className="min-w-0 [overflow-wrap:anywhere]">{displayName}</span>
-              <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-            </button>
-
-            <div className="flex flex-wrap items-center justify-between gap-x-2 px-1">
-              <span className="inline-flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-                思考强度
-                <span className="model-thinking-accent model-thinking-title font-semibold">{currentLevelLabel}</span>
-              </span>
-              {activeLevels.length > 1 && (
+          <div className="model-picker-panel flex flex-col gap-3 select-none" data-fast-mode={showFast ? 'on' : 'off'}>
+            {/* 顶栏三栏：左闪电开关、中思考等级与模型入口、右重置按钮 */}
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+              {onSelectServiceTier ? (
                 <button
                   type="button"
-                  onClick={handleResetLevel}
-                  disabled={disabled || busy}
-                  aria-label="恢复默认思考强度"
+                  role="switch"
+                  aria-checked={showFast}
+                  aria-label={fastAriaLabel}
+                  disabled={disabled || busy || !canToggleFast}
+                  onClick={handleToggleFastMode}
+                  data-fast-active={showFast ? 'true' : 'false'}
                   className={cn(
-                    'inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
-                    mobile ? 'size-9' : 'size-7',
+                    'model-picker-fast-btn inline-flex shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors cursor-pointer enabled:hover:bg-secondary/70 enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
+                    mobile ? 'size-9' : 'size-8',
                   )}
                 >
-                  <RotateCcw aria-hidden className="size-3.5" />
+                  <Zap aria-hidden className={cn('size-4', showFast && 'fill-current')} />
                 </button>
+              ) : (
+                <span aria-hidden className={mobile ? 'size-9 shrink-0' : 'size-8 shrink-0'} />
               )}
-            </div>
 
-            {/* 步进滑块 Stepper Slider：胶囊轨道与纯白小球 Thumb */}
-            <div className="px-1 py-0.5">
-              <div
-                ref={trackRef}
-                role="slider"
-                aria-label="思考强度滑块"
-                aria-valuemin={0}
-                aria-valuemax={activeLevels.length - 1}
-                aria-valuenow={activeIndex}
-                aria-valuetext={currentLevelLabel}
-                aria-disabled={disabled || busy || activeLevels.length <= 1}
-                tabIndex={0}
-                onKeyDown={handleKeyDown}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
-                onLostPointerCapture={() => {
-                  if (!gestureRef.current) return
-                  gestureRef.current = null
-                  setDragRatio(null)
-                }}
-                className={cn(
-                  'relative flex items-center w-full cursor-pointer touch-none select-none outline-none focus-visible:ring-2 rounded-full',
-                  mobile ? 'py-2.5' : 'py-1.5',
-                )}
-              >
-                {/* 轨道层：高 24px，圆球两侧各留 12px。 */}
-                <div className="relative h-6 w-full rounded-full bg-foreground/10 flex items-center">
-                  {/* 填充条和圆球共用右边界，只对填充宽度做动画。 */}
-                  <div
-                    className={cn(
-                      'absolute left-0 top-0 bottom-0 rounded-l-full',
-                      activeLevels.length > 1 && 'model-thinking-track-fill',
-                      isDragging
-                        ? 'transition-none'
-                        : 'transition-[width] duration-150 ease-out motion-reduce:transition-none',
-                    )}
-                    style={{
-                      width: `calc(12px + ${activeRatio} * (100% - 24px))`,
-                    }}
-                  >
-                    {isMax && <span aria-hidden="true" className="model-thinking-fill model-thinking-max-fill" />}
-                    {isUltra && <span aria-hidden="true" className="model-thinking-fill model-thinking-ultra-fill" />}
-                    {showParticles && (
-                      <span aria-hidden="true" className="model-thinking-particle-layer">
-                        {flowParticles.map((particle, index) => (
-                          <span
-                            key={index}
-                            className="model-thinking-particle-lane"
-                            style={
-                              {
-                                '--particle-duration': `${particle.duration}s`,
-                                '--particle-delay': `${particle.delay}s`,
-                              } as React.CSSProperties
-                            }
-                          >
-                            <span
-                              className="model-thinking-particle"
-                              style={
-                                {
-                                  top: `${particle.top}%`,
-                                  width: `${particle.size}px`,
-                                  height: `${particle.size}px`,
-                                  '--particle-duration': `${particle.duration}s`,
-                                  '--particle-delay': `${particle.delay}s`,
-                                  '--particle-drift-y': `${particle.driftY}px`,
-                                  '--particle-opacity': particle.opacity,
-                                  '--particle-glow-blur': `${particle.glowBlur}px`,
-                                  '--particle-static-x': `${particle.staticX}%`,
-                                } as React.CSSProperties
-                              }
-                            />
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                    <div
-                      ref={thumbRef}
-                      className="absolute -right-3 top-0 z-20 size-6 rounded-full bg-white shadow-[0_2px_5px_rgba(0,0,0,0.35),0_1px_2px_rgba(0,0,0,0.2)] pointer-events-none"
-                    />
-                  </div>
-
-                  {/* 各档位刻度点（与滑块停靠中心完全重合） */}
-                  {activeLevels.map((lvl, index) => {
-                    const r = activeLevels.length > 1 ? index / (activeLevels.length - 1) : 0.5
-                    const isPassed = index < activeIndex
-                    return (
-                      <div
-                        key={lvl}
-                        style={{
-                          left: `calc(12px + ${r} * (100% - 24px))`,
-                        }}
-                        className={cn(
-                          'absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 size-1 rounded-full pointer-events-none transition-colors duration-150',
-                          isPassed && showParticles ? 'opacity-0' : isPassed ? 'bg-white/80' : 'bg-foreground/25',
-                        )}
-                      />
-                    )
-                  })}
-                </div>
-              </div>
-            </div>
-            {onSelectServiceTier && modelName && hasFastControl && (
-              <div className="flex flex-col gap-1 border-t border-border/60 pt-1">
-                {supportsFastMode ? (
+              <div className="flex min-w-0 flex-col items-center justify-center text-center">
+                {activeLevels.length > 1 ? (
                   <>
+                    <span className="model-picker-level-label text-sm font-semibold leading-tight">
+                      {currentLevelLabel}
+                    </span>
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={showFast}
-                      aria-describedby={speedDescriptionId}
-                      disabled={disabled || busy}
-                      onClick={handleToggleFastMode}
-                      data-fast-active={showFast ? 'true' : 'false'}
+                      autoFocus
+                      onClick={() => setView('models')}
+                      aria-label={modelName ? `${modelName}，切换模型` : '选择模型'}
                       className={cn(
-                        'model-thinking-fast-toggle flex min-h-7 w-full items-center gap-1.5 rounded-md px-1 text-left text-xs font-medium transition-colors cursor-pointer enabled:hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
-                        mobile && 'min-h-11',
+                        'mt-0.5 inline-flex max-w-full items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs leading-tight text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        mobile && 'min-h-8 text-[13px]',
                       )}
                     >
-                      <Zap aria-hidden className={cn('size-3.5 shrink-0', showFast && 'fill-current')} />
-                      <span>{speedLabel}</span>
-                      <span aria-hidden className="ml-auto shrink-0 font-normal text-muted-foreground">
-                        {showFast ? '已开启' : '已关闭'}
-                      </span>
+                      <span className="min-w-0 truncate">{displayName}</span>
+                      <ChevronRight aria-hidden className="size-3 shrink-0 opacity-75" />
                     </button>
-                    <p id={speedDescriptionId} className="px-1 text-xs leading-snug text-muted-foreground">
-                      优先处理，可能增加用量。
-                    </p>
                   </>
                 ) : (
                   <button
                     type="button"
-                    aria-label="恢复默认 Fast 设置"
-                    onClick={handleToggleFastMode}
-                    disabled={disabled || busy}
-                    className="min-h-7 self-end rounded-md px-1 text-xs text-foreground enabled:hover:bg-secondary/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    autoFocus
+                    onClick={() => setView('models')}
+                    aria-label={modelName ? `${modelName}，切换模型` : '选择模型'}
+                    className={cn(
+                      'inline-flex max-w-full items-center justify-center gap-1 rounded-lg px-2 py-1 text-sm font-medium leading-tight text-foreground transition-colors hover:bg-secondary/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      mobile && 'min-h-9',
+                    )}
                   >
-                    恢复默认
+                    <span className="min-w-0 truncate">{displayName}</span>
+                    <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                   </button>
                 )}
+              </div>
+
+              <div className="model-picker-reset-wrap relative shrink-0">
+                <button
+                  type="button"
+                  onClick={handleResetDefaults}
+                  disabled={disabled || busy || isAtDefault}
+                  aria-label="重置为默认"
+                  className={cn(
+                    'model-picker-reset-btn inline-flex items-center justify-center rounded-xl text-muted-foreground transition-colors cursor-pointer enabled:hover:bg-secondary/70 enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
+                    mobile ? 'size-9' : 'size-8',
+                  )}
+                >
+                  <RotateCcw aria-hidden className="size-3.5" />
+                </button>
+                <span
+                  aria-hidden="true"
+                  className="model-picker-reset-hint pointer-events-none absolute right-0 bottom-full z-30 mb-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium shadow-md"
+                >
+                  重置为默认
+                </span>
+              </div>
+            </div>
+
+            {/* 步进滑块：蓝色全圆角胶囊轨道 + 内嵌白球 Thumb */}
+            {activeLevels.length > 1 && (
+              <div className="px-0.5">
+                <div
+                  ref={trackRef}
+                  role="slider"
+                  aria-label="思考强度滑块"
+                  aria-valuemin={0}
+                  aria-valuemax={activeLevels.length - 1}
+                  aria-valuenow={activeIndex}
+                  aria-valuetext={currentLevelLabel}
+                  aria-disabled={disabled || busy}
+                  tabIndex={0}
+                  onKeyDown={handleKeyDown}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerCancel}
+                  onLostPointerCapture={() => {
+                    if (!gestureRef.current) return
+                    gestureRef.current = null
+                    setDragRatio(null)
+                  }}
+                  className={cn(
+                    'relative flex w-full items-center cursor-pointer touch-none select-none outline-none focus-visible:ring-2 rounded-full',
+                    mobile ? 'py-2' : 'py-1',
+                  )}
+                >
+                  {/* 轨道层：高 28px，圆球停靠中心距两侧各 14px */}
+                  <div className="model-picker-track relative flex h-7 w-full items-center rounded-full">
+                    {/* 蓝色填充胶囊包裹内嵌白球 */}
+                    <div
+                      className={cn(
+                        'model-picker-track-fill absolute left-0 top-0 bottom-0 rounded-full',
+                        isDragging
+                          ? 'transition-none'
+                          : 'transition-[width] duration-150 ease-out motion-reduce:transition-none',
+                      )}
+                      style={{
+                        width: `calc(28px + ${activeRatio} * (100% - 28px))`,
+                      }}
+                    >
+                      {showSparkles && (
+                        <span aria-hidden="true" className="model-picker-sparkle-layer">
+                          {sparkles.map((sparkle, index) => (
+                            <span
+                              key={index}
+                              className="model-picker-sparkle-lane"
+                              style={
+                                {
+                                  '--sparkle-duration': `${sparkle.duration}s`,
+                                  '--sparkle-delay': `${sparkle.delay}s`,
+                                } as React.CSSProperties
+                              }
+                            >
+                              <span
+                                className="model-picker-sparkle"
+                                style={
+                                  {
+                                    top: `${sparkle.top}%`,
+                                    width: `${sparkle.size}px`,
+                                    height: `${sparkle.size}px`,
+                                    '--sparkle-duration': `${sparkle.duration}s`,
+                                    '--sparkle-delay': `${sparkle.delay}s`,
+                                    '--sparkle-drift-y': `${sparkle.driftY}px`,
+                                    '--sparkle-opacity': sparkle.opacity,
+                                    '--sparkle-glow-blur': `${sparkle.glowBlur}px`,
+                                    '--sparkle-static-x': `${sparkle.staticX}%`,
+                                  } as React.CSSProperties
+                                }
+                              />
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                      <div
+                        ref={thumbRef}
+                        className="pointer-events-none absolute right-1 top-1 z-20 size-5 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.12)]"
+                      />
+                    </div>
+
+                    {/* 各档位刻度点（与圆球停靠中心完全重合） */}
+                    {activeLevels.map((lvl, index) => {
+                      const r = activeLevels.length > 1 ? index / (activeLevels.length - 1) : 0.5
+                      const isCurrent = index === activeIndex
+                      const isPassed = index < activeIndex
+                      return (
+                        <div
+                          key={lvl}
+                          style={{
+                            left: `calc(14px + ${r} * (100% - 28px))`,
+                          }}
+                          className={cn(
+                            'pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 size-1.5 rounded-full transition-colors duration-150',
+                            isCurrent || (isPassed && showSparkles)
+                              ? 'opacity-0'
+                              : isPassed
+                                ? 'model-picker-dot-passed'
+                                : 'model-picker-dot-remaining',
+                          )}
+                        />
+                      )
+                    })}
+                  </div>
+                </div>
               </div>
             )}
           </div>
         ) : (
-          /* 图 2：选择模型面板 */
+          /* 选择模型面板 */
           <div className="flex min-h-0 flex-col gap-2 select-none">
-            {/* 顶栏：左侧返回箭头 + 标题层级（选择模型/默认/推荐模型集），右侧按需提供搜索开关 */}
-            <div className="flex items-center gap-2 px-1 pb-1">
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={() => setView('thinking')}
-                  aria-label="返回模型设置"
-                  className="text-muted-foreground hover:text-foreground p-1 -ml-1 rounded-md hover:bg-secondary/60 cursor-pointer shrink-0 transition-colors"
-                >
-                  <ChevronLeft className="size-4" />
-                </button>
-                <span className="min-w-0 text-xs font-semibold leading-tight text-foreground">选择模型</span>
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                {!openMobileModelList && (
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setView('thinking')}
+                    aria-label="返回模型设置"
+                    className="-ml-1 shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </button>
+                )}
+                <span className="min-w-0 text-xs font-medium leading-tight text-muted-foreground">选择模型</span>
               </div>
               {choices.length > 6 && (
                 <button
@@ -667,8 +711,8 @@ export function ModelPickerPopover({
                   onClick={() => setShowSearch((prev) => !prev)}
                   aria-label="搜索模型"
                   className={cn(
-                    'text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-secondary/60 cursor-pointer shrink-0 transition-colors mt-0.5',
-                    (showSearch || query) && 'text-foreground bg-secondary/60',
+                    'shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    (showSearch || query) && 'bg-secondary/60 text-foreground',
                   )}
                 >
                   <Search className="size-3.5" />
@@ -676,30 +720,16 @@ export function ModelPickerPopover({
               )}
             </div>
 
-            {openMobileModelList && modelName && (
-              <div className="shrink-0 border-b border-border/60 px-1 pb-2 text-xs leading-snug">
-                <p className="[overflow-wrap:anywhere]">
-                  <span className="text-muted-foreground">当前模型 </span>
-                  {modelName}
-                </p>
-                <p className="mt-0.5 text-muted-foreground">
-                  思考强度 {currentLevelLabel}
-                  {onSelectServiceTier && ' · Fast 不可用'}
-                </p>
-              </div>
-            )}
-
-            {/* 可选展开的紧凑搜索栏 */}
             {(showSearch || query) && (
-              <div className="relative shrink-0 px-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+              <div className="relative shrink-0 px-0.5">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   aria-label="搜索模型"
                   placeholder="搜索模型..."
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   className={cn(
-                    'rounded-md bg-secondary/30 pr-7 pl-7 focus-visible:ring-1 focus-visible:ring-ring',
+                    'rounded-lg bg-secondary/30 pr-7 pl-7 focus-visible:ring-1 focus-visible:ring-ring',
                     mobile ? 'h-9 text-base' : 'h-7 text-xs',
                   )}
                   autoFocus={!mobile}
@@ -717,25 +747,50 @@ export function ModelPickerPopover({
               </div>
             )}
 
-            {/* 按供应商分组，模型名称保留完整后缀。 */}
             <div
               role="region"
               aria-label="可用模型"
               tabIndex={0}
-              className="min-h-0 max-h-60 overflow-y-auto overscroll-contain space-y-0.5 px-0.5 outline-none rounded-lg"
+              className="min-h-0 max-h-[min(17rem,var(--radix-popover-content-available-height,calc(100dvh-160px)))] overflow-y-auto overscroll-contain space-y-0.5 outline-none"
             >
-              {groups.map((group, groupIndex) => (
-                <React.Fragment key={group.provider}>
-                  <div
+              {resolvedDefaultModel && !search && (
+                <div className="mb-1 border-b border-border/60 pb-1.5">
+                  <button
+                    type="button"
+                    disabled={disabled || busy}
+                    onClick={() => {
+                      setOpen(false)
+                      onSelectModel(resolvedDefaultModel)
+                    }}
                     className={cn(
-                      'px-2.5 pb-1 text-xs font-normal text-muted-foreground select-none',
-                      groupIndex === 0 ? 'pt-1' : 'pt-2.5',
+                      'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left transition-colors cursor-pointer text-foreground hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      mobile ? 'min-h-[44px] py-2' : 'py-1.5',
                     )}
                   >
-                    {group.name}
-                  </div>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium leading-snug text-foreground">默认</span>
+                      <span className="block truncate text-xs leading-snug text-muted-foreground">
+                        {resolvedDefaultModel.name || resolvedDefaultModel.id}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {groups.map((group, groupIndex) => (
+                <React.Fragment key={group.provider}>
+                  {groups.length > 1 && (
+                    <div
+                      className={cn(
+                        'px-2.5 pb-1 text-[11px] font-medium text-muted-foreground/80 select-none',
+                        groupIndex === 0 ? 'pt-0.5' : 'pt-2',
+                      )}
+                    >
+                      {group.name}
+                    </div>
+                  )}
                   {group.models.map((model) => {
-                    const isSelected = currentModel && modelKey(model) === modelKey(currentModel)
+                    const isSelected = Boolean(currentModel && modelKey(model) === modelKey(currentModel))
                     const label = model.name || model.id
                     const showId = label !== model.id && (group.labelCounts.get(label) ?? 0) > 1
                     return (
@@ -749,14 +804,14 @@ export function ModelPickerPopover({
                           onSelectModel(model)
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm leading-snug transition-colors cursor-pointer',
-                          mobile ? 'min-h-[44px] py-2.5' : 'py-2',
+                          'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                          mobile ? 'min-h-[44px] py-2.5' : 'py-1.5',
                           isSelected
                             ? 'bg-secondary text-foreground font-medium'
                             : 'text-foreground/90 hover:bg-secondary/60 hover:text-foreground',
                         )}
                       >
-                        <span className="min-w-0 pl-2 [overflow-wrap:anywhere]">
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
                           {label}
                           {showId && <span className="block text-xs text-muted-foreground">{model.id}</span>}
                         </span>
