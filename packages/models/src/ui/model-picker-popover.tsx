@@ -23,36 +23,50 @@ type SparkleProfile = {
   glowBlur: number
 }
 
-// Fast 开启时，蓝条内柔和星光按思考强度递进
+// 常规模式（未开启 Fast）下，思考强度从低到高递进的粒子流配置
+const BASE_SPARKLE_PROFILES: Record<SessionThinkingLevel, SparkleProfile> = {
+  off: { count: 3, speedPxPerSec: 20, sizeScale: 0.82, glowBlur: 2.5 },
+  minimal: { count: 4, speedPxPerSec: 28, sizeScale: 0.88, glowBlur: 3 },
+  low: { count: 5, speedPxPerSec: 38, sizeScale: 0.92, glowBlur: 3.5 },
+  medium: { count: 7, speedPxPerSec: 52, sizeScale: 0.96, glowBlur: 4 },
+  high: { count: 8, speedPxPerSec: 68, sizeScale: 1, glowBlur: 4.5 },
+  xhigh: { count: 10, speedPxPerSec: 82, sizeScale: 1.02, glowBlur: 4.8 },
+  max: { count: 11, speedPxPerSec: 96, sizeScale: 1.04, glowBlur: 5 },
+  ultra: { count: 12, speedPxPerSec: 108, sizeScale: 1.05, glowBlur: 5 },
+}
+
+// Fast 开启时，粒子流更密集且流动速度随思考强度显著递进
 const FAST_SPARKLE_PROFILES: Record<SessionThinkingLevel, SparkleProfile> = {
-  off: { count: 4, speedPxPerSec: 24, sizeScale: 0.85, glowBlur: 3 },
-  minimal: { count: 5, speedPxPerSec: 32, sizeScale: 0.88, glowBlur: 3.5 },
-  low: { count: 6, speedPxPerSec: 44, sizeScale: 0.94, glowBlur: 4 },
-  medium: { count: 8, speedPxPerSec: 60, sizeScale: 1, glowBlur: 4.5 },
-  high: { count: 10, speedPxPerSec: 78, sizeScale: 1.04, glowBlur: 5 },
-  xhigh: { count: 12, speedPxPerSec: 96, sizeScale: 1.06, glowBlur: 5.5 },
-  max: { count: 14, speedPxPerSec: 116, sizeScale: 1.1, glowBlur: 6 },
-  ultra: { count: 16, speedPxPerSec: 136, sizeScale: 1.12, glowBlur: 6.5 },
+  off: { count: 4, speedPxPerSec: 26, sizeScale: 0.85, glowBlur: 3 },
+  minimal: { count: 5, speedPxPerSec: 36, sizeScale: 0.88, glowBlur: 3.5 },
+  low: { count: 6, speedPxPerSec: 54, sizeScale: 0.94, glowBlur: 4 },
+  medium: { count: 8, speedPxPerSec: 78, sizeScale: 1, glowBlur: 4.5 },
+  high: { count: 10, speedPxPerSec: 110, sizeScale: 1.05, glowBlur: 5 },
+  xhigh: { count: 12, speedPxPerSec: 148, sizeScale: 1.08, glowBlur: 5.5 },
+  max: { count: 14, speedPxPerSec: 190, sizeScale: 1.12, glowBlur: 6 },
+  ultra: { count: 16, speedPxPerSec: 232, sizeScale: 1.15, glowBlur: 6.5 },
 }
 
 // [top%, baseSizePx, phase(0~1), speedScale, driftYPx, opacity]
 const SPARKLE_SPECS: readonly (readonly [number, number, number, number, number, number])[] = [
-  [30, 2.2, 0.12, 1.12, -1.4, 0.9],
-  [68, 1.6, 0.58, 0.86, 1.6, 0.72],
-  [46, 2.6, 0.34, 1.2, -1.1, 0.95],
-  [76, 1.5, 0.81, 0.82, -1.2, 0.65],
-  [24, 2.0, 0.47, 1.04, 1.3, 0.84],
-  [58, 2.4, 0.93, 1.15, -1.6, 0.88],
-  [36, 1.6, 0.23, 0.88, 1.4, 0.68],
-  [72, 2.3, 0.69, 1.1, -1.3, 0.86],
-  [26, 2.7, 0.05, 1.24, 1.1, 0.94],
-  [52, 1.8, 0.41, 0.92, -1.8, 0.75],
-  [80, 2.0, 0.18, 1.02, -1.1, 0.8],
-  [38, 2.5, 0.76, 1.18, 1.5, 0.92],
-  [64, 1.5, 0.29, 0.84, 1.2, 0.64],
-  [20, 2.2, 0.88, 1.14, 1.6, 0.88],
-  [48, 2.8, 0.63, 1.26, -1.4, 0.95],
-  [74, 1.9, 0.09, 0.96, -1.6, 0.78],
+  [30, 2.4, 0.12, 1.12, -1.6, 0.9],
+  [68, 1.8, 0.58, 0.86, 1.8, 0.72],
+  [46, 2.8, 0.34, 1.2, -1.2, 0.95],
+  [78, 1.6, 0.81, 0.82, -1.4, 0.65],
+  [22, 2.2, 0.47, 1.04, 1.5, 0.84],
+  [58, 2.6, 0.93, 1.15, -1.8, 0.88],
+  [36, 1.7, 0.23, 0.88, 1.6, 0.68],
+  [72, 2.5, 0.69, 1.1, -1.5, 0.86],
+  [24, 3.0, 0.05, 1.24, 1.2, 0.96],
+  [52, 1.9, 0.41, 0.92, -2.0, 0.75],
+  [82, 2.2, 0.18, 1.02, -1.2, 0.8],
+  [38, 2.7, 0.76, 1.18, 1.7, 0.92],
+  [64, 1.6, 0.29, 0.84, 1.4, 0.64],
+  [18, 2.4, 0.88, 1.14, 1.8, 0.88],
+  [48, 3.1, 0.63, 1.26, -1.6, 0.96],
+  [74, 2.0, 0.09, 0.96, -1.8, 0.78],
+  [28, 1.7, 0.52, 0.85, 1.5, 0.68],
+  [60, 2.6, 0.97, 1.22, -1.3, 0.9],
 ]
 
 const KNOWN_PROVIDER_LABELS: Record<string, string> = {
@@ -172,13 +186,14 @@ export function ModelPickerPopover({
 
   const activeLevel = activeLevels[activeIndex] || thinkingLevel
   const currentLevelLabel = THINKING_LEVEL_LABELS[activeLevel] || '中'
-  const showSparkles = activeLevels.length > 1 && showFast
+  const isUltra = activeLevel === 'ultra'
+  const showSparkles = activeLevels.length > 1 && (showFast || activeLevel !== 'off')
 
   // 用离散档位比例估算轨道距离，避免拖拽期间每帧改写 animationDuration 引起抖动
   const activeStepRatio = activeLevels.length > 1 ? activeIndex / (activeLevels.length - 1) : 0.5
   const sparkles = React.useMemo(() => {
     if (!showSparkles) return []
-    const profile = FAST_SPARKLE_PROFILES[activeLevel]
+    const profile = showFast ? FAST_SPARKLE_PROFILES[activeLevel] : BASE_SPARKLE_PROFILES[activeLevel]
     const travelDistancePx = Math.max(24, activeStepRatio * 200)
     return SPARKLE_SPECS.slice(0, profile.count).map(([top, baseSize, phase, speedScale, driftY, opacity]) => {
       const duration = Number((travelDistancePx / (profile.speedPxPerSec * speedScale)).toFixed(2))
@@ -196,7 +211,7 @@ export function ModelPickerPopover({
         staticX,
       }
     })
-  }, [showSparkles, activeLevel, activeStepRatio])
+  }, [showSparkles, showFast, activeLevel, activeStepRatio])
 
   const choices = React.useMemo(() => {
     if (!currentModel) return models
@@ -449,8 +464,9 @@ export function ModelPickerPopover({
               ? `${modelName}${activeLevels.length > 1 ? `，思考强度 ${currentLevelLabel}` : ''}${showFast ? '，Fast 已开启' : ''}，打开模型设置`
               : '选择模型与思考强度'
           }
+          data-thinking-level={activeLevel}
           className={cn(
-            'inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
+            'model-picker-trigger inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
             mobile
               ? 'h-9 w-auto gap-1.5 px-2.5 text-[13px] font-normal bg-transparent text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
               : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0 @min-[500px]:h-7 @min-[500px]:w-auto @min-[500px]:px-2.5 @min-[500px]:text-xs @min-[500px]:font-normal @min-[500px]:gap-1.5',
@@ -463,17 +479,34 @@ export function ModelPickerPopover({
               {showFast && <Zap aria-hidden className="size-3.5 shrink-0 fill-current text-foreground" />}
               <span className="min-w-0 truncate">{displayName}</span>
               {activeLevels.length > 1 && (
-                <span className="shrink-0 text-xs text-muted-foreground">{currentLevelLabel}</span>
+                <span
+                  className={cn(
+                    'model-picker-trigger-accent shrink-0 text-xs text-muted-foreground',
+                    isUltra && 'font-medium',
+                  )}
+                >
+                  {currentLevelLabel}
+                </span>
               )}
             </div>
           ) : (
             <>
-              <Brain aria-hidden className="size-7 shrink-0 p-1.5 text-foreground/85 @min-[500px]:hidden" />
+              <Brain
+                aria-hidden
+                className="model-picker-trigger-accent size-7 shrink-0 p-1.5 text-foreground/85 @min-[500px]:hidden"
+              />
               <div className="hidden min-w-0 max-w-[200px] items-center gap-1.5 @min-[500px]:inline-flex">
                 {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-foreground" />}
                 <span className="min-w-0 truncate">{displayName}</span>
                 {activeLevels.length > 1 && (
-                  <span className="shrink-0 text-xs text-muted-foreground">{currentLevelLabel}</span>
+                  <span
+                    className={cn(
+                      'model-picker-trigger-accent shrink-0 text-xs text-muted-foreground',
+                      isUltra && 'font-medium',
+                    )}
+                  >
+                    {currentLevelLabel}
+                  </span>
                 )}
               </div>
             </>
@@ -497,7 +530,11 @@ export function ModelPickerPopover({
         )}
       >
         {view === 'thinking' ? (
-          <div className="model-picker-panel flex flex-col gap-3 select-none" data-fast-mode={showFast ? 'on' : 'off'}>
+          <div
+            className="model-picker-panel flex flex-col gap-3 select-none"
+            data-thinking-level={activeLevel}
+            data-fast-mode={showFast ? 'on' : 'off'}
+          >
             {/* 顶栏三栏：左闪电开关、中思考等级与模型入口、右重置按钮 */}
             <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
               {onSelectServiceTier ? (
@@ -621,6 +658,7 @@ export function ModelPickerPopover({
                         width: `calc(28px + ${activeRatio} * (100% - 28px))`,
                       }}
                     >
+                      {isUltra && <span aria-hidden="true" className="model-picker-ultra-fill" />}
                       {showSparkles && (
                         <span aria-hidden="true" className="model-picker-sparkle-layer">
                           {sparkles.map((sparkle, index) => (

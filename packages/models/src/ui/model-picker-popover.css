@@ -1,5 +1,5 @@
 .model-picker-panel {
-  --model-picker-blue: #5b9bff;
+  --model-picker-accent: #5b9bff;
   --model-picker-fill: linear-gradient(90deg, #2b6be6 0%, #4b8df8 100%);
   --model-picker-fill-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2);
   --model-picker-ring: rgb(91 155 255 / 0.45);
@@ -15,8 +15,20 @@
   --model-picker-sparkle-glow: rgb(191 219 254 / 0.92);
 }
 
+.model-picker-panel[data-thinking-level='ultra'] {
+  --model-picker-accent: #c49aff;
+  --model-picker-fill: linear-gradient(100deg, #3c50e8 0%, #7956ed 36%, #b783f5 64%, #8650e4 100%);
+  --model-picker-fill-shadow: inset 0 1px 0 #e8d6ff40, inset 0 -1px 0 #40219730, 0 0 12px rgb(139 92 246 / 0.32);
+  --model-picker-ring: rgb(167 139 250 / 0.5);
+  --model-picker-dot-passed: rgb(64 33 151 / 0.62);
+  --model-picker-fast-active-bg: rgb(196 154 255 / 0.14);
+  --model-picker-fast-glow: rgb(196 154 255 / 0.65);
+  --model-picker-sparkle-color: #faf5ff;
+  --model-picker-sparkle-glow: rgb(233 213 255 / 0.95);
+}
+
 :root[data-appearance='light'] .model-picker-panel {
-  --model-picker-blue: #2563eb;
+  --model-picker-accent: #2563eb;
   --model-picker-fill: linear-gradient(90deg, #2563eb 0%, #3b82f6 100%);
   --model-picker-fill-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
   --model-picker-ring: rgb(37 99 235 / 0.38);
@@ -30,13 +42,45 @@
   --model-picker-hint-border: rgb(255 255 255 / 0.08);
 }
 
+:root[data-appearance='light'] .model-picker-panel[data-thinking-level='ultra'] {
+  --model-picker-accent: #7c3aed;
+  --model-picker-fill: linear-gradient(100deg, #3c50e8 0%, #7956ed 36%, #b783f5 64%, #8650e4 100%);
+  --model-picker-fill-shadow: inset 0 1px 0 #f3e8ff55, inset 0 -1px 0 #40219728, 0 0 8px rgb(124 58 237 / 0.24);
+  --model-picker-ring: rgb(124 58 237 / 0.42);
+  --model-picker-dot-passed: rgb(64 33 151 / 0.56);
+  --model-picker-fast-active-bg: rgb(124 58 237 / 0.12);
+  --model-picker-fast-glow: rgb(124 58 237 / 0.34);
+}
+
+.model-picker-trigger[data-thinking-level='ultra'] .model-picker-trigger-accent {
+  color: #c49aff;
+}
+
+:root[data-appearance='light'] .model-picker-trigger[data-thinking-level='ultra'] .model-picker-trigger-accent {
+  color: #7c3aed;
+}
+
 .model-picker-level-label {
-  color: var(--model-picker-blue);
+  color: var(--model-picker-accent);
+}
+
+.model-picker-panel[data-thinking-level='ultra'] .model-picker-level-label {
+  background: linear-gradient(95deg, #818cf8 0%, #c084fc 52%, #e879f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+:root[data-appearance='light'] .model-picker-panel[data-thinking-level='ultra'] .model-picker-level-label {
+  background: linear-gradient(95deg, #4338ca 0%, #7c3aed 55%, #a21caf 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .model-picker-fast-btn[data-fast-active='true'] {
   background-color: var(--model-picker-fast-active-bg);
-  color: var(--model-picker-blue);
+  color: var(--model-picker-accent);
 }
 
 .model-picker-fast-btn[data-fast-active='true'] svg {
@@ -79,6 +123,27 @@
   box-shadow: var(--model-picker-fill-shadow);
 }
 
+.model-picker-ultra-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--model-picker-fill);
+}
+
+.model-picker-ultra-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -50%;
+  width: 58%;
+  background: linear-gradient(90deg, transparent, rgb(243 232 255 / 0.65), transparent);
+  opacity: 0.45;
+  transform: translateX(110%);
+  animation: model-picker-glide 4.4s ease-in-out infinite;
+}
+
 .model-picker-dot-passed {
   background-color: var(--model-picker-dot-passed);
 }
@@ -94,15 +159,15 @@
   overflow: hidden;
   border-radius: inherit;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 94%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 10%, #000 94%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 96%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 96%, transparent 100%);
 }
 
 .model-picker-sparkle-lane {
   position: absolute;
   inset: 0;
   will-change: transform;
-  animation: model-picker-sparkle-flow var(--sparkle-duration, 2.2s) linear infinite;
+  animation: model-picker-sparkle-flow var(--sparkle-duration, 1.4s) linear infinite;
   animation-delay: var(--sparkle-delay, 0s);
 }
 
@@ -115,8 +180,24 @@
     0 0 var(--sparkle-glow-blur, 4px) 0.5px var(--model-picker-sparkle-glow),
     0 0 1.5px rgb(255 255 255 / 0.85);
   will-change: transform, opacity;
-  animation: model-picker-sparkle-pulse var(--sparkle-duration, 2.2s) ease-in-out infinite;
+  animation: model-picker-sparkle-pulse var(--sparkle-duration, 1.4s) ease-in-out infinite;
   animation-delay: var(--sparkle-delay, 0s);
+}
+
+@keyframes model-picker-glide {
+  0%,
+  15% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  40%,
+  65% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(260%);
+    opacity: 0;
+  }
 }
 
 @keyframes model-picker-sparkle-flow {
@@ -130,20 +211,20 @@
 
 @keyframes model-picker-sparkle-pulse {
   0% {
-    transform: translate3d(0, -50%, 0) scale(0.7);
+    transform: translate3d(0, -50%, 0) scale(0.72);
     opacity: 0;
   }
-  15% {
+  12% {
     transform: translate3d(0, calc(-50% + var(--sparkle-drift-y, 0px) * 0.4), 0) scale(1);
-    opacity: var(--sparkle-opacity, 0.88);
+    opacity: var(--sparkle-opacity, 0.85);
   }
   50% {
     transform: translate3d(0, calc(-50% + var(--sparkle-drift-y, 0px)), 0) scale(1.12);
-    opacity: var(--sparkle-opacity, 0.88);
+    opacity: var(--sparkle-opacity, 0.85);
   }
-  85% {
-    transform: translate3d(0, calc(-50% + var(--sparkle-drift-y, 0px) * -0.4), 0) scale(0.88);
-    opacity: calc(var(--sparkle-opacity, 0.88) * 0.72);
+  84% {
+    transform: translate3d(0, calc(-50% + var(--sparkle-drift-y, 0px) * -0.45), 0) scale(0.92);
+    opacity: calc(var(--sparkle-opacity, 0.85) * 0.72);
   }
   100% {
     transform: translate3d(0, -50%, 0) scale(0.55);
@@ -158,7 +239,8 @@
   }
 
   .model-picker-sparkle-lane,
-  .model-picker-sparkle {
+  .model-picker-sparkle,
+  .model-picker-ultra-fill::after {
     animation: none;
   }
 
@@ -169,7 +251,7 @@
   .model-picker-sparkle {
     left: var(--sparkle-static-x, 50%);
     transform: translate3d(0, -50%, 0);
-    opacity: var(--sparkle-opacity, 0.84);
+    opacity: var(--sparkle-opacity, 0.82);
   }
 }
 
@@ -179,7 +261,8 @@
 }
 
 :root[data-reduced-motion='true'] .model-picker-sparkle-lane,
-:root[data-reduced-motion='true'] .model-picker-sparkle {
+:root[data-reduced-motion='true'] .model-picker-sparkle,
+:root[data-reduced-motion='true'] .model-picker-ultra-fill::after {
   animation: none;
 }
 
@@ -190,11 +273,12 @@
 :root[data-reduced-motion='true'] .model-picker-sparkle {
   left: var(--sparkle-static-x, 50%);
   transform: translate3d(0, -50%, 0);
-  opacity: var(--sparkle-opacity, 0.84);
+  opacity: var(--sparkle-opacity, 0.82);
 }
 
 /* Portal 退场期间不继续播放特效。关闭后由 Popover 卸载，隐藏聊天也会立即卸载。 */
 [data-state='closed'] .model-picker-sparkle-lane,
-[data-state='closed'] .model-picker-sparkle {
+[data-state='closed'] .model-picker-sparkle,
+[data-state='closed'] .model-picker-ultra-fill::after {
   animation-play-state: paused;
 }
