@@ -9,6 +9,7 @@ import { useSidebarManualOrders, useSidebarPreferences } from '@pi-meme/workspac
 import { App } from '../app'
 import { ErrorNotice } from '../layout/error-notice'
 import { useSidebarLayout } from '../layout/use-sidebar-layout'
+import { useScrollbarVisibility } from '../layout/use-scrollbar-visibility'
 import { useWorkspaceView } from '../layout/use-workspace-view'
 import { MultiServiceSidebar } from './multi-service-sidebar'
 import { RemoteSettings } from './remote-settings'
@@ -39,6 +40,7 @@ export function ServicesApp({
 }) {
   const [services, setServices] = useState(() => registry.list())
   const [activeId, setActiveId] = useState(registry.localServiceId)
+  useScrollbarVisibility()
   const sidebarLayout = useSidebarLayout()
   const workspaceView = useWorkspaceView(workspaceViewStorage)
   const [, setRevision] = useState(0)

@@ -567,7 +567,7 @@ export function ModelConfigForm({
             </div>
           </div>
 
-          <ScrollArea type="always" aria-label="模型配置内容" className="min-h-0 min-w-0 flex-1">
+          <ScrollArea aria-label="模型配置内容" className="min-h-0 min-w-0 flex-1">
             <fieldset disabled={locked} className="min-w-0 space-y-5 p-5">
               {mode === 'json' ? (
                 <div className="space-y-4">
@@ -771,7 +771,7 @@ export function ModelConfigForm({
                           {selectedChoiceCount} / {choices.length}
                         </span>
                       </label>
-                      <ScrollArea type="always" aria-label="接口模型滚动列表" className="min-h-0 flex-1">
+                      <ScrollArea aria-label="接口模型滚动列表" className="min-h-0 flex-1">
                         <div className="space-y-1 pr-2">
                           {choices.length ? (
                             choices.map((model) => {
@@ -854,7 +854,7 @@ export function ModelConfigForm({
                           已选模型 · {models.length}
                         </h3>
                       </div>
-                      <ScrollArea type="always" aria-label="已选模型滚动列表" className="min-h-0 flex-1">
+                      <ScrollArea aria-label="已选模型滚动列表" className="min-h-0 flex-1">
                         <div className="space-y-2.5 pr-2">
                           {!models.length && (
                             <p className="py-10 text-center text-[11px] text-muted-foreground">

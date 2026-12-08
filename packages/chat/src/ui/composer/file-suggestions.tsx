@@ -91,7 +91,7 @@ export function FileSuggestions({
             </div>
             <div
               className="max-h-[min(16rem,50vh)] overflow-y-auto overscroll-contain"
-              style={{ scrollbarWidth: 'thin', maxHeight: maxHeight ? Math.max(100, maxHeight - 40) : undefined }}
+              style={maxHeight ? { maxHeight: Math.max(100, maxHeight - 40) } : undefined}
             >
               {matches.map((file, fileIndex) => {
                 const index = fileIndex + Number(computerMatch)

@@ -36,6 +36,10 @@
   --conversation-user-background: color-mix(in srgb, var(--primary) 14%, var(--color-surface));
   --conversation-user-foreground: var(--foreground);
   --conversation-user-border: color-mix(in srgb, var(--primary) 24%, var(--border));
+  --scrollbar-size: 5px;
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 16%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 30%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 45%, transparent);
   --radius: 0.5rem;
 
   --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
@@ -67,6 +71,9 @@
   --conversation-user-background: color-mix(in srgb, var(--primary) 11%, var(--background));
   --conversation-user-foreground: var(--foreground);
   --conversation-user-border: color-mix(in srgb, var(--primary) 20%, var(--border));
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 32%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 46%, transparent);
 }
 
 ::selection {
@@ -384,9 +391,39 @@ textarea {
   animation: sidebar-spin 1s linear infinite;
 }
 
+/* 会话未读光点：以主题强调色渲染核心圆点与柔和外圈光晕，随主题色与明暗模式自适应，且完全落在容器内不被裁切。 */
+.session-unread-dot-halo {
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--primary) 50%, transparent) 0%,
+    color-mix(in srgb, var(--primary) 26%, transparent) 56%,
+    color-mix(in srgb, var(--primary) 8%, transparent) 82%,
+    transparent 100%
+  );
+}
+
+.session-unread-dot-core {
+  box-shadow: 0 0 3.5px color-mix(in srgb, var(--primary) 68%, transparent);
+}
+
+:root[data-appearance='light'] .session-unread-dot-halo {
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in srgb, var(--primary) 42%, transparent) 0%,
+    color-mix(in srgb, var(--primary) 22%, transparent) 56%,
+    color-mix(in srgb, var(--primary) 6%, transparent) 82%,
+    transparent 100%
+  );
+}
+
+:root[data-appearance='light'] .session-unread-dot-core {
+  box-shadow: 0 0 3px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
 /* 会话/项目行悬停、聚焦或菜单展开时，标题右缘在进入右侧操作按钮区前平滑渐隐，兼容深浅双主题与半透明侧栏。 */
 .sidebar-row-fade:hover .sidebar-title-fade,
 .sidebar-row-fade:has(:focus-visible) .sidebar-title-fade,
+.sidebar-row-fade[data-state='open'] .sidebar-title-fade,
 .sidebar-row-fade:has([data-state='open']) .sidebar-title-fade {
   -webkit-mask-image: linear-gradient(
     to right,

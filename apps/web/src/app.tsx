@@ -4,6 +4,7 @@ import { HostServiceRegistry } from '@pi-meme/client/service-registry'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { App } from '@pi-meme/app-ui/app'
 import { useSidebarLayout } from '@pi-meme/app-ui/sidebar-layout'
+import { useScrollbarVisibility } from '@pi-meme/app-ui/scrollbar-visibility'
 import { useWorkspaceView } from '@pi-meme/app-ui/workspace-view'
 import { StartupSplash, useStartupSplash } from '@pi-meme/app-ui/startup-splash'
 import { HostDirectoryDialog } from '@pi-meme/app-ui/host-directory-dialog'
@@ -114,6 +115,7 @@ function SessionFixture() {
 }
 
 export function WebApp() {
+  useScrollbarVisibility()
   const titleBar = window.piPlatform?.titleBar
   return (
     <ShortcutProvider platform={window.piPlatform}>

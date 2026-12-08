@@ -35,10 +35,6 @@ img.swarm-avatar {
   padding-block-start: 0.75rem;
 }
 
-.swarm-board-author-filters {
-  scrollbar-width: thin;
-}
-
 .swarm-post-code {
   border-radius: var(--radius-small);
   background: var(--secondary);

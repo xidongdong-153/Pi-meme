@@ -168,7 +168,7 @@ export function CommandSuggestions({
       )}
       id="composer-suggestions"
       role="listbox"
-      style={{ scrollbarWidth: 'thin', maxHeight: maxHeight ?? 'min(22rem,50vh)' }}
+      style={{ maxHeight: maxHeight ?? 'min(22rem,50vh)' }}
       aria-label={skillCompletion ? '技能选择' : '命令、技能、插件与 MCP 服务选择'}
     >
       {skillCompletion ? (

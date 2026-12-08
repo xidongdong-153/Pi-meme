@@ -200,7 +200,6 @@
   padding: 0;
   font-family: var(--font-content);
   line-height: 1.5;
-  scrollbar-width: thin;
 }
 
 .pi-link-preview-header {
@@ -475,8 +474,6 @@
 .pi-code-block-content {
   max-height: 320px;
   font-family: var(--font-code);
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-border) 50%, transparent) transparent;
   overflow-wrap: normal;
   word-break: normal;
   white-space: pre;
@@ -501,36 +498,11 @@
   background: transparent;
 }
 
-/* 代码块滚动条 */
-.pi-code-block-content::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-
-.pi-code-block-content::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.pi-code-block-content::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-border) 60%, transparent);
-  border-radius: 3px;
-}
-
-.pi-code-block-content::-webkit-scrollbar-thumb:hover {
-  background: var(--color-muted);
-}
-
 /* ---- 表格 ---- */
 .pi-table-wrapper {
   max-width: 100%;
   overflow-x: auto;
   margin: 0 0 var(--conversation-block-gap, 0.9em);
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-
-.pi-table-wrapper:hover {
-  scrollbar-color: color-mix(in srgb, var(--color-muted) 45%, transparent) transparent;
 }
 
 .pi-table {

@@ -1300,7 +1300,6 @@
   overflow: auto;
   padding: 12px;
   flex: 1;
-  scrollbar-color: var(--faint) transparent;
 }
 .magpie-context.ctx-dialog {
   display: flex;
@@ -1340,7 +1339,6 @@
     min-height: 0;
     overflow: auto;
     padding: 14px 18px;
-    scrollbar-color: var(--faint) transparent;
   }
   .bar {
     display: flex;

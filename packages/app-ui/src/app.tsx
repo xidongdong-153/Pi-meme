@@ -1,6 +1,7 @@
 import { useSystemClient } from './session/use-system-client'
 import { readSystemUiSnapshot } from './session/system-ui-snapshot'
 import type { SidebarLayout } from './layout/use-sidebar-layout'
+import { useScrollbarVisibility } from './layout/use-scrollbar-visibility'
 import type { WorkspaceView } from './layout/use-workspace-view'
 import { MaterialsPage } from './materials/materials-page'
 import type { GalleryImage } from './images/image-library-data'
@@ -166,6 +167,7 @@ import { AccountSettings } from './settings/account-settings'
 import { SchedulesPage } from '@pi-meme/schedules/ui/schedules-page'
 
 export function App(props: ComponentProps<typeof AppContent>) {
+  useScrollbarVisibility()
   const appearance = useOptionalAppearance()
   if (appearance) return <AppContent {...props} />
   return (
