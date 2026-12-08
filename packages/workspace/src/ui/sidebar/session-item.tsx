@@ -217,7 +217,7 @@ export function SessionItem({
                 <Globe aria-hidden="true" className="size-3.5" />
               </span>
             )}
-            {!needsInput && !unread && relativeTime && (
+            {!needsInput && !unread && !isRunning && relativeTime && (
               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/75">{relativeTime}</span>
             )}
           </div>
