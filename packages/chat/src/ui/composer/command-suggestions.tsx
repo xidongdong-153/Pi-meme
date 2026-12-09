@@ -76,7 +76,6 @@ export function CommandSuggestions({
     const pluginUnavailable = Boolean(plugin && pluginDisabledReason)
     const serviceUnavailable = item.kind === 'mcp' && item.action === 'unavailable'
     const disabled = pluginUnavailable || serviceUnavailable
-    const skillPath = item.kind === 'skill' ? command?.sourceInfo.path : undefined
     const queryMatchLength =
       item.kind === 'command' && commandQuery && title.toLowerCase().startsWith(commandQuery.toLowerCase())
         ? commandQuery.length
@@ -120,30 +119,25 @@ export function CommandSuggestions({
               <Box className="size-4 text-muted-foreground" />
             ) : null}
           </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-baseline gap-2">
-              <span className={cn('min-w-0 font-medium [overflow-wrap:anywhere]', resource && 'max-w-[45%]')}>
-                {queryMatchLength > 0 ? (
-                  <>
-                    <span className="text-sky-400">{title.slice(0, queryMatchLength)}</span>
-                    {title.slice(queryMatchLength)}
-                  </>
-                ) : (
-                  title
-                )}
-              </span>
-              <span
-                className={cn(
-                  'min-w-0 flex-1 text-muted-foreground',
-                  serviceUnavailable ? '[overflow-wrap:anywhere]' : 'truncate',
-                )}
-              >
-                {description}
-              </span>
-            </div>
-            {skillPath && (
-              <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">{skillPath}</span>
-            )}
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className={cn('min-w-0 font-medium [overflow-wrap:anywhere]', resource && 'max-w-[45%]')}>
+              {queryMatchLength > 0 ? (
+                <>
+                  <span className="text-sky-400">{title.slice(0, queryMatchLength)}</span>
+                  {title.slice(queryMatchLength)}
+                </>
+              ) : (
+                title
+              )}
+            </span>
+            <span
+              className={cn(
+                'min-w-0 flex-1 text-muted-foreground',
+                serviceUnavailable ? '[overflow-wrap:anywhere]' : 'truncate',
+              )}
+            >
+              {description}
+            </span>
           </div>
         </div>
         {sourceLabel && (
