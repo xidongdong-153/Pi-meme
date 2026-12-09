@@ -115,21 +115,24 @@ const alertLabels: Record<string, string> = {
   caution: 'Caution',
 }
 
-function MarkdownTable({ children }: React.ComponentPropsWithoutRef<'table'>) {
+function MarkdownTable({ node, ...props }: React.ComponentPropsWithoutRef<'table'> & ExtraProps) {
   const [fullscreen, setFullscreen] = React.useState(false)
+  const compact = node?.properties['data-layout'] === 'compact'
+  const table = <table {...props} className="pi-table" />
   return (
-    <div className="group/table relative">
+    <div className={cn('group/table relative', compact && 'flex items-start gap-1')}>
       <button
         type="button"
         aria-label="全屏查看表格"
         onClick={() => setFullscreen(true)}
-        className="pi-fullscreen-trigger absolute right-1 top-1 z-10 inline-flex size-7 items-center justify-center rounded-lg bg-background/85 text-muted-foreground opacity-0 shadow-2xs backdrop-blur-xs transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/table:opacity-100"
+        className={cn(
+          'pi-fullscreen-trigger z-10 inline-flex size-7 items-center justify-center rounded-lg bg-background/85 text-muted-foreground opacity-0 shadow-2xs backdrop-blur-xs transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/table:opacity-100',
+          compact ? 'order-last shrink-0' : 'absolute right-1 top-1',
+        )}
       >
         <Maximize2 className="size-3.5" />
       </button>
-      <div className="pi-table-wrapper">
-        <table className="pi-table">{children}</table>
-      </div>
+      <div className="pi-table-wrapper">{table}</div>
       {fullscreen && (
         <Dialog open onOpenChange={setFullscreen}>
           <DialogContent
@@ -144,9 +147,7 @@ function MarkdownTable({ children }: React.ComponentPropsWithoutRef<'table'>) {
             <div className="flex shrink-0 items-center border-b border-border/60 pl-4 pr-14 py-3">
               <DialogTitle className="text-sm font-medium">表格视图</DialogTitle>
             </div>
-            <div className="pi-markdown min-h-0 flex-1 overflow-auto p-4">
-              <table className="pi-table">{children}</table>
-            </div>
+            <div className="pi-markdown pi-table-viewport min-h-0 flex-1 overflow-auto p-4">{table}</div>
           </DialogContent>
         </Dialog>
       )}
@@ -167,26 +168,6 @@ export function useMarkdownComponents() {
       },
 
       table: MarkdownTable,
-      thead({ children }: React.ComponentPropsWithoutRef<'thead'>) {
-        return <thead className="pi-thead">{children}</thead>
-      },
-      th({ children, style }: React.ComponentPropsWithoutRef<'th'>) {
-        return (
-          <th className="pi-th" style={style}>
-            {children}
-          </th>
-        )
-      },
-      td({ children, style }: React.ComponentPropsWithoutRef<'td'>) {
-        return (
-          <td className="pi-td" style={style}>
-            {children}
-          </td>
-        )
-      },
-      tr({ children }: React.ComponentPropsWithoutRef<'tr'>) {
-        return <tr className="pi-tr">{children}</tr>
-      },
 
       a: MarkdownAnchor,
 

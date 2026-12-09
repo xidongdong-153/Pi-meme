@@ -1427,6 +1427,9 @@ importers:
       lucide-react:
         specifier: ^1.48.0
         version: 1.48.0(react@19.3.0)
+      mdast-util-to-hast:
+        specifier: ^13.2.1
+        version: 13.2.1
       shiki:
         specifier: ^4.4.3
         version: 4.4.3

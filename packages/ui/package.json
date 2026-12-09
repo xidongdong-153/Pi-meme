@@ -34,6 +34,7 @@
     "./components/ui/separator": "./src/components/ui/separator.tsx",
     "./components/ui/textarea": "./src/components/ui/textarea.tsx",
     "./lib/utils": "./src/lib/utils.ts",
+    "./lib/markdown-table-layout": "./src/lib/markdown-table-layout.ts",
     "./lib/codemirror-titles": "./src/lib/codemirror-titles.ts",
     "./lib/use-highlighter": "./src/lib/use-highlighter.ts",
     "./lib/agent-access-choices": "./src/lib/agent-access-choices.ts",
@@ -65,6 +66,7 @@
     "gsap": "^3.15.0",
     "shiki": "^4.4.3",
     "lucide-react": "^1.48.0",
+    "mdast-util-to-hast": "^13.2.1",
     "tailwind-merge": "^3.7.0"
   },
   "peerDependencies": {

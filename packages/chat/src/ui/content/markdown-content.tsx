@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { balancedTableOptions, streamingTableOptions } from '@pi-meme/ui/lib/markdown-table-layout'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -30,6 +31,7 @@ export const MarkdownContent = memo(
           <div ref={root} className="pi-markdown">
             <Markdown
               remarkPlugins={[remarkGfm, remarkMath]}
+              remarkRehypeOptions={isStreaming ? streamingTableOptions : balancedTableOptions}
               rehypePlugins={[rehypeKatex]}
               components={components}
               urlTransform={markdownUrlTransform}

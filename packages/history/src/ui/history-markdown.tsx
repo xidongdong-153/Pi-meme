@@ -1,5 +1,6 @@
 import * as React from 'react'
 import Markdown from 'react-markdown'
+import { balancedTableOptions } from '@pi-meme/ui/lib/markdown-table-layout'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
@@ -45,6 +46,7 @@ export function HistoryMarkdown({ children }: { children: string }) {
     <div className="pi-markdown">
       <Markdown
         remarkPlugins={[remarkGfm, remarkMath]}
+        remarkRehypeOptions={balancedTableOptions}
         rehypePlugins={[rehypeKatex]}
         components={{
           p: ({ children }) => <p className="pi-p">{children}</p>,
@@ -79,22 +81,10 @@ export function HistoryMarkdown({ children }: { children: string }) {
               {children}
             </a>
           ),
-          table: ({ children }) => (
+          table: ({ node: _node, ...props }) => (
             <div className="pi-table-wrapper">
-              <table className="pi-table">{children}</table>
+              <table {...props} className="pi-table" />
             </div>
-          ),
-          thead: ({ children }) => <thead className="pi-thead">{children}</thead>,
-          tr: ({ children }) => <tr className="pi-tr">{children}</tr>,
-          th: ({ children, style }) => (
-            <th className="pi-th" style={style}>
-              {children}
-            </th>
-          ),
-          td: ({ children, style }) => (
-            <td className="pi-td" style={style}>
-              {children}
-            </td>
           ),
         }}
       >
