@@ -28,8 +28,11 @@ function receipt(progress: TaskProgress) {
 }
 
 function savedSteps(input: unknown) {
-  validateTaskSteps(input)
-  return input.map(({ id, title, status, reason }) => ({
+  const steps = Array.isArray(input)
+    ? input.map((step) => (step?.reason === null ? { ...step, reason: undefined } : step))
+    : input
+  validateTaskSteps(steps)
+  return steps.map(({ id, title, status, reason }) => ({
     id: id.trim(),
     title: title.trim(),
     status,
@@ -122,12 +125,14 @@ export function taskProgressExtension(enabled: () => boolean): InlineExtension {
         defaultActive: false,
         executionMode: 'sequential',
         description:
-          'Display or update a checklist in this conversation. For substantial multi-step work, submit the complete list before acting and update it when a step starts, finishes, becomes blocked, or changes. Keep stable step ids when renaming or reordering. Only mark work completed after doing it. Skip simple questions and single actions. When continuing a task from an earlier user message, pass its returned taskId on the first update. Omit taskId for a new task and subsequent updates in the same turn.',
+          'Display or update a checklist in this conversation. For substantial multi-step work, submit the complete list before acting and update it when a step starts, finishes, becomes blocked, or changes. Keep stable step ids when renaming or reordering. Only mark work completed after doing it. Skip simple questions and single actions. When continuing a task from an earlier user message, pass its returned taskId on the first update. Omit taskId or pass null for a new task and subsequent updates in the same turn.',
         promptSnippet: 'Show a multi-step task’s progress in the conversation.',
         parameters: Type.Object(
           {
             taskId: Type.Optional(
-              Type.String({ minLength: 1, description: 'Prior taskId to continue in this branch.' }),
+              Type.Union([Type.String({ minLength: 1 }), Type.Null()], {
+                description: 'Prior taskId to continue in this branch.',
+              }),
             ),
             steps: Type.Array(
               Type.Object(
@@ -135,7 +140,11 @@ export function taskProgressExtension(enabled: () => boolean): InlineExtension {
                   id: Type.String({ minLength: 1 }),
                   title: Type.String({ minLength: 1, description: 'A short action phrase in the user’s language.' }),
                   status: Type.Union(taskStepStatuses.map((status) => Type.Literal(status))),
-                  reason: Type.Optional(Type.String({ minLength: 1, description: 'Short reason for a blocked step.' })),
+                  reason: Type.Optional(
+                    Type.Union([Type.String({ minLength: 1 }), Type.Null()], {
+                      description: 'Short reason for a blocked step. Otherwise omit or pass null.',
+                    }),
+                  ),
                 },
                 { additionalProperties: false },
               ),
@@ -148,6 +157,7 @@ export function taskProgressExtension(enabled: () => boolean): InlineExtension {
           signal?.throwIfAborted()
           if (!enabled()) throw new Error('本轮未启用任务进度')
           const steps = savedSteps(input.steps)
+          const requestedTaskId = input.taskId ?? undefined
           const branch = ctx.sessionManager.getBranch()
           const userEntryId = branch.findLast((entry) => entry.type === 'message' && entry.message.role === 'user')?.id
           if (!userEntryId) throw new Error('当前分支没有可关联的用户消息')
@@ -158,22 +168,22 @@ export function taskProgressExtension(enabled: () => boolean): InlineExtension {
           if (replay) {
             const previous = replay.progress
             if (
-              (input.taskId !== undefined && previous.taskId !== input.taskId) ||
+              (requestedTaskId !== undefined && previous.taskId !== requestedTaskId) ||
               !isDeepStrictEqual(steps, previous.steps)
             )
               throw new Error('此工具调用 ID 已用于其他任务进度更新')
             return receipt(previous)
           }
           const current = updates.findLast(({ progress }) => progress.userEntryId === userEntryId)?.progress
-          if (current && input.taskId !== undefined && current.taskId !== input.taskId)
+          if (current && requestedTaskId !== undefined && current.taskId !== requestedTaskId)
             throw new Error(`本轮已关联任务 ${current.taskId}，请沿用该任务`)
           if (
             !current &&
-            input.taskId !== undefined &&
-            !updates.some(({ progress }) => progress.taskId === input.taskId)
+            requestedTaskId !== undefined &&
+            !updates.some(({ progress }) => progress.taskId === requestedTaskId)
           )
             throw new Error('当前分支没有这份任务进度，请使用之前返回的 taskId，或省略以新建')
-          const taskId = current?.taskId ?? input.taskId ?? userEntryId
+          const taskId = current?.taskId ?? requestedTaskId ?? userEntryId
           return receipt({ taskId, userEntryId, steps })
         },
       })
