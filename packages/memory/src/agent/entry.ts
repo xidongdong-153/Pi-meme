@@ -1,12 +1,26 @@
 import { createHash } from 'node:crypto'
-import type { ContextWithSystemEvent, InlineExtension } from '@earendil-works/pi-coding-agent'
-import type { MemoryRuntimeBridge, MemorySnapshot } from '@pi-meme/contracts/memory'
+import type { ContextWithSystemEvent, ExtensionContext, InlineExtension } from '@earendil-works/pi-coding-agent'
+import type { MemoryRuntimeBridge, MemorySnapshot, MemorySnapshotEntry } from '@pi-meme/contracts/memory'
 
 type Context = { requestMemory: MemoryRuntimeBridge }
-type Admission = { epoch: number; scopeRevision: string; hasMemory: boolean }
+type Admission = { epoch: number; entries: MemorySnapshotEntry[]; hasMemory: boolean }
+type LockedSnapshot = { anchor: string; admission: Admission; body?: string }
 const customType = 'pi-meme-memory'
 const maxAdmissionHistory = 64
-const marker = /^<app_memory>\n\[pi-meme-memory:([a-f0-9]{64})\]\n/
+const memoryBlockPrefix = '<app_memory>\n'
+const memoryBlockSuffix = '\n</app_memory>'
+
+function snapshotEntry(value: unknown): value is MemorySnapshotEntry {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const item = value as Partial<MemorySnapshotEntry>
+  return (
+    typeof item.id === 'string' &&
+    item.id.length > 0 &&
+    typeof item.revision === 'number' &&
+    Number.isSafeInteger(item.revision) &&
+    item.revision >= 1
+  )
+}
 
 function snapshot(value: unknown): value is MemorySnapshot {
   if (!value || typeof value !== 'object') return false
@@ -15,25 +29,28 @@ function snapshot(value: unknown): value is MemorySnapshot {
     typeof item.enabled === 'boolean' &&
     Number.isSafeInteger(item.epoch) &&
     Number(item.epoch) >= 0 &&
-    typeof item.scopeRevision === 'string' &&
     typeof item.content === 'string' &&
     Buffer.byteLength(item.content) <= 8192 &&
-    Array.isArray(item.entryIds) &&
-    item.entryIds.every((id) => typeof id === 'string')
+    Array.isArray(item.entries) &&
+    item.entries.every(snapshotEntry)
   )
 }
 
-function query(messages: ContextWithSystemEvent['messages']) {
-  const message = messages.findLast((item) => item.role === 'user')
-  if (!message || message.role !== 'user') return ''
-  const text =
-    typeof message.content === 'string'
-      ? message.content
-      : message.content
-          .filter((part) => part.type === 'text')
-          .map((part) => part.text)
-          .join('\n')
-  return text.slice(0, 6000)
+function windowAnchor(messages: ContextWithSystemEvent['messages'], ctx: ExtensionContext): string {
+  const sessionId = ctx.sessionManager.getSessionId()
+  const summaryIndex = messages.findLastIndex((message) => message.role === 'compactionSummary')
+  if (summaryIndex < 0) return `${sessionId}:`
+  const branch = typeof ctx.sessionManager.getBranch === 'function' ? ctx.sessionManager.getBranch() : []
+  const compaction = branch.findLast((entry) => entry.type === 'compaction')
+  if (compaction?.id) return `${sessionId}:${compaction.id}`
+  const summary = messages[summaryIndex]!
+  return `${sessionId}:summary:${createHash('sha256').update(JSON.stringify(summary)).digest('hex')}`
+}
+
+function bodyKey(sessionId: string, body: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify([sessionId, body]))
+    .digest('hex')
 }
 
 function requestSignal(signal?: AbortSignal) {
@@ -47,40 +64,44 @@ export function create({ requestMemory }: Context): InlineExtension[] {
     {
       name: 'pi-meme-memory',
       factory: (pi) => {
-        // Retain admission metadata, never memory bodies. This also gates retries/cache warming.
+        // Lock one compact snapshot per session/compaction window and track admission by body hash.
         const admissions = new Map<string, Admission>()
         let current: Admission | undefined
+        let locked: LockedSnapshot | undefined
         const reset = () => {
           admissions.clear()
           current = undefined
+          locked = undefined
         }
         pi.on('session_start', reset)
+        pi.on('session_compact', reset)
         pi.on('context_with_system', async (event, ctx) => {
           const messages = event.messages.filter(
             (message) => message.role !== 'custom' || message.customType !== customType,
           )
           current = undefined
           try {
-            const value = await requestMemory({ kind: 'snapshot', query: query(messages) }, requestSignal(ctx.signal))
-            if (!snapshot(value)) throw new Error('记忆快照格式无效')
-            current = {
-              epoch: value.epoch,
-              scopeRevision: value.scopeRevision,
-              hasMemory: value.enabled && Boolean(value.content.trim()),
+            const anchor = windowAnchor(messages, ctx)
+            if (!locked || locked.anchor !== anchor) {
+              const value = await requestMemory({ kind: 'snapshot' }, requestSignal(ctx.signal))
+              if (!snapshot(value)) throw new Error('记忆快照格式无效')
+              const hasMemory = value.enabled && Boolean(value.content.trim()) && value.entries.length > 0
+              const admission: Admission = {
+                epoch: value.epoch,
+                entries: hasMemory ? value.entries : [],
+                hasMemory,
+              }
+              locked = hasMemory
+                ? { anchor, admission, body: `${memoryBlockPrefix}${value.content}${memoryBlockSuffix}` }
+                : { anchor, admission }
+              if (!hasMemory) admissions.clear()
             }
-            if (!current.hasMemory) {
-              admissions.clear()
-              return { messages }
-            }
-            // A snapshot's identity must survive repeated requests and runtime reloads, but must
-            // not authorize a different session, admission version, or recalled body.
-            const snapshotId = createHash('sha256')
-              .update(JSON.stringify([ctx.sessionManager.getSessionId(), current, value.entryIds, value.content]))
-              .digest('hex')
-            admissions.delete(snapshotId)
-            admissions.set(snapshotId, current)
+            current = locked.admission
+            if (!locked.admission.hasMemory || !locked.body) return { messages }
+            const key = bodyKey(ctx.sessionManager.getSessionId(), locked.body)
+            admissions.delete(key)
+            admissions.set(key, locked.admission)
             if (admissions.size > maxAdmissionHistory) admissions.delete(admissions.keys().next().value!)
-            // Recall follows the latest user input. Placement follows the start of the retained history.
             const summaryIndex = messages.findLastIndex((message) => message.role === 'compactionSummary')
             const memoryIndex =
               summaryIndex >= 0 ? summaryIndex + 1 : messages.findIndex((message) => message.role !== 'system')
@@ -88,8 +109,8 @@ export function create({ requestMemory }: Context): InlineExtension[] {
               role: 'custom',
               customType,
               display: false,
-              content: `<app_memory>\n[pi-meme-memory:${snapshotId}]\n${value.content}\n</app_memory>`,
-              details: { epoch: value.epoch, scopeRevision: value.scopeRevision, entryIds: value.entryIds },
+              content: locked.body,
+              details: { epoch: locked.admission.epoch, entries: locked.admission.entries },
               timestamp: 0,
             })
           } catch {
@@ -100,30 +121,40 @@ export function create({ requestMemory }: Context): InlineExtension[] {
         })
         pi.on('before_provider_request', async (event, ctx) => {
           try {
-            const ids = new Set<string>()
-            // Inspect actual text-block openings, not marker references in user/assistant prose
-            // or quoted examples inside a memory body. Serialization still rejects cyclic payloads.
+            const sessionId = ctx.sessionManager.getSessionId()
+            const keys = new Set<string>()
+            // Inspect actual text blocks wrapped in <app_memory>, not prose mentions.
+            // Serialization still rejects cyclic payloads.
             JSON.stringify(event.payload, (_key, value: unknown) => {
-              if (typeof value === 'string') {
-                const id = value.match(marker)?.[1]
-                if (id) ids.add(id)
+              if (
+                typeof value === 'string' &&
+                value.startsWith(memoryBlockPrefix) &&
+                value.endsWith(memoryBlockSuffix)
+              ) {
+                keys.add(bodyKey(sessionId, value))
               }
               return value
             })
             const checks: Admission[] = []
-            if (ids.size) {
-              for (const id of ids) {
-                const admission = admissions.get(id)
-                if (!admission) throw new Error('记忆请求快照已失效')
+            if (keys.size) {
+              for (const key of keys) {
+                const admission = admissions.get(key)
+                if (!admission) {
+                  reset()
+                  throw new Error('记忆请求快照已失效')
+                }
                 checks.push(admission)
               }
             } else if (current) {
               // This provider payload contains no injected memory, including summary calls.
-              checks.push({ ...current, hasMemory: false })
+              checks.push({ epoch: current.epoch, entries: [], hasMemory: false })
             }
             for (const admission of checks) {
               const result = await requestMemory({ kind: 'admit', ...admission }, requestSignal(ctx.signal))
-              if (!('allowed' in result) || result.allowed !== true) throw new Error('记忆已变更，请继续对话')
+              if (!('allowed' in result) || result.allowed !== true) {
+                reset()
+                throw new Error('记忆已变更，请继续对话')
+              }
             }
           } catch (cause) {
             // Throw alone would be swallowed by ExtensionRunner, allowing a stale payload through.

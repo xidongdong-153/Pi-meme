@@ -71,15 +71,18 @@ export type MemoryApi = {
   stop: (jobId: string, options: MutationOptions) => Promise<void>
   retry: (jobId: string, options: MutationOptions) => Promise<void>
 }
+export type MemorySnapshotEntry = {
+  id: string
+  revision: number
+}
 export type MemorySnapshot = {
   enabled: boolean
   epoch: number
-  scopeRevision: string
+  entries: MemorySnapshotEntry[]
   content: string
-  entryIds: string[]
 }
 export type MemoryRuntimeRequest =
-  { kind: 'snapshot'; query: string } | { kind: 'admit'; epoch: number; scopeRevision: string; hasMemory: boolean }
+  { kind: 'snapshot' } | { kind: 'admit'; epoch: number; entries: MemorySnapshotEntry[]; hasMemory: boolean }
 export type MemoryRuntimeResult = MemorySnapshot | { allowed: boolean }
 export type MemoryRuntimeBridge = (request: MemoryRuntimeRequest, signal?: AbortSignal) => Promise<MemoryRuntimeResult>
 

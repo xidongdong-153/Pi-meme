@@ -869,8 +869,8 @@ export async function createHost(options: HostOptions = {}) {
             const actor = collaboration.goalCaller(session)
             const ref = await appControl.sessionForRuntime(actor.rootSessionKey)
             const projectId = ref.project?.projectId ?? ''
-            if (request.kind === 'snapshot') return memory.snapshot(projectId, request.query)
-            return memory.admit(projectId, request.epoch, request.scopeRevision, request.hasMemory)
+            if (request.kind === 'snapshot') return memory.snapshot(projectId)
+            return memory.admit(projectId, request.epoch, request.entries, request.hasMemory)
           },
           admit: async (
             message,
