@@ -49,7 +49,7 @@ paths:
 ```bash
 PI_MEME_HOST=0.0.0.0 \
 PI_MEME_PORT=3185 \
-PI_MEME_DATA_ROOT=/absolute/path/pi-meme-data \
+PI_MEME_HOME=/absolute/path/pi-meme-data \
 PI_MEME_TLS_CERT=/absolute/path/fullchain.pem \
 PI_MEME_TLS_KEY=/absolute/path/private-key.pem \
 PI_MEME_TOKEN=replace-with-your-access-token \
@@ -80,17 +80,17 @@ SSH 由入口 Node Host 发起，读取该用户的 SSH 配置、agent 和 `know
 
 SSH 配置预检通过后，入口经 SSH 标准输入发送固定 Python 3 脚本，脚本不写远端文件。先检查 `~/.local/state/pi-meme/ssh-host` 中运行描述记录的端口，再检查默认 `127.0.0.1:3185`，不扫描其他端口、进程、NVM 或 systemd。自定义端口的 Host 没有运行描述时不能自动发现。
 
-探测通过 `/api/status` 校验产品、状态字段、Host/实例身份，以及是否使用远端 `~/.pi-meme` 的真实数据目录；匹配后从该目录的 `credentials/auth.json` 读取 `host:token`。随后建立既有 SSH 隧道并认证，要求 Host 使用 `token-required` 且提供 `sshTunnelAuth` 能力，并核对已保存的 Host 身份。令牌只经受保护的 SSH 通道和入口凭据存储传递，不返回界面。
+探测通过 `/api/status` 校验产品、状态字段、Host/实例身份，以及是否使用远端 `~/.pi/meme` 的真实数据目录；匹配后从该目录的 `runtime/auth/auth.json` 读取 `host:token`。随后建立既有 SSH 隧道并认证，要求 Host 使用 `token-required` 且提供 `sshTunnelAuth` 能力，并核对已保存的 Host 身份。令牌只经受保护的 SSH 通道和入口凭据存储传递，不返回界面。
 
 复用不要求两端发行版本同号，不区分 Host 由 systemd、源码入口还是独立包启动；不下载发行包，不调用 `ssh-bootstrap`，不检查 Node、Git、bash、tar 或 bubblewrap 等安装依赖，也不停止或重启已有服务。源码开发入口没有发行版本时仍可连接符合上述条件的已有 Host。
 
-Python 3 缺失、运行描述损坏、目录或凭据权限错误、状态字段或身份不匹配、隧道认证失败都会明确失败，不转入安装。未找到端点但 `~/.pi-meme/host.lock` 目录的 mtime 距当前不超过 30 秒时，同样保守报错，避免在 Host 启动期间创建第二个实例；探测不会删除锁。只有明确未发现运行中的 Host 才进入下面的安装流程。
+Python 3 缺失、运行描述损坏、目录或凭据权限错误、状态字段或身份不匹配、隧道认证失败都会明确失败，不转入安装。未找到端点但 `~/.pi/meme/runtime/host.lock` 目录的 mtime 距当前不超过 30 秒时，同样保守报错，避免在 Host 启动期间创建第二个实例；探测不会删除锁。只有明确未发现运行中的 Host 才进入下面的安装流程。
 
 ### 安装与生命周期
 
 未发现已有 Host 时，入口下载当前发行版本的 Host 包和 `SHA256SUMS`，校验并检查归档路径、软链接和平台后，经 SSH 传输。远端不需要访问下载站点。没有匹配发行包时明确失败，不改用其他版本；未注入发行版本的源码开发 Host 不能自动下载安装。
 
-应用安装位于远端 `~/.local/share/pi-meme/host/<版本>/<平台>`，数据固定在 `~/.pi-meme`，运行描述位于 `~/.local/state/pi-meme/ssh-host`。新建 Host 的业务端口只监听 loopback，自动分配并强制令牌认证。
+应用安装位于远端 `~/.local/share/pi-meme/host/<版本>/<平台>`，数据固定在 `~/.pi/meme`，运行描述位于 `~/.local/state/pi-meme/ssh-host`。新建 Host 的业务端口只监听 loopback，自动分配并强制令牌认证。
 
 安装路径要求远端有 Git、bash、tar；Linux 还需实际可用的 bubblewrap，不需要预装 Node。当前包基线为 macOS 15 arm64、Ubuntu 24.04 x64。应用不使用 sudo 安装系统依赖，不修改系统权限，不注册 systemd/launchd，不同步项目目录；发现冲突时明确失败，不接管或停止已有任务。
 
@@ -135,10 +135,10 @@ SSH 配置读取、保存、启停、重试和移除要求已认证且通过入�
 
 | 环境变量                               | 作用范围                      | 用途与默认值                                                                                                                        |
 | -------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `PI_MEME_DATA_ROOT`                    | Host                          | 数据根目录，构建 App、构建后的 Server 和独立包默认 `~/.pi-meme`；Desktop 与 Server 开发入口默认 `~/.pi-meme-dev`                    |
+| `PI_MEME_HOME`                         | Host                          | 数据根目录，构建 App、构建后的 Server 和独立包默认 `~/.pi/meme`；统一开发入口用 `PI_MEME_DEV_HOME`，默认 `~/.pi/meme-dev`           |
 | `PI_MEME_HOST`                         | 独立 Server                   | 监听地址，默认 `127.0.0.1`                                                                                                          |
 | `PI_MEME_PORT`                         | Desktop、Server、Web 开发代理 | 构建 App、构建后的 Server 和独立包默认 `3185`；Desktop、Server 开发入口及 Web 开发代理默认 `3180`；`0` 自动分配端口，不参与自动复用 |
-| `PI_MEME_TOKEN`                        | 独立 Server                   | 登录令牌；未设置时读取 `credentials/auth.json`，首次生成（数据布局详见 [数据目录与存储](storage.md)）                               |
+| `PI_MEME_TOKEN`                        | 独立 Server                   | 登录令牌；未设置时读取 `runtime/auth/auth.json`，首次生成（数据布局详见 [数据目录与存储](storage.md)）                              |
 | `PI_MEME_AUTH_MODE`                    | 独立 Server                   | 仅接受 `token-required`，关闭本机自动登录；SSH 认证模式由自动启动入口强制设置；手工独立 Server 的环境变量不用于配置 SSH             |
 | `PI_MEME_WEB_ROOT`                     | 独立 Server                   | 页面目录，默认应用相邻的 `apps/web/dist`                                                                                            |
 | `PI_MEME_TLS_CERT` / `PI_MEME_TLS_KEY` | 独立 Server                   | HTTPS 证书与私钥文件路径，必须同时提供                                                                                              |
@@ -174,7 +174,7 @@ sequenceDiagram
   Local-->>UI: 更新所属服务快照
 ```
 
-服务断线后保留 `cache/remote-services.json` 中的项目与会话摘要，可在远程页重试。HTTPS 的较新连接结果生效后，先前请求的迟到结果无法改写 Host 的连接状态。每个窗口的断线提示来自自身的事件连接。移除服务只删除本机登记、凭据和摘要，不删除远程数据。Remote 目录选择查询远程 Host；上传读取当前电脑文件，插件目录安装则填写远程 Host 路径。实现见 [remote-services.ts](../packages/host/src/remote-services.ts)。
+服务断线后保留 `runtime/cache/remote-services.json` 中的项目与会话摘要，可在远程页重试。HTTPS 的较新连接结果生效后，先前请求的迟到结果无法改写 Host 的连接状态。每个窗口的断线提示来自自身的事件连接。移除服务只删除本机登记、凭据和摘要，不删除远程数据。Remote 目录选择查询远程 Host；上传读取当前电脑文件，插件目录安装则填写远程 Host 路径。实现见 [remote-services.ts](../packages/host/src/remote-services.ts)。
 
 ## 会话来源、暂停与移除
 
@@ -187,7 +187,7 @@ sequenceDiagram
 - 移除删除入口保存的连接、令牌和摘要，不删除远端项目、会话，不停止任务。移除 SSH 前，界面检查未保存文件/指令/插件页、草稿附件、消息编辑及正在提交的操作，未处理时阻止移除。当前服务被移除后才切回本地。
 - 新会话属于当前工作位置，断线不会自动改成本地。跨服务选择沿用确认流程，已保存在另一 Host 的文件附件不能直接随草稿跨服务发送。
 
-SSH 配置位于 `config/ssh-connections.json`；令牌在凭据存储中使用 `ssh-host:<连接ID>`，摘要在 `cache/remote-services.json`。配置和凭据不是缓存，清缓存不会移除连接。详见 [存储](storage.md#ssh-连接资料与摘要)。
+SSH 配置位于 `ssh-connections.json`；令牌在凭据存储中使用 `ssh-host:<连接ID>`，摘要在 `runtime/cache/remote-services.json`。配置和凭据不是缓存，清缓存不会移除连接。详见 [存储](storage.md#ssh-连接资料与摘要)。
 
 ## 认证与连接恢复
 
@@ -195,7 +195,7 @@ SSH 配置位于 `config/ssh-connections.json`；令牌在凭据存储中使用 
 
 Desktop 创建的 Host 和未设置认证模式的独立 Server，只监听 loopback 时默认启用本机自动登录，即使设置了 `PI_MEME_TOKEN`，本机来源仍可免填令牌；来源地址、Host 与 Origin 必须满足本机检查。独立 Server 显式设置 `PI_MEME_AUTH_MODE=token-required` 后不再免登录。非 loopback 监听要求令牌。Vite 和正式 Desktop 的同源代理保留原始 Host、Origin 和 Cookie，不放宽 CORS，不跟随上游重定向。
 
-Desktop 使用内存浏览器会话；正式界面由随包资源提供，不依赖已运行 Server 的 Web 构建。开发入口首次认证最多等待本机 Host 就绪 30 秒，超时返回 503 并提示启动 Host，不作为令牌错误处理。状态探测可以重试，业务写请求不会因网络失败自动重放。长期凭据的落盘、钥匙串导入与认证隔离见 [配置与安全](configuration.md#凭据)。
+Desktop 使用内存浏览器会话；正式界面由随包资源提供，不依赖已运行 Server 的 Web 构建。开发入口首次认证最多等待本机 Host 就绪 30 秒，超时返回 503 并提示启动 Host，不作为令牌错误处理。状态探测可以重试，业务写请求不会因网络失败自动重放。长期凭据的落盘与认证隔离见 [配置与安全](configuration.md#凭据)。
 
 | WebSocket 升级失败                    | HTTP 状态 |
 | ------------------------------------- | --------- |
@@ -212,24 +212,24 @@ Desktop 使用内存浏览器会话；正式界面由随包资源提供，不依
 
 ## 排错与验证
 
-| 现象                                      | 检查位置                                                                                           |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| 解压后提示原生模块或运行时不可用          | 核对下载平台、CPU 架构与 `release.json`；不要从源码目录单独复制 `dist` 或跨平台复用 `node_modules` |
-| 启动提示已有 Host、目录不一致或协议不兼容 | 核对两个入口的目录和端口；停止旧版本 Host，或为独立实例指定另一目录和端口                          |
-| `/api/auth` 返回 503 或代理连接被拒绝     | 确认管理方仍在运行、`PI_MEME_PORT` 与代理目标一致；首次启动等待最多 30 秒                          |
-| 非本机监听被拒绝                          | 同时设置 TLS 证书与私钥，核对文件路径和读取权限                                                    |
-| 3181 被占用                               | 停止占用进程后重启；Vite 的 `strictPort` 不会换端口                                                |
-| WSL 内可访问、Windows 浏览器失败          | 先确认 WSL 服务，再检查 localhost 转发、端口和防火墙，不放宽认证                                   |
-| 页面能打开，WebSocket 失败                | 查看升级 HTTP 状态、Origin、Cookie、clientId 及代理是否支持 WebSocket                              |
-| 远程身份变化                              | 核对所连 Host 数据目录与持久 host-id，重新确认连接目标                                             |
-| 受限任务无法启动                          | 查看 `restrictedAccessReason`；安装平台依赖后重启 Host，不切换权限绕过                             |
-| SSH 提示 Host 身份、状态或认证错误        | 核对远端 `~/.pi-meme`、Host 身份、`token-required` 与 `sshTunnelAuth`；不会停止原服务或转入安装    |
-| SSH 指纹或身份验证失败                    | 在入口 Host 的终端核实 `known_hosts`、密钥与 agent；应用不会弹出口令输入或自动接受指纹             |
-| SSH 预检报告额外转发                      | 为该连接使用不含 `LocalForward`、`RemoteForward`、`DynamicForward` 的 SSH 别名                     |
-| SSH 已有 Host 探测失败                    | 检查远端 Python 3、运行描述与凭据权限；新鲜 `host.lock` 无端点时等待原 Host 就绪后重试，不删除锁   |
-| SSH 找不到自定义端口的 Host               | 自动发现只检查运行描述端口与 `3185`；没有描述的自定义端口不在发现范围内                            |
-| SSH 安装失败或新建 Host 不可用            | 检查当前发行资产、远端平台、安装依赖、目录权限和已有 Host 冲突                                     |
-| SSH 管理按钮不可用                        | 确认访问的是已认证的入口 Host 本机来源，并确认该 Host 的 PATH 能找到系统 OpenSSH                   |
+| 现象                                      | 检查位置                                                                                                       |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 解压后提示原生模块或运行时不可用          | 核对下载平台、CPU 架构与 `release.json`；不要从源码目录单独复制 `dist` 或跨平台复用 `node_modules`             |
+| 启动提示已有 Host、目录不一致或协议不兼容 | 核对两个入口的目录和端口；停止旧版本 Host，或为独立实例指定另一目录和端口                                      |
+| `/api/auth` 返回 503 或代理连接被拒绝     | 确认管理方仍在运行、`PI_MEME_PORT` 与代理目标一致；首次启动等待最多 30 秒                                      |
+| 非本机监听被拒绝                          | 同时设置 TLS 证书与私钥，核对文件路径和读取权限                                                                |
+| 3181 被占用                               | 停止占用进程后重启；Vite 的 `strictPort` 不会换端口                                                            |
+| WSL 内可访问、Windows 浏览器失败          | 先确认 WSL 服务，再检查 localhost 转发、端口和防火墙，不放宽认证                                               |
+| 页面能打开，WebSocket 失败                | 查看升级 HTTP 状态、Origin、Cookie、clientId 及代理是否支持 WebSocket                                          |
+| 远程身份变化                              | 核对所连 Host 数据目录与持久身份文件 `runtime/host-id`，重新确认连接目标                                       |
+| 受限任务无法启动                          | 查看 `restrictedAccessReason`；安装平台依赖后重启 Host，不切换权限绕过                                         |
+| SSH 提示 Host 身份、状态或认证错误        | 核对远端 `~/.pi/meme`、Host 身份、`token-required` 与 `sshTunnelAuth`；不会停止原服务或转入安装                |
+| SSH 指纹或身份验证失败                    | 在入口 Host 的终端核实 `known_hosts`、密钥与 agent；应用不会弹出口令输入或自动接受指纹                         |
+| SSH 预检报告额外转发                      | 为该连接使用不含 `LocalForward`、`RemoteForward`、`DynamicForward` 的 SSH 别名                                 |
+| SSH 已有 Host 探测失败                    | 检查远端 Python 3、运行描述与凭据权限；尚未过期的 `runtime/host.lock` 无端点时等待原 Host 就绪后重试，不删除锁 |
+| SSH 找不到自定义端口的 Host               | 自动发现只检查运行描述端口与 `3185`；没有描述的自定义端口不在发现范围内                                        |
+| SSH 安装失败或新建 Host 不可用            | 检查当前发行资产、远端平台、安装依赖、目录权限和已有 Host 冲突                                                 |
+| SSH 管理按钮不可用                        | 确认访问的是已认证的入口 Host 本机来源，并确认该 Host 的 PATH 能找到系统 OpenSSH                               |
 
 Windows 浏览器访问 WSL 时，先检查 WSL 内服务，再检查 localhost 转发、端口和防火墙，不放宽认证。平台验收需分别确认本机登录、Cookie、RPC、事件 WebSocket、插件资源与 Vite 热更新；参考[WSL 网络说明](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-linux-networking-apps-from-windows-localhost)。
 

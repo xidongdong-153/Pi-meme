@@ -139,6 +139,8 @@ function pathWithin(root: string, value: string) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
 }
 
+type CommandCatalog = { revision?: number; snapshotId?: string; value: PiSlashCommand[] }
+
 type RuntimeSession = {
   retained?: boolean
   key: string
@@ -515,6 +517,11 @@ export class PiSessionPool implements PiRuntime {
       this.warmupTimer = null
     }
   }
+  private historyCache(record: RuntimeSession) {
+    return record.temporaryRoot
+      ? createTemporaryRuntimePaths(this.runtimePaths, record.temporaryRoot).sessionHistoryCacheDirectory
+      : this.runtimePaths.sessionHistoryCacheDirectory
+  }
   private recordPath(record: RuntimeSession) {
     return record.sessionFile ?? record.key
   }
@@ -721,7 +728,7 @@ export class PiSessionPool implements PiRuntime {
       const previous = this.active
       for (const record of removed) this.sessions.delete(record.key)
       invalidateSessionHistory(result.deletedPaths)
-      await removeHistoryIndexes(result.deletedPaths)
+      await removeHistoryIndexes(result.deletedPaths, this.runtimePaths.sessionHistoryCacheDirectory)
       let selected: SessionSelectionResult | undefined
       if (activeRemoved) {
         const nextCwd = replacementCwd ?? previous.cwd
@@ -752,8 +759,8 @@ export class PiSessionPool implements PiRuntime {
     else this.defaultPreferences = value
   }
   private epoch = 0
-  private commands = new Map<string, { revision?: number; value: PiSlashCommand[] }>()
-  private commandReads = new Map<string, { revision: number; promise: Promise<PiSlashCommand[]> }>()
+  private commands = new Map<string, CommandCatalog>()
+  private commandReads = new Map<string, { revision?: number; promise: Promise<CommandCatalog> }>()
   private defaultSelection = 0
   private get selection() {
     return this.viewContext.getStore()?.selection ?? this.defaultSelection
@@ -779,14 +786,6 @@ export class PiSessionPool implements PiRuntime {
     this.getPromptTemplates = getPromptTemplates
     this.commands.clear()
     this.commandReads.clear()
-  }
-  async refreshImportedConfiguration() {
-    this.epoch++
-    this.localModels = null
-    this.localAvailableModels = null
-    this.commands.clear()
-    this.commandReads.clear()
-    await this.retireSessions(() => true)
   }
   configureResourceDiscovery(enabled: boolean) {
     this.resourceDiscovery = enabled
@@ -1447,7 +1446,7 @@ export class PiSessionPool implements PiRuntime {
       }
       if (existing !== this.active) {
         if (existing.dormant && existing.sessionFile) {
-          const history = await readSessionHistory(existing.sessionFile, window)
+          const history = await readSessionHistory(existing.sessionFile, window, this.historyCache(existing))
           if (selection !== this.selection) return { cancelled: true }
           if (existing.dormant && !existing.starting && !existing.running) {
             if (!history.messagePage) existing.messages = history.messages.slice()
@@ -1477,7 +1476,7 @@ export class PiSessionPool implements PiRuntime {
       if (!sessionRoot || !sessionTarget || !pathWithin(sessionRoot, sessionTarget))
         throw new Error('Desktop 只能打开应用内保存的会话')
       const savedPath = path.join(this.runtimePaths.sessionsDirectory, path.relative(sessionRoot, sessionTarget))
-      const history = await readSessionHistory(savedPath, window)
+      const history = await readSessionHistory(savedPath, window, this.runtimePaths.sessionHistoryCacheDirectory)
       if (selection !== this.selection) return { cancelled: true }
       if (this.workspaceOptions?.kind(history.cwd) === 'standalone') {
         try {
@@ -1524,7 +1523,7 @@ export class PiSessionPool implements PiRuntime {
   }
   async readHistory(sessionPath: string, window?: SessionWindow): Promise<SessionHistoryData> {
     const record = this.target(sessionPath)
-    if (record.sessionFile) return readSessionHistory(record.sessionFile, window)
+    if (record.sessionFile) return readSessionHistory(record.sessionFile, window, this.historyCache(record))
     return projectSessionWindow(this.getRuntimeHistory(sessionPath)!, window)
   }
   getRuntimeHistory(sessionPath: string) {
@@ -1588,7 +1587,9 @@ export class PiSessionPool implements PiRuntime {
       ...record.extensions.values(),
     ]
     const projection = async (): Promise<Snapshot> => {
-      const history = record.sessionFile ? await readSessionHistory(record.sessionFile, window) : undefined
+      const history = record.sessionFile
+        ? await readSessionHistory(record.sessionFile, window, this.historyCache(record))
+        : undefined
       await this.warmMetadata(record)
       const models = this.localAvailableModels ?? []
       if (record !== this.active || generation !== this.generation) throw new Error('当前查看的会话已更换')
@@ -1898,7 +1899,6 @@ export class PiSessionPool implements PiRuntime {
       await this.captureSnapshot(record)
       if (record.sessionFile && !record.temporary) await this.accessStore.set(record.sessionFile, record.accessMode)
       if (!this.sessions.has(record.key)) return
-      this.commands.set(`${record.cwd}:${record.accessMode}`, { value: await record.session.getCommands() })
       this.notify.sessionsChanged(
         record.sessionFile && !record.temporary ? { paths: [record.sessionFile], kind: 'rewrite' } : undefined,
       )
@@ -2059,7 +2059,6 @@ export class PiSessionPool implements PiRuntime {
             mode: effective,
             cwd: record.cwd,
             temporary,
-            agentDir: this.runtimePaths.agentDir,
             dataRoot: this.runtimePaths.dataRoot,
           })
           await sandbox.stopAll()
@@ -2616,49 +2615,44 @@ export class PiSessionPool implements PiRuntime {
     record.queueModes = { ...record.queueModes, followUpMode: mode }
     return record.state
   }
+  private async readDormantCommands(
+    cwd: string,
+    revision: number | undefined,
+    cached?: CommandCatalog,
+  ): Promise<CommandCatalog> {
+    const snapshot = this.resourceDiscovery ? await this.getResources?.(cwd) : undefined
+    if (revision !== undefined && cached?.revision === revision && cached.snapshotId === snapshot?.id) return cached
+    const templates = (await this.getPromptTemplates?.()) ?? []
+    const prompts = templates
+      .filter(({ name }) => name !== 'swarm')
+      .map(({ name, description, sourceInfo }): PiSlashCommand => ({ name, description, source: 'prompt', sourceInfo }))
+    return { revision, snapshotId: snapshot?.id, value: [...(snapshot ? readLocalSkills(snapshot) : []), ...prompts] }
+  }
+
   async getCommands() {
     const record = this.active
-    const key = `${record.cwd}:${record.accessMode}`
-    if (record.dormant || record.starting) {
-      const revision = this.getResourceRevision?.()
-      const cached = this.commands.get(key)
-      if (revision !== undefined && cached?.revision === revision) return [...builtinCommands, ...cached.value]
-      const existing = this.commandReads.get(key)
-      if (revision !== undefined && existing?.revision === revision)
-        return [...builtinCommands, ...(await existing.promise)]
-      const read = {
-        revision: revision ?? -1,
-        promise: (async () => {
-          const [snapshot, templates] = await Promise.all([
-            this.resourceDiscovery ? this.getResources?.(record.cwd) : undefined,
-            this.getPromptTemplates?.(),
-          ])
-          const prompts = (templates ?? [])
-            .filter(({ name }) => name !== 'swarm')
-            .map(({ name, description, sourceInfo }): PiSlashCommand => ({
-              name,
-              description,
-              source: 'prompt',
-              sourceInfo,
-            }))
-          return [...(snapshot ? readLocalSkills(snapshot) : []), ...prompts]
-        })(),
-      }
-      this.commandReads.set(key, read)
-      try {
-        const value = await read.promise
-        if (this.commandReads.get(key) === read && revision === this.getResourceRevision?.())
-          this.commands.set(key, { revision, value })
-        return [...builtinCommands, ...value]
-      } finally {
-        if (this.commandReads.get(key) === read) this.commandReads.delete(key)
-      }
+    if (record.starting) await record.starting
+    if (!record.dormant) {
+      const commands = (await record.session.getCommands()).filter(
+        ({ name }) => name !== 'swarm' && !name.startsWith('pi-desktop-'),
+      )
+      return [...builtinCommands, ...commands]
     }
-    const commands = (await record.session.getCommands()).filter(
-      ({ name }) => name !== 'swarm' && !name.startsWith('pi-desktop-'),
-    )
-    this.commands.set(key, { value: commands })
-    return [...builtinCommands, ...commands]
+    const key = `${record.cwd}:${record.accessMode}`
+    const revision = this.getResourceRevision?.()
+    let pending = this.commandReads.get(key)
+    if (!pending || pending.revision !== revision) {
+      pending = { revision, promise: this.readDormantCommands(record.cwd, revision, this.commands.get(key)) }
+      this.commandReads.set(key, pending)
+    }
+    try {
+      const catalog = await pending.promise
+      if (this.commandReads.get(key) === pending && this.getResourceRevision?.() === revision)
+        this.commands.set(key, catalog)
+      return [...builtinCommands, ...catalog.value]
+    } finally {
+      if (this.commandReads.get(key) === pending) this.commandReads.delete(key)
+    }
   }
   async setModel(sessionKey: string, model: PiModel) {
     this.assertNotEditing(sessionKey)

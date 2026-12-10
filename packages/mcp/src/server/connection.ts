@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -24,6 +23,7 @@ import type { McpServerConfig } from '@earendil-works/pi-coding-agent'
 import type { McpCheck, McpService } from '@pi-meme/contracts/mcp'
 import { serviceProcessEnvironment } from '@pi-meme/pi-runtime/sdk/managed-process'
 import type { DesktopMcpOAuthCredentials } from './runtime-config'
+import { containsSecretReference } from './private-config'
 
 type Http = Extract<McpServerConfig, { url: string }>
 export function authentication(config: McpServerConfig): McpService['authentication'] {
@@ -32,34 +32,13 @@ export function authentication(config: McpServerConfig): McpService['authenticat
   return Object.keys(config.headers ?? {}).some((key) => key.toLowerCase() === 'authorization') ? 'headers' : 'auto'
 }
 
-// Pi supports whole-value shell commands and escaped/interpolated environment variables in credentials.
-function resolveValue(value: string) {
-  if (value.startsWith('!')) {
-    const command = value.slice(1)
-    try {
-      const result = execFileSync(
-        process.platform === 'win32' ? 'cmd.exe' : '/bin/sh',
-        process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-c', command],
-        { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
-      ).trim()
-      if (result) return result
-    } catch {
-      /* The command may contain a secret. */
-    }
-    throw new Error('凭据命令未返回有效值')
-  }
-  return value.replace(
-    /\$(\$|!|\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g,
-    (_match, token: string, braced?: string, plain?: string) => {
-      const name = braced ?? plain
-      if (!name) return token
-      if (!process.env[name]) throw new Error(`Host 环境变量 ${name} 未设置`)
-      return process.env[name]!
-    },
-  )
+function literalCredential(value: string) {
+  if (value.trimStart().startsWith('!') || containsSecretReference(value))
+    throw new Error('MCP 凭据必须是已解析的字面值')
+  return value
 }
-function resolveValues(input?: Record<string, string>) {
-  return Object.fromEntries(Object.entries(input ?? {}).map(([key, value]) => [key, resolveValue(value)]))
+function literalValues(input?: Record<string, string>) {
+  return Object.fromEntries(Object.entries(input ?? {}).map(([key, value]) => [key, literalCredential(value)]))
 }
 function expandHome(value: string) {
   return value === '~'
@@ -82,19 +61,26 @@ class PrivateStdioTransport extends StdioTransport {
   }
 }
 
-export function createMcpTransport(
-  config: McpServerConfig,
-  cwd: string,
-  authProvider?: AuthProvider,
-  openGetStream = true,
-) {
+type ProviderToken = (provider: string, url: string) => Promise<string | undefined>
+type TransportOptions = { authProvider?: AuthProvider; providerToken?: ProviderToken; openGetStream?: boolean }
+
+function boundAuth(config: Http, { authProvider, providerToken }: TransportOptions): AuthProvider | undefined {
+  if (!config.auth) return authProvider
+  if (!providerToken) throw new Error('此 MCP 连接缺少同源模型凭据读取器')
+  const { provider } = config.auth
+  return { token: () => providerToken(provider, config.url) }
+}
+
+export function createMcpTransport(config: McpServerConfig, cwd: string, options: TransportOptions = {}) {
   return 'url' in config
     ? new StreamableHttpTransport({
         url: config.url,
-        headers: resolveValues(config.headers),
-        authProvider,
-        openGetStream,
+        headers: literalValues(config.headers),
+        authProvider: boundAuth(config, options),
+        openGetStream: options.openGetStream ?? true,
         fetch: async (input, init) => {
+          if (config.auth && new URL(input).origin !== new URL(config.url).origin)
+            throw new Error('MCP 请求不属于模型凭据授权的服务地址')
           const response = await fetch(input, { ...init, redirect: 'error' })
           if (response.ok) return response
           await response.body?.cancel().catch(() => {})
@@ -105,7 +91,7 @@ export function createMcpTransport(
         command: expandHome(config.command),
         args: config.args?.map(expandHome),
         env: Object.fromEntries(
-          Object.entries(serviceProcessEnvironment(resolveValues(config.env))).filter(
+          Object.entries(serviceProcessEnvironment(literalValues(config.env))).filter(
             (entry): entry is [string, string] => entry[1] !== undefined,
           ),
         ),
@@ -144,7 +130,7 @@ export function oauthClient(
     },
     settings: {
       ...options,
-      clientSecret: clientSecret ? resolveValue(clientSecret) : undefined,
+      clientSecret: clientSecret ? literalCredential(clientSecret) : undefined,
       authServerMetadataUrl: authServerMetadataUrl ? new URL(authServerMetadataUrl) : undefined,
     },
   }
@@ -184,7 +170,7 @@ export async function probeMcpService(
   config: McpServerConfig,
   cwd: string,
   credentials: DesktopMcpOAuthCredentials,
-  providerToken: (id: string) => Promise<string | undefined>,
+  providerToken: ProviderToken,
 ) {
   let challenge: OAuthChallenge | undefined
   const checkedAt = new Date().toISOString()
@@ -208,7 +194,6 @@ export async function probeMcpService(
         },
       })
     }
-    const provider = 'url' in config ? config.auth?.provider : undefined
     const connected = await connectMcpClient(
       config,
       (protocol) =>
@@ -219,13 +204,7 @@ export async function probeMcpService(
           requestTimeoutMs: timeoutMs,
           roots: [{ uri: pathToFileURL(cwd).href, name: path.basename(cwd) }],
         }),
-      () =>
-        createMcpTransport(
-          config,
-          cwd,
-          auth ?? (provider ? { token: () => providerToken(provider) } : undefined),
-          false,
-        ),
+      () => createMcpTransport(config, cwd, { authProvider: auth, providerToken, openGetStream: false }),
       {
         signal: controller.signal,
         onClient: (next) => {

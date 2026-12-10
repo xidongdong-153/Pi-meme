@@ -23,7 +23,7 @@ async function checkServer({ name, config }: McpServerEntry, cwd: string, timeou
           protocol,
           requestTimeoutMs: effectiveTimeoutMs,
         }),
-      () => createMcpTransport(config, cwd, undefined, false),
+      () => createMcpTransport(config, cwd, { openGetStream: false }),
       {
         signal: controller.signal,
         onClient: (next) => {

@@ -11,7 +11,7 @@ async function verifyDataRoot(status: LocalHostStatus, dataRoot?: string) {
     throw cause
   })
   if (status.dataRoot !== expected)
-    throw Object.assign(new Error('此端口的服务使用了不同数据目录，请统一 PI_MEME_DATA_ROOT 或指定其他 PI_MEME_PORT'), {
+    throw Object.assign(new Error('此端口的服务使用了不同数据目录，请统一 PI_MEME_HOME 或指定其他 PI_MEME_PORT'), {
       code: 'EHOSTPORT',
     })
   const hostId = (await readFile(path.join(expected, storageLayoutRelativePaths.hostIdFile), 'utf8')).trim()

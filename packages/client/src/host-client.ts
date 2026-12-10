@@ -1801,7 +1801,6 @@ export class HostClient {
       desktopUpdates: platform?.desktopUpdates,
       getStorageInfo: () => rpc('host:storage-info', [], null),
       storage: platform?.storage,
-      piMigration: platform?.piMigration,
       getUsageStats: () => rpc('settings:usage-stats'),
       getSettings: (signal) => settingsRpc('settings:get', [], signal),
       reloadSettings: () => settingsRpc('settings:reload'),

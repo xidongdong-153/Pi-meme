@@ -1,108 +1,104 @@
-export const STORAGE_LAYOUT_VERSION = 2
-export const STORAGE_LAYOUT_FORMAT = 'pi-meme-data' as const
-
-// SSH 运行信息不属于持久数据根，机器重启后可由下一次连接重建。
+export const defaultHomeRelativePath = '.pi/meme'
+export const defaultDevHomeRelativePath = '.pi/meme-dev'
+export const defaultMcpHomeRelativePath = '.pi/meme-mcp'
+export const nativePiAgentHomeRelativePath = '.pi/agent'
 export const sshHostRuntimeHomeRelativeDirectory = '.local/state/pi-meme/ssh-host'
 
+export const STORAGE_LAYOUT_FORMAT = 'pi-meme'
+export const STORAGE_LAYOUT_VERSION = 3
 export type StorageLayoutManifest = {
   format: typeof STORAGE_LAYOUT_FORMAT
   version: typeof STORAGE_LAYOUT_VERSION
-  createdAt: string
-  updatedAt: string
 }
 
+const runtimeDirectory = 'runtime'
+const authDirectory = `${runtimeDirectory}/auth`
+const stateDirectory = `${runtimeDirectory}/state`
+const controlDirectory = `${stateDirectory}/control`
+const collaborationDirectory = `${stateDirectory}/collaboration`
+const swarmDirectory = `${stateDirectory}/swarm`
+const usageDirectory = `${stateDirectory}/usage`
+const dataDirectory = `${runtimeDirectory}/data`
+const cacheDirectory = `${runtimeDirectory}/cache`
+const logsDirectory = `${runtimeDirectory}/logs`
+
 export const storageLayoutRelativePaths = {
-  // 引导与持久身份
-  manifestFile: 'storage.json',
-  hostIdFile: 'host-id',
-  hostLockFile: 'host.lock',
+  settingsFile: 'settings.json',
+  appConfigFile: 'app.json',
+  modelsFile: 'models.json',
+  mcpFile: 'mcp.json',
+  imageGenerationFile: 'image-generation.json',
+  profileConfigFile: 'profile.json',
+  sshConnectionsFile: 'ssh-connections.json',
+  agentsFile: 'AGENTS.md',
+  agentsOverrideFile: 'AGENTS.override.md',
+  systemFile: 'SYSTEM.md',
+  appendSystemFile: 'APPEND_SYSTEM.md',
 
-  // config
-  configDirectory: 'config',
-  appConfigFile: 'config/app.json',
-  sshConnectionsFile: 'config/ssh-connections.json',
-  profileDirectory: 'config/profile',
-  profileConfigFile: 'config/profile/profile.json',
-  agentDirectory: 'config/agent',
-  agentSettingsFile: 'config/agent/settings.json',
-  agentImageGenerationFile: 'config/agent/image-generation.json',
-  agentModelsFile: 'config/agent/models.json',
-  agentMcpFile: 'config/agent/mcp.json',
-  agentDeviceIdFile: 'config/agent/device-id',
-  agentAgentsFile: 'config/agent/AGENTS.md',
-  agentSystemFile: 'config/agent/SYSTEM.md',
-  agentAppendSystemFile: 'config/agent/APPEND_SYSTEM.md',
-  agentPromptsDirectory: 'config/agent/prompts',
-  agentSubagentsDirectory: 'config/agent/subagents',
-  workspacesConfigDirectory: 'config/workspaces',
-
-  // credentials
-  credentialsDirectory: 'credentials',
-  authFile: 'credentials/auth.json',
-
-  // state
-  stateDirectory: 'state',
-  projectsFile: 'state/projects.json',
-  goalsFile: 'state/goals.json',
-  sessionAttentionFile: 'state/session-attention.json',
-  agentPermissionsFile: 'state/agent-permissions.json',
-  resourcesFile: 'state/resources.json',
-  pluginsFile: 'state/plugins.json',
-  requestsFile: 'state/requests.jsonl',
-
-  // state/control
-  controlDirectory: 'state/control',
-  controlSnapshotFile: 'state/control/snapshot.json',
-  controlEventsFile: 'state/control/events.jsonl',
-  controlOperationsFile: 'state/control/operations.jsonl',
-
-  // state/collaboration
-  collaborationDirectory: 'state/collaboration',
-  collaborationPlansFile: 'state/collaboration/plans.json',
-  collaborationRootsDirectory: 'state/collaboration/roots',
-
-  // state/modules & maintenance
-  modulesDirectory: 'state/modules',
-  maintenanceDirectory: 'state/maintenance',
-
-  // data
-  dataDirectory: 'data',
-  sessionsDataDirectory: 'data/sessions',
-  plansDataDirectory: 'data/plans',
-  attachmentsDirectory: 'data/attachments',
-  temporarySessionsDirectory: 'data/temporary-sessions',
-
-  // resources
-  resourcesDirectory: 'resources',
-  skillsDirectory: 'resources/skills',
-  themesDirectory: 'resources/themes',
-  builtinSkillsDirectory: 'resources/builtin/skills',
-  snapshotsDirectory: 'resources/snapshots',
-
-  // plugins
+  skillsDirectory: 'skills',
+  promptsDirectory: 'prompts',
+  subagentsDirectory: 'subagents',
+  themesDirectory: 'themes',
+  sessionsDirectory: 'sessions',
   pluginsDirectory: 'plugins',
   pluginPackagesDirectory: 'plugins/packages',
   pluginDataDirectory: 'plugins/data',
-
-  // workspaces
   workspacesDirectory: 'workspaces',
   standaloneWorkspacesDirectory: 'workspaces/standalone',
   worktreesDirectory: 'workspaces/worktrees',
 
-  // cache
-  cacheDirectory: 'cache',
-  sessionsCacheFile: 'cache/sessions.json',
-  sessionHistoryCacheDirectory: 'cache/session-history',
-  remoteServicesCacheFile: 'cache/remote-services.json',
+  runtimeDirectory,
+  manifestFile: `${runtimeDirectory}/storage.json`,
+  hostIdFile: `${runtimeDirectory}/host-id`,
+  hostLockFile: `${runtimeDirectory}/host.lock`,
+  authDirectory,
+  authFile: `${authDirectory}/auth.json`,
+  authKeyFile: `${authDirectory}/auth.key`,
+  deviceIdFile: `${authDirectory}/device-id`,
+  testCredentialsFile: `${authDirectory}/test-credentials.json`,
+  tmpDirectory: `${runtimeDirectory}/tmp`,
 
-  // logs
-  logsDirectory: 'logs',
-  mcpLogFile: 'logs/mcp.log',
+  stateDirectory,
+  uiStateFile: `${stateDirectory}/ui-state.json`,
+  projectsFile: `${stateDirectory}/projects.json`,
+  goalsFile: `${stateDirectory}/goals.json`,
+  sessionAttentionFile: `${stateDirectory}/session-attention.json`,
+  agentPermissionsFile: `${stateDirectory}/agent-permissions.json`,
+  resourcesFile: `${stateDirectory}/resources.json`,
+  mcpAuthorizationsFile: `${stateDirectory}/mcp-authorizations.json`,
+  pluginsFile: `${stateDirectory}/plugins.json`,
+  requestsFile: `${stateDirectory}/requests.jsonl`,
+  relocatedMarkerFile: `${stateDirectory}/relocated.json`,
+  storageJobFile: `${stateDirectory}/storage-job.json`,
+  controlDirectory,
+  controlSnapshotFile: `${controlDirectory}/snapshot.json`,
+  controlEventsFile: `${controlDirectory}/events.jsonl`,
+  controlOperationsFile: `${controlDirectory}/operations.jsonl`,
+  collaborationDirectory,
+  collaborationPlansFile: `${collaborationDirectory}/plans.json`,
+  collaborationRootsDirectory: `${collaborationDirectory}/roots`,
+  swarmDirectory,
+  swarmRootsDirectory: `${swarmDirectory}/roots`,
+  swarmWorkspacesDirectory: `${swarmDirectory}/workspaces`,
+  workspacesConfigDirectory: `${stateDirectory}/workspaces`,
+  modulesDirectory: `${stateDirectory}/modules`,
+  usageDirectory,
+  backgroundUsageFile: `${usageDirectory}/background-usage.jsonl`,
+  maintenanceDirectory: `${stateDirectory}/maintenance`,
 
-  // backups
-  backupsDirectory: 'backups',
-  layoutBackupsDirectory: 'backups/layout',
-  legacyBackupsDirectory: 'backups/legacy',
+  dataDirectory,
+  attachmentsDirectory: `${dataDirectory}/attachments`,
+  plansDataDirectory: `${dataDirectory}/plans`,
+  temporarySessionsDirectory: `${dataDirectory}/temporary-sessions`,
+  builtinSkillsDirectory: `${runtimeDirectory}/builtin-skills`,
+  snapshotsDirectory: `${runtimeDirectory}/snapshots`,
+  cacheDirectory,
+  sessionsCacheFile: `${cacheDirectory}/sessions.json`,
+  sessionHistoryCacheDirectory: `${cacheDirectory}/session-history`,
+  remoteServicesCacheFile: `${cacheDirectory}/remote-services.json`,
+  sshHostPackagesCacheDirectory: `${cacheDirectory}/ssh-host-packages`,
+  logsDirectory,
+  mcpLogFile: `${logsDirectory}/mcp.log`,
 } as const
 
 export type StorageLayoutRelativePaths = typeof storageLayoutRelativePaths

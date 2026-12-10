@@ -5,6 +5,7 @@ import { optionalStat, physicalPath } from './files'
 
 const hostCaches = [
   storageLayoutRelativePaths.sessionHistoryCacheDirectory,
+  storageLayoutRelativePaths.sshHostPackagesCacheDirectory,
   storageLayoutRelativePaths.sessionsCacheFile,
   `${storageLayoutRelativePaths.sessionsCacheFile}.tmp`,
   storageLayoutRelativePaths.remoteServicesCacheFile,

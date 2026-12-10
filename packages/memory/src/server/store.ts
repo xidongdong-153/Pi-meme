@@ -56,12 +56,13 @@ export class MemoryStore<T> {
     if ((bytes === null ? null : this.hash(bytes)) !== this.fingerprint)
       throw new Error('记忆文件被外部修改，请重启服务重新读取')
   }
-  async save(value: T): Promise<void> {
+  async save(value: T, publishPreferences?: () => Promise<void>): Promise<void> {
     if (this.error) throw new Error(this.error)
     const raw = `${JSON.stringify(value)}\n`
     if (Buffer.byteLength(raw) > memoryLimits.stateBytes) throw new Error('记忆存储已达20MiB，请先清理记忆')
     this.validate(value)
     let renamed = false
+    let publishingPreferences = false
     const temporary = path.join(this.directory, `.memory-${randomUUID()}.tmp`)
     try {
       await this.writable()
@@ -74,6 +75,12 @@ export class MemoryStore<T> {
         await handle.close()
       }
       await this.writable()
+      if (publishPreferences) {
+        publishingPreferences = true
+        await publishPreferences()
+        publishingPreferences = false
+        await this.writable()
+      }
       await rename(temporary, this.file)
       renamed = true
       if (process.platform !== 'win32') {
@@ -86,6 +93,7 @@ export class MemoryStore<T> {
       }
       this.fingerprint = this.hash(raw)
     } catch (cause) {
+      if (publishingPreferences) throw cause
       this.error = renamed
         ? `记忆提交结果不确定，已停止写入；请重启服务重新读取：${String(cause)}`
         : `记忆写入已停止，原文件受保护：${String(cause)}`

@@ -433,6 +433,11 @@ export function ModelConfigSettings({
                       <p className="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere] select-text">
                         {provider.baseUrl || '使用服务默认地址'}
                       </p>
+                      {provider.credentialError && (
+                        <p role="alert" className="text-[11px] text-destructive">
+                          {provider.credentialError}
+                        </p>
+                      )}
                       {!editable && (
                         <p className="text-[11px] text-muted-foreground">
                           此配置使用继承协议或其他协议，请在配置文件中编辑。
@@ -548,7 +553,9 @@ export function ModelConfigSettings({
               <BrandMark size={28} />
               <DialogTitle>删除 {deleting.name}？</DialogTitle>
             </div>
-            <DialogDescription>将删除此服务商的模型配置和安全凭据，操作不可恢复。</DialogDescription>
+            <DialogDescription>
+              将删除此自定义配置及其专属凭据；内置服务商的独立登录不受影响。此操作不可恢复。
+            </DialogDescription>
             <div className="flex justify-end gap-2">
               <Button
                 className={settingsControlClassName}

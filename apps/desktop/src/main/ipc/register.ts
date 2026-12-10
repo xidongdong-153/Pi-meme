@@ -3,7 +3,6 @@ import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { readFile, writeFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { HostConnection, HostConnectionError, PlatformAdapter, SavedHostConnection } from '@pi-meme/contracts/host'
-import type { DesktopPiMigration, PiMigrationApply } from '@pi-meme/contracts/pi-migration'
 import { isTrustedPlatformSource } from './platform-source'
 import type { DesktopStorageAdapter } from '@pi-meme/contracts/storage'
 import type { AppUpdateService } from '@pi-meme/host/app-update'
@@ -25,7 +24,6 @@ export function registerPlatformIpc(
   desktopUpdates: Pick<AppUpdateService, 'getInfo' | 'check'>,
   storage: DesktopStorageAdapter | undefined,
   preferences: {
-    migration: DesktopPiMigration
     shortcuts: NonNullable<PlatformAdapter['shortcuts']>
     workspaceView: NonNullable<PlatformAdapter['workspaceView']>
   },
@@ -105,14 +103,6 @@ export function registerPlatformIpc(
   handle('platform:shortcuts-save', (value) =>
     preferences.shortcuts.save(value as Parameters<typeof preferences.shortcuts.save>[0]),
   )
-  handle('platform:pi-migration-scan', (hostId) => {
-    if (typeof hostId !== 'string') throw new Error('迁移目标服务无效')
-    return preferences.migration.scan(hostId)
-  })
-  handle('platform:pi-migration-apply', (hostId, input) => {
-    if (typeof hostId !== 'string') throw new Error('迁移目标服务无效')
-    return preferences.migration.apply(hostId, input as PiMigrationApply)
-  })
   handle('platform:remove-connection', async (url) => {
     if (typeof url !== 'string') throw new Error('服务地址无效')
     await savedConnections.remove(url)
@@ -189,8 +179,6 @@ export function registerPlatformIpc(
       'workspace-view-save',
       'shortcuts-read',
       'shortcuts-save',
-      'pi-migration-scan',
-      'pi-migration-apply',
       'desktop-update-info',
       'desktop-update-check',
       'storage-info',

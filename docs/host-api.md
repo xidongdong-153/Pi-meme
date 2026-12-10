@@ -34,7 +34,7 @@ paths:
 
 ## 稳定目标与接口组
 
-`ProjectRef = { hostId, projectId }`，`SessionRef = { hostId, sessionId }`，`WorkspaceRef` 接受二者之一。Host 身份在 `host-id`，项目、会话与操作记录持久化于 `state/control/`（快照与追加日志；旧版本为单个 `control.json`，详见 [数据目录与存储](storage.md)）。
+`ProjectRef = { hostId, projectId }`，`SessionRef = { hostId, sessionId }`，`WorkspaceRef` 接受二者之一。Host 身份在 `runtime/host-id`，项目、会话与操作记录持久化于 `runtime/state/control/`（快照与追加日志）。完整布局见[数据目录与存储](storage.md)。
 
 操作指定目标，不读取或改变客户端的界面选择。会话创建立即持久化身份，首次生成 Pi JSONL 后补充文件绑定；内部 `sessionKey` 不作为公开持久 ID。
 
@@ -134,7 +134,7 @@ if (capabilities.features.includes('models') && client.models) {
 
 ## 图片模型配置
 
-`capabilities().features` 包含 `image-generation` 时，`imageGeneration` 提供当前 Host 的图片模型配置。类型见 [image-generation.ts](../packages/contracts/src/image-generation.ts)。`getConfig` 返回修订、默认配置 ID、模型列表与凭据是否存在，不返回 API Key。`saveModel`、`deleteModel`、`setDefault` 携带读取时的 `revision`，不使用 `MutationOptions`，过期修订被拒绝。
+`capabilities().features` 包含 `image-generation` 时，`imageGeneration` 提供当前 Host 的图片模型配置。类型见 [image-generation.ts](../packages/contracts/src/image-generation.ts)。`getConfig` 返回修订、默认配置 ID、模型列表、实际 `baseUrl` 和 `hasApiKey`；绑定失效时可有 `credentialError`，不返回 API Key。`saveModel` 可重填 `apiKey`，或传 `clearApiKey: true` 清除，不可同时提供两者。`saveModel`、`deleteModel`、`setDefault` 携带读取时的 `revision`，不使用 `MutationOptions`，过期修订被拒绝。
 
 `test(id)` 明确指定配置并实际生成一张测试图，可能产生费用，不自动重试。返回原生图片与 Host 附件路径；它不修改默认模型，也不验证编辑能力。设置调用不进入控制操作回执或日志，凭据单独保存。Agent 生图和编辑使用绑定执行会话的 Worker 桥接，不通过此设置接口执行。
 
@@ -196,7 +196,7 @@ SDK 3 的消息数据通过 HostApi 提供。公共类型见 [plugin-ui-data.ts]
 sequenceDiagram
   participant C as App 客户端
   participant H as Host
-  participant L as state/control/
+  participant L as runtime/state/control/
   participant P as Pi Worker
   C->>H: submit：SessionRef、输入、幂等键
   H->>L: 保存操作与提交回执
@@ -245,7 +245,7 @@ Host 退出或重启将未完成提交记为 `interrupted`，不重放任务。`
 
 文件操作使用显式目标的工作目录内相对路径；`preview` 额外接受该工作目录内的绝对路径，以及当前 Host 附件目录内的图片绝对路径，用于显示 Agent 截图和上传图片。工作目录的配置路径与解析后的真实路径均可使用，符号链接目标仍须留在对应允许目录内。[workspace-files.ts](../packages/host/src/workspace-files.ts) 校验目标、路径与真实符号链接目标，拒绝越界：
 
-- `preview` 分类返回文本、图片或不支持原因；附件预览只读取数据目录 `data/attachments/` 内的图片，拒绝符号链接根目录与越界链接，不允许读取附件文本或修改附件。`search` 按文件名搜索并返回分页游标。
+- `preview` 分类返回文本、图片或不支持原因；附件预览只读取数据目录 `runtime/data/attachments/` 内的图片，拒绝符号链接根目录与越界链接，不允许读取附件文本或修改附件。`search` 按文件名搜索并返回分页游标。
 - `write` 只保存现有 UTF-8 文本文件，携带读取时的 `revision` 和幂等键，外部修改后拒绝覆盖。
 - 文本读取/保存上限为 1 MiB，图片上限 8 MiB；保存保留 BOM、LF/CRLF 与文件权限。
 - `capabilities().fileOperations` 用于协商 `preview/search/write`，旧 Host 未提供该字段时文件面板保持只读。

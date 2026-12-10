@@ -24,7 +24,7 @@ services:
       - '127.0.0.1:13185:3185'
     volumes:
       - tls:/run/pi-meme/tls:ro
-      - data:/home/ubuntu/.pi-meme
+      - data:/home/ubuntu/.pi/meme
       - projects:/workspace
 
 volumes:

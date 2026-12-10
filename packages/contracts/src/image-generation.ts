@@ -3,14 +3,17 @@ import type { PiImage } from './pi'
 export const imageGenerationCredentialPrefix = 'image-generation:'
 export const imageSizes = ['auto', '1024x1024', '1536x1024', '1024x1536'] as const
 export const imageQualities = ['auto', 'low', 'medium', 'high'] as const
-export type ImageModelConfig = {
+export type ImageModelDefinition = {
   id: string
   name: string
   baseUrl: string
   model: string
   size: (typeof imageSizes)[number]
   quality: (typeof imageQualities)[number]
+}
+export type ImageModelConfig = ImageModelDefinition & {
   hasApiKey: boolean
+  credentialError?: string
 }
 export type ImageGenerationConfig = {
   revision: string
@@ -20,7 +23,7 @@ export type ImageGenerationConfig = {
 }
 export type SaveImageModel = {
   revision: string
-  model: Omit<ImageModelConfig, 'hasApiKey'>
+  model: ImageModelDefinition
   apiKey?: string
   clearApiKey?: boolean
 }

@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { FileHandle } from 'node:fs/promises'
 import { mkdir, open, readFile, rename } from 'node:fs/promises'
-import path from 'node:path'
 import type {
   AppProject,
   AppSession,
@@ -61,15 +60,6 @@ export type ControlStorePaths = {
   controlSnapshotFile: string
   controlEventsFile: string
   controlOperationsFile: string
-}
-
-export function createControlStorePaths(controlDirectory: string): ControlStorePaths {
-  return {
-    controlDirectory,
-    controlSnapshotFile: path.join(controlDirectory, 'snapshot.json'),
-    controlEventsFile: path.join(controlDirectory, 'events.jsonl'),
-    controlOperationsFile: path.join(controlDirectory, 'operations.jsonl'),
-  }
 }
 
 function resultWithReceipt(result: unknown, receipt: SubmissionReceipt) {

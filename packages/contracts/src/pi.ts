@@ -1,5 +1,5 @@
 import type { ImageContent, TextContent, ThinkingContent, ToolCall } from '@earendil-works/pi-ai'
-import type { ResourceSnapshot } from './resources'
+import type { ResourceItem, ResourceOrigin, ResourceSnapshot } from './resources'
 import type { QueuedInput, TaskMode } from './plan'
 import type { BranchSkillUsage } from './skills'
 import type { PiUserInputRequest, UserInputAnswer } from './user-input'
@@ -129,6 +129,10 @@ export type PiSlashCommand = {
   builtin?: boolean
   resourceId?: string
   resourceRevision?: string
+  origin?: ResourceOrigin
+  ancestorDepth?: number
+  symlink?: ResourceItem['symlink']
+  loadError?: string
   invocation?: 'automatic' | 'manual'
   description?: SlashCommandInfo['description']
   source: SlashCommandInfo['source'] | 'builtin'

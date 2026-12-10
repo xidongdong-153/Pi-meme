@@ -19,7 +19,7 @@ const parent = (process as NodeJS.Process & { parentPort?: ParentPort }).parentP
 if (!parent) throw new Error('本地服务必须由 Electron utilityProcess 启动')
 const testCertificate = process.env.PI_MEME_TEST_TLS_CA
 if (testCertificate) {
-  const dataRoot = process.env.PI_MEME_DATA_ROOT
+  const dataRoot = process.env.PI_MEME_HOME
   if (!dataRoot || !['memory', 'file'].includes(process.env.PI_MEME_TEST_CREDENTIALS ?? ''))
     throw new Error('验收证书只允许在指定数据目录的测试模式中使用')
   const certificatePath = realpathSync(testCertificate)
@@ -40,12 +40,11 @@ void startHostServer({
     packaged,
     developmentFeed: packaged ? undefined : process.env.PI_MEME_UPDATE_FEED,
   }),
-  dataRoot: process.env.PI_MEME_DATA_ROOT,
+  dataRoot: process.env.PI_MEME_HOME,
   testCredentials: process.env.PI_MEME_TEST_CREDENTIALS === 'memory',
   port: hostPort(process.env.PI_MEME_PORT),
   owner: 'desktop',
   localAutoLogin: true,
-  piMigrationShortcuts: shortcuts,
   staticDirectory: path.join(__dirname, '../renderer/main_window'),
   frontendUrl: process.env.PI_MEME_FRONTEND_URL,
   workerPath: path.join(__dirname, 'session-worker.js'),
@@ -61,12 +60,6 @@ void startHostServer({
         case 'shortcuts:save':
           if (!shortcuts) throw new Error('本机服务不支持保存快捷键配置')
           return shortcuts.save(input)
-        case 'migration:scan':
-          if (!server.host.piMigration) throw new Error('本机服务不支持从 Pi 迁移')
-          return server.host.piMigration.scan()
-        case 'migration:apply':
-          if (!server.host.piMigration) throw new Error('本机服务不支持从 Pi 迁移')
-          return server.host.piMigration.apply(input)
         default:
           throw new Error('未知本机操作')
       }

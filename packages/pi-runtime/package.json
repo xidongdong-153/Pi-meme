@@ -15,9 +15,12 @@
     "./sdk/context-files": "./src/sdk/context-files.ts",
     "./skill-prompt": "./src/skill-prompt.ts",
     "./access-store": "./src/access-store.ts",
+    "./config-file": "./src/config-file.ts",
     "./runtime-paths": "./src/runtime-paths.ts",
     "./secure-store": "./src/secure-store.ts",
     "./sdk/settings": "./src/sdk/settings.ts",
+    "./sdk/model-credentials": "./src/sdk/model-credentials.ts",
+    "./sdk/model-document": "./src/sdk/model-document.ts",
     "./sdk/model-runtime": "./src/sdk/model-runtime.ts",
     "./sdk/session": "./src/sdk/session.ts",
     "./sdk/access-sandbox": "./src/sdk/access-sandbox.ts",
@@ -39,7 +42,8 @@
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@pi-meme/contracts": "workspace:*",
     "@earendil-works/pi-ai": "1.8.0",
-    "@pi-meme/plugin-sdk": "workspace:*"
+    "@pi-meme/plugin-sdk": "workspace:*",
+    "jsonc-parser": "^3.3.1"
   },
   "devDependencies": {
     "vitest": "5.0.5"

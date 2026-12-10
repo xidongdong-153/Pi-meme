@@ -5,12 +5,13 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import type { HostConnection, HostConnectionError, SavedHostConnection } from '@pi-meme/contracts/host'
 import type { ShortcutPreferences } from '@pi-meme/contracts/keyboard-shortcuts'
-import type { PiMigrationResult, PiMigrationScan } from '@pi-meme/contracts/pi-migration'
+import { defaultDevHomeRelativePath } from '@pi-meme/contracts/storage-paths'
 import { defaultDevelopmentFrontendPort, defaultFrontendPort } from '@pi-meme/contracts/host-runtime'
 import { createNodeHostClient, type NodeHostClient } from '@pi-meme/client/node-host-client'
 import { createAppUpdateService } from '@pi-meme/host/app-update'
 import { readLocalHostStatus } from '@pi-meme/host/host-status'
 import { startFrontendServer } from '@pi-meme/host/frontend-server'
+import { desktopRelaunchExitCode, forgeDesktopSwitch } from '../../dev/lifecycle.mjs'
 import { syncDockIcon } from './dock-icon'
 import { createWindow } from './window/create-window'
 import { registerPlatformIpc } from './ipc/register'
@@ -18,7 +19,7 @@ import { recoveryUrl } from './window/recovery-page'
 import { retryHostPage } from './window/load-host-page'
 import { createStorageController } from './storage/controller'
 import { pendingStorageJob } from './storage/preferences'
-import { acquireDesktopHost, type DesktopHostOperation } from './local-host'
+import { acquireDesktopHost } from './local-host'
 import { createShortcutPreferencesStore } from './shortcut-preferences'
 import { createWorkspaceViewPreference } from './workspace-view-preference'
 import { findHostLoginItem } from './host-login-item'
@@ -27,19 +28,19 @@ import { cancelWindowPreparation, closePreparedWindow, prepareWindowMaintenance 
 
 const isolatedTest = ['memory', 'file'].includes(process.env.PI_MEME_TEST_CREDENTIALS ?? '')
 if (isolatedTest) {
-  if (!process.env.PI_MEME_DATA_ROOT) throw new Error('Desktop 验收必须指定临时 PI_MEME_DATA_ROOT')
-  const resolvedRoot = path.resolve(process.env.PI_MEME_DATA_ROOT)
+  if (!process.env.PI_MEME_HOME) throw new Error('Desktop 验收必须指定临时 PI_MEME_HOME')
+  const resolvedRoot = path.resolve(process.env.PI_MEME_HOME)
   const cache = path.join(path.dirname(resolvedRoot), `${path.basename(resolvedRoot)}-desktop-cache`)
   mkdirSync(cache, { recursive: true })
   app.setPath('userData', cache)
-} else if (!app.isPackaged || !app.commandLine.hasSwitch('user-data-dir')) {
+} else if (!app.commandLine.hasSwitch('user-data-dir')) {
   const cache = path.join(app.getPath('appData'), app.isPackaged ? 'pi-meme' : 'pi-meme-dev')
   mkdirSync(cache, { recursive: true })
   app.setPath('userData', cache)
 }
 
 if (
-  process.env.PI_MEME_DATA_ROOT === undefined &&
+  process.env.PI_MEME_HOME === undefined &&
   pendingStorageJob(path.join(app.getPath('userData'), 'storage-location.json'))
 ) {
   const maintenanceSession = path.join(app.getPath('userData'), 'storage-maintenance-session')
@@ -56,6 +57,8 @@ let starting: Promise<void> | undefined
 let lastConnectionError: HostConnectionError | null = null
 let switching = false
 let stopping = false
+const forgeManaged = !app.isPackaged && app.commandLine.hasSwitch(forgeDesktopSwitch)
+if (forgeManaged) process.once('disconnect', () => app.exit(0))
 const instanceLocked = app.requestSingleInstanceLock()
 if (!instanceLocked) app.exit(0)
 app.on('second-instance', () => {
@@ -72,14 +75,21 @@ const desktopUpdates = createAppUpdateService({
 })
 const storage = createStorageController({
   anchor: app.getPath('userData'),
-  override: process.env.PI_MEME_DATA_ROOT,
-  defaultRoot: app.isPackaged ? undefined : path.join(homedir(), '.pi-meme-dev'),
+  override: process.env.PI_MEME_HOME,
+  defaultRoot: app.isPackaged ? undefined : path.join(homedir(), defaultDevHomeRelativePath),
   getWindow: () => window,
   getHostId: () => localHost?.status.hostId,
   ownsHost: () => localHost?.ownership === 'owned',
   prepareWindow: () => prepareWindowMaintenance(window),
   cancelPreparation: () => cancelWindowPreparation(window),
   recoverHost: retryConnection,
+  relaunch: () => {
+    if (forgeManaged) app.exit(desktopRelaunchExitCode)
+    else {
+      app.relaunch()
+      app.exit(0)
+    }
+  },
   stopHost: async () => {
     const lease = localHost
     if (lease?.ownership !== 'owned') throw new Error('当前服务由其他入口管理，不能从 Desktop 维护')
@@ -168,16 +178,6 @@ function startHost() {
   })
   return starting
 }
-async function migratePi<T>(
-  hostId: string,
-  operation: Extract<DesktopHostOperation, `migration:${string}`>,
-  input?: unknown,
-) {
-  const lease = localHost
-  if (!lease || lease.status.hostId !== hostId) throw new Error('本机服务已切换，请重新打开设置')
-  if (lease.ownership !== 'owned') throw new Error('当前使用独立 Host。请用 Desktop 自带的本机服务迁移 Pi 配置')
-  return lease.resource.request<T>(operation, input)
-}
 function trustedOrigin() {
   return uiUrl ? new URL(uiUrl).origin : ''
 }
@@ -257,10 +257,6 @@ app
       storage.adapter,
       {
         workspaceView,
-        migration: {
-          scan: (hostId) => migratePi<PiMigrationScan>(hostId, 'migration:scan'),
-          apply: (hostId, input) => migratePi<PiMigrationResult>(hostId, 'migration:apply', input),
-        },
         shortcuts: {
           read: () =>
             localHost?.ownership === 'owned'

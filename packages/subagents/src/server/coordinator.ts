@@ -3,6 +3,7 @@ import { validateExtensionDialogResponse } from '@pi-meme/contracts/user-input'
 import { randomUUID } from 'node:crypto'
 import { mkdir, rename, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import type { DesktopEvent, Snapshot } from '@pi-meme/contracts/desktop'
 import {
   activeAgentStatuses as activeStatuses,
@@ -261,16 +262,20 @@ export class HostCollaborationBridge {
   }
   get rootsDirectory(): string {
     return (
-      this.options.collaborationRootsDirectory ?? path.join(this.options.dataRoot, 'state', 'collaboration', 'roots')
+      this.options.collaborationRootsDirectory ??
+      path.join(this.options.dataRoot, storageLayoutRelativePaths.collaborationRootsDirectory)
     )
   }
   get plansFile(): string {
     return (
-      this.options.collaborationPlansFile ?? path.join(this.options.dataRoot, 'state', 'collaboration', 'plans.json')
+      this.options.collaborationPlansFile ??
+      path.join(this.options.dataRoot, storageLayoutRelativePaths.collaborationPlansFile)
     )
   }
   get plansDirectory(): string {
-    return this.options.plansDataDirectory ?? path.join(this.options.dataRoot, 'data', 'plans')
+    return (
+      this.options.plansDataDirectory ?? path.join(this.options.dataRoot, storageLayoutRelativePaths.plansDataDirectory)
+    )
   }
   private async load() {
     try {

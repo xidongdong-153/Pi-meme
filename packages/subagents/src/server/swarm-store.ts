@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, open, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 
 export type SwarmStorePosition = {
   fileBytes?: number
@@ -53,7 +54,7 @@ export class SwarmStore {
   private preparing?: Promise<void>
 
   constructor(private readonly dataRoot: string) {
-    this.directory = path.join(dataRoot, 'state', 'swarm', 'roots')
+    this.directory = path.join(dataRoot, storageLayoutRelativePaths.swarmRootsDirectory)
   }
 
   private filename(rootKey: string): string {
@@ -64,7 +65,8 @@ export class SwarmStore {
     return (this.preparing ??= (async () => {
       await mkdir(this.directory, { recursive: true, mode: 0o700 })
       await syncDirectory(path.dirname(this.directory))
-      await syncDirectory(path.join(this.dataRoot, 'state'))
+      await syncDirectory(path.join(this.dataRoot, storageLayoutRelativePaths.stateDirectory))
+      await syncDirectory(path.join(this.dataRoot, storageLayoutRelativePaths.runtimeDirectory))
       await syncDirectory(this.dataRoot)
     })().catch((cause: unknown) => {
       this.preparing = undefined

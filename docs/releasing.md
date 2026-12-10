@@ -233,4 +233,4 @@ flowchart TD
 
 自有代码见根 [LICENSE](../LICENSE)，第三方约束见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。发布时从实际安装目录收集第三方声明与许可文件，生成 `THIRD_PARTY_LICENSES.txt`；Electron、Node 及依赖包的原有许可仍随运行时保留。React Bits 衍生组件和 GSAP 不应被误标为应用的 MIT 许可。
 
-Host 与 Desktop 手动升级，不删除默认的 `~/.pi-meme` 或指定数据目录。备份可能包含访问令牌和模型凭据，不上传为附件、测试报告或 Issue。数据格式变化后的降级不作保证，详见[升级](getting-started.md#升级)。
+Host 与 Desktop 手动升级；v3 默认使用 `~/.pi/meme`，不导入或清除旧数据目录。备份可能包含访问令牌和模型凭据，不上传为附件、测试报告或 Issue。数据格式变化后的降级不作保证，详见[升级](getting-started.md#升级)。

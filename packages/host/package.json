@@ -16,7 +16,6 @@
     "./storage/cache": "./src/storage/cache.ts",
     "./storage/migrate": "./src/storage/migrate.ts",
     "./storage/paths": "./src/storage/paths.ts",
-    "./storage/upgrade": "./src/storage/upgrade.ts",
     "./storage/cleanup-temporary-files": "./src/storage/cleanup-temporary-files.ts",
     "./runtime-extensions": "./src/runtime-extensions.ts"
   },
@@ -26,7 +25,6 @@
   "dependencies": {
     "@pi-meme/windows-native": "workspace:*",
     "@earendil-works/pi-coding-agent": "1.8.0",
-    "@earendil-works/pi-tui": "1.8.0",
     "@hono/node-server": "2.1.5",
     "@pi-meme/activities": "workspace:*",
     "@pi-meme/chat": "workspace:*",
@@ -56,7 +54,6 @@
     "@xterm/headless": "^6.0.0",
     "hono": "4.13.13",
     "ipaddr.js": "2.2.0",
-    "jsonc-parser": "3.3.1",
     "node-pty": "^1.1.0",
     "proper-lockfile": "4.1.2",
     "tar": "7.5.22",

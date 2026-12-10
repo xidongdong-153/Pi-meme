@@ -1,14 +1,17 @@
 import type { ModelConfigSnapshot, ModelsReadonlyApi } from '@pi-meme/contracts/model-config'
 import type { PiModel } from '@pi-meme/contracts/pi'
 import type { PiRuntime } from '@pi-meme/pi-runtime/runtime'
-import { createDesktopModelRuntime, projectModel } from '@pi-meme/pi-runtime/sdk/model-runtime'
+import {
+  createDesktopModelRuntime,
+  modelProviderAllowsOrigin,
+  projectModel,
+} from '@pi-meme/pi-runtime/sdk/model-runtime'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
 import type { ModelConfigStore } from './config-store'
 
 export class ModelService implements ModelsReadonlyApi {
   private capturedModels?: PiModel[]
   private capturedAt?: string
-  private providerOrigins = new Map<string, Set<string>>()
 
   constructor(
     private readonly pi: PiRuntime,
@@ -23,23 +26,12 @@ export class ModelService implements ModelsReadonlyApi {
       this.models.credentialStorage,
     )
     this.capturedModels = runtime.getAvailableSnapshot().map(projectModel)
-    const origins = new Map<string, Set<string>>()
-    for (const model of runtime.getAllModels()) {
-      if (!URL.canParse(model.baseUrl)) continue
-      const values = origins.get(model.provider) ?? new Set<string>()
-      values.add(new URL(model.baseUrl).origin)
-      origins.set(model.provider, values)
-    }
-    this.providerOrigins = origins
     this.capturedAt = new Date().toISOString()
     return this.catalogStatus()
   }
 
-  async providerAllowsOrigin(provider: string, origin: string) {
-    const { baseUrl } = await this.models.credentials(provider)
-    return baseUrl && URL.canParse(baseUrl)
-      ? new URL(baseUrl).origin === origin
-      : this.providerOrigins.get(provider)?.has(origin) === true
+  providerAllowsOrigin(provider: string, origin: string) {
+    return modelProviderAllowsOrigin(this.models.agentDir, this.models.credentialStorage, provider, origin)
   }
 
   catalogStatus() {

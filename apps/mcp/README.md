@@ -13,10 +13,10 @@ pnpm start:mcp
 
 默认 MCP 地址是 `http://127.0.0.1:4311/mcp`，上游是正式 Host `http://127.0.0.1:3185`，首次使用只开放读取工具。若 Pi meme 通过 `pnpm start` 启动，改用 `pnpm start:mcp --dev` 连接开发 Host。MCP 监听端口已被占用时，可用 `pnpm start:mcp --port 4312` 固定另一个端口。
 
-启动时终端会显示 MCP 地址和一份**含访问令牌的私有客户端配置**路径，默认是 `~/.pi-meme-mcp/127.0.0.1-4311.json`。
+启动时终端会显示 MCP 地址和一份**含访问令牌的私有客户端配置**路径，默认是 `~/.pi/meme-mcp/127.0.0.1-4311.json`。这是独立 MCP 客户端的连接文件，不是 Host 的 `~/.pi/meme/mcp.json`。
 
 1. 支持 `mcpServers` 的客户端可以导入该文件，或把其中的 `pi-meme` 条目合并到自己的私有配置。
-2. 在 Pi meme 内接入时，打开「设置 → Agent → MCP → 新增服务」，名称填 `pi-meme`，在「高级 JSON」中粘贴 `mcpServers` 下的 `pi-meme` 对象，保存后点击「检查连接」。手工填写的客户端选择 Streamable HTTP，复制文件里的 `url` 和 `Authorization` 请求头。
+2. 在 Pi meme 内接入时，打开「设置 → Agent → MCP → 新增服务」，名称填 `pi-meme`，在「高级 JSON」中粘贴 `mcpServers` 下的 `pi-meme` 对象，点击「保存并检查」。手工填写的客户端选择 Streamable HTTP，复制文件里的 `url` 和 `Authorization` 请求头。
 3. 调用 `pi_meme_capabilities` 和 `pi_meme_projects_list`。前者返回真实 Host 身份与能力，后者返回当前授权范围的项目。空列表表示连接成功且范围内暂时没有项目。
 
 保留启动终端即可持续使用。客户端退出后，其他客户端仍可连接。需要关掉终端的 macOS/Linux 用户可以在装有 tmux 的机器上用 `tmux new-session -d -s pi-meme-mcp 'pnpm start:mcp'` 启动，用 `tmux attach -t pi-meme-mcp` 查看启动信息。按 Ctrl+C 可单独停止 MCP。同一监听地址和配置目录在重启后复用原令牌。
@@ -30,7 +30,7 @@ pnpm start:mcp
 | `PI_MEME_HOST_TOKEN`                     | 要求令牌的 Host 使用其登录令牌。默认本机自动登录的 Host 可省略                                                               |
 | `PI_MEME_HOST_ID`                        | 可选，要求连接指定身份的 Host                                                                                                |
 | `PI_MEME_MCP_HOST` / `PI_MEME_MCP_PORT`  | 默认 `127.0.0.1` / `4311`，支持 IPv4、IPv6 回环与 `localhost`。`--port` 优先，`0` 分配临时端口                               |
-| `PI_MEME_MCP_HOME`                       | 私有客户端配置目录，默认 `~/.pi-meme-mcp`。每个实际监听地址各有一份                                                          |
+| `PI_MEME_MCP_HOME`                       | 私有客户端配置目录，默认 `~/.pi/meme-mcp`。每个实际监听地址各有一份                                                          |
 | `PI_MEME_MCP_TOKEN`                      | 自行管理 MCP HTTP 令牌时设置，须与 Host 令牌不同，长度 32–512 字符。此模式由客户端自行配置 `Authorization: Bearer <MCP令牌>` |
 | `PI_MEME_MCP_ALLOW_WRITE`                | `true` 注册写工具，包含文件保存、会话管理及可调用模型的任务提交。默认 `false`                                                |
 | `PI_MEME_MCP_ALLOW_PROJECT_REGISTRATION` | `true` 并已授权写入时可登记本机已有目录。默认 `false`                                                                        |

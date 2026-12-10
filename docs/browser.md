@@ -95,7 +95,7 @@ flowchart TD
 
 业务包是 [packages/browser](../packages/browser/)。平台契约在 [browser.ts](../packages/contracts/src/browser.ts)，Electron 接线在 [browser-runtime.ts](../apps/desktop/src/main/browser/browser-runtime.ts)。
 
-本机 Host 是浏览器业务数据的唯一写入者。模块目录 `state/modules/%40pi-meme%2Fbrowser/` 保存设置、权限、历史（含访问频次与站点图标）、最近曾搜词、下载记录和按聊天分片的工作区；截图以内容哈希单独保存，原子替换草稿后删除无引用图片。
+本机 Host 是浏览器业务数据的唯一写入者。模块目录 `runtime/state/modules/%40pi-meme%2Fbrowser/` 保存设置、权限、历史（含访问频次与站点图标）、最近曾搜词、下载记录和按聊天分片的工作区；截图以内容哈希单独保存，原子替换草稿后删除无引用图片。
 
 Chromium 使用 `persist:pi-meme-browser-v1` 分区，其 Cookie、网站存储和缓存位于 Electron `userData` 的对应分区目录。在线搜索建议由 Electron 主进程通过该分区的 `fetch` 发起，自动复用浏览器网络与系统代理设置。该分区与应用认证用的内存 Session 分开，开发版与正式版继续使用不同 `userData`。Host 数据目录迁移会包含浏览器模块数据；Chromium 分区仍属于当前 Desktop。
 

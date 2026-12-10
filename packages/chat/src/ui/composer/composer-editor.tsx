@@ -44,6 +44,7 @@ export function ComposerEditor({
   onAcceptHint,
   onDismissHint,
   commands,
+  onOpenCommands,
   focusVersion,
   onClearQueue,
   hasQueue,
@@ -74,6 +75,7 @@ export function ComposerEditor({
   | 'selectedSkills'
   | 'onSkills'
   | 'commands'
+  | 'onOpenCommands'
   | 'focusVersion'
   | 'onClearQueue'
 > & {
@@ -160,6 +162,10 @@ export function ComposerEditor({
     hasQueue,
     editing,
   })
+  useEffect(() => {
+    if (commandCompletion) onOpenCommands()
+  }, [commandCompletion, skillCompletion, sessionKey, projectPath, onOpenCommands])
+
   const composing = useRef(false)
   const nativeEdit = useRef(false)
   const pluginOptions = useRef(plugins)

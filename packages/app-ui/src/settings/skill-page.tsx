@@ -20,6 +20,8 @@ import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Switch } from '@pi-meme/ui/components/ui/switch'
+import { badgeVariants } from '@pi-meme/ui/components/ui/badge'
+import { SkillOriginBadge, skillOriginLabels } from '@pi-meme/ui/components/skill-origin-badge'
 import { CollapsibleSection } from '@pi-meme/ui/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
 import { SettingsCard, settingsControlClassName } from '@pi-meme/ui/components/settings'
@@ -35,7 +37,30 @@ import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { RevealContent } from '@pi-meme/ui/components/reveal-content'
 import { CategoryTabs } from './category-tabs'
 
-const scopes = { builtin: '系统', host: '此设备', project: '当前项目' }
+function skillAvailable(item: ResourceItem) {
+  return item.enabled && !item.loadError && !item.conflict && !item.shadowedBy
+}
+
+function SkillBadges({ item, itemsById }: { item: ResourceItem; itemsById: ReadonlyMap<string, ResourceItem> }) {
+  const winner = item.shadowedBy && itemsById.get(item.shadowedBy)
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <SkillOriginBadge origin={item.origin} symlink={item.symlink} />
+      {item.loadError && <span className="text-[11px] text-destructive">无法加载</span>}
+      {item.conflict && (
+        <span className={cn(badgeVariants({ variant: 'warning' }), 'px-1.5 py-0 text-[10px]')}>同名冲突</span>
+      )}
+      {item.shadowedBy && (
+        <span
+          title={winner ? winner.sourcePath : undefined}
+          className={cn(badgeVariants({ variant: 'secondary' }), 'px-1.5 py-0 text-[10px]')}
+        >
+          {winner ? `已被${skillOriginLabels[winner.origin]}覆盖` : '已被覆盖'}
+        </span>
+      )}
+    </span>
+  )
+}
 
 export function SkillPage({
   client,
@@ -61,13 +86,16 @@ export function SkillPage({
   onSettings?: () => void
 }) {
   const listId = useId()
-  const [catalog, setCatalog] = useState<ResourceCatalog>()
+  const [result, setResult] = useState<{ client: ResourceClient; cwd?: string; catalog: ResourceCatalog }>()
+  const catalog = result?.client === client && result.cwd === cwd ? result.catalog : undefined
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<'personal' | 'system'>('personal')
   const [selected, setSelected] = useState<string>()
   const [scope, setScope] = useState<'host' | 'project'>('host')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [pendingActions, setPendingActions] = useState<ReadonlySet<string>>(() => new Set())
+  const inFlight = useRef(new Set<string>())
+  const busy = pendingActions.has('dialog')
   const [refreshing, setRefreshing] = useState(false)
   const [creating, setCreating] = useState(false)
   const [installedExpanded, setInstalledExpanded] = useState(false)
@@ -78,13 +106,14 @@ export function SkillPage({
   const [importPath, setImportPath] = useState('')
   const uploadRef = useRef<HTMLInputElement>(null)
   const request = useRef(0)
-  const load = useCallback(async () => {
-    const serial = ++request.current
-    const next = await client.catalog(cwd)
-    if (request.current === serial) {
-      setCatalog(next)
-    }
-  }, [client, cwd])
+  const load = useCallback(
+    async (read = () => client.catalog(cwd)) => {
+      const serial = ++request.current
+      const catalog = await read()
+      if (request.current === serial) setResult({ client, cwd, catalog })
+    },
+    [client, cwd],
+  )
   useEffect(() => {
     void load().catch((cause) => setError(`无法读取技能：${String(cause)}`))
     const off = client.onChange(() => void load().catch((cause) => setError(String(cause))))
@@ -99,8 +128,8 @@ export function SkillPage({
     setRefreshing(true)
     setError('')
     try {
-      await client.refresh(cwd)
-      await Promise.all([load(), onChanged()])
+      await load(() => client.refresh(cwd))
+      await onChanged()
       return true
     } catch (cause) {
       setError(String(cause))
@@ -110,28 +139,31 @@ export function SkillPage({
     }
   }
 
-  async function action(work: () => Promise<unknown>) {
-    if (busy) return false
-    setBusy(true)
+  async function action(work: () => Promise<ResourceCatalog>, key = 'dialog') {
+    if (inFlight.current.has(key)) return false
+    inFlight.current.add(key)
+    setPendingActions(new Set(inFlight.current))
     setError('')
     try {
-      await work()
-      await Promise.all([load(), onChanged()])
+      await load(work)
+      await onChanged()
       return true
     } catch (cause) {
       setError(String(cause))
       return false
     } finally {
-      setBusy(false)
+      inFlight.current.delete(key)
+      setPendingActions(new Set(inFlight.current))
     }
   }
 
   const items = catalog?.items.filter((item) => item.kind === 'skill') ?? []
   const personal = items.filter((item) => item.scope !== 'builtin')
   const system = items.filter((item) => item.scope === 'builtin')
-  const current = items.find((item) => item.id === selected)
+  const itemsById = new Map(items.map((item) => [item.id, item]))
+  const current = selected ? itemsById.get(selected) : undefined
   const matchesQuery = (item: ResourceItem) =>
-    `${item.name} ${item.displayName ?? ''} ${item.description ?? ''} ${item.owner.name ?? ''}`
+    `${item.name} ${item.displayName ?? ''} ${item.description ?? ''} ${item.owner.name ?? ''} ${skillOriginLabels[item.origin]}`
       .toLowerCase()
       .includes(query.trim().toLowerCase())
   const filtered = (category === 'system' ? system : personal).filter(matchesQuery)
@@ -149,11 +181,9 @@ export function SkillPage({
   const pending =
     current &&
     (pinned
-      ? pinned.revision !== current.revision ||
-        pinned.enabled !== current.enabled ||
-        pinned.invocation !== current.invocation
+      ? pinned.revision !== current.revision || !skillAvailable(current) || pinned.invocation !== current.invocation
       : resourceSnapshot
-        ? current.enabled
+        ? skillAvailable(current)
         : command && command.resourceRevision !== current.revision)
 
   async function edit(item?: ResourceItem) {
@@ -165,6 +195,8 @@ export function SkillPage({
     }
     try {
       const detail = await client.readSkill(item.id, cwd)
+      if (!detail.item.editable || detail.item.revision !== item.revision)
+        throw new Error('技能已变化或只读，请刷新后再试')
       setEditor({ item: detail.item, name: item.name, content: detail.content })
       setDirty(false)
     } catch (cause) {
@@ -173,8 +205,6 @@ export function SkillPage({
   }
 
   function state(item: ResourceItem) {
-    if (item.diagnostics.length) return '需要处理'
-    if (item.shadowedBy) return '存在同名技能'
     if (!item.enabled) return '已停用'
     if (skillUsages.some((usage) => usage.id === item.id && !usage.inherited)) return '已读取'
     if (skillUsages.some((usage) => usage.id === item.id && usage.inherited)) return '继承读取记录'
@@ -224,8 +254,9 @@ export function SkillPage({
               const parts: string[] = []
               for (let offset = 0; offset < bytes.length; offset += 32768)
                 parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)))
-              await client.import({ kind: 'skill', archiveBase64: btoa(parts.join('')) }, cwd)
-            } else await client.import({ kind: 'skill', content: await file.text() }, cwd)
+              return client.import({ kind: 'skill', archiveBase64: btoa(parts.join('')) }, cwd)
+            }
+            return client.import({ kind: 'skill', content: await file.text() }, cwd)
           })
         }}
       />
@@ -252,9 +283,13 @@ export function SkillPage({
             <SkillIcon item={current} compact={view === 'settings'} />
             <div className="min-w-0">
               <h3 className="break-words text-base font-semibold">{current.displayName ?? current.name}</h3>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                <CrossfadeText>{`技能 · ${scopes[current.scope]} · ${state(current)}`}</CrossfadeText>
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                <SkillBadges item={current} itemsById={itemsById} />
+                {!current.editable && <span>只读</span>}
+                {!current.loadError && !current.conflict && !current.shadowedBy && (
+                  <CrossfadeText>{state(current)}</CrossfadeText>
+                )}
+              </div>
             </div>
           </div>
           <p className="whitespace-pre-wrap text-xs leading-relaxed [overflow-wrap:anywhere]">
@@ -275,7 +310,11 @@ export function SkillPage({
           </SettingsCard>
           <CollapsibleSection title="文件信息" className="bg-card/40 [&>button]:text-xs">
             <dl className="space-y-3 text-xs text-muted-foreground">
-              {Object.entries({ 文件位置: current.sourcePath, 运行副本: current.path }).map(([label, value]) => (
+              {Object.entries({
+                文件位置: current.sourcePath,
+                ...(current.symlink?.targetPath ? { 链接目标: current.symlink.targetPath } : {}),
+                ...(pinned && pinned.path !== current.sourcePath ? { 当前聊天副本: pinned.path } : {}),
+              }).map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd className="mt-1 break-all font-mono">{value}</dd>
@@ -302,11 +341,18 @@ export function SkillPage({
               ))}
             </ul>
           )}
-          {current.diagnostics.map((message) => (
-            <p key={message} role="alert" className="text-xs text-destructive">
-              {message}
+          {current.loadError && (
+            <p role="alert" className="break-words text-xs text-destructive">
+              {current.loadError}
             </p>
-          ))}
+          )}
+          {current.diagnostics
+            .filter((message) => message !== current.loadError)
+            .map((message) => (
+              <p key={message} className="break-words text-xs text-muted-foreground">
+                {message}
+              </p>
+            ))}
           <div className="flex flex-wrap items-center gap-2">
             <Select value={scope} onValueChange={(value) => setScope(value as 'host' | 'project')}>
               <SelectTrigger aria-label="技能策略范围" className={cn(settingsControlClassName, 'w-auto min-w-36')}>
@@ -320,7 +366,7 @@ export function SkillPage({
             <Button
               className={settingsControlClassName}
               variant="outline"
-              disabled={busy}
+              disabled={busy || !!current.loadError}
               onClick={() =>
                 void action(() => client.setPolicy({ id: current.id, scope, cwd, enabled: !policyEnabled }))
               }
@@ -357,7 +403,7 @@ export function SkillPage({
               </Button>
               <Button
                 className={settingsControlClassName}
-                disabled={!command || !current.enabled || Boolean(current.shadowedBy) || busy || pending}
+                disabled={!command || !skillAvailable(current) || busy || pending}
                 onClick={() => command && onUse(command)}
               >
                 用于当前聊天
@@ -375,13 +421,13 @@ export function SkillPage({
               <Button
                 className={settingsControlClassName}
                 variant="outline"
-                disabled={busy}
+                disabled={busy || !!current.loadError}
                 onClick={() =>
                   void action(() =>
                     client.import(
                       {
                         kind: 'skill',
-                        path: current.baseDir,
+                        from: { id: current.id, revision: current.revision },
                         name: `${current.name.split(':').at(-1)}-copy`,
                       },
                       cwd,
@@ -393,7 +439,7 @@ export function SkillPage({
                 复制为我的技能
               </Button>
             </>
-            {current.scope === 'host' && current.owner.type === 'loose' && (
+            {current.removable && (
               <Button
                 className={settingsControlClassName}
                 variant="destructive"
@@ -404,6 +450,9 @@ export function SkillPage({
               </Button>
             )}
           </div>
+          {current.symlink?.isSymlink && (
+            <p className="text-xs text-muted-foreground">请在链接源编辑，或复制为我的技能。</p>
+          )}
         </div>
       ) : (
         <>
@@ -475,7 +524,12 @@ export function SkillPage({
                 </h2>
                 <RevealContent ready={Boolean(catalog)}>
                   <div>
-                    <SkillCatalogList label="已安装技能列表" items={installed.slice(0, 6)} onSelect={select} />
+                    <SkillCatalogList
+                      label="已安装技能列表"
+                      items={installed.slice(0, 6)}
+                      itemsById={itemsById}
+                      onSelect={select}
+                    />
                     <div
                       id="installed-skill-more"
                       aria-hidden={!installedExpanded}
@@ -487,7 +541,12 @@ export function SkillPage({
                     >
                       <div className="min-h-0 overflow-hidden">
                         <div className="pt-2">
-                          <SkillCatalogList label="更多已安装技能" items={installed.slice(6)} onSelect={select} />
+                          <SkillCatalogList
+                            label="更多已安装技能"
+                            items={installed.slice(6)}
+                            itemsById={itemsById}
+                            onSelect={select}
+                          />
                         </div>
                       </div>
                     </div>
@@ -539,13 +598,14 @@ export function SkillPage({
             <div id={listId} role="tabpanel" aria-labelledby={`${listId}-category-${category}`}>
               {filtered.length > 0 &&
                 (view === 'catalog' ? (
-                  <SkillCatalogList label="技能列表" items={filtered} onSelect={select} />
+                  <SkillCatalogList label="技能列表" items={filtered} itemsById={itemsById} onSelect={select} />
                 ) : (
                   <ul
                     className="divide-y divide-border/40 overflow-hidden rounded-xl border border-border/70 bg-card/40"
                     aria-label="技能列表"
                   >
                     {filtered.map((item) => {
+                      const project = item.scope === 'project'
                       return (
                         <li key={item.id} className="flex min-w-0 items-center gap-3 px-4 py-3 text-xs">
                           <button
@@ -566,19 +626,21 @@ export function SkillPage({
                               </span>
                             </span>
                           </button>
-                          {item.diagnostics.length > 0 ? (
-                            <span className="shrink-0 text-xs text-destructive">{state(item)}</span>
-                          ) : (
-                            <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-                              {item.owner.type === 'app-package' ? '来自插件' : scopes[item.scope]}
-                            </span>
-                          )}
+                          <SkillBadges item={item} itemsById={itemsById} />
                           <Switch
                             label={`启用技能：${item.displayName ?? item.name}`}
-                            checked={item.hostPolicy?.enabled ?? item.defaultPolicy.enabled ?? true}
-                            disabled={busy || Boolean(item.diagnostics.length)}
+                            checked={
+                              project
+                                ? (item.projectPolicy?.enabled ?? item.enabled)
+                                : (item.hostPolicy?.enabled ?? item.defaultPolicy.enabled ?? true)
+                            }
+                            disabled={pendingActions.has(item.id) || !!item.loadError}
                             onChange={(enabled) =>
-                              void action(() => client.setPolicy({ id: item.id, scope: 'host', cwd, enabled }))
+                              void action(
+                                () =>
+                                  client.setPolicy({ id: item.id, scope: project ? 'project' : 'host', cwd, enabled }),
+                                item.id,
+                              )
                             }
                           />
                         </li>
@@ -601,7 +663,7 @@ export function SkillPage({
         <DialogContent>
           <DialogTitle>导入技能目录</DialogTitle>
           <DialogDescription>
-            填写当前连接设备 上含 SKILL.md 的技能目录。远程连接填写远程设备上的路径。
+            填写当前连接设备上含 SKILL.md 的技能目录，或独立 Markdown 技能文件的路径。
           </DialogDescription>
           <Input
             className={settingsControlClassName}
@@ -618,9 +680,10 @@ export function SkillPage({
               disabled={busy || !importPath.trim()}
               onClick={() =>
                 void action(async () => {
-                  await client.import({ kind: 'skill', path: importPath.trim() }, cwd)
+                  const next = await client.import({ kind: 'skill', path: importPath.trim() }, cwd)
                   setImportOpen(false)
                   setImportPath('')
+                  return next
                 })
               }
             >
@@ -689,7 +752,7 @@ export function SkillPage({
               onClick={() =>
                 editor &&
                 void action(async () => {
-                  await client.saveSkill(
+                  const next = await client.saveSkill(
                     {
                       id: editor.item?.id,
                       revision: editor.item?.revision,
@@ -700,6 +763,7 @@ export function SkillPage({
                   )
                   setEditor(undefined)
                   setDirty(false)
+                  return next
                 })
               }
             >
@@ -720,8 +784,13 @@ export function SkillPage({
         }}
       >
         <DialogContent>
-          <DialogTitle>卸载技能？</DialogTitle>
-          <DialogDescription>移除设备上的技能文件；已有聊天记录和正在使用的旧版本保留。</DialogDescription>
+          <DialogTitle>卸载「{removing?.displayName ?? removing?.name}」？</DialogTitle>
+          <DialogDescription>
+            {removing?.symlink?.isSymlink
+              ? '仅移除软链接，不会删除源目录内容。'
+              : '将删除此设备上的技能文件。已有聊天记录和正在使用的版本会保留。'}
+          </DialogDescription>
+          {removing && <p className="break-all text-xs text-muted-foreground">技能入口：{removing.sourcePath}</p>}
           <div className="flex justify-end gap-2">
             <Button
               className={settingsControlClassName}
@@ -738,9 +807,13 @@ export function SkillPage({
               onClick={() =>
                 removing &&
                 void action(async () => {
-                  await client.remove(removing.id, cwd)
+                  const next = await client.remove(removing.id, cwd, {
+                    revision: removing.revision,
+                    linkOnly: !!removing.symlink?.isSymlink,
+                  })
                   setRemoving(undefined)
                   setSelected(undefined)
+                  return next
                 })
               }
             >
@@ -778,10 +851,12 @@ function SkillIcon({ item, compact = false }: { item: ResourceItem; compact?: bo
 function SkillCatalogList({
   label,
   items,
+  itemsById,
   onSelect,
 }: {
   label: string
   items: ResourceItem[]
+  itemsById: ReadonlyMap<string, ResourceItem>
   onSelect: (item: ResourceItem) => void
 }) {
   return (
@@ -796,15 +871,15 @@ function SkillCatalogList({
           >
             <SkillIcon item={item} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{item.displayName ?? item.name}</span>
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 truncate text-sm font-medium">{item.displayName ?? item.name}</span>
+                <SkillBadges item={item} itemsById={itemsById} />
+              </span>
               <span className="mt-1 block truncate text-sm text-muted-foreground">
                 {item.shortDescription ?? item.description ?? '未提供说明'}
               </span>
             </span>
-            <Check
-              aria-label={item.enabled ? '已启用' : '已停用'}
-              className={cn('size-4 shrink-0 text-muted-foreground', !item.enabled && 'opacity-30')}
-            />
+            {skillAvailable(item) && <Check aria-label="已启用" className="size-4 shrink-0 text-muted-foreground" />}
           </button>
         </li>
       ))}

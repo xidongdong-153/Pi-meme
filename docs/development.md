@@ -10,6 +10,7 @@ paths:
   - 'scripts/copy-pi-runtime.mjs'
   - 'scripts/prepare-node-pty.mjs'
   - 'apps/desktop/forge.config.ts'
+  - 'apps/desktop/dev/**'
   - 'packages/chat/src/ui/**'
   - 'packages/ui/src/**'
   - 'packages/app-ui/src/**'
@@ -95,5 +96,7 @@ chore(release): 发布 0.1.0
 
 - 日常修改：按[日常验证](testing.md#日常验证)执行适用的静态检查，再沿用户真实操作路径检查行为；不新增或维护测试文件，检查结果不替代真实行为证据。
 - 分发与验收：按[版本发布](releasing.md)构建 Host 或 Desktop 包、验证产物与自动发布版本。
+
+源码 Desktop 由 Forge 启动。换根或清理缓存时，[开发启动器](../apps/desktop/dev/launch-electron.mjs)保留正在提供界面的 Vite 服务，使用原参数重新打开 Electron。正常退出桌面也会结束这次开发启动。安装版不经过开发启动器。
 
 Desktop 与 Server 直接构建内置模块和[静态 Worker](../packages/host/src/session-worker.ts)。Desktop 的 Pi SDK 与原生运行时复制见 [copy-pi-runtime.mjs](../scripts/copy-pi-runtime.mjs)，PTY 准备见 [prepare-node-pty.mjs](../scripts/prepare-node-pty.mjs)。构建目录 `dist/`、`.vite/`、`out/` 不提交。

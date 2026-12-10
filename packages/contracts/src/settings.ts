@@ -1,6 +1,7 @@
 import type { PiModel, ThinkingLevel } from './pi'
 import type { AgentAccessMode } from './agent-access'
 import type { ProjectApp } from './desktop'
+import type { MemoryPreferences } from './memory'
 
 export type InstructionKind = 'agents' | 'append-system' | 'system'
 export type InstructionFile = {
@@ -89,10 +90,14 @@ export type SubagentDefaults = {
 }
 export type SubagentDefaultsPatch = Partial<SubagentDefaults>
 
-export type DesktopSettings = {
+export type DesktopUiState = {
+  sidebar: SidebarPreferences
+  pinnedPaths: string[]
+}
+export type AppPreferences = {
+  memory?: MemoryPreferences
   subagentDefaults?: SubagentDefaults
   defaultAgentPlugins?: string[]
-  sidebar?: SidebarPreferences
   codemodeEnabled?: boolean
   mcpEnabled?: boolean
   subagentsEnabled?: boolean
@@ -100,7 +105,6 @@ export type DesktopSettings = {
   appearance?: AppearanceSettings
   appearanceStorage?: { version: 1; legacyImport: 'eligible' | 'complete' }
   themeId: string
-  pinnedPaths?: string[]
   preferredProjectApp?: ProjectApp['id']
   defaultAccessMode?: AgentAccessMode
   showComposerHint?: boolean
@@ -108,6 +112,7 @@ export type DesktopSettings = {
   taskProgressEnabled?: boolean
   contextWindowArchive?: boolean
 }
+export type DesktopSettings = AppPreferences & Partial<DesktopUiState>
 export type SettingsSnapshot = {
   settings: DesktopSettings
   appearanceRevision: string
@@ -174,5 +179,8 @@ export type GeneralSessionSettings = Pick<
   'showComposerHint' | 'showContextUsage' | 'contextWindowArchive' | 'taskProgressEnabled'
 >
 
-export type RuntimeSettingsPatch = Omit<DesktopSettings, 'appearance' | 'appearanceStorage' | 'themeId'>
+export type RuntimeSettingsPatch = Omit<
+  AppPreferences,
+  'appearance' | 'appearanceStorage' | 'themeId' | 'memory' | 'subagentDefaults'
+>
 export type InstalledFont = { family: string; styles: FontStyle[]; monospace: boolean }

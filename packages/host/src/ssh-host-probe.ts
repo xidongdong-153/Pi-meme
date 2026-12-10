@@ -1,4 +1,9 @@
 import { defaultHostPort } from '@pi-meme/contracts/host-runtime'
+import {
+  defaultHomeRelativePath,
+  sshHostRuntimeHomeRelativeDirectory,
+  storageLayoutRelativePaths,
+} from '@pi-meme/contracts/storage-paths'
 import { SshError } from './ssh-tunnels'
 
 const probeErrors: Record<string, string> = {
@@ -95,7 +100,7 @@ def read_file(file, code, limit, mode=None):
         fail(code)
 
 def read_runtime(home):
-    directory = os.path.join(home, '.local/state/pi-meme/ssh-host')
+    directory = os.path.join(home, ${JSON.stringify(sshHostRuntimeHomeRelativeDirectory)})
     try:
         info = os.lstat(directory)
     except FileNotFoundError:
@@ -179,7 +184,7 @@ def verify(value, descriptor, root):
         if descriptor is not None and (value['hostId'] != descriptor['hostId']
                 or value['instanceId'] != descriptor['instanceId']):
             fail('host-probe-identity')
-        if read_file(os.path.join(root, 'host-id'), 'host-probe-identity', 4096).strip() != value['hostId']:
+        if read_file(os.path.join(root, ${JSON.stringify(storageLayoutRelativePaths.hostIdFile)}), 'host-probe-identity', 4096).strip() != value['hostId']:
             fail('host-probe-identity')
     except ProbeError:
         raise
@@ -188,7 +193,7 @@ def verify(value, descriptor, root):
 
 def credentials(root):
     try:
-        value = json.loads(read_file(os.path.join(root, 'credentials/auth.json'),
+        value = json.loads(read_file(os.path.join(root, ${JSON.stringify(storageLayoutRelativePaths.authFile)}),
                                      'host-probe-credentials', 1024 * 1024, 0o600))
         token = value.get('host:token') if isinstance(value, dict) else None
         if not text(token) or not token.strip():
@@ -201,7 +206,7 @@ def credentials(root):
 
 def check_lock(root):
     try:
-        info = os.lstat(os.path.join(root, 'host.lock'))
+        info = os.lstat(os.path.join(root, ${JSON.stringify(storageLayoutRelativePaths.hostLockFile)}))
     except FileNotFoundError:
         return
     except Exception:
@@ -213,7 +218,7 @@ def check_lock(root):
 
 def probe():
     home = os.path.expanduser('~')
-    root = os.path.join(home, '.pi-meme')
+    root = os.path.join(home, ${JSON.stringify(defaultHomeRelativePath)})
     descriptor = read_runtime(home)
     ports = list(dict.fromkeys(([descriptor['port']] if descriptor else []) + [DEFAULT_PORT]))
     for port in ports:

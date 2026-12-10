@@ -1,8 +1,8 @@
 import { access, lstat, readFile, readdir, readlink, realpath } from 'node:fs/promises'
 import path from 'node:path'
-import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import type { AccessSandboxOptions, SandboxLaunch } from './access-sandbox'
-import { isWithin as pathWithin, privateHostPaths } from './private-host-files'
+import { isWithin as pathWithin } from './private-host-files'
+import { sandboxReadDirectories } from './sandbox-paths'
 
 /** mountinfo 中的路径使用八进制转义；按实际 drvfs 挂载识别 Windows 盘。 */
 export function windowsMounts(mountinfo: string): string[] {
@@ -62,12 +62,11 @@ export function unixSocketFilter(architecture = process.arch): Buffer {
 }
 
 /** Linux 无法枚举 inode 的全部名称，保守地将所有共享文件挂为只读。每次启动重新收集。 */
-export async function linuxReadonlyMounts(writable: string[], protectedRoots: string[] = []): Promise<string[]> {
+export async function linuxReadonlyMounts(writable: string[]): Promise<string[]> {
   const args: string[] = []
   const pending = [...new Set(writable)]
   while (pending.length) {
     const target = pending.pop()!
-    if (protectedRoots.some((root) => pathWithin(root, target))) continue
     // 不跟随符号链接；它指向的真实可写根也必须单独扫描。
     const metadata = await lstat(target)
     if (metadata.isSymbolicLink()) continue
@@ -141,26 +140,9 @@ export async function linuxSandboxLaunch(options: AccessSandboxOptions): Promise
   } catch {
     /* 原生 Linux 没有 WSL 入口。 */
   }
-  const systemMountCount = args.length
   const nodeDirectory = path.dirname(await realpath(process.execPath))
   if (pathWithin('/tmp', nodeDirectory) || pathWithin('/var/tmp', nodeDirectory))
     args.push('--ro-bind', nodeDirectory, nodeDirectory)
-  args.push('--ro-bind', options.cwd, options.cwd)
-  if (options.mode === 'workspace-write') args.push('--bind', options.cwd, options.cwd)
-  if (options.dataRoot && pathWithin(options.cwd, options.dataRoot))
-    args.push('--ro-bind', options.dataRoot, options.dataRoot)
-  if (options.dataRoot) {
-    const attachments = path.join(await realpath(options.dataRoot), storageLayoutRelativePaths.attachmentsDirectory)
-    try {
-      const resolved = await realpath(attachments)
-      if (resolved !== attachments) throw new Error('附件目录不能是符号链接')
-      // 自定义数据目录位于 /tmp 时，仅恢复附件读取，不暴露同级凭据与会话。
-      args.push('--ro-bind', attachments, attachments)
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
-    }
-  }
-  args.push('--bind', options.temporary, options.temporary)
   const finish = [
     '--remount-ro',
     '/tmp',
@@ -176,44 +158,31 @@ export async function linuxSandboxLaunch(options: AccessSandboxOptions): Promise
   ]
   return {
     executable: '/usr/bin/bwrap',
-    args: [...args, ...finish],
+    args: [],
     seccomp: unixSocketFilter(),
     hiddenRoots,
     prepare: async () => {
-      const dns = await resolverMounts()
-      const readonly = await linuxReadonlyMounts(
-        [...(options.mode === 'workspace-write' ? [options.cwd] : []), options.temporary],
-        options.dataRoot && pathWithin(options.cwd, options.dataRoot) ? [options.dataRoot] : [],
-      )
-      const concealed: string[] = []
-      if (options.dataRoot) {
-        const { directories, files } = privateHostPaths(options.dataRoot)
-        for (const target of directories) {
-          if (
-            await lstat(target).then(
-              (info) => info.isDirectory(),
-              () => false,
-            )
-          )
-            concealed.push('--tmpfs', target, '--remount-ro', target)
-        }
-        for (const target of files) {
-          if (
-            await lstat(target).then(
-              (info) => info.isFile(),
-              () => false,
-            )
-          )
-            concealed.push('--ro-bind', '/dev/null', target)
-        }
-      }
+      const [dns, publicDirectories, readonly] = await Promise.all([
+        resolverMounts(),
+        sandboxReadDirectories(options.dataRoot),
+        linuxReadonlyMounts([...(options.mode === 'workspace-write' ? [options.cwd] : []), options.temporary]),
+      ])
       return {
         args: [
-          ...args.slice(0, systemMountCount),
+          ...args,
           ...dns.args,
-          ...args.slice(systemMountCount),
+          '--tmpfs',
+          options.dataRoot,
+          ...publicDirectories.flatMap((directory) => ['--ro-bind', directory, directory]),
+          options.mode === 'workspace-write' ? '--bind' : '--ro-bind',
+          options.cwd,
+          options.cwd,
+          '--remount-ro',
+          options.dataRoot,
+          '--bind',
+          options.temporary,
+          options.temporary,
           ...readonly,
-          ...concealed,
           ...finish,
         ],
         files: dns.files,

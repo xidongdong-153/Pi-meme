@@ -41,24 +41,13 @@ async function isMaintenanceInProgress(root: string): Promise<boolean> {
     try {
       const content = await readFile(path.join(root, storageOwnerFile), 'utf8')
       const job = JSON.parse(content) as { stage?: string }
-      if (job && job.stage && job.stage !== 'committed') {
-        return true
-      }
+      if (job?.stage !== 'committed') return true
     } catch {
       return true
     }
   }
 
-  try {
-    const rootFiles = await readdir(root)
-    if (rootFiles.some((f) => f.startsWith('.storage-layout-upgrade-') && f.endsWith('.json'))) {
-      return true
-    }
-  } catch {
-    // 忽略目录不可读
-  }
-
-  return false
+  return Boolean(jobStat && !jobStat.isFile())
 }
 
 type FileValidator = (filePath: string) => Promise<boolean>
@@ -131,9 +120,14 @@ async function validateAuth(filePath: string): Promise<boolean> {
     const content = await readFile(filePath, 'utf8')
     const data = JSON.parse(content) as unknown
     if (!data || typeof data !== 'object' || Array.isArray(data)) return false
-    const entries = Object.entries(data)
-    if (entries.length === 0) return false
-    return entries.every(([k, v]) => typeof k === 'string' && typeof v === 'string')
+    const envelope = data as Record<string, unknown>
+    return (
+      typeof envelope['pi-meme:sealed-credentials'] === 'string' &&
+      Boolean(envelope['pi-meme:sealed-credentials']) &&
+      Object.entries(envelope).every(
+        ([key, value]) => (key === 'pi-meme:sealed-credentials' || key === 'host:token') && typeof value === 'string',
+      )
+    )
   } catch {
     return false
   }
@@ -205,7 +199,7 @@ export async function cleanupTemporaryFiles(storagePaths: HostStoragePaths): Pro
   }
 
   if (await isMaintenanceInProgress(root)) {
-    report.skipped.push({ path: root, reason: '检测到维护、迁移或升级进行中，跳过临时文件清理' })
+    report.skipped.push({ path: root, reason: '检测到换根维护进行中，跳过临时文件清理' })
     return report
   }
 
@@ -217,6 +211,10 @@ export async function cleanupTemporaryFiles(storagePaths: HostStoragePaths): Pro
     try {
       safeTmp = await physicalPath(root, item.relativeTmp)
       if (!safeTmp) return
+      if (!(await optionalStat(safeTmp))?.isFile()) {
+        report.skipped.push({ path: safeTmp, reason: '不是普通暂存文件' })
+        return
+      }
     } catch {
       report.retainedCandidates.push({
         temporaryFile: fullTmp,
@@ -288,8 +286,27 @@ export async function cleanupTemporaryFiles(storagePaths: HostStoragePaths): Pro
     await checkAndClean(target)
   }
 
-  // 2. Auth 凭据 UUID 临时文件：credentials/auth.json.<uuid>.tmp
-  const credentialsRel = path.relative(root, storagePaths.credentialsDirectory)
+  // runtime/tmp 只处理本应用的 UUID 原子写文件，不跟随链接或递归删除目录。
+  try {
+    const tmp = await physicalPath(root, path.relative(root, storagePaths.tmpDirectory))
+    if (tmp) {
+      const pattern = new RegExp(`^${UUID_PATTERN}\\.tmp$`)
+      for (const file of await readdir(tmp, { withFileTypes: true })) {
+        if (!pattern.test(file.name)) continue
+        const target = path.join(tmp, file.name)
+        if (!file.isFile()) {
+          report.skipped.push({ path: target, reason: '不是普通的配置暂存文件' })
+          continue
+        }
+        await rm(target)
+        report.deleted.push(target)
+      }
+    }
+  } catch (cause) {
+    report.skipped.push({ path: storagePaths.tmpDirectory, reason: String(cause) })
+  }
+
+  const credentialsRel = path.relative(root, storagePaths.authDirectory)
   try {
     const safeCreds = await physicalPath(root, credentialsRel)
     if (safeCreds) {
@@ -305,10 +322,9 @@ export async function cleanupTemporaryFiles(storagePaths: HostStoragePaths): Pro
       }
     }
   } catch (cause) {
-    report.skipped.push({ path: storagePaths.credentialsDirectory, reason: String(cause) })
+    report.skipped.push({ path: storagePaths.authDirectory, reason: String(cause) })
   }
 
-  // 3. Goals 目标服务 UUID 临时文件：state/goals.json.<uuid>.tmp
   const stateRel = path.relative(root, storagePaths.stateDirectory)
   try {
     const safeState = await physicalPath(root, stateRel)
@@ -328,7 +344,6 @@ export async function cleanupTemporaryFiles(storagePaths: HostStoragePaths): Pro
     report.skipped.push({ path: storagePaths.stateDirectory, reason: String(cause) })
   }
 
-  // 4. Collaboration plans UUID 临时文件：state/collaboration/plans.json.<uuid>.tmp
   const collabRel = path.relative(root, storagePaths.collaborationDirectory)
   try {
     const safeCollab = await physicalPath(root, collabRel)
@@ -348,7 +363,6 @@ export async function cleanupTemporaryFiles(storagePaths: HostStoragePaths): Pro
     report.skipped.push({ path: storagePaths.collaborationDirectory, reason: String(cause) })
   }
 
-  // 5. Collaboration 根分片 UUID 临时文件：state/collaboration/roots/<rootId>.json.<uuid>.tmp
   const rootsRel = path.relative(root, storagePaths.collaborationRootsDirectory)
   try {
     const safeRoots = await physicalPath(root, rootsRel)
@@ -370,7 +384,6 @@ export async function cleanupTemporaryFiles(storagePaths: HostStoragePaths): Pro
     report.skipped.push({ path: storagePaths.collaborationRootsDirectory, reason: String(cause) })
   }
 
-  // 6. Data plans 文档 UUID 临时文件：data/plans/<sessionId>/<documentId>.md.<uuid>.tmp
   const plansDataRel = path.relative(root, storagePaths.plansDataDirectory)
   try {
     const safePlansData = await physicalPath(root, plansDataRel)

@@ -1,5 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { storageLayoutRelativePaths as layout } from '@pi-meme/contracts/storage-paths'
+import { configStagingPath } from '../config-file'
 import type { SettingsManager } from '@earendil-works/pi-coding-agent'
 
 type SettingsStorageLike = {
@@ -11,7 +13,7 @@ class DesktopSettingsStorage implements SettingsStorageLike {
   private readonly projectPath: string
 
   constructor(cwd: string, agentDir: string) {
-    this.globalPath = path.join(agentDir, 'settings.json')
+    this.globalPath = path.join(agentDir, layout.settingsFile)
     this.projectPath = path.join(cwd, '.pi', 'settings.json')
   }
 
@@ -25,10 +27,10 @@ class DesktopSettingsStorage implements SettingsStorageLike {
     }
     const next = fn(current)
     if (scope === 'project' || next === current || next === undefined) return
-    mkdirSync(path.dirname(file), { recursive: true })
-    const temporary = `${file}.tmp`
+    const temporary = configStagingPath(file)
+    mkdirSync(path.dirname(temporary), { recursive: true, mode: 0o700 })
     try {
-      writeFileSync(temporary, next, { mode: 0o600 })
+      writeFileSync(temporary, next, { mode: 0o600, flag: 'wx', flush: true })
       renameSync(temporary, file)
     } finally {
       rmSync(temporary, { force: true })

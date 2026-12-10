@@ -11,6 +11,8 @@ export function serverError(name: string, config: unknown): string | undefined {
   if (http) {
     if (!URL.canParse(config.url as string) || !['http:', 'https:'].includes(new URL(config.url as string).protocol))
       return 'URL 必须使用 HTTP 或 HTTPS'
+    const endpoint = new URL(config.url as string)
+    if (endpoint.username || endpoint.password) return '服务地址不能内含用户名或密码，请使用专用认证字段'
     if (config.type !== undefined && !['http', 'streamable-http'].includes(String(config.type)))
       return 'HTTP 服务的 type 必须是 http 或 streamable-http'
   } else {
@@ -30,6 +32,11 @@ export function serverError(name: string, config: unknown): string | undefined {
       (!object(config[key]) || Object.values(config[key]).some((v) => typeof v !== 'string'))
     )
       return `${key} 必须是字符串键值对象`
+    if (
+      object(config[key]) &&
+      Object.values(config[key]).some((value) => typeof value === 'string' && value.trimStart().startsWith('!'))
+    )
+      return 'MCP 凭据不允许使用 !command'
   }
   if (config.enabled !== undefined && typeof config.enabled !== 'boolean') return 'enabled 必须是布尔值'
   if (config.protocol !== undefined && config.protocol !== 'auto' && config.protocol !== '2026-07-28')
@@ -52,6 +59,8 @@ export function serverError(name: string, config: unknown): string | undefined {
     for (const key of ['clientId', 'clientSecret', 'scope', 'clientName', 'callbackUrl', 'authServerMetadataUrl']) {
       if (config.oauth[key] !== undefined && typeof config.oauth[key] !== 'string') return `oauth.${key} 必须是字符串`
     }
+    if (typeof config.oauth.clientSecret === 'string' && config.oauth.clientSecret.trimStart().startsWith('!'))
+      return 'MCP 凭据不允许使用 !command'
     const port = config.oauth.callbackPort
     if (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535))
       return 'oauth.callbackPort 必须是 1 到 65535 的端口号'

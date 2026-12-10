@@ -89,7 +89,7 @@
 
 ## 数据与安全
 
-- **本地优先**：会话、配置、记忆与凭据默认存于所属 Host 的 `~/.pi-meme`，请求直连所配模型服务商（[存储说明](docs/storage.md)）。
+- **本地优先**：所属 Host 默认使用 `~/.pi/meme`。模型、MCP 等配置可直接编辑，凭据单独保存在 `runtime/auth/`。新版不自动迁移旧目录，也不改写原生 Pi 的 `~/.pi/agent`（[存储说明](docs/storage.md)）。
 - **系统级沙箱**：默认**工作区写入**，可选只读或完全权限；沙箱不可用时直接报错，不自动降级（[权限与沙箱](docs/configuration.md#权限与沙箱)）。
 - **插件隔离**：安装、启停与授权分离；Plan 与受限模式不加载外部插件 Agent 与 MCP。
 
@@ -102,7 +102,7 @@ pnpm install --frozen-lockfile
 pnpm start
 ```
 
-Web 开发入口 `http://127.0.0.1:3181`，开发 Host 端口 `3180`，独立数据目录 `~/.pi-meme-dev`。
+开发 Web 入口是 `http://127.0.0.1:3181`，Host 端口是 `3180`。`pnpm start` 默认使用独立目录 `~/.pi/meme-dev`；需要更换开发目录时设置 `PI_MEME_DEV_HOME`。
 
 本机 MCP 客户端可通过 `pnpm start:mcp` 连接桌面版，或用 `pnpm start:mcp --dev` 连接开发 Host。启动输出会给出可导入的私有客户端配置路径。[本机 MCP 快速运行](apps/mcp/README.md#快速运行)
 

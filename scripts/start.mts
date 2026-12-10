@@ -15,7 +15,7 @@ if (!['darwin', 'linux', 'win32'].includes(platform)) {
   process.exitCode = 1
 } else {
   // Agent 终端会继承所属 Host 的正式环境；开发入口使用独立变量显式覆盖。
-  for (const suffix of ['PORT', 'DATA_ROOT', 'HOST_URL']) {
+  for (const suffix of ['PORT', 'HOME', 'HOST_URL']) {
     const value = process.env[`PI_MEME_DEV_${suffix}`]
     const key = `PI_MEME_${suffix}`
     if (value === undefined) delete process.env[key]

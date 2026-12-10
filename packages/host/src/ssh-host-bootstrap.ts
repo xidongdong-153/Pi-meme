@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rename, rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
+import { defaultHomeDirectory } from './data-root'
 import path from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -311,7 +312,9 @@ export function createSshHostPreparer(options: Options = {}): SshHostPreparer {
     if (exists !== 'ready' && exists !== 'missing') throw new SshError('host-response', '远端安装检查响应无效')
     if (exists === 'missing') {
       onStep('installing')
-      const cache = options.cacheDirectory ?? path.join(homedir(), '.pi-meme/cache/ssh-host-packages')
+      const cache =
+        options.cacheDirectory ??
+        path.join(defaultHomeDirectory(), storageLayoutRelativePaths.sshHostPackagesCacheDirectory)
       const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(10 * 60 * 1000)])
       let archive: string
       try {

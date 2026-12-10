@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
 import type {
   BuiltinAuthMethod,
@@ -17,7 +18,7 @@ import {
   desktopBuiltinProviderIds,
 } from '@pi-meme/pi-runtime/sdk/model-runtime'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
-import { endpoint } from './config-store'
+import { modelEndpoint as endpoint } from '@pi-meme/pi-runtime/sdk/model-credentials'
 
 type DesktopRuntime = Awaited<ReturnType<typeof createDesktopModelRuntime>>
 type LoginAttempt = {
@@ -184,7 +185,7 @@ async function configureAzure(attempt: LoginAttempt, storage: SecureCredentialSt
     { validate: azureDeployments },
   )
   const key = await requestInput(attempt, { type: 'secret', message: '请输入 Azure OpenAI API Key' })
-  await createModelCredentialStore(storage).modify('azure', async () => {
+  await createModelCredentialStore(storage, (_id, value) => !value.origin).modify('azure', async () => {
     attempt.abort.signal.throwIfAborted()
     return {
       type: 'api_key',
@@ -234,7 +235,6 @@ export async function describeBuiltinProviders(runtime: DesktopRuntime): Promise
 
 export function createBuiltinAuth(options: {
   agentDir: string
-  modelsPath: string
   credentials: SecureCredentialStorage
   reconnect?: () => Promise<string | undefined>
 }) {
@@ -242,7 +242,7 @@ export function createBuiltinAuth(options: {
   let runtimeTask: Promise<DesktopRuntime> | undefined
   const runtime = () => {
     runtimeTask ??= loadPiSdk()
-      .then((sdk) => createDesktopModelRuntime(sdk, options.agentDir, options.credentials, options.modelsPath))
+      .then((sdk) => createDesktopModelRuntime(sdk, options.agentDir, options.credentials, null))
       .catch((cause: unknown) => {
         runtimeTask = undefined
         throw cause
@@ -251,7 +251,7 @@ export function createBuiltinAuth(options: {
   }
   const providers = async () => describeBuiltinProviders(await runtime())
   const deviceId = async () => {
-    const file = path.join(options.agentDir, 'device-id')
+    const file = path.join(options.agentDir, storageLayoutRelativePaths.deviceIdFile)
     const valid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
     try {
       const existing = (await readFile(file, 'utf8')).trim()
@@ -260,7 +260,7 @@ export function createBuiltinAuth(options: {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('无法读取登录设备标识')
     }
     const id = randomUUID()
-    await mkdir(options.agentDir, { recursive: true })
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
     try {
       await writeFile(file, `${id}\n`, { mode: 0o600, flag: 'wx' })
       return id

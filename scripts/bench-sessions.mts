@@ -3,13 +3,14 @@ import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { readSessionHistory, invalidateSessionHistory } from '@pi-meme/pi-runtime/session-history'
+import { storageLayoutRelativePaths as layout } from '@pi-meme/contracts/storage-paths'
 import { projectSessionWindow } from '@pi-meme/contracts/session-window'
 import { assistantMessage, userMessage } from '../tests/fixtures/messages.mjs'
 
 const output = path.resolve('out/session-performance')
 const label = process.argv[2] ?? 'current'
 const count = Number(process.env.PI_BENCH_MESSAGES ?? 10000)
-const file = path.join(output, 'data/sessions/benchmark/history.jsonl')
+const file = path.join(output, layout.sessionsDirectory, 'benchmark/history.jsonl')
 await mkdir(path.dirname(file), { recursive: true })
 if (label === 'baseline') {
   const handle = await open(file, 'w')
@@ -38,7 +39,11 @@ if (label === 'baseline') invalidateSessionHistory([file])
 for (let index = 0; index < 12; index++) {
   const cpu = process.cpuUsage()
   const start = performance.now()
-  const history = await readSessionHistory(file, label === 'baseline' ? undefined : { limit: 60, details: 'deferred' })
+  const history = await readSessionHistory(
+    file,
+    label === 'baseline' ? undefined : { limit: 60, details: 'deferred' },
+    path.join(output, layout.sessionHistoryCacheDirectory),
+  )
   const page = projectSessionWindow(history, { limit: 60 })
   const bytes = Buffer.byteLength(JSON.stringify(page))
   const elapsed = process.cpuUsage(cpu)

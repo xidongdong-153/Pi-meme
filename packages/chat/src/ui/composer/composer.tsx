@@ -107,6 +107,7 @@ export type ComposerProps = {
   onStop: () => void | Promise<void>
   onClearQueue: () => void
   commands: PiSlashCommand[]
+  onOpenCommands: () => void
   /** 扩展挂件、状态与占用展示由 desktop 组合后作为节点传入 */
   widgetsAbove: ReactNode
   widgetsBelow: ReactNode
@@ -187,6 +188,7 @@ export function Composer({
   onStop,
   onClearQueue,
   commands,
+  onOpenCommands,
   widgetsAbove,
   widgetsBelow,
   statusBadges,
@@ -424,6 +426,7 @@ export function Composer({
             onAcceptHint={onAcceptHint}
             onDismissHint={onDismissHint}
             commands={commands}
+            onOpenCommands={onOpenCommands}
             focusVersion={focusVersion}
             onClearQueue={onClearQueue}
             hasQueue={hasQueue}

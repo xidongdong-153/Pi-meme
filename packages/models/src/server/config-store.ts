@@ -1,43 +1,43 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
-import { savedEndpoint, type SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
+import { parse, type ParseError } from 'jsonc-parser'
+import { readModelDocument } from '@pi-meme/pi-runtime/sdk/model-document'
+import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
+import { storageLayoutRelativePaths as layout } from '@pi-meme/contracts/storage-paths'
+import { writeConfigFile } from '@pi-meme/pi-runtime/config-file'
 import { thinkingLevels } from '@pi-meme/contracts/pi'
 import {
   modelApis,
   type ConfiguredModel,
+  type DiscoverModels,
   type ModelConfigSnapshot,
   type SaveModelProvider,
 } from '@pi-meme/contracts/model-config'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
-import { createDesktopModelRuntime, desktopBuiltinProviderIds } from '@pi-meme/pi-runtime/sdk/model-runtime'
+import {
+  desktopBuiltinProviderIds,
+  desktopBuiltinProviderOrigins,
+  validateDesktopModelsFile,
+} from '@pi-meme/pi-runtime/sdk/model-runtime'
+import {
+  assertModelKeyBinding,
+  literalModelSecret,
+  modelBindingError,
+  modelCredentialKey,
+  modelEndpoint as endpoint,
+  modelHeaderGroups,
+  modelHeaders as stringHeaders,
+  readModelSecrets,
+  resolveModelHeader,
+  sdkModelDefinition,
+  sealModelHeaders,
+  type ModelSecrets,
+} from '@pi-meme/pi-runtime/sdk/model-credentials'
 
 type JsonObject = Record<string, unknown>
 export function object(value: unknown, label: string): JsonObject {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label}必须是 JSON 对象`)
   return value as JsonObject
-}
-export function endpoint(value: unknown): URL {
-  if (typeof value !== 'string') throw new Error('Base URL 必须是 HTTP(S) 地址')
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    throw new Error('Base URL 必须是完整的 HTTP(S) 地址')
-  }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
-    throw new Error('Base URL 必须是 HTTP(S) 地址，不能包含凭据、查询参数或片段')
-  return url
-}
-export function stringHeaders(value: unknown): Record<string, string> | undefined {
-  if (value === undefined) return undefined
-  const headers = object(value, '请求头')
-  for (const [key, val] of Object.entries(headers)) {
-    if (!key.trim() || typeof val !== 'string' || /[\r\n]/.test(key + val))
-      throw new Error('请求头必须是字符串键值，不能包含换行')
-  }
-  return headers as Record<string, string>
 }
 export function validateApi(value: unknown) {
   if (!modelApis.includes(value as (typeof modelApis)[number])) throw new Error('请选择支持的 API 协议')
@@ -55,67 +55,18 @@ function validateCompat(value: unknown) {
   )
     throw new Error('compat.maxTokensField 必须是 max_tokens 或 max_completion_tokens')
 }
+function displayEndpoint(value: unknown) {
+  if (typeof value !== 'string') return ''
+  try {
+    endpoint(value)
+    return value
+  } catch {
+    return ''
+  }
+}
 function secretHeaders(value: unknown) {
   const headers = stringHeaders(value)
   return headers ? Object.fromEntries(Object.keys(headers).map((key) => [key, ''])) : undefined
-}
-const headerRef = /^\$(PI_DESKTOP_MODEL_[A-Z0-9_]+)$/
-function credentialKey(providerId: string) {
-  return `model-provider:${providerId}`
-}
-type ModelSecrets = {
-  credential?: { type: 'api_key' | 'oauth'; key?: string; env?: Record<string, string> }
-  env?: Record<string, string>
-}
-function readSecrets(storage: SecureCredentialStorage, providerId: string): ModelSecrets {
-  const value = storage.get(credentialKey(providerId))
-  if (!value) return { env: {} }
-  const parsed: unknown = JSON.parse(value)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('模型凭据格式无效')
-  return parsed as ModelSecrets
-}
-function secretVariable(providerId: string, scope: string, header: string) {
-  const provider = createHash('sha256').update(providerId).digest('hex').slice(0, 12).toUpperCase()
-  const value = createHash('sha256').update(`${scope}\0${header}`).digest('hex').slice(0, 20).toUpperCase()
-  return `PI_DESKTOP_MODEL_${provider}_${value}`
-}
-function rejectAmbientCredential(value: string, label: string) {
-  if (value.startsWith('!')) throw new Error(`${label}不能使用 !command 凭据`)
-  if (/\$\{?[A-Z_]\w*\}?/i.test(value)) throw new Error(`${label}不能引用环境变量，请填写实际值`)
-  if (/[\r\n]/.test(value)) throw new Error(`${label}不能包含换行`)
-}
-function secureHeaders(
-  input: unknown,
-  existing: unknown,
-  providerId: string,
-  scope: string,
-  env: Record<string, string>,
-  previousEnv: Record<string, string>,
-): Record<string, string> | undefined {
-  if (input === undefined) input = existing
-  if (input === undefined) return undefined
-  const headers = stringHeaders(input) ?? {}
-  const previous = existing === undefined ? {} : (stringHeaders(existing) ?? {})
-  const result: Record<string, string> = {}
-  for (const [name, value] of Object.entries(headers)) {
-    const old = Object.hasOwn(previous, name) ? previous[name] : undefined
-    const retained = old && (value === '' || value === old) ? headerRef.exec(old)?.[1] : undefined
-    if (retained) {
-      result[name] = old!
-      if (previousEnv[retained] !== undefined) env[retained] = previousEnv[retained]!
-      continue
-    }
-    const secret = value || old || ''
-    if (!secret) {
-      result[name] = ''
-      continue
-    }
-    rejectAmbientCredential(secret, '请求头')
-    const variable = secretVariable(providerId, scope, name)
-    env[variable] = secret
-    Object.defineProperty(result, name, { value: `$${variable}`, enumerable: true, configurable: true })
-  }
-  return Object.keys(result).length ? result : undefined
 }
 export function validateThinkingLevelMap(value: unknown): Record<string, string | null> {
   const map = object(value, '思考等级映射')
@@ -174,28 +125,11 @@ const editableFields = [
   'compat',
   'thinkingLevelMap',
 ] as const
-export function legacyLiteral(value: unknown) {
-  if (typeof value !== 'string' || value.startsWith('!')) return undefined
-  const expression = /\$(\$|!|\{[A-Za-z_]\w*\}|[A-Za-z_]\w*)/g
-  if ([...value.matchAll(expression)].some((match) => match[1] !== '$' && match[1] !== '!')) return undefined
-  return value.replace(expression, '$1')
-}
-
-export function modelHeaderEntries(provider: JsonObject): Array<[string, JsonObject]> {
-  const entries: Array<[string, JsonObject]> = [['provider', provider]]
-  for (const model of Array.isArray(provider.models) ? provider.models : [])
-    if (model && typeof model === 'object' && typeof model.id === 'string') entries.push([`model:${model.id}`, model])
-  const overrides = provider.modelOverrides
-  if (overrides && typeof overrides === 'object' && !Array.isArray(overrides))
-    for (const [id, model] of Object.entries(overrides))
-      if (model && typeof model === 'object' && !Array.isArray(model)) entries.push([`override:${id}`, model])
-  return entries
-}
 /** Read defaults without constructing SDK settings managers or applying migrations. */
 export async function readConfiguredModelDefaults(agentDir: string) {
   let raw: string
   try {
-    raw = await readFile(path.join(agentDir, 'settings.json'), 'utf8')
+    raw = await readFile(path.join(agentDir, layout.settingsFile), 'utf8')
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code === 'ENOENT')
       return { status: 'missing', source: 'host-settings', model: null, thinkingLevel: null }
@@ -274,407 +208,237 @@ export class ModelConfigStore {
   get credentialStorage() {
     return this.credentialsStore
   }
-  private async read() {
-    let content = ''
-    try {
-      content = await readFile(this.filePath, 'utf8')
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code !== 'ENOENT')
-        throw new Error('无法读取 Pi 模型配置文件，请检查文件权限')
-    }
-    const revision = createHash('sha256').update(content).digest('hex')
-    const errors: ParseError[] = []
-    const data = content
-      ? object(parse(content.replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true }), '模型配置')
-      : { providers: {} }
-    if (errors.length)
-      throw new Error(
-        `模型配置 JSON 无效：${printParseErrorCode(errors[0].error)}，位置 ${errors[0].offset}。请修正文件后刷新`,
-      )
-    object(data.providers, 'providers')
-    return { data, revision }
-  }
-  /** Move credentials from legacy Pi-compatible declarations before opening the model runtime. */
-  async migratePlaintextCredentials() {
-    const current = await this.read().catch(() => undefined)
-    if (!current) return
-    let changed = false
-    for (const [id, raw] of Object.entries(object(current.data.providers, 'providers'))) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
-      const provider = raw as JsonObject
-      const oldKey = legacyLiteral(provider.apiKey)
-      const oldHeaders = modelHeaderEntries(provider).flatMap(([scope, entry]) => {
-        if (!entry.headers || typeof entry.headers !== 'object' || Array.isArray(entry.headers)) return []
-        const headers = entry.headers as JsonObject
-        return Object.entries(headers).flatMap(([name, raw]) => {
-          const value = legacyLiteral(raw)
-          return value ? [{ headers, scope, name, value }] : []
-        })
-      })
-      if (!oldKey && !oldHeaders.length) continue
-      const secrets = readSecrets(this.credentialsStore, id)
-      if (oldKey) {
-        secrets.credential ??= { type: 'api_key', key: oldKey }
-        delete provider.apiKey
-      }
-      const env = (secrets.env ??= {})
-      for (const { headers, scope, name, value } of oldHeaders) {
-        const ref = secretVariable(id, scope, name)
-        env[ref] = value
-        headers[name] = `$${ref}`
-      }
-      this.credentialsStore.set(credentialKey(id), JSON.stringify(secrets))
-      changed = true
-    }
-    if (!changed) return
-    const temporary = `${this.filePath}.${randomUUID()}.tmp`
-    const handle = await open(temporary, 'wx', 0o600)
-    try {
-      try {
-        await handle.writeFile(`${JSON.stringify(current.data, null, 2)}\n`)
-        await handle.sync()
-      } finally {
-        await handle.close()
-      }
-      await this.credentialsStore.flush?.()
-      if ((await this.read()).revision !== current.revision) throw new Error('模型配置已被其他程序修改')
-      await rename(temporary, this.filePath)
-    } finally {
-      await rm(temporary, { force: true })
-    }
+  private read() {
+    return readModelDocument(this.filePath)
   }
   async snapshot(): Promise<ModelConfigSnapshot> {
-    const { data, revision } = await this.read()
-    const providers = await Promise.all(
-      Object.entries(object(data.providers, 'providers')).map(async ([id, raw]) => {
-        const provider = object(raw, `服务商 ${id}`)
-        if (provider.models !== undefined && !Array.isArray(provider.models))
-          throw new Error(`服务商 ${id} 的 models 必须是数组`)
-        const secrets = readSecrets(this.credentialsStore, id)
-        return {
-          id,
-          name: typeof provider.name === 'string' ? provider.name : id,
-          api: typeof provider.api === 'string' ? provider.api : '',
-          baseUrl: typeof provider.baseUrl === 'string' && provider.baseUrl ? savedEndpoint : '',
-          hasApiKey: Boolean(secrets.credential?.type === 'api_key' && secrets.credential.key),
-          headers: secretHeaders(provider.headers),
-          compat: provider.compat as Record<string, unknown> | undefined,
-          models: ((provider.models ?? []) as unknown[]).map((rawModel) => {
-            const model = validateModel(rawModel)
-            const clean = Object.fromEntries(
-              editableFields.filter((key) => model[key] !== undefined).map((key) => [key, model[key]]),
-            ) as ConfiguredModel
-            if (clean.baseUrl) clean.baseUrl = savedEndpoint
-            clean.headers = secretHeaders(model.headers)
-            return clean
-          }),
-        }
-      }),
-    )
-    return {
-      path: this.filePath,
-      revision,
-      providers,
-    }
-  }
-  async readMigrationProviders() {
-    const { data, revision } = await this.read()
-    return { providers: object(data.providers, 'providers'), revision }
-  }
-
-  async importPiProvider(id: string, revision: string, definition: JsonObject) {
-    return this.mutate(revision, async (data) => {
-      const providers = object(data.providers, 'providers')
-      const old = Object.hasOwn(providers, id) ? object(providers[id], '现有服务商') : undefined
-      const next = structuredClone(definition)
-      if (next.baseUrl !== undefined) endpoint(next.baseUrl)
-      if (next.api !== undefined) validateApi(next.api)
-      const nextEntries = new Map(modelHeaderEntries(next))
-      const oldEntries = modelHeaderEntries(old ?? {})
-      const secrets = readSecrets(this.credentialsStore, id)
-      const hasSecrets = secrets.credential || Object.keys(secrets.env ?? {}).length || old?.apiKey
-      const hasHeaders = oldEntries.some(([, item]) => item.headers !== undefined)
-      const locations = (provider: JsonObject) =>
-        new Map(modelHeaderEntries(provider).map(([scope, item]) => [scope, item.baseUrl ?? provider.baseUrl]))
-      const previousLocations = locations(old ?? {})
-      const nextLocations = locations(next)
-      for (const [scope, location] of nextLocations) {
-        if (location !== undefined && endpoint(location).origin !== endpoint(next.baseUrl ?? location).origin)
-          throw new Error('模型地址必须与服务商同源')
-        if ((hasSecrets || hasHeaders) && (previousLocations.get(scope) ?? old?.baseUrl) !== location)
-          throw new Error('此服务商已有凭据。请先在模型设置处理原凭据，再更改服务地址')
+    const [{ data, revision }, native] = await Promise.all([this.read(), desktopBuiltinProviderOrigins()])
+    const providers = Object.entries(object(data.providers, 'providers')).map(([id, raw]) => {
+      const provider = object(raw, '服务商')
+      if (provider.models !== undefined && !Array.isArray(provider.models))
+        throw new Error('服务商的 models 必须是数组')
+      const secrets = readModelSecrets(this.credentialsStore, id)
+      let credentialError: string | undefined
+      try {
+        sdkModelDefinition(provider, secrets, native.get(id))
+      } catch (cause) {
+        credentialError = (cause as Error).message
       }
-      for (const [scope, item] of oldEntries) {
-        if (item.headers === undefined) continue
-        const target = nextEntries.get(scope)
-        if (!target) throw new Error('此变更会移除已有请求头，请在模型设置中处理')
-        target.headers = item.headers
+      return {
+        id,
+        name: typeof provider.name === 'string' ? provider.name : id,
+        api: typeof provider.api === 'string' ? provider.api : '',
+        baseUrl: displayEndpoint(provider.baseUrl),
+        hasApiKey: Boolean(provider.apiKey || (secrets.credential?.type === 'api_key' && secrets.credential.key)),
+        credentialError,
+        headers: secretHeaders(provider.headers),
+        compat: provider.compat as Record<string, unknown> | undefined,
+        models: ((provider.models ?? []) as unknown[]).map((entry) => {
+          const model = validateModel(entry)
+          const clean = Object.fromEntries(
+            editableFields.filter((key) => model[key] !== undefined).map((key) => [key, model[key]]),
+          ) as ConfiguredModel
+          clean.headers = secretHeaders(model.headers)
+          return clean
+        }),
       }
-      if (old?.apiKey !== undefined) next.apiKey = old.apiKey
-      Object.defineProperty(providers, id, { value: next, enumerable: true, configurable: true, writable: true })
     })
+    return { path: this.filePath, revision, providers }
   }
 
-  async importPiApiKey(id: string, revision: string, apiKey: string) {
-    if (this.writing) throw new Error('模型配置正在保存，请稍后重试')
-    this.writing = true
-    try {
-      const current = await this.read()
-      if (current.revision !== revision) throw new Error('模型配置已变化，请重新扫描')
-      const credential = credentialKey(id)
-      const value = readSecrets(this.credentialsStore, id)
-      if (value.credential) return false
-      rejectAmbientCredential(apiKey, 'API Key')
-      this.credentialsStore.set(credential, JSON.stringify({ ...value, credential: { type: 'api_key', key: apiKey } }))
-      await this.credentialsStore.flush?.()
-      return true
-    } finally {
-      this.writing = false
+  private async stored(id: string) {
+    const [{ data }, native] = await Promise.all([this.read(), desktopBuiltinProviderOrigins()])
+    const providers = object(data.providers, 'providers')
+    return {
+      provider: Object.hasOwn(providers, id) ? object(providers[id], '服务商') : undefined,
+      secrets: readModelSecrets(this.credentialsStore, id),
+      native: native.get(id),
     }
   }
 
-  async importPiHeaders(id: string, revision: string, headers: Array<[string, Record<string, string>]>) {
-    const key = credentialKey(id)
-    let previous: string | undefined
-    let next: ModelSecrets
-    return this.mutate(
-      revision,
-      async (data) => {
-        const provider = object(object(data.providers, 'providers')[id], '服务商')
-        const entries = new Map(modelHeaderEntries(provider))
-        previous = this.credentialsStore.get(key)
-        next = readSecrets(this.credentialsStore, id)
-        const env = { ...next.env }
-        for (const [scope, values] of headers) {
-          const entry = entries.get(scope)
-          if (!entry) throw new Error('目标模型配置已变化，请重新扫描')
-          if (entry.headers !== undefined) throw new Error('目标已有请求头，请在模型设置中编辑')
-          entry.headers = secureHeaders(values, undefined, id, scope, env, {})
-        }
-        next.env = env
-      },
-      () => {
-        if (this.credentialsStore.get(key) !== previous) throw new Error('目标凭据已变化，请重新扫描')
-        this.credentialsStore.set(key, JSON.stringify(next))
-        return () => {
-          if (previous === undefined) this.credentialsStore.delete(key)
-          else this.credentialsStore.set(key, previous)
-        }
-      },
+  async discoveryCredentials(input: DiscoverModels) {
+    const origin = endpoint(input.baseUrl).origin
+    const saved = input.providerId ? await this.stored(input.providerId) : undefined
+    if (input.providerId && !saved?.provider) throw new Error('自定义服务商不存在，请刷新')
+    const provider = saved?.provider ?? {}
+    const secrets = saved?.secrets ?? {}
+    const sameOrigin = provider.baseUrl !== undefined && origin === endpoint(provider.baseUrl).origin
+    const oldHeaders = new Map(
+      Object.entries(stringHeaders(provider.headers) ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
     )
-  }
-
-  async credentials(id?: string) {
-    const { data } = await this.read()
-    const raw = id ? object(data.providers, 'providers')[id] : undefined
-    const provider = raw ? object(raw, '服务商') : {}
-    const secrets = id ? readSecrets(this.credentialsStore, id) : { env: {} }
     const headers = Object.fromEntries(
-      Object.entries(stringHeaders(provider.headers) ?? {}).flatMap(([name, value]) => {
-        const ref = headerRef.exec(value)?.[1]
-        const stored = ref ? secrets.env?.[ref] : value
-        return stored === undefined ? [] : [[name, stored]]
+      Object.entries(stringHeaders(input.headers) ?? secretHeaders(provider.headers) ?? {}).map(([name, value]) => {
+        const previous = oldHeaders.get(name.toLowerCase())
+        if (value || !previous) return [name, literalModelSecret(value, '请求头')]
+        if (!sameOrigin) throw new Error(modelBindingError)
+        return [name, resolveModelHeader(previous, secrets, origin, 'provider', name)]
       }),
     )
-    return {
-      apiKey: secrets.credential?.type === 'api_key' ? secrets.credential.key : undefined,
-      baseUrl: typeof provider.baseUrl === 'string' ? provider.baseUrl : undefined,
-      headers,
+    let key = input.apiKey
+    const storedKey = provider.apiKey ?? (secrets.credential?.type === 'api_key' ? secrets.credential.key : undefined)
+    if (!key && !input.clearApiKey && storedKey !== undefined) {
+      if (!sameOrigin) throw new Error(modelBindingError)
+      assertModelKeyBinding(secrets, provider, saved?.native)
+      key = literalModelSecret(storedKey, 'API Key')
     }
+    return { headers, key: literalModelSecret(key ?? '', 'API Key') }
   }
+
   async save(value: unknown) {
     const input = object(value, '保存参数') as unknown as SaveModelProvider
     const provider = object(input.provider, '服务商')
+    const id = provider.id
     if (
-      typeof provider.id !== 'string' ||
-      !/^[a-z0-9][\w.-]*$/i.test(provider.id) ||
-      ['__proto__', 'constructor', 'prototype'].includes(provider.id)
+      typeof id !== 'string' ||
+      !/^[a-z0-9][\w.-]*$/i.test(id) ||
+      ['__proto__', 'constructor', 'prototype'].includes(id)
     )
       throw new Error('服务商 ID 只能包含字母、数字、点、下划线和连字符')
     if (typeof provider.name !== 'string' || !provider.name.trim()) throw new Error('服务商名称不能为空')
-    endpoint(provider.baseUrl)
+    const origin = endpoint(provider.baseUrl).origin
     validateApi(provider.api)
-    stringHeaders(provider.headers)
     validateCompat(provider.compat)
-    if (input.apiKey !== undefined && (typeof input.apiKey !== 'string' || !input.apiKey.trim()))
-      throw new Error('API Key 不能为空；清除请使用清除操作')
-    if (input.apiKey !== undefined) rejectAmbientCredential(input.apiKey, 'API Key')
-    if (input.clearApiKey !== undefined && typeof input.clearApiKey !== 'boolean')
-      throw new Error('清除 API Key 参数无效')
     if (!Array.isArray(provider.models) || !provider.models.length) throw new Error('请至少添加一个模型')
     const models = provider.models.map(validateModel)
     if (new Set(models.map((m) => m.id)).size !== models.length) throw new Error('模型 ID 不能重复')
-    let nextSecrets: ModelSecrets | undefined
-    let previousSecrets: string | undefined
-    return this.mutate(
-      input.revision,
-      async (data) => {
-        const providers = object(data.providers, 'providers')
-        if (
-          input.originalId !== undefined &&
-          (typeof input.originalId !== 'string' || input.originalId !== provider.id)
+    if (input.apiKey !== undefined && !literalModelSecret(input.apiKey, 'API Key').trim())
+      throw new Error('API Key 不能为空；清除请使用清除操作')
+    if (input.clearApiKey !== undefined && typeof input.clearApiKey !== 'boolean')
+      throw new Error('清除 API Key 参数无效')
+    if (input.apiKey && input.clearApiKey) throw new Error('不能同时替换和清除 API Key')
+    if (input.originalId !== undefined && input.originalId !== id) throw new Error('编辑时不能更改服务商 ID')
+    const native = (await desktopBuiltinProviderOrigins()).get(id)
+    return this.mutate(input.revision, id, (providers, secrets) => {
+      const present = Object.hasOwn(providers, id)
+      if (input.originalId && !present) throw new Error('服务商已删除，请刷新')
+      if (!input.originalId && present) throw new Error('服务商 ID 已存在')
+      const previous = present ? object(providers[id], '服务商') : {}
+      const previousOrigin = previous.baseUrl === undefined ? undefined : endpoint(previous.baseUrl).origin
+      const oldModels = new Map(
+        (Array.isArray(previous.models) ? previous.models : []).map((model) => [model.id, model]),
+      )
+      const env: NonNullable<ModelSecrets['env']> = {}
+      const next: JsonObject = {
+        ...previous,
+        name: provider.name,
+        api: provider.api,
+        baseUrl: provider.baseUrl,
+        compat: provider.compat,
+      }
+      next.headers = sealModelHeaders(
+        provider.headers,
+        previous.headers,
+        previousOrigin,
+        origin,
+        'provider',
+        secrets,
+        env,
+      )
+      next.models = models.map((model) => {
+        const old = oldModels.get(model.id)
+        const result = { ...old }
+        for (const field of editableFields) {
+          if (model[field] === undefined) delete result[field]
+          else result[field] = model[field]
+        }
+        result.headers = sealModelHeaders(
+          model.headers,
+          old?.headers,
+          previousOrigin,
+          origin,
+          `model:${model.id}`,
+          secrets,
+          env,
         )
-          throw new Error('编辑时不能更改服务商 ID')
-        if (input.originalId && !Object.hasOwn(providers, input.originalId)) throw new Error('服务商已删除，请刷新')
-        if (!input.originalId && Object.hasOwn(providers, provider.id as string)) throw new Error('服务商 ID 已存在')
-        const old = Object.hasOwn(providers, provider.id as string)
-          ? object(providers[provider.id as string], '服务商')
-          : {}
-        const baseUrl = provider.baseUrl === savedEndpoint ? old.baseUrl : provider.baseUrl
-        const origin = endpoint(baseUrl).origin
-        const oldModels = Array.isArray(old.models) ? (old.models as JsonObject[]) : []
-        for (const model of models) {
-          if (model.baseUrl === savedEndpoint) {
-            const previous = oldModels.find((entry) => entry.id === model.id)?.baseUrl
-            if (typeof previous !== 'string') throw new Error('模型级 Base URL 无效')
-            model.baseUrl = previous
-          }
-          if (model.baseUrl && endpoint(model.baseUrl).origin !== origin)
-            throw new Error('模型级 Base URL 必须与服务商同源；不同地址请分别声明服务商')
-        }
-        previousSecrets = this.credentialsStore.get(credentialKey(provider.id as string))
-        const secrets = readSecrets(this.credentialsStore, provider.id as string)
-        const previousCredential = secrets.credential
-        const changingOrigin =
-          typeof old.baseUrl === 'string' && URL.canParse(old.baseUrl) && new URL(old.baseUrl).origin !== origin
-        const env = { ...(secrets.env ?? {}) }
-        const previousEnv = { ...env }
-        const providerPrefix = `PI_DESKTOP_MODEL_${createHash('sha256')
-          .update(provider.id as string)
-          .digest('hex')
-          .slice(0, 12)
-          .toUpperCase()}_`
-        for (const name of Object.keys(env)) if (name.startsWith(providerPrefix)) delete env[name]
-        const next: JsonObject = { ...old, name: provider.name, api: provider.api, baseUrl }
-        next.headers = secureHeaders(provider.headers, old.headers, provider.id as string, 'provider', env, previousEnv)
-        next.compat = provider.compat
-        delete next.apiKey
-        if (input.clearApiKey) {
-          if (secrets.credential?.type === 'api_key') delete secrets.credential
-        } else if (input.apiKey !== undefined) {
-          secrets.credential = { type: 'api_key', key: input.apiKey }
-        }
-        next.models = models.map((model) => {
-          const existing = oldModels.find((m) => m.id === model.id)
-          const merged = { ...existing }
-          for (const field of editableFields) {
-            if (model[field] === undefined) delete merged[field]
-            else
-              merged[field] =
-                field === 'headers'
-                  ? secureHeaders(
-                      model.headers,
-                      existing?.headers,
-                      provider.id as string,
-                      `model:${model.id}`,
-                      env,
-                      previousEnv,
-                    )
-                  : model[field]
-          }
-          return merged
-        })
-        const referenced = new Set<string>()
-        const collect = (value: unknown) => {
-          for (const entry of Object.values(stringHeaders(value) ?? {})) {
-            const match = /^\$(PI_DESKTOP_MODEL_[A-Z0-9_]+)$/.exec(entry)
-            if (match) referenced.add(match[1]!)
-          }
-        }
-        for (const [, entry] of modelHeaderEntries(next)) {
-          const headers = stringHeaders(entry.headers)
-          collect(headers)
-          for (const value of Object.values(headers ?? {})) {
-            const ref = headerRef.exec(value)?.[1]
-            if (ref && env[ref] === undefined && previousEnv[ref] !== undefined) env[ref] = previousEnv[ref]!
-          }
-        }
-        for (const name of Object.keys(env))
-          if (name.startsWith(providerPrefix) && !referenced.has(name)) delete env[name]
-        if (
-          changingOrigin &&
-          ((previousCredential && secrets.credential === previousCredential) ||
-            Object.entries(previousEnv).some(([name, value]) => env[name] === value))
-        )
-          throw new Error('更换服务地址时，请替换或清除之前保存的凭据和请求头')
-        secrets.env = env
-        nextSecrets = secrets
-        Object.defineProperty(providers, provider.id as string, {
-          value: next,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        })
-      },
-      () => {
-        const secrets = nextSecrets
-        const key = credentialKey(provider.id as string)
-        if (secrets && (secrets.credential || Object.keys(secrets.env ?? {}).length))
-          this.credentialsStore.set(key, JSON.stringify(secrets))
-        else this.credentialsStore.delete(key)
-        return () => {
-          if (previousSecrets === undefined) this.credentialsStore.delete(key)
-          else this.credentialsStore.set(key, previousSecrets)
-        }
-      },
-    )
-  }
-  async delete(id: unknown, revision: unknown) {
-    if (typeof id !== 'string') throw new Error('服务商 ID 无效')
-    return this.mutate(revision, async (data) => {
-      const providers = object(data.providers, 'providers')
-      if (!Object.hasOwn(providers, id)) throw new Error('服务商已删除，请刷新')
-      delete providers[id]
-      const previous = this.credentialsStore.get(credentialKey(id))
-      return async () => {
-        try {
-          this.credentialsStore.delete(credentialKey(id))
-        } catch (cause) {
-          if (previous !== undefined) this.credentialsStore.set(credentialKey(id), previous)
-          throw cause
+        return result
+      })
+      if (next.modelOverrides) {
+        next.modelOverrides = structuredClone(next.modelOverrides)
+        for (const [scope, entry] of modelHeaderGroups({ modelOverrides: next.modelOverrides })) {
+          if (entry.headers !== undefined)
+            entry.headers = sealModelHeaders(
+              secretHeaders(entry.headers),
+              entry.headers,
+              previousOrigin,
+              origin,
+              scope,
+              secrets,
+              env,
+            )
         }
       }
+      const nextSecrets = { ...secrets, env: Object.keys(env).length ? env : undefined }
+      if (input.apiKey) {
+        nextSecrets.credential = { type: 'api_key', key: input.apiKey }
+        nextSecrets.origin = origin
+      } else if (input.clearApiKey) {
+        if (nextSecrets.credential?.type === 'api_key') {
+          delete nextSecrets.credential
+          delete nextSecrets.origin
+        }
+      } else if (previous.apiKey !== undefined) {
+        if (previousOrigin !== origin) throw new Error(modelBindingError)
+        nextSecrets.credential = { type: 'api_key', key: literalModelSecret(previous.apiKey, 'API Key') }
+        nextSecrets.origin = origin
+      }
+      delete next.apiKey
+      sdkModelDefinition(next, nextSecrets, native)
+      Object.defineProperty(providers, id, { value: next, enumerable: true, configurable: true, writable: true })
+      return nextSecrets
     })
   }
+
+  async delete(id: unknown, revision: unknown) {
+    if (typeof id !== 'string') throw new Error('服务商 ID 无效')
+    return this.mutate(revision, id, (providers, secrets) => {
+      if (!Object.hasOwn(providers, id)) throw new Error('服务商已删除，请刷新')
+      delete providers[id]
+      return secrets.credential && !secrets.origin ? { credential: secrets.credential } : {}
+    })
+  }
+
   private async mutate(
     revision: unknown,
-    edit: (data: JsonObject) => Promise<(() => Promise<void> | void) | void>,
-    beforeCommit?: () => () => void,
+    id: string,
+    edit: (providers: JsonObject, current: ModelSecrets) => ModelSecrets,
   ) {
     if (this.writing) throw new Error('模型配置正在保存，请稍后重试')
     this.writing = true
-    const temporary = `${this.filePath}.${randomUUID()}.tmp`
+    const conflict = '模型配置或凭据已被修改，请刷新后重新编辑'
+    const key = modelCredentialKey(id)
+    const previous = this.credentialsStore.get(key)
+    let prepared: string | undefined
+    let applied = false
+    const set = (value: string | undefined) => {
+      if (value === undefined) this.credentialsStore.delete(key)
+      else this.credentialsStore.set(key, value)
+    }
     try {
       const current = await this.read()
-      if (typeof revision !== 'string' || revision !== current.revision)
-        throw new Error('模型配置已被其他程序修改，请刷新后重新编辑')
-      const commit = await edit(current.data)
-      await mkdir(path.dirname(this.filePath), { recursive: true })
-      await writeFile(temporary, `${JSON.stringify(current.data, null, 2)}\n`, { mode: 0o600, flag: 'wx' })
-      const sdk = await loadPiSdk()
-      const runtime = await createDesktopModelRuntime(sdk, this.agentDir, this.credentialsStore, temporary)
-      if (runtime.getError()) throw new Error('Pi 无法加载此模型配置，请检查协议和高级参数')
-      if ((await this.read()).revision !== revision) throw new Error('模型配置已被其他程序修改，请刷新后重新编辑')
-      const rollback = beforeCommit?.()
-      try {
-        await this.credentialsStore.flush?.()
-        await rename(temporary, this.filePath)
-      } catch (cause) {
-        if (rollback) {
-          try {
-            rollback()
-            await this.credentialsStore.flush?.()
-          } catch {
-            // Preserve the original write or publish error.
-          }
+      if (current.revision !== revision) throw new Error(conflict)
+      const next = edit(object(current.data.providers, 'providers'), readModelSecrets(this.credentialsStore, id))
+      if (next.credential || next.env) prepared = JSON.stringify(next)
+      await writeConfigFile(this.filePath, `${JSON.stringify(current.data, null, 2)}\n`, async (staged) => {
+        await validateDesktopModelsFile(await loadPiSdk(), this.agentDir, staged)
+        if ((await this.read()).revision !== revision || this.credentialsStore.get(key) !== previous)
+          throw new Error(conflict)
+        if (prepared !== previous) {
+          set(prepared)
+          applied = true
+          await this.credentialsStore.flush?.()
         }
-        throw cause
-      }
-      await commit?.()
-      await this.credentialsStore.flush?.()
+        if ((await this.read()).revision !== revision || this.credentialsStore.get(key) !== prepared)
+          throw new Error(conflict)
+      })
+      applied = false
       return await this.snapshot()
+    } catch (cause) {
+      if (applied && this.credentialsStore.get(key) === prepared) {
+        set(previous)
+        await this.credentialsStore.flush?.()
+      }
+      throw cause
     } finally {
-      await rm(temporary, { force: true })
       this.writing = false
     }
   }

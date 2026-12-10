@@ -1,47 +1,37 @@
-import { access, realpath } from 'node:fs/promises'
-import path from 'node:path'
-import { windowsRuntimeReadPaths, requireWindowsSandbox } from '@pi-meme/windows-native/sandbox'
-import { windowsNodeExecutable } from '@pi-meme/windows-native/runtime'
+import { realpath } from 'node:fs/promises'
+import { windowsRuntimeReadPaths } from '@pi-meme/windows-native/sandbox'
 import type { WindowsSandboxPolicy } from '@pi-meme/windows-native/process'
 import type { AccessSandboxOptions } from './access-sandbox'
-import { isWithin as pathWithin, privateHostPaths } from './private-host-files'
-import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
+import { privateHostPaths } from './private-host-files'
+import { containsCanonicalPath, pathsOverlap, sandboxReadDirectories } from './sandbox-paths'
 
-export async function windowsSandboxPolicy(options: AccessSandboxOptions): Promise<WindowsSandboxPolicy> {
-  await requireWindowsSandbox()
-  const read = [options.cwd, options.temporary, ...(await windowsRuntimeReadPaths(await windowsNodeExecutable()))]
-  const deny: string[] = []
+export async function windowsSandboxPolicy(
+  { mode, cwd, temporary, dataRoot }: AccessSandboxOptions,
+  executable: string,
+): Promise<WindowsSandboxPolicy> {
+  const read = [cwd, temporary, ...(await sandboxReadDirectories(dataRoot))]
+  const runtime = await windowsRuntimeReadPaths(executable)
   for (const directory of [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]) {
-    if (directory) read.push(await realpath(directory))
+    if (directory) runtime.push(await realpath(directory))
   }
-  if (options.dataRoot) {
-    const root = await realpath(options.dataRoot)
-    if (options.mode === 'workspace-write' && pathWithin(options.cwd, root))
-      throw new Error('Windows 受限写入的项目不能包含应用数据目录，请将应用数据移到项目外')
-    if (pathWithin(options.cwd, root)) deny.push(root)
-    const privatePaths = privateHostPaths(root)
-    for (const target of [...privatePaths.directories, ...privatePaths.files]) {
-      const canonical = await realpath(target).catch(() => undefined)
-      if (canonical) deny.push(canonical)
-    }
-    const attachments = path.join(root, storageLayoutRelativePaths.attachmentsDirectory)
+  for (const directory of runtime) {
+    if (read.some((allowed) => containsCanonicalPath(allowed, directory))) continue
+    if (pathsOverlap(directory, dataRoot)) throw new Error('Windows 沙箱运行时目录不能与应用数据目录重叠')
+    read.push(directory)
+  }
+
+  const deny: string[] = []
+  const { directories, files } = privateHostPaths(dataRoot)
+  for (const target of [...directories, ...files]) {
     try {
-      read.push(await realpath(attachments))
+      deny.push(await realpath(target))
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     }
   }
-  try {
-    await access(options.agentDir)
-    if (options.mode === 'workspace-write' && pathWithin(options.cwd, await realpath(options.agentDir)))
-      throw new Error('Windows 受限写入的项目不能包含 Pi 配置目录，请将配置移到项目外')
-    if (pathWithin(options.cwd, await realpath(options.agentDir))) deny.push(await realpath(options.agentDir))
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
-  }
   return {
     read: [...new Set(read)],
-    write: [options.temporary, ...(options.mode === 'workspace-write' ? [options.cwd] : [])],
+    write: [temporary, ...(mode === 'workspace-write' ? [cwd] : [])],
     deny,
     allowNetwork: true,
     allowChildren: true,

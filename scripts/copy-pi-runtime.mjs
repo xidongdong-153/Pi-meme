@@ -42,14 +42,11 @@ function piPackageFilter(source) {
 }
 
 export async function copyPiRuntime(targetDir) {
-  const keyringAbi = process.platform === 'linux' ? '-gnu' : process.platform === 'win32' ? '-msvc' : ''
   const cuaAbi = process.platform === 'linux' ? '-gnu' : process.platform === 'win32' ? '-msvc' : ''
   const packages = [
     { name: piPackage, filter: piPackageFilter },
     ...chordPackagePaths(sourceRoot).map((name) => ({ name, filter: copyFilter })),
     { name: '@earendil-works/pi-agent-core', filter: copyFilter },
-    { name: '@napi-rs/keyring', filter: copyFilter },
-    { name: `@napi-rs/keyring-${process.platform}-${process.arch}${keyringAbi}`, filter: copyFilter },
     { name: 'jiti', filter: copyFilter },
     { name: 'quickjs-wasi', filter: copyFilter },
     { name: '@silvia-odwyer/photon-node', filter: copyFilter },

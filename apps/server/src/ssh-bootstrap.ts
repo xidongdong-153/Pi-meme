@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import type { Readable } from 'node:stream'
 import lockfile from 'proper-lockfile'
 import { sshHostRuntimeHomeRelativeDirectory, storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
+import { defaultHomeDirectory } from '@pi-meme/host/data-root'
 import { readLocalHostStatus } from '@pi-meme/host/host-status'
 import { startHostServer } from '@pi-meme/host/server'
 import { serverOptions } from './server-options'
@@ -20,7 +21,7 @@ const conflictMessage = '固定数据目录已有其他服务或 SSH 启动锁�
 function conflict(message: string) {
   return Object.assign(new Error(message), { code: 'host-conflict' })
 }
-const root = path.join(homedir(), '.pi-meme')
+const root = defaultHomeDirectory()
 const runtime = path.join(homedir(), sshHostRuntimeHomeRelativeDirectory)
 const descriptorFile = path.join(runtime, 'runtime.json')
 const version =

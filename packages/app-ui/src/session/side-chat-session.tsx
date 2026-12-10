@@ -337,6 +337,7 @@ export function SideChatSession({
     editing: chat.editing,
     onCancelEdit: chat.cancelEdit,
     commands: chat.commands,
+    onOpenCommands: chat.refreshCommands,
     widgetsAbove: (
       <>
         <ExtensionWidgets widgets={chat.extensionWidgets} placement="aboveEditor" />
@@ -384,6 +385,7 @@ export function SideChatSession({
           onAddImages: (images: typeof chat.attachments) => chat.setAttachments((value) => [...value, ...images]),
           onRemoveImage: (id: string) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
           commands: chat.commands,
+          onOpenCommands: chat.refreshCommands,
           agentPlugins: selection,
           mcp: composerProps.mcp,
           focusVersion: chat.draftFocusVersion,

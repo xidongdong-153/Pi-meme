@@ -36,7 +36,6 @@ export default defineConfig(({ forgeConfigSelf }) => {
           /^@trycua\/cua-driver(?:\/|$)/,
           /^@ubjs\/(?:core|node)(?:\/|$)/,
           '@earendil-works/pi-coding-agent',
-          '@napi-rs/keyring',
           'esbuild',
         ],
       },

@@ -34,7 +34,7 @@ export async function serverOptions(
       packaged: release !== undefined,
       developmentFeed: release === undefined ? environment.PI_MEME_UPDATE_FEED : undefined,
     }),
-    dataRoot: environment.PI_MEME_DATA_ROOT,
+    dataRoot: environment.PI_MEME_HOME,
     restrictedNode: environment.PI_MEME_PLUGIN_NODE || process.execPath,
     restrictedEntry:
       environment.PI_MEME_PLUGIN_ENTRY || (bundled ? path.join(directory, 'restricted-entry.mjs') : undefined),

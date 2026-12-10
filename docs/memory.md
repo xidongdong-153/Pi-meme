@@ -24,7 +24,7 @@ paths:
 | `model`            | 提炼模型     | `null`   | 跟随来源轮次的会话模型；可指定已有可用模型，不会在失败后自动换模型。                |
 | `dailyTokenBudget` | 每日学习预算 | `100000` | 当前 Host 本地日期的 Token 额度，可配置为 `20000`～`1000000` 的整数。               |
 
-开启主开关后，默认允许自动学习；如果只想使用手工条目，可以关闭“自动学习”。配置带独立 `revision`，提交时检查冲突。配置属于记忆服务状态，不写入 `config/app.json` 或项目 `.pi/settings.json`。定义见 [memory.ts](../packages/contracts/src/memory.ts) 和 [初始状态](../packages/memory/src/server/state.ts)。
+开启主开关后，默认允许自动学习；如果只想使用手工条目，可以关闭“自动学习”。配置带独立 `revision`，提交时检查冲突。四项偏好保存在 Host 根目录的 `app.json` → `memory`，不写入 SDK 或项目设置。通过界面保存时只更新本次补丁，保留其他偏好。若 Host 启动时无法读取 `app.json`，记忆服务会提示先修复并重新读取设置：它不会把读取失败当成用户关闭记忆，不会用默认值覆盖账本或据此取消学习任务。见[设置存储](../packages/settings/src/server/store.ts)和[记忆配置契约](../packages/contracts/src/memory.ts)。
 
 关闭、删除和清空阻止尚未获准的新请求继续使用相关记忆，并使旧学习任务不能回写。已经获准并发给模型的请求无法撤回，已有聊天回复、模型上下文及上游保留的内容不会因此擦除。清空保留聊天和用量记录，不扫描已有消息重新学习；清空之后的新合格轮次仍可产生新记忆。
 
@@ -54,7 +54,7 @@ Host 在轮次开始时保存授权票据和原生条目基线，在真实根任
 
 每天最多 20 次记忆模型调用，提炼与整合分别计次。每次调用前持久化输入估算与最大输出的预留额度；额度不足时暂停任务。已知 Token 在响应后记账并释放相应预留。服务商缺报、零值、用量不一致、超时或重启后无法确认的调用标为 `unknown`，保留保守预留，不能按零费用处理。
 
-用量通过 `usageOutbox` 投递到 `state/usage/background-usage.jsonl` 的独立 [后台用量日志](../packages/usage/src/server/background-usage.ts)，持久确认后才移除待投递记录，按 `attemptId` 去重。用途区分 `memory.extract` 与 `memory.consolidate`。连续投递失败 8 次后保留记录并停止后续自动调用，需要修复存储后重启 Host；不丢弃账单记录换取继续学习。
+用量通过 `usageOutbox` 投递到 `runtime/state/usage/background-usage.jsonl` 的独立 [后台用量日志](../packages/usage/src/server/background-usage.ts)，持久确认后才移除待投递记录，按 `attemptId` 去重。用途区分 `memory.extract` 与 `memory.consolidate`。连续投递失败 8 次后保留记录并停止后续自动调用，需要修复存储后重启 Host；不丢弃账单记录换取继续学习。
 
 用量页将已知记忆 Token 加入日统计，并单独提供 `memoryTotalTokens`、`memoryCalls`、`memoryUnknownCalls`、`memoryKnownCost`、`memoryUnknownCostCalls`。未知次数与未知费用保留提示，不把目录估价当作上游真实账单。关闭或清空记忆后，已发生调用仍可补记用量；取消本地等待不能保证上游停止计费。字段见 [usage.ts](../packages/contracts/src/usage.ts)，聚合见 [UsageService](../packages/usage/src/server/usage-service.ts)。
 
@@ -66,11 +66,7 @@ Host 在轮次开始时保存授权票据和原生条目基线，在真实根任
 
 Host 重启先恢复删除意向与来源撤销，再启动调度。已处于模型调用中的任务标记 `interrupted`，用量不确定时保留 `unknown`，不会把未确认调用当作成功完成。可手动重试的任务仍须通过来源、作用域和代次检查；旧票据不能跨清空、主开关、自动学习开关或提炼模型变化恢复写入。
 
-条目、配置、任务、代次、来源处理记录和待投递用量统一保存在：
-
-```text
-state/modules/%40pi-meme%2Fmemory/memory-state.json
-```
+运行账本 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json` 保存条目、任务、来源处理记录、待投递用量及偏好的修订和指纹，不保存第二份偏好。保存记忆偏好时，Host 先校验并暂存新账本，再写入 `app.json`，最后发布账本。两份文件不是一次原子写入；若中途退出，下次启动会核对已保存的偏好和账本指纹。只有影响学习资格的设置确实改变时，才因这项变更作废旧任务。
 
 结构化条目是记忆事实源；原始 Pi JSONL、`AGENTS.md`、`SYSTEM.md` 和项目文件不因记忆生成而改写。记忆状态最多 20 MiB，单 Host 串行提交，临时文件权限为 `0600`，同步后原子替换。文件损坏、被外部修改、路径为符号链接或提交结果不确定时停止写入并保留原文件；修复后重启重新读取，不能用默认空文件覆盖。Windows 不执行父目录 `fsync`，不承诺所有文件系统的断电行为。实现见 [MemoryStore](../packages/memory/src/server/store.ts)，数据根规则见 [存储](storage.md)。
 

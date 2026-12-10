@@ -11,7 +11,6 @@ type Options = {
   caller: (session: RuntimeSdkSession) => AgentSummary
   sessionForRuntime: (key: string) => Promise<SessionRef>
   assertAvailable: (cwd: string) => void
-  agentDir: string
 }
 
 /** 服务归属和权限只取真实 Worker；工具不能声明自己的身份。 */
@@ -74,7 +73,6 @@ export function createActivityBridge(options: Options) {
             {
               session: ref,
               cwd: current.cwd,
-              agentDir: options.agentDir,
               accessMode: effectiveAgentAccess(current.accessMode, current.mode),
               sourceAgentId: current.depth === 0 ? undefined : current.agentId,
               sourceRun: current.runId

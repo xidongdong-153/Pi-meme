@@ -85,6 +85,16 @@ function getServiceStatus(service: McpService): ServiceStatus {
   return { tone: 'destructive', label: '连接失败', detail: check.message }
 }
 
+function connectionTarget(service: McpService) {
+  return [
+    service.endpoint,
+    service.args?.length && `参数：${JSON.stringify(service.args)}`,
+    service.cwd && `工作目录：${service.cwd}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 function checkSummary(service: McpService) {
   const check = service.check
   if (!check) return '尚未检查连接'
@@ -149,7 +159,7 @@ export function McpSettings({
   const [checking, setChecking] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
   const [login, setLogin] = useState<{ id: string; name: string }>()
-  const [confirm, setConfirm] = useState<'delete' | 'logout'>()
+  const [confirm, setConfirm] = useState<'authorize' | 'delete' | 'logout'>()
   const [copiedEndpoint, setCopiedEndpoint] = useState(false)
   const sequence = useRef(0)
   const active = useRef(true)
@@ -232,6 +242,11 @@ export function McpSettings({
 
   const toggleService = async (service: McpService, enabled: boolean) => {
     if (toggling || submitting) return
+    if (enabled && !service.authorized) {
+      open(service)
+      setConfirm('authorize')
+      return
+    }
     setToggling(service.name)
     setError('')
     try {
@@ -308,7 +323,9 @@ export function McpSettings({
     setSubmitting(true)
     setError('')
     try {
-      if (confirm === 'logout') {
+      if (confirm === 'authorize') {
+        await bridge.setMcpServiceEnabled(target(selected), true)
+      } else if (confirm === 'logout') {
         await bridge.logoutMcpService(target(selected))
       } else if (global) {
         await bridge.deleteMcpServer({ name: selected.name, revision: global.revision })
@@ -776,14 +793,16 @@ export function McpSettings({
 
                 {selected.endpoint && (
                   <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-secondary/45 px-2.5 py-1.5">
-                    <code className="min-w-0 flex-1 break-all font-mono text-[11px] text-muted-foreground select-text">
-                      {selected.endpoint}
+                    <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground select-text">
+                      {connectionTarget(selected)}
                     </code>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={copiedEndpoint ? '已复制服务地址' : '复制服务地址'}
+                      aria-label={
+                        copiedEndpoint ? '已复制' : selected.transport === 'http' ? '复制服务地址' : '复制可执行命令'
+                      }
                       className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
                       onClick={() => void copyEndpoint(selected.endpoint)}
                     >
@@ -940,7 +959,6 @@ export function McpSettings({
             </SettingsCard>
           )}
 
-          {/* 删除 / 退出登录确认弹窗 */}
           <Dialog
             open={Boolean(confirm && selected)}
             onOpenChange={(next) => {
@@ -949,13 +967,26 @@ export function McpSettings({
           >
             <DialogContent className="max-w-sm">
               <DialogHeader>
-                <DialogTitle>{confirm === 'delete' ? '删除 MCP 服务' : '退出登录'}</DialogTitle>
+                <DialogTitle>
+                  {confirm === 'authorize'
+                    ? '授权并启用 MCP 服务'
+                    : confirm === 'delete'
+                      ? '删除 MCP 服务'
+                      : '退出登录'}
+                </DialogTitle>
                 <DialogDescription>
-                  {confirm === 'delete'
-                    ? `确定删除全局服务「${selected?.name}」？后续聊天将无法再使用此配置。`
-                    : `确定退出「${selected?.name}」的授权登录？使用此地址和账号的聊天需要重新登录。`}
+                  {confirm === 'authorize'
+                    ? `允许「${selected?.name}」在完全权限会话中${selected?.transport === 'stdio' ? '启动以下本地进程' : '连接以下地址'}并提供工具？`
+                    : confirm === 'delete'
+                      ? `确定删除全局服务「${selected?.name}」？后续聊天将无法再使用此配置。`
+                      : `确定退出「${selected?.name}」的授权登录？使用此地址和账号的聊天需要重新登录。`}
                 </DialogDescription>
               </DialogHeader>
+              {confirm === 'authorize' && selected && (
+                <pre className="whitespace-pre-wrap break-all rounded-md bg-secondary px-3 py-2 font-mono text-xs">
+                  {connectionTarget(selected)}
+                </pre>
+              )}
               <DialogFooter className="gap-2 sm:space-x-0">
                 <Button
                   variant="ghost"
@@ -966,13 +997,13 @@ export function McpSettings({
                   取消
                 </Button>
                 <Button
-                  variant="destructive"
+                  variant={confirm === 'authorize' ? 'default' : 'destructive'}
                   className={settingsControlClassName}
                   disabled={submitting}
                   onClick={() => void confirmAction()}
                 >
                   {submitting && <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />}
-                  {confirm === 'delete' ? '确认删除' : '确认退出'}
+                  {confirm === 'authorize' ? '授权并启用' : confirm === 'delete' ? '确认删除' : '确认退出'}
                 </Button>
               </DialogFooter>
             </DialogContent>

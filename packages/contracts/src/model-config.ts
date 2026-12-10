@@ -65,6 +65,7 @@ export type ConfiguredProvider = {
   name: string
   baseUrl: string
   api: string
+  credentialError?: string
   hasApiKey: boolean
   headers?: Record<string, string>
   compat?: Record<string, unknown>
@@ -74,7 +75,7 @@ export type ModelConfigSnapshot = { path: string; revision: string; providers: C
 export type SaveModelProvider = {
   revision: string
   originalId?: string
-  provider: Omit<ConfiguredProvider, 'hasApiKey' | 'api'> & { api: ModelApi }
+  provider: Omit<ConfiguredProvider, 'hasApiKey' | 'api' | 'credentialError'> & { api: ModelApi }
   apiKey?: string
   clearApiKey?: boolean
 }

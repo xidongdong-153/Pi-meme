@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { SshConnection, SshConnectionInput, SshConnectionStep } from '@pi-meme/contracts/ssh-connections'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
+import { writeConfigFile } from '@pi-meme/pi-runtime/config-file'
 import type { ConnectionCredentialStore } from './connection-credentials'
 import { createSshHostPreparer, type SshHostPreparer } from './ssh-host-bootstrap'
 import {
@@ -100,7 +101,10 @@ export class SshConnections {
   ) {
     this.startTunnel = options.startTunnel ?? createSshTunnelStarter()
     this.prepare =
-      options.prepare ?? createSshHostPreparer({ cacheDirectory: path.join(root, 'cache/ssh-host-packages') })
+      options.prepare ??
+      createSshHostPreparer({
+        cacheDirectory: path.join(root, storageLayoutRelativePaths.sshHostPackagesCacheDirectory),
+      })
   }
   async available() {
     return this.options.available ? this.options.available() : Boolean(await findSshExecutable())
@@ -198,9 +202,7 @@ export class SshConnections {
           2,
         )
         const file = path.join(this.root, storageLayoutRelativePaths.sshConnectionsFile)
-        await mkdir(path.dirname(file), { recursive: true })
-        await writeFile(`${file}.tmp`, `${value}\n`, { mode: 0o600 })
-        await rename(`${file}.tmp`, file)
+        await writeConfigFile(file, `${value}\n`)
         if (identity?.current()) identity.state.saved = { ...identity.state.saved, hostId: identity.hostId }
       })
     return this.writing

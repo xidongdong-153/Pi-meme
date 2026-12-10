@@ -1,4 +1,5 @@
-import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, mkdir, open, rename, rm } from 'node:fs/promises'
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
@@ -26,15 +27,29 @@ async function writePrivate(file: string, contents: Buffer | string) {
   }
 }
 
+async function readPrivate(file: string) {
+  const initial = await lstat(file)
+  if (!initial.isFile() || initial.nlink !== 1) throw new Error('凭据文件必须是独立的普通文件')
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const info = await handle.stat()
+    if (!info.isFile() || info.nlink !== 1 || info.ino !== initial.ino || info.dev !== initial.dev)
+      throw new Error('凭据文件在打开期间发生变化')
+    if (process.platform !== 'win32' && (info.mode & 0o777) !== 0o600) await handle.chmod(0o600)
+    return await handle.readFile()
+  } finally {
+    await handle.close()
+  }
+}
+
 async function readKey(keyFile: string, initialize: boolean) {
-  const key = await readFile(keyFile).catch(async (cause: NodeJS.ErrnoException) => {
+  const key = await readPrivate(keyFile).catch(async (cause: NodeJS.ErrnoException) => {
     if (!initialize || cause.code !== 'ENOENT') throw cause
     const generated = randomBytes(32)
     await writePrivate(keyFile, generated)
     return generated
   })
   if (key.length !== 32) throw new Error('凭据加密密钥格式无效')
-  await chmod(keyFile, 0o600)
   return key
 }
 
@@ -83,7 +98,7 @@ export class FileCredentialStore implements SecureCredentialStorage {
     const filePath = path.join(dataRoot, storageLayoutRelativePaths.authFile)
     let source: string | undefined
     try {
-      source = await readFile(filePath, 'utf8')
+      source = (await readPrivate(filePath)).toString('utf8')
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('无法读取 auth.json，请检查文件权限')
     }
@@ -94,19 +109,19 @@ export class FileCredentialStore implements SecureCredentialStorage {
       throw new Error('auth.json 凭据格式无效，原文件未修改')
     }
     const encrypted = stored[sealedCredentials]
+    if (
+      source !== undefined &&
+      (encrypted === undefined || Object.keys(stored).some((name) => name !== hostToken && name !== sealedCredentials))
+    )
+      throw new Error('不支持明文或旧版 auth.json；原文件未修改')
     try {
       await mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 })
-      const key = await readKey(path.join(path.dirname(filePath), 'auth.key'), encrypted === undefined)
+      const key = await readKey(path.join(dataRoot, storageLayoutRelativePaths.authKeyFile), source === undefined)
       const store = new FileCredentialStore(filePath, key)
       if (encrypted !== undefined) {
-        const privateValues = unseal(encrypted, key)
-        // Entries written by an older Host are kept when reopening the directory with a newer Host.
-        delete stored[sealedCredentials]
-        store.values = records({ ...privateValues, ...stored })
-        if (Object.keys(stored).some((name) => name !== hostToken)) await store.persist(store.values)
-        else await chmod(filePath, 0o600)
+        store.values = unseal(encrypted, key)
+        if (stored[hostToken] !== undefined) store.values[hostToken] = stored[hostToken]
       } else {
-        store.values = stored
         await store.persist(store.values)
       }
       store.committed = records(store.values)
@@ -140,10 +155,6 @@ export class FileCredentialStore implements SecureCredentialStorage {
     void this.writes.catch(() => {})
   }
 
-  sealBackup(value: unknown) {
-    return seal({ backup: JSON.stringify(value) }, this.key)
-  }
-
   flush() {
     return this.writes
   }
@@ -162,17 +173,5 @@ export class FileCredentialStore implements SecureCredentialStorage {
   }
   entries(prefix = ''): Array<[string, string]> {
     return Object.entries(this.values).filter(([key]) => key.startsWith(prefix))
-  }
-  async importMissing(entries: Array<[string, string]>) {
-    const next = { ...this.values }
-    let imported = 0
-    for (const [key, value] of entries) {
-      if (Object.hasOwn(next, key)) continue
-      Object.defineProperty(next, key, { value, enumerable: true, configurable: true, writable: true })
-      imported++
-    }
-    if (imported) this.enqueue(next)
-    await this.flush()
-    return { imported, skipped: entries.length - imported }
   }
 }

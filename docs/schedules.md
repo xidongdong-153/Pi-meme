@@ -59,7 +59,7 @@ Host 在会话控制与插件恢复后启动调度。先保存运行记录，再
 
 ## 存储与接口
 
-任务存储在数据根下的 `state/modules/%40pi-meme%2Fschedules/schedules.json`，包含版本、任务和运行记录，使用临时文件写入后原子替换。数据目录的唯一写入者仍是所属 Host。
+任务存储在数据根下的 `runtime/state/modules/%40pi-meme%2Fschedules/schedules.json`，包含版本、任务和运行记录，使用临时文件写入后原子替换。数据目录的唯一写入者仍是所属 Host。
 
 `capabilities().features` 包含 `schedules` 时使用 `host.schedules`：
 

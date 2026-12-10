@@ -1,21 +1,8 @@
 import type { ConfiguredModel, DiscoverModels } from '@pi-meme/contracts/model-config'
 import { isConfigurableFastModeApi } from '@pi-meme/contracts/model-config'
-import { savedEndpoint } from '@pi-meme/contracts/secure-storage'
-import {
-  endpoint,
-  object,
-  stringHeaders,
-  validateApi,
-  validateThinkingLevelMap,
-  type ModelConfigStore,
-} from './config-store'
+import { modelEndpoint } from '@pi-meme/pi-runtime/sdk/model-credentials'
+import { object, validateApi, validateThinkingLevelMap, type ModelConfigStore } from './config-store'
 
-export function resolveCredential(value: string): string {
-  if (value.startsWith('!')) throw new Error('此配置使用 !command 凭据，桌面不会执行命令，请填写实际值')
-  if (/\$\{?[A-Z_]\w*\}?/i.test(value)) throw new Error('API Key 或请求头不能引用环境变量，请填写实际值')
-  if (/[\r\n]/.test(value)) throw new Error('API Key 或请求头不能包含换行')
-  return value
-}
 export async function discoverModels(
   value: unknown,
   store: ModelConfigStore,
@@ -26,23 +13,9 @@ export async function discoverModels(
   validateApi(input.api)
   if (input.providerId !== undefined && typeof input.providerId !== 'string') throw new Error('服务商 ID 无效')
   if (input.apiKey !== undefined && typeof input.apiKey !== 'string') throw new Error('API Key 无效')
-  const previous = await store.credentials(input.providerId)
-  const url = endpoint(input.baseUrl === savedEndpoint ? previous.baseUrl : input.baseUrl)
-  const sameOrigin =
-    previous.baseUrl && URL.canParse(previous.baseUrl) && new URL(previous.baseUrl).origin === url.origin
-  const stored = sameOrigin ? previous : undefined
-  const key = resolveCredential(input.apiKey || (input.clearApiKey ? '' : stored?.apiKey) || '')
-  const supplied = stringHeaders(input.headers)
-  const headers = new Headers()
-  for (const [name, value] of Object.entries(supplied ?? stored?.headers ?? {})) {
-    try {
-      headers.set(name, resolveCredential(value || stored?.headers?.[name] || ''))
-    } catch (cause) {
-      if (cause instanceof Error && (cause.message.includes('!command') || cause.message.includes('环境变量')))
-        throw cause
-      throw new Error('请求头名称或值无效，请检查服务商高级配置')
-    }
-  }
+  const url = modelEndpoint(input.baseUrl)
+  const { key, headers: values } = await store.discoveryCredentials(input)
+  const headers = new Headers(values)
   if (input.api === 'anthropic-messages') {
     if (key) headers.set('x-api-key', key)
     if (!headers.has('anthropic-version')) headers.set('anthropic-version', '2023-06-01')

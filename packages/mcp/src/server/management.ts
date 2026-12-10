@@ -18,15 +18,8 @@ import type {
 } from '@pi-meme/contracts/mcp'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
 import type { PiRuntimePaths } from '@pi-meme/pi-runtime/runtime-paths'
-import { createDesktopModelRuntime } from '@pi-meme/pi-runtime/sdk/model-runtime'
-import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
-import {
-  DesktopMcpOAuthCredentials,
-  loadDesktopMcpConfig,
-  mcpToolsVisible,
-  writeDesktopMcpWorkspaceOverride,
-} from './runtime-config'
-import { mcpAuthorization } from '../shared/authorization'
+import { createMcpProviderTokenReader } from './provider-auth'
+import { DesktopMcpOAuthCredentials, loadDesktopMcpConfig, mcpToolsVisible } from './runtime-config'
 import { object } from '../shared/config'
 import { authentication, oauthClient, probeMcpService } from './connection'
 import { checkMcpServers } from './diagnostics'
@@ -104,7 +97,8 @@ export class McpManagement {
         revision,
         source: scope === 'global' ? 'global' : 'project',
         transport: http ? 'http' : 'stdio',
-        endpoint: '',
+        endpoint: http ? config.url : config.command,
+        ...(http ? {} : { args: config.args, cwd: config.cwd }),
         endpointConfigured: http ? !!config.url : !!config.command,
         description: config.description,
         enabled: config.enabled !== false,
@@ -126,12 +120,12 @@ export class McpManagement {
   async setEnabled(target: McpTarget, enabled: boolean) {
     const { entry, cwd } = this.resolve(target)
     if (typeof enabled !== 'boolean' || entry.error) throw new Error(entry.error ?? '启用状态无效')
-    if (enabled && !entry.authorized && 'url' in entry.config && entry.config.auth) {
+    if (enabled && 'url' in entry.config && entry.config.auth) {
       await this.store.assertProviderOrigin(entry.config.auth.provider, entry.config.url)
       this.resolve(target)
     }
     if (cwd) {
-      writeDesktopMcpWorkspaceOverride(this.context.paths, cwd, entry.name, { enabled }, mcpAuthorization(entry.config))
+      await this.store.setWorkspaceEnabled(cwd, entry.name, enabled, entry.fingerprint)
     } else {
       const snapshot = await this.store.snapshot()
       const current = snapshot.servers.find((s) => s.name === entry.name)
@@ -159,14 +153,7 @@ export class McpManagement {
         entry.config,
         cwd ?? this.context.paths.agentDir,
         this.oauth,
-        async (id) => {
-          const models = await createDesktopModelRuntime(
-            await loadPiSdk(),
-            this.context.paths.agentDir,
-            this.context.credentials,
-          )
-          return (await models.getAuth(id))?.auth.apiKey
-        },
+        createMcpProviderTokenReader(this.context.paths.agentDir, this.context.credentials),
       )
         .then(async (result) => {
           this.resolve(target)

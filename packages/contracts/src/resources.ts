@@ -1,5 +1,16 @@
 export type ResourceKind = 'skill' | 'app-plugin'
 export type ResourceScope = 'builtin' | 'host' | 'project'
+export const resourceOrigins = [
+  'builtin',
+  'project-pi',
+  'project-agents',
+  'meme-user',
+  'pi-agent',
+  'user-agents',
+  'app-plugin',
+] as const
+export type ResourceOrigin = (typeof resourceOrigins)[number]
+export type ResourceRemoveConfirmation = { revision: string; linkOnly: boolean }
 export type ResourceInvocation = 'automatic' | 'manual'
 export type ResourcePolicy = { enabled?: boolean; invocation?: ResourceInvocation }
 export type ResourceOwner = {
@@ -21,6 +32,9 @@ export type ResourceItem = {
   sourcePath: string
   baseDir: string
   scope: ResourceScope
+  origin: ResourceOrigin
+  ancestorDepth?: number
+  symlink?: { isSymlink: boolean; targetPath?: string }
   owner: ResourceOwner
   enabled: boolean
   defaultPolicy: ResourcePolicy
@@ -28,8 +42,11 @@ export type ResourceItem = {
   projectPolicy?: ResourcePolicy
   invocation: ResourceInvocation
   shadowedBy?: string
+  conflict?: boolean
+  loadError?: string
   diagnostics: string[]
   editable: boolean
+  removable: boolean
 }
 export type ResourceSnapshot = {
   id: string
@@ -47,6 +64,7 @@ export type ResourceCatalog = {
   diagnostics: string[]
 }
 export type ResourceImportInput = {
+  from?: { id: string; revision: string }
   replace?: { id: string; revision: string }
   kind?: 'skill'
   path?: string

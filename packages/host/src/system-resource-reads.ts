@@ -1,4 +1,4 @@
-import type { ResourceItem } from '@pi-meme/contracts/resources'
+import { resourceOrigins, type ResourceItem } from '@pi-meme/contracts/resources'
 import type { SystemOperation } from '@pi-meme/contracts/system-tools'
 import type { ResourceStore } from '@pi-meme/resources/server/resource-store'
 import {
@@ -42,9 +42,23 @@ const policy = {
   properties: { enabled: { type: 'boolean' }, invocation: { enum: ['automatic', 'manual'] } },
   additionalProperties: false,
 }
+const allowedOrigins: ReadonlySet<unknown> = new Set(resourceOrigins)
+const detailFields = ['name', 'description', 'shortDescription', 'diagnostics', 'loadError', 'targetPath'] as const
 const resourceSummary = {
   type: 'object',
-  required: ['id', 'kind', 'name', 'revision', 'scope', 'owner', 'enabled', 'invocation', 'editable'],
+  required: [
+    'id',
+    'kind',
+    'name',
+    'revision',
+    'scope',
+    'origin',
+    'owner',
+    'enabled',
+    'invocation',
+    'editable',
+    'removable',
+  ],
   properties: {
     id: text,
     kind: { enum: ['skill', 'app-plugin'] },
@@ -52,8 +66,17 @@ const resourceSummary = {
     displayName: { type: 'string', maxLength: 240 },
     description: { type: 'string', maxLength: 240 },
     shortDescription: { type: 'string', maxLength: 240 },
-    revision: text,
+    revision: { type: 'string', maxLength: 256 },
     scope: { enum: ['builtin', 'host', 'project'] },
+    origin: { enum: resourceOrigins },
+    ancestorDepth: { type: 'integer', minimum: 0 },
+    symlink: {
+      type: 'object',
+      properties: { isSymlink: { type: 'boolean' }, targetPath: { type: 'string', maxLength: 512 } },
+      required: ['isSymlink'],
+    },
+    loadError: { type: 'string', maxLength: 240 },
+    conflict: { type: 'boolean' },
     owner: {
       type: 'object',
       required: ['id', 'type'],
@@ -68,12 +91,13 @@ const resourceSummary = {
     enabled: { type: 'boolean' },
     invocation: { enum: ['automatic', 'manual'] },
     editable: { type: 'boolean' },
+    removable: { type: 'boolean' },
     defaultPolicy: policy,
     hostPolicy: policy,
     projectPolicy: policy,
     diagnosticCount: { type: 'integer', minimum: 0 },
     shadowedBy: text,
-    fields: { type: 'array', items: { enum: ['name', 'description', 'shortDescription', 'diagnostics'] } },
+    fields: { type: 'array', items: { enum: detailFields } },
   },
 }
 const pageResult = {
@@ -103,7 +127,7 @@ const definitions: Array<[string, string, string, Record<string, unknown>[], num
   [
     'resources.catalog',
     '分页读取技能和插件资源目录及调用策略，不生成执行快照',
-    '[{kind?,scope?,cursor?,offset?,limit?,revision?}?,SessionRef?]',
+    '[{kind?,scope?,origin?,cursor?,offset?,limit?,revision?}?,SessionRef?]',
     [
       {
         ...page,
@@ -111,6 +135,7 @@ const definitions: Array<[string, string, string, Record<string, unknown>[], num
           ...page.properties,
           kind: { enum: ['skill', 'app-plugin'] },
           scope: { enum: ['builtin', 'host', 'project'] },
+          origin: { enum: resourceOrigins },
         },
       },
       target,
@@ -121,14 +146,14 @@ const definitions: Array<[string, string, string, Record<string, unknown>[], num
   [
     'resources.detail',
     '读取资源策略及来源摘要；长名称、说明和诊断按字段分片读取',
-    '[id,{field?:name|description|shortDescription|diagnostics,offset?,limit?,revision?}?,SessionRef?]',
+    `[id,{field?:${detailFields.join('|')},offset?,limit?,revision?}?,SessionRef?]`,
     [
       text,
       {
         ...piece,
         properties: {
           ...piece.properties,
-          field: { enum: ['name', 'description', 'shortDescription', 'diagnostics'] },
+          field: { enum: detailFields },
         },
       },
       target,
@@ -234,6 +259,11 @@ function summary(item: ResourceItem) {
     shortDescription: item.shortDescription?.slice(0, 240),
     revision: item.revision,
     scope: item.scope,
+    origin: item.origin,
+    ancestorDepth: item.ancestorDepth,
+    symlink: item.symlink && { isSymlink: item.symlink.isSymlink, targetPath: item.symlink.targetPath?.slice(0, 512) },
+    loadError: item.loadError?.slice(0, 240),
+    conflict: item.conflict,
     owner: {
       id: item.owner.id,
       type: item.owner.type,
@@ -244,12 +274,13 @@ function summary(item: ResourceItem) {
     enabled: item.enabled,
     invocation: item.invocation,
     editable: item.editable,
+    removable: item.removable,
     defaultPolicy: item.defaultPolicy,
     hostPolicy: item.hostPolicy,
     projectPolicy: item.projectPolicy,
     shadowedBy: item.shadowedBy,
     diagnosticCount: item.diagnostics.length,
-    fields: ['name', 'description', 'shortDescription', 'diagnostics'],
+    fields: detailFields,
   }
 }
 
@@ -265,21 +296,38 @@ export function createResourceReads(
       if (args.length < definition[4] || args.length > definition[3].length)
         throw new SystemReadError('invalid-input', '资源读取参数数量无效')
       if (operation === 'resources.catalog') {
-        const query = readRecord(args[0], ['kind', 'scope', 'cursor', 'offset', 'limit', 'revision'], '资源目录查询')
+        const query = readRecord(
+          args[0],
+          ['kind', 'scope', 'origin', 'cursor', 'offset', 'limit', 'revision'],
+          '资源目录查询',
+        )
         if (query.kind !== undefined && query.kind !== 'skill' && query.kind !== 'app-plugin')
           throw new SystemReadError('invalid-input', '资源类型无效')
         if (query.scope !== undefined && !['builtin', 'host', 'project'].includes(query.scope as string))
           throw new SystemReadError('invalid-input', '资源作用域无效')
+        if (query.origin !== undefined && !allowedOrigins.has(query.origin))
+          throw new SystemReadError('invalid-input', '资源来源无效')
         const cwd = await resolveCwd(args[1])
         const catalog = await resources.peekCatalog(cwd)
         const items = catalog.items
-          .filter((item) => (!query.kind || item.kind === query.kind) && (!query.scope || item.scope === query.scope))
+          .filter(
+            (item) =>
+              (!query.kind || item.kind === query.kind) &&
+              (!query.scope || item.scope === query.scope) &&
+              (!query.origin || item.origin === query.origin),
+          )
           .map(summary)
         return {
           ...readPage(
             items,
             query as ReadQuery,
-            JSON.stringify([catalog.hostId, catalog.cwd, query.kind ?? null, query.scope ?? null]),
+            JSON.stringify([
+              catalog.hostId,
+              catalog.cwd,
+              query.kind ?? null,
+              query.scope ?? null,
+              query.origin ?? null,
+            ]),
             readRevision([catalog.generation, items]),
           ),
           generation: catalog.generation,
@@ -311,16 +359,21 @@ export function createResourceReads(
         return { ...readText(value.content, query, value.item.revision), item: summary(value.item) }
       }
       const item = await resources.detail(id, cwd)
-      if (query.revision !== undefined && query.revision !== item.revision)
-        throw new SystemReadError('stale-cursor', '资源已变化，请重新读取')
-      if (query.field === undefined) return summary(item)
-      if (!['name', 'description', 'shortDescription', 'diagnostics'].includes(query.field))
-        throw new SystemReadError('invalid-input', '资源详情字段无效')
+      if (query.field === undefined) {
+        if (query.revision !== undefined && query.revision !== item.revision)
+          throw new SystemReadError('stale-cursor', '资源已变化，请重新读取')
+        return summary(item)
+      }
+      const field = detailFields.find((name) => name === query.field)
+      if (!field) throw new SystemReadError('invalid-input', '资源详情字段无效')
       const content =
-        query.field === 'diagnostics'
+        field === 'diagnostics'
           ? item.diagnostics.join('\n')
-          : (item[query.field as 'name' | 'description' | 'shortDescription'] ?? '')
-      return { id: item.id, field: query.field, piece: readText(content, query, item.revision) }
+          : field === 'targetPath'
+            ? (item.symlink?.targetPath ?? '')
+            : (item[field] ?? '')
+      const revision = item.revision || readRevision([item.id, field, content])
+      return { id: item.id, field, piece: readText(content, query, revision) }
     },
   }
 }

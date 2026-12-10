@@ -184,6 +184,10 @@ Agent 项目服务由 [activities](../packages/activities/src/server/service.ts)
 
 系统文件管理器沿用 `finder` ID，通过 Electron `shell.openPath` 使用默认目录处理程序。编辑器打开前重新解析安装位置，由主进程以参数数组调用 `/usr/bin/open -a`，不接受界面传入的启动命令或应用路径；未安装或启动失败明确报错，不自动改用其他编辑器。[平台 IPC](../apps/desktop/src/main/ipc/register.ts) 保留来源、本机连接及项目目录校验。[应用 ID 契约](../packages/contracts/src/desktop.ts) 同时供默认应用偏好校验使用，已有偏好无需迁移。
 
-同一个 Host 是其数据目录的唯一写入者。会话 Worker 按执行会话独立创建，持有固定资源快照和插件代次；JSONL 仍由 Pi SDK 保存。外部可信 Server 使用独立 Chord 作用域，安装、卸载和服务拓扑变化通过创建/释放作用域完成，不能只依赖 Chord `reload`。SDK 3 的 Agent/Server 分 trusted 与 restricted；受限入口由 Host 监督独立进程，不进入可信 Worker，联网和共享数据走窄 broker。UI/Agent 的同插件 RPC 固定 generation，页面未保存编辑使用独立租约，不把旧 UI 调用交给新版 Server。可信 React UI 和可信 Node 入口不是恶意代码沙箱。
+同一个 Host 是其 v3 数据目录的唯一写入者。[存储路径契约](../packages/contracts/src/storage-paths.ts)区分根目录的 SDK 配置、应用偏好与 `runtime/` 下的凭据、状态和缓存；Desktop、Web、SSH 和 Worker 不另选一套目录。原生 Pi 的配置和凭据不导入；其技能仅作为 Host 发现的只读来源。目录选择、旧布局边界和换根见[数据目录与存储](storage.md)。
+
+技能发现由 Host 的 [SkillCatalog](../packages/resources/src/server/skill-catalog.ts) 负责。设置页浏览和休眠会话补全使用只读清单；执行时才创建启用技能的只读快照。[SDK 会话服务](../packages/pi-runtime/src/sdk/session-services.ts)将 Host 资源注入 Pi，不再让 Worker 独立扫描另一份技能。会话 Worker 按执行会话独立创建，持有固定资源快照和插件代次；JSONL 仍由 Pi SDK 保存。
+
+外部可信 Server 使用独立 Chord 作用域，安装、卸载和服务拓扑变化通过创建/释放作用域完成，不能只依赖 Chord `reload`。SDK 3 的 Agent/Server 分 trusted 与 restricted；受限入口由 Host 监督独立进程，不进入可信 Worker，联网和共享数据走窄 broker。UI/Agent 的同插件 RPC 固定 generation，页面未保存编辑使用独立租约，不把旧 UI 调用交给新版 Server。可信 React UI 和可信 Node 入口不是恶意代码沙箱。
 
 具体规则分别见 [会话与协作](sessions.md)、[配置与安全](configuration.md)、[插件生命周期](plugins.md#释放与更新)、[资源快照](skills-and-extensions.md#聊天中的技能)。Pi 和 Host 二进制随应用发布，不通过插件热更新升级。

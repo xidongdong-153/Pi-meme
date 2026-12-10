@@ -1,8 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { lstat, open, realpath, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
-import { readDesktopAgentContextFile } from '@pi-meme/pi-runtime/sdk/context-files'
+import { storageLayoutRelativePaths as layout } from '@pi-meme/contracts/storage-paths'
+import { writeAtomicFile } from '@pi-meme/pi-runtime/config-file'
+import { assertDesktopInstructionPath } from '@pi-meme/pi-runtime/sdk/context-files'
 import type {
   InstructionFile,
   InstructionKind,
@@ -11,51 +13,59 @@ import type {
 } from '@pi-meme/contracts/settings'
 
 const filenames: Record<InstructionKind, string> = {
-  agents: 'AGENTS.md',
-  'append-system': 'APPEND_SYSTEM.md',
-  system: 'SYSTEM.md',
+  agents: layout.agentsFile,
+  'append-system': layout.appendSystemFile,
+  system: layout.systemFile,
 }
 
-function within(root: string, target: string) {
-  const relative = path.relative(root, target)
-  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-}
-
-async function readInstruction(root: string, filename: string): Promise<InstructionFile> {
-  const resolvedRoot = await realpath(root)
-  let target = filename
-  let content = ''
-  let exists = false
+async function optionalStat(file: string) {
   try {
-    target = await realpath(filename)
-    if (!within(resolvedRoot, target)) throw new Error(`指令文件超出允许目录：${filename}`)
-    if (!(await lstat(target)).isFile()) throw new Error(`指令路径必须是文件：${filename}`)
-    content = await readFile(target, 'utf8')
-    exists = true
+    return await lstat(file)
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
-    // 文件尚不存在时也检查最近的父目录，避免通过目录软链接写到外部。
-    let parent = path.dirname(filename)
-    for (;;) {
-      try {
-        const resolvedParent = await realpath(parent)
-        if (!within(resolvedRoot, resolvedParent)) throw new Error(`指令目录超出允许目录：${filename}`)
-        target = path.join(resolvedParent, path.relative(parent, filename))
-        break
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-        const next = path.dirname(parent)
-        if (next === parent) throw error
-        parent = next
-      }
+    return undefined
+  }
+}
+
+async function resolveInstruction(file: string): Promise<string> {
+  if (await optionalStat(file)) return realpath(file)
+  return path.join(await resolveInstruction(path.dirname(file)), path.basename(file))
+}
+
+async function readInstruction(
+  root: string,
+  kind: InstructionKind,
+  dataRoot: string,
+  project: boolean,
+): Promise<InstructionFile> {
+  const directory = await realpath(root)
+  const override = path.join(directory, layout.agentsOverrideFile)
+  const filename =
+    kind === 'agents' && (await optionalStat(override))
+      ? override
+      : path.join(directory, project && kind !== 'agents' ? '.pi' : '', filenames[kind])
+  const target = await resolveInstruction(filename)
+  assertDesktopInstructionPath(directory, target, dataRoot)
+  const before = await optionalStat(target)
+  let content = ''
+  if (before) {
+    if (!before.isFile()) throw new Error(`指令路径必须是普通文件：${target}`)
+    const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino || (await realpath(filename)) !== target)
+        throw new Error('指令文件在读取期间被替换')
+      content = await handle.readFile('utf8')
+    } finally {
+      await handle.close()
     }
   }
   return {
     path: target,
-    exists,
+    exists: Boolean(before),
     content,
     revision: createHash('sha256')
-      .update(JSON.stringify([target, exists, content]))
+      .update(JSON.stringify([target, Boolean(before), content]))
       .digest('hex'),
   }
 }
@@ -77,47 +87,24 @@ export function parseSaveInstruction(value: unknown): SaveInstruction {
 
 export class InstructionsStore {
   private readonly root: string
-  private readonly agentDir: string
+  private writes: Promise<void> = Promise.resolve()
 
   constructor(dataRoot: string) {
-    if (!dataRoot || typeof dataRoot !== 'string') {
-      throw new Error('InstructionsStore 必须提供有效的数据目录 (dataRoot)')
-    }
+    if (!dataRoot || typeof dataRoot !== 'string') throw new Error('InstructionsStore 必须提供有效的数据目录')
     this.root = path.resolve(dataRoot)
-    this.agentDir = path.join(this.root, storageLayoutRelativePaths.agentDirectory)
   }
 
   async hostFile(kind: InstructionKind) {
-    const resolvedRoot = await realpath(this.root)
-    const configDir = path.join(this.root, 'config')
-    const configStat = await lstat(configDir).catch(() => undefined)
-    if (configStat?.isSymbolicLink()) {
-      throw new Error('应用配置目录不能是符号链接')
-    }
-    const agentStat = await lstat(this.agentDir).catch(() => undefined)
-    if (agentStat?.isSymbolicLink()) {
-      throw new Error('用户指令目录不能指向数据目录之外')
-    }
-    const agentRoot = await realpath(this.agentDir).catch((cause: NodeJS.ErrnoException) => {
-      if (cause.code !== 'ENOENT') throw cause
-      return this.agentDir
-    })
-    if (!within(resolvedRoot, agentRoot)) throw new Error('用户指令目录不能指向数据目录之外')
-    const selected = kind === 'agents' ? readDesktopAgentContextFile(this.agentDir) : undefined
-    const file = await readInstruction(this.root, selected?.path ?? path.join(this.agentDir, filenames[kind]))
-    if (!within(agentRoot, file.path)) throw new Error(`指令文件超出用户指令目录：${file.path}`)
-    return file
+    const root = await realpath(this.root)
+    return readInstruction(root, kind, root, false)
   }
 
   async snapshot(cwd: string): Promise<InstructionsSnapshot> {
+    const root = await realpath(this.root)
     const entries = await Promise.all(
       (Object.keys(filenames) as InstructionKind[]).map(async (kind) => {
         const host = await this.hostFile(kind)
-        const selected = kind === 'agents' ? readDesktopAgentContextFile(cwd) : undefined
-        const projectFile = await readInstruction(
-          cwd,
-          selected?.path ?? path.join(cwd, kind === 'agents' ? '' : '.pi', filenames[kind]),
-        )
+        const projectFile = await readInstruction(cwd, kind, root, true)
         const project = projectFile.exists ? projectFile : null
         const effective = project
           ? kind === 'agents' && host.exists
@@ -132,23 +119,26 @@ export class InstructionsStore {
     return { entries, cwd }
   }
 
-  async save(input: SaveInstruction) {
-    const current = await this.hostFile(input.kind)
-    if (current.revision !== input.revision)
-      throw new Error('指令文件已被其他操作修改，请重新读取后再保存；当前草稿仍保留')
+  save(input: SaveInstruction) {
+    const next = this.writes.then(() => this.saveNow(input))
+    this.writes = next.catch(() => {})
+    return next
+  }
+
+  private async saveNow(input: SaveInstruction) {
+    const assertCurrent = async () => {
+      const current = await this.hostFile(input.kind)
+      if (current.revision !== input.revision)
+        throw new Error('指令文件已被其他操作修改，请重新读取后再保存；当前草稿仍保留')
+      return current
+    }
+    const current = await assertCurrent()
     if (input.content === null) {
       if (current.exists) await rm(current.path)
       return
     }
-    await mkdir(path.dirname(current.path), { recursive: true, mode: 0o700 })
-    const temporary = path.join(path.dirname(current.path), `.instruction-${randomUUID()}.tmp`)
-    try {
-      await writeFile(temporary, input.content, { flag: 'wx', mode: 0o600 })
-      if ((await this.hostFile(input.kind)).revision !== input.revision)
-        throw new Error('指令文件已被其他操作修改，请重新读取后再保存；当前草稿仍保留')
-      await rename(temporary, current.path)
-    } finally {
-      await rm(temporary, { force: true }).catch(() => {})
-    }
+    await writeAtomicFile(current.path, input.content, path.join(this.root, layout.tmpDirectory), async () => {
+      await assertCurrent()
+    })
   }
 }

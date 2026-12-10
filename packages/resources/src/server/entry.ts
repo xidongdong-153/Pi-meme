@@ -2,7 +2,12 @@ import type {
   BuiltinModuleDescriptor as PluginManifest,
   BuiltinModuleContext as ServerPluginContext,
 } from '@pi-meme/contracts/builtin-module'
-import type { ResourceImportInput, ResourcePolicyInput, ResourceSkillSaveInput } from '@pi-meme/contracts/resources'
+import type {
+  ResourceImportInput,
+  ResourcePolicyInput,
+  ResourceRemoveConfirmation,
+  ResourceSkillSaveInput,
+} from '@pi-meme/contracts/resources'
 import type { ResourceStore } from './resource-store'
 
 export const manifest: PluginManifest = {
@@ -24,17 +29,11 @@ export function create(context: ServerPluginContext) {
   }
   context.registerHandlers({
     'resources:catalog': (directory) => store.catalog(cwd(directory)),
-    'resources:detail': async (id, directory) => {
-      const item = (await store.catalog(cwd(directory))).items.find((entry) => entry.id === id)
-      if (!item) throw new Error('资源不存在')
-      return item
-    },
+    'resources:detail': (id, directory) => store.detail(String(id), cwd(directory)),
     'resources:refresh': (directory) => store.refresh(cwd(directory)),
     'resources:import': (input, directory) => store.import(object(input) as ResourceImportInput, cwd(directory)),
-    'resources:remove': async (id, directory) => {
-      await store.remove(String(id))
-      return store.catalog(cwd(directory))
-    },
+    'resources:remove': (id, directory, expected) =>
+      store.remove(String(id), cwd(directory), object(expected) as ResourceRemoveConfirmation),
     'resources:read-skill': (id, directory) => store.readSkill(String(id), cwd(directory)),
     'resources:save-skill': (input, directory) =>
       store.saveSkill(object(input) as ResourceSkillSaveInput, cwd(directory)),

@@ -844,7 +844,7 @@ export function createSettingsReads(context: SettingsReadContext) {
                     return {
                       name: text(entry.name),
                       enabled: bool(config.enabled) ?? true,
-                      authorized: bool(config.desktopAuthorized) ?? false,
+                      authorized: bool(entry.authorized) ?? false,
                       transport:
                         typeof config.command === 'string'
                           ? 'stdio'

@@ -11,6 +11,7 @@ import type { Snapshot } from '@pi-meme/contracts/desktop'
 import type { PiSessionsSnapshot } from '@pi-meme/contracts/sessions'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import type { NodeHostClient } from '@pi-meme/client/node-host-client'
+import { defaultHomeDirectory } from '@pi-meme/host/data-root'
 import { readLocalHostStatus } from '@pi-meme/host/host-status'
 import type { LocalHostLease } from '@pi-meme/host/local-host'
 
@@ -65,7 +66,7 @@ export async function findHostLoginItem(lease: LocalHostLease<unknown>) {
   const plist = path.join(home, 'Library/LaunchAgents', `${label}.plist`)
   const installed = statSync(plist, { throwIfNoEntry: false })
   if (!installed?.isFile()) return
-  const defaultRoot = await realpath(path.join(home, '.pi-meme')).catch((cause: unknown) => {
+  const defaultRoot = await realpath(defaultHomeDirectory(home)).catch((cause: unknown) => {
     if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
   })
   if (lease.status.dataRoot !== defaultRoot) return

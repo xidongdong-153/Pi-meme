@@ -39,13 +39,7 @@ function recordToRows(value: unknown, nextId: () => number): PairRow[] {
 }
 
 function rowsToRecord(rows: PairRow[]): Record<string, string> {
-  const result: Record<string, string> = {}
-  for (const row of rows) {
-    const key = row.key.trim()
-    if (!key) continue
-    result[key] = row.value
-  }
-  return result
+  return Object.fromEntries(rows.flatMap(({ key, value }) => (key.trim() ? [[key.trim(), value]] : [])))
 }
 
 function arrayToArgRows(value: unknown, nextId: () => number): ArgRow[] {
@@ -511,6 +505,7 @@ export function ServerForm({
               <>
                 {field('MCP URL', config.url, 'url', {
                   placeholder: 'https://mcp.example.com/mcp',
+                  description: '地址以明文保存。令牌请填入请求头，不要放在 URL 中。',
                   mono: true,
                 })}
 
@@ -645,7 +640,7 @@ export function ServerForm({
               <>
                 {field('可执行命令', config.command, 'command', {
                   placeholder: '例如 npx、uvx 或绝对路径',
-                  description: '填写单个可执行文件，参数逐项填入下方，不拼接 Shell 命令。',
+                  description: '命令和参数以明文保存，密钥请填入环境变量。',
                   mono: true,
                 })}
 

@@ -27,8 +27,6 @@ export type HostStorageDynamicPaths = {
   readonly pluginPrivateDirectory: (encodedPluginId: string) => string
   readonly standaloneWorkspaceDirectory: (id: string) => string
   readonly worktreeDirectory: (id: string) => string
-  readonly layoutBackupDirectory: (jobId: string) => string
-  readonly legacyBackupDirectory: (jobId: string) => string
   readonly resolve: (relativePath: string) => string
 }
 
@@ -52,7 +50,7 @@ export function createHostStoragePaths(root: string): HostStoragePaths {
     collaborationRootFile: (rootAgentId: string) =>
       join(storageLayoutRelativePaths.collaborationRootsDirectory, `${rootAgentId}.json`),
     moduleDirectory: (encodedPluginId: string) => join(storageLayoutRelativePaths.modulesDirectory, encodedPluginId),
-    sessionDataDirectory: (cwdHash: string) => join(storageLayoutRelativePaths.sessionsDataDirectory, cwdHash),
+    sessionDataDirectory: (cwdHash: string) => join(storageLayoutRelativePaths.sessionsDirectory, cwdHash),
     sessionPlansDirectory: (sessionId: string) => join(storageLayoutRelativePaths.plansDataDirectory, sessionId),
     planFile: (sessionId: string, planId: string) =>
       join(storageLayoutRelativePaths.plansDataDirectory, sessionId, `${planId}.md`),
@@ -61,8 +59,6 @@ export function createHostStoragePaths(root: string): HostStoragePaths {
       join(storageLayoutRelativePaths.pluginDataDirectory, encodedPluginId),
     standaloneWorkspaceDirectory: (id: string) => join(storageLayoutRelativePaths.standaloneWorkspacesDirectory, id),
     worktreeDirectory: (id: string) => join(storageLayoutRelativePaths.worktreesDirectory, id),
-    layoutBackupDirectory: (jobId: string) => join(storageLayoutRelativePaths.layoutBackupsDirectory, jobId),
-    legacyBackupDirectory: (jobId: string) => join(storageLayoutRelativePaths.legacyBackupsDirectory, jobId),
     resolve: (relativePath: string) => path.resolve(resolvedRoot, relativePath),
   }
 

@@ -35,7 +35,6 @@ export type HostServiceRegistration = { url: string; token?: string }
 export type HostConnection = { url: string; token: string; hostId: string; local: boolean }
 export type SavedHostConnection = { url: string; hostId: string }
 export type HostConnectionError = { local: boolean; message: string }
-export type CredentialImportResult = { imported: number; skipped: number; reconnectError?: string }
 export type HostRpcRequest = {
   requestId: string
   clientId: string
@@ -134,7 +133,6 @@ export interface PlatformAdapter {
     onCancel: (listener: (request: PlatformPrepareRequest) => void) => () => void
   }
   storage?: DesktopStorageAdapter
-  piMigration?: import('./pi-migration').DesktopPiMigration
   titleBar?: {
     update: (value: { background: string; foreground: string }) => Promise<void>
     execute: (command: DesktopWindowCommand) => Promise<void>

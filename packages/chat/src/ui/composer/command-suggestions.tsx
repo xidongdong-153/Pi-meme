@@ -2,6 +2,7 @@ import { Box, Network } from 'lucide-react'
 import { useId } from 'react'
 import { builtinCommandIcons } from '@pi-meme/assets/builtin'
 import { Badge } from '@pi-meme/ui/components/ui/badge'
+import { SkillOriginBadge } from '@pi-meme/ui/components/skill-origin-badge'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { ComposerAgentPlugins } from './composer'
 import type { CompletionItem } from './use-command-completion'
@@ -66,13 +67,9 @@ export function CommandSuggestions({
       plugin?.description ??
       (resource ? (command?.shortDescription ?? command?.description) : command?.description)
     const sourceLabel =
-      item.kind === 'skill' && command
-        ? command.builtin
-          ? '内置'
-          : { user: '本地文件', project: '项目', temporary: '临时' }[command.sourceInfo.scope]
-        : item.kind === 'command' && command
-          ? { builtin: '内置', extension: '扩展', prompt: '提示词', skill: '技能' }[command.source]
-          : undefined
+      item.kind === 'command' && command
+        ? { builtin: '内置', extension: '扩展', prompt: '提示词', skill: '技能' }[command.source]
+        : undefined
     const pluginUnavailable = Boolean(plugin && pluginDisabledReason)
     const serviceUnavailable = item.kind === 'mcp' && item.action === 'unavailable'
     const disabled = pluginUnavailable || serviceUnavailable
@@ -140,6 +137,9 @@ export function CommandSuggestions({
             </span>
           </div>
         </div>
+        {item.kind === 'skill' && command?.origin && (
+          <SkillOriginBadge origin={command.origin} symlink={command.symlink} />
+        )}
         {sourceLabel && (
           <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[0.625rem] font-medium text-muted-foreground">
             {sourceLabel}

@@ -4,6 +4,7 @@ import type {
   ImageGenerationConfig,
   ImageGenerationResult,
   ImageModelConfig,
+  ImageModelDefinition,
 } from '@pi-meme/contracts/image-generation'
 import { imageQualities, imageSizes } from '@pi-meme/contracts/image-generation'
 import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
@@ -22,7 +23,7 @@ const sizeLabels = { auto: '自动', '1024x1024': '正方形', '1536x1024': '横
 const sizeRatios = { auto: '自适应', '1024x1024': '1:1', '1536x1024': '3:2', '1024x1536': '2:3' } as const
 const qualityLabels = { auto: '自动', low: '低', medium: '中', high: '高' } as const
 
-type Draft = Omit<ImageModelConfig, 'hasApiKey'> & { apiKey: string; clearApiKey: boolean }
+type Draft = ImageModelDefinition & { apiKey: string; clearApiKey: boolean }
 type TestRecord = {
   modelName: string
   modelId: string
@@ -257,7 +258,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                       </Badge>
                       {!model.hasApiKey && (
                         <span className="whitespace-nowrap text-[11px] text-amber-600 dark:text-amber-400">
-                          未配 Key
+                          {model.credentialError ?? '未配 Key'}
                         </span>
                       )}
                     </div>
@@ -512,7 +513,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                   >
                     {showKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
                   </Button>
-                  {existing?.hasApiKey && (
+                  {(existing?.hasApiKey || existing?.credentialError) && (
                     <Button
                       type="button"
                       variant={draft.clearApiKey ? 'secondary' : 'outline'}

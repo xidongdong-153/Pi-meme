@@ -1,19 +1,14 @@
 import { access, realpath, readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import path from 'node:path'
+import { assertSandboxWorkspace, pathsOverlap, pathWithin } from '@pi-meme/pi-runtime/sdk/access-sandbox'
+import { assertPublicHostPath } from '@pi-meme/pi-runtime/sdk/private-host-files'
 import { linuxReadonlyMounts, unixSocketFilter, windowsMounts } from '@pi-meme/pi-runtime/sdk/linux-sandbox'
 import type { RestrictedLaunchOptions, RestrictedLaunch } from '@pi-meme/plugin-runtime/restricted-runner'
-import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import {
   requireWindowsSandbox,
   windowsRuntimeReadPaths,
   windowsSandboxEnvironment,
 } from '@pi-meme/windows-native/sandbox'
 
-function within(root: string, value: string) {
-  const relative = path.relative(root, value)
-  return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
-}
 export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Promise<RestrictedLaunch> {
   if (!options.node)
     throw new Error(
@@ -25,17 +20,13 @@ export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Pro
   const scratch = await realpath(options.scratch)
   const entry = await realpath(options.entry)
   const dataRoot = options.dataRoot ? await realpath(options.dataRoot) : undefined
-  const standaloneWorkspaces = dataRoot
-    ? path.join(dataRoot, storageLayoutRelativePaths.standaloneWorkspacesDirectory)
-    : ''
-  if (
-    dataRoot &&
-    within(dataRoot, workspace) &&
-    (workspace === dataRoot || workspace === standaloneWorkspaces || !within(standaloneWorkspaces, workspace))
-  )
-    throw new Error('sandbox-unavailable: 不能将应用数据目录授权为插件工作区')
-  if (workspace === path.parse(workspace).root || workspace === (await realpath(homedir())))
-    throw new Error('sandbox-unavailable: 请选择具体项目目录')
+  await assertSandboxWorkspace(workspace, dataRoot)
+  if (dataRoot) {
+    if (pathsOverlap(dataRoot, scratch)) throw new Error('sandbox-unavailable: 插件临时目录不能与应用数据目录重叠')
+    assertPublicHostPath(dataRoot, directory, true)
+    assertPublicHostPath(dataRoot, entry)
+    assertPublicHostPath(dataRoot, node)
+  }
   const reads = [...new Set([node, directory, entry, scratch, ...(options.readable === false ? [] : [workspace])])]
   const nodeArgs = [
     '--no-addons',
@@ -48,8 +39,9 @@ export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Pro
   const env: NodeJS.ProcessEnv = { HOME: scratch, TMPDIR: scratch, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' }
   if (process.platform === 'win32') {
     await requireWindowsSandbox()
-    if (options.writable && dataRoot && within(workspace, dataRoot))
-      throw new Error('sandbox-unavailable: Windows 受限写入的项目不能包含应用数据目录')
+    const runtime = await windowsRuntimeReadPaths(node)
+    if (dataRoot && runtime.some((directory) => pathsOverlap(dataRoot, directory)))
+      throw new Error('sandbox-unavailable: Windows 插件运行时目录不能与应用数据目录重叠')
     if (options.writable && options.readable === false)
       throw new Error('sandbox-unavailable: Windows 受限插件写入工作区需同时授权 workspace.read')
     return {
@@ -57,9 +49,9 @@ export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Pro
       args: nodeArgs,
       env: windowsSandboxEnvironment(scratch),
       windowsSandbox: {
-        read: [...reads, ...(await windowsRuntimeReadPaths(node))],
+        read: [...reads, ...runtime],
         write: [scratch, ...(options.writable ? [workspace] : [])],
-        deny: dataRoot && within(workspace, dataRoot) ? [dataRoot] : [],
+        deny: [],
         allowNetwork: false,
         allowChildren: false,
       },
@@ -68,7 +60,7 @@ export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Pro
   if (process.platform === 'linux') {
     await access('/usr/bin/bwrap')
     const drives = windowsMounts(await readFile('/proc/self/mountinfo', 'utf8'))
-    if (drives.some((d) => within(d, workspace)))
+    if (drives.some((drive) => pathWithin(drive, workspace)))
       throw new Error('sandbox-unavailable: 受限插件项目必须位于 Linux 文件系统')
     const args = [
       '--unshare-user',
@@ -92,19 +84,14 @@ export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Pro
         /* 当前发行版不一定有 lib64。 */
       }
     }
-    args.push('--ro-bind', node, node, '--ro-bind', entry, entry, '--ro-bind', directory, directory)
+    if (dataRoot) args.push('--tmpfs', dataRoot)
     if (options.readable !== false) args.push(options.writable ? '--bind' : '--ro-bind', workspace, workspace)
     else args.push('--dir', workspace)
-    const maskRoot = options.readable !== false && dataRoot && within(workspace, dataRoot)
-    if (maskRoot) args.push('--tmpfs', dataRoot)
     args.push('--ro-bind', node, node, '--ro-bind', entry, entry, '--ro-bind', directory, directory)
-    if (maskRoot) args.push('--remount-ro', dataRoot)
+    if (dataRoot) args.push('--remount-ro', dataRoot)
     args.push('--bind', scratch, scratch)
     args.push(
-      ...(await linuxReadonlyMounts(
-        [...(options.readable !== false && options.writable ? [workspace] : []), scratch],
-        maskRoot ? [dataRoot!] : [],
-      )),
+      ...(await linuxReadonlyMounts([...(options.readable !== false && options.writable ? [workspace] : []), scratch])),
       '--chdir',
       workspace,
       '--seccomp',
@@ -121,9 +108,6 @@ export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Pro
     const writeRules = [scratch, ...(options.writable ? [workspace] : [])]
       .map((p) => `(subpath ${JSON.stringify(p)})`)
       .join(' ')
-    const protectedRule = dataRoot
-      ? `(deny file-read* file-write* (require-all (subpath ${JSON.stringify(dataRoot)}) (require-not (subpath ${JSON.stringify(directory)})) ${within(dataRoot, workspace) ? `(require-not (subpath ${JSON.stringify(workspace)}))` : ''}))`
-      : ''
     const profile = [
       '(version 1)',
       '(deny default)',
@@ -134,10 +118,11 @@ export async function pluginSandboxLaunch(options: RestrictedLaunchOptions): Pro
       '(allow file-read-metadata)',
       // macOS 动态链接器启动时需打开根目录；literal 不授权读取其子路径。
       '(allow file-read-data (literal "/"))',
-      `(allow file-read* ${readRules} (subpath "/System/Library") (subpath "/usr/lib") (literal "/dev/urandom") (literal "/dev/null"))`,
+      '(allow file-read* (subpath "/System/Library") (subpath "/usr/lib") (literal "/dev/urandom") (literal "/dev/null"))',
+      ...(dataRoot ? [`(deny file-read* file-write* (subpath ${JSON.stringify(dataRoot)}))`] : []),
+      `(allow file-read* ${readRules})`,
       `(allow file-write* ${writeRules} (literal "/dev/null"))`,
       `(deny file-write* (subpath ${JSON.stringify(directory)}) (literal ${JSON.stringify(entry)}) (literal ${JSON.stringify(node)}))`,
-      protectedRule,
     ].join('\n')
     return { executable: '/usr/bin/sandbox-exec', args: ['-p', profile, node, ...nodeArgs], env }
   }

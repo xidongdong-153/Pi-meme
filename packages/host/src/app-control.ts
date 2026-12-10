@@ -67,7 +67,8 @@ import type { GitAvailability, GitTurnAvailability } from '@pi-meme/contracts/gi
 import { getGitReview, getGitReviewFile, getGitReviewOptions } from '@pi-meme/git/server/git-review'
 import type { CollaborationBridge } from '@pi-meme/contracts/collaboration'
 import type { HostCollaborationBridge } from './collaboration-bridge'
-import { ControlStore, ControlError, createControlStorePaths, type ControlStorePaths } from './control-store'
+import { createHostStoragePaths, type HostStoragePaths } from './storage/paths'
+import { ControlStore, ControlError } from './control-store'
 
 type Options = {
   memory?: import('@pi-meme/contracts/memory').MemoryApi
@@ -93,7 +94,7 @@ type Options = {
   activities?: Pick<ActivityService, 'list' | 'logs' | 'stop'>
   hostId: string
   root: string
-  controlPaths?: ControlStorePaths
+  controlPaths?: HostStoragePaths
   pi: PiSessionPool
   projects: ProjectStore
   sessions: SessionService
@@ -189,7 +190,7 @@ function memoryMutation(clientId: string, options: MutationOptions): MutationOpt
 
 export async function createAppControl(options: Options) {
   const { hostId, pi, projects, sessions, collaboration, goals } = options
-  const paths = options.controlPaths ?? createControlStorePaths(path.join(options.root, 'state/control'))
+  const paths = options.controlPaths ?? createHostStoragePaths(options.root)
   const store = new ControlStore(paths, hostId)
   await store.init()
   const configuredRoot = path.resolve(options.root) + path.sep
@@ -731,7 +732,7 @@ export async function createAppControl(options: Options) {
       }> => {
         if (!owner.file) return { turns: { status: 'ready', hasChanges: false } }
         try {
-          const branch = await readSessionBranchUserEntries(owner.file)
+          const branch = await readSessionBranchUserEntries(owner.file, paths.sessionHistoryCacheDirectory)
           const presence = await readTurnChangePresence(owner.file, branch.entryIds)
           return {
             turns: { status: 'ready', hasChanges: presence.hasChanges, entryId: presence.entryId },

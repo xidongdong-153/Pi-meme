@@ -1,8 +1,12 @@
 import { thinkingLevels } from '@pi-meme/contracts/pi'
-import { mkdir, readFile, readdir, writeFile, rename, open, rm, lstat, realpath } from 'node:fs/promises'
-import { constants } from 'node:fs'
-import { maxImagePreviewBytes } from '@pi-meme/contracts/app-host'
-import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import {
+  defaultMemoryPreferences,
+  parseMemoryPreferences,
+  type MemoryPreferencesAccess,
+} from '@pi-meme/contracts/memory'
+import { writeAtomicFile, writeConfigFile } from '@pi-meme/pi-runtime/config-file'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import path from 'node:path'
 import { isAgentAccessMode } from '@pi-meme/contracts/agent-access'
@@ -13,7 +17,9 @@ import type {
   AppearanceOperation,
   AppearanceSaveResult,
   AppearanceSettings,
+  AppPreferences,
   DesktopSettings,
+  DesktopUiState,
   SettingsSnapshot,
   SubagentDefaults,
   Theme,
@@ -27,7 +33,8 @@ import {
 } from '../shared/appearance-update'
 import { builtinThemes, parseTheme } from '../shared/themes'
 import { defaultSidebarPreferences, parseSidebarPreferencesPatch, validateSidebarPreferences } from '../shared/sidebar'
-import { DEFAULT_USER_PROFILE } from '../shared/user-profile'
+import { SettingsDocument } from './settings-document'
+import { UserProfileStore } from './user-profile-store'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 
 function normalizeEnabledSubagents(value: unknown): string[] {
@@ -71,63 +78,8 @@ function parseSubagentDefaults(value: unknown, partial = false): Partial<Subagen
   return result
 }
 
-async function readProfileBytes(filename: string, maximum: number) {
-  const before = await lstat(filename)
-  if (!before.isFile() || before.isSymbolicLink() || (await realpath(filename)) !== filename)
-    throw new Error('个人资料文件不允许符号链接或目录跳转')
-  const file = await open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-  try {
-    const info = await file.stat()
-    if (!info.isFile() || info.size > maximum || info.dev !== before.dev || info.ino !== before.ino)
-      throw new Error('个人资料文件类型、大小或身份无效')
-    const bytes = Buffer.alloc(maximum + 1)
-    let length = 0
-    while (length < bytes.length) {
-      const result = await file.read(bytes, length, bytes.length - length, length)
-      if (!result.bytesRead) break
-      length += result.bytesRead
-    }
-    if (length > maximum) throw new Error('个人资料文件过大')
-    return bytes.subarray(0, length)
-  } finally {
-    await file.close()
-  }
-}
-function avatarMime(bytes: Buffer) {
-  if (
-    bytes.length >= 45 &&
-    bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
-    bytes.toString('ascii', 12, 16) === 'IHDR' &&
-    bytes.toString('ascii', bytes.length - 8, bytes.length - 4) === 'IEND'
-  )
-    return 'image/png'
-  if (
-    bytes.length >= 4 &&
-    bytes[0] === 255 &&
-    bytes[1] === 216 &&
-    bytes[2] === 255 &&
-    bytes.readUInt16BE(bytes.length - 2) === 65497
-  )
-    return 'image/jpeg'
-  if (
-    bytes.length >= 20 &&
-    bytes.toString('ascii', 0, 4) === 'RIFF' &&
-    bytes.toString('ascii', 8, 12) === 'WEBP' &&
-    bytes.readUInt32LE(4) + 8 === bytes.length &&
-    ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.toString('ascii', 12, 16))
-  )
-    return 'image/webp'
-  if (
-    bytes.length >= 14 &&
-    ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6)) &&
-    bytes[bytes.length - 1] === 59
-  )
-    return 'image/gif'
-  return undefined
-}
-
-export class SettingsStore {
-  settings: DesktopSettings = {
+function initialAppPreferences(): AppPreferences {
+  return {
     themeId: 'dark',
     codemodeEnabled: true,
     mcpEnabled: true,
@@ -138,14 +90,41 @@ export class SettingsStore {
     showContextUsage: true,
     contextWindowArchive: false,
     appearance: defaultAppearance(),
-    sidebar: defaultSidebarPreferences(),
+    appearanceStorage: { version: 1, legacyImport: 'eligible' },
+    memory: { ...defaultMemoryPreferences },
+  }
+}
+
+function emptyUiState(): DesktopUiState {
+  return { sidebar: defaultSidebarPreferences(), pinnedPaths: [] }
+}
+
+function parseUiState(value: unknown): DesktopUiState {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).some((key) => key !== 'sidebar' && key !== 'pinnedPaths')
+  )
+    throw new Error('界面状态格式无效')
+  const { sidebar, pinnedPaths } = { ...emptyUiState(), ...value }
+  validateSidebarPreferences(sidebar)
+  if (!Array.isArray(pinnedPaths) || pinnedPaths.some((entry) => typeof entry !== 'string'))
+    throw new Error('置顶路径列表无效')
+  return { sidebar, pinnedPaths: [...new Set(pinnedPaths)] }
+}
+
+export class SettingsStore {
+  private app = initialAppPreferences()
+  private ui = emptyUiState()
+  get settings(): DesktopSettings {
+    return { ...this.app, ...this.ui }
   }
   private writes: Promise<unknown> = Promise.resolve()
   private themes = [...builtinThemes]
   private errors: string[] = []
-  private configError = ''
   private loaded = false
-  private fileFingerprint: string | null | undefined
+  private memoryReload?: () => Promise<void>
   private migrationApplied = false
   private appearanceObserver?: (revision: string) => void
   private composerHintObserver?: (enabled: boolean) => Promise<void>
@@ -156,107 +135,42 @@ export class SettingsStore {
     hostId?: string
   }>()
   readonly themesDirectory: string
-  readonly profileDirectory: string
   private pluginThemes: Theme[] = []
-  private readonly settingsFile: string
+  private readonly appFile: SettingsDocument
+  private readonly uiFile: SettingsDocument
+  private readonly profile: UserProfileStore
+
   constructor(dataRoot: string) {
-    this.themesDirectory = path.join(dataRoot, storageLayoutRelativePaths.themesDirectory)
-    this.profileDirectory = path.join(dataRoot, storageLayoutRelativePaths.profileDirectory)
-    this.settingsFile = path.join(dataRoot, storageLayoutRelativePaths.appConfigFile)
+    const root = path.resolve(dataRoot)
+    this.themesDirectory = path.join(root, storageLayoutRelativePaths.themesDirectory)
+    this.appFile = new SettingsDocument(root, storageLayoutRelativePaths.appConfigFile, '应用配置', writeConfigFile)
+    this.uiFile = new SettingsDocument(root, storageLayoutRelativePaths.uiStateFile, '界面状态', (file, raw, check) =>
+      writeAtomicFile(file, raw, path.dirname(file), check),
+    )
+    this.profile = new UserProfileStore(root)
   }
 
-  async saveUserProfile(profile: {
-    name?: string
-    username?: string
-    email?: string
-    avatarData?: string
-    avatarText?: string
-  }) {
-    await mkdir(this.profileDirectory, { recursive: true })
-    const profileFile = path.join(this.profileDirectory, 'profile.json')
-    let current: Partial<typeof DEFAULT_USER_PROFILE> & { avatarFile?: string } = {}
-    try {
-      current = JSON.parse(await readFile(profileFile, 'utf8')) as typeof current
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
-    }
-
-    let avatarFileName = typeof current.avatarFile === 'string' ? current.avatarFile : 'avatar.png'
-    if (profile.avatarData && typeof profile.avatarData === 'string') {
-      const match = profile.avatarData.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/)
-      if (match) {
-        const ext = match[1] === 'jpeg' ? 'jpg' : match[1]
-        avatarFileName = `avatar.${ext}`
-        const buffer = Buffer.from(match[2], 'base64')
-        await writeFile(path.join(this.profileDirectory, avatarFileName), buffer)
-      }
-    }
-
-    const next = {
-      ...current,
-      name: (profile.name ?? current.name)?.trim() || DEFAULT_USER_PROFILE.name,
-      username: (profile.username ?? current.username)?.trim() || DEFAULT_USER_PROFILE.username,
-      email: (profile.email ?? current.email)?.trim() || DEFAULT_USER_PROFILE.email,
-      avatarText: (profile.avatarText ?? current.avatarText)?.trim() || DEFAULT_USER_PROFILE.avatarText,
-      avatarFile: avatarFileName,
-      updatedAt: new Date().toISOString(),
-    }
-    await writeFile(profileFile, JSON.stringify(next, null, 2), 'utf8')
-    return this.getUserProfile()
+  getUserProfile() {
+    return this.profile.read()
+  }
+  saveUserProfile(profile: Parameters<UserProfileStore['save']>[0]) {
+    return this.enqueue(() => this.profile.save(profile))
   }
 
-  async getUserProfile() {
-    let current: Record<string, unknown> = {}
-    let directory: string | undefined
-    try {
-      const info = await lstat(this.profileDirectory)
-      if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('个人资料目录无效')
-      directory = await realpath(this.profileDirectory)
-      const resolved = await lstat(directory)
-      if (resolved.dev !== info.dev || resolved.ino !== info.ino) throw new Error('个人资料目录在读取期间被替换')
-      const content = await readProfileBytes(path.join(directory, 'profile.json'), 64 * 1024)
-      const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(content))
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('个人资料格式无效')
-      current = value as Record<string, unknown>
-    } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('个人资料不可读取或格式无效')
-    }
-
-    let avatarUrl: string | undefined
-    const avatar = current.avatarFile
-    if (
-      directory &&
-      typeof avatar === 'string' &&
-      avatar &&
-      !avatar.includes('/') &&
-      !avatar.includes('\\') &&
-      !avatar.includes('\0') &&
-      path.basename(avatar) === avatar
-    ) {
-      try {
-        const requested = path.join(directory, avatar)
-        if ((await lstat(requested)).isSymbolicLink()) throw new Error('头像不能使用符号链接')
-        const avatarPath = await realpath(requested)
-        const relative = path.relative(directory, avatarPath)
-        if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
-          throw new Error('头像不在个人资料目录内')
-        const buffer = await readProfileBytes(avatarPath, maxImagePreviewBytes)
-        const mime = avatarMime(buffer)
-        if (mime) avatarUrl = `data:${mime};base64,${buffer.toString('base64')}`
-      } catch {
-        // Invalid, missing or out-of-scope avatars never expose arbitrary file bytes.
+  readonly memoryPreferences: MemoryPreferencesAccess = {
+    read: () => (this.appFile.hasSnapshot ? structuredClone(this.app.memory ?? defaultMemoryPreferences) : undefined),
+    update: (expected, next) =>
+      this.enqueue(async () => {
+        if (JSON.stringify(parseMemoryPreferences(expected)) !== JSON.stringify(this.memoryPreferences.read()))
+          throw new Error('记忆配置已被修改，请重新读取')
+        await this.saveApp({ ...this.app, memory: parseMemoryPreferences(next) })
+      }),
+    onReload: (listener) => {
+      this.memoryReload = listener
+      return () => {
+        if (this.memoryReload === listener) this.memoryReload = undefined
       }
-    }
-
-    const field = (key: keyof typeof DEFAULT_USER_PROFILE) =>
-      (typeof current[key] === 'string' ? current[key].trim() : '') || DEFAULT_USER_PROFILE[key]
-    return {
-      name: field('name'),
-      username: field('username'),
-      email: field('email'),
-      avatarText: field('avatarText'),
-      avatarUrl,
-    }
+    },
   }
 
   setAppearanceObserver(listener: (revision: string) => void) {
@@ -275,93 +189,59 @@ export class SettingsStore {
   }
 
   load() {
-    return this.enqueue(() => this.loadNow())
+    return this.enqueue(() => this.loadNow()).then(async (snapshot) => {
+      await this.memoryReload?.()
+      return snapshot
+    })
   }
 
   private fingerprint(value: string | Uint8Array) {
     return createHash('sha256').update(value).digest('hex')
   }
 
-  private async assertFileTarget() {
-    for (const target of [path.dirname(this.settingsFile), this.settingsFile]) {
-      const info = await lstat(target).catch((cause: NodeJS.ErrnoException) => {
-        if (cause.code === 'ENOENT') return undefined
-        throw cause
-      })
-      if (info?.isSymbolicLink()) throw new Error('应用配置文件和目录不能是符号链接')
-    }
-  }
-
   private async loadNow() {
-    const hintEnabled = this.settings.showComposerHint !== false
+    const hintEnabled = this.app.showComposerHint !== false
     await mkdir(this.themesDirectory, { recursive: true })
-    try {
-      await this.assertFileTarget()
-      const bytes = await readFile(this.settingsFile)
-      const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-      const value: unknown = JSON.parse(raw)
-      this.validateSettings(value)
-      const stored = { ...value } as DesktopSettings & { userExtensionPaths?: unknown }
-      delete stored.userExtensionPaths
-      this.settings = {
-        ...stored,
-        appearanceStorage: stored.appearanceStorage ?? { version: 1, legacyImport: 'complete' },
-        codemodeEnabled: Boolean(value.codemodeEnabled || value.mcpEnabled),
-        mcpEnabled: Boolean(value.mcpEnabled),
-        subagentsEnabled: Boolean(value.subagentsEnabled),
-        enabledSubagents: normalizeEnabledSubagents(value.enabledSubagents ?? []),
-        showComposerHint: value.showComposerHint ?? true,
-        taskProgressEnabled: value.taskProgressEnabled ?? true,
-        showContextUsage: value.showContextUsage ?? true,
-        contextWindowArchive: value.contextWindowArchive ?? false,
-        sidebar: value.sidebar ?? defaultSidebarPreferences(),
-      }
-      this.fileFingerprint = this.fingerprint(bytes)
-      this.configError = ''
-    } catch (cause) {
-      if (
-        (cause as NodeJS.ErrnoException).code === 'ENOENT' &&
-        this.fileFingerprint !== undefined &&
-        this.fileFingerprint !== null
-      )
-        this.configError = '应用配置文件已消失；请恢复文件后重新读取，不会使用默认值覆盖'
-      else if ((cause as NodeJS.ErrnoException).code === 'ENOENT' && (!this.loaded || this.fileFingerprint === null)) {
-        this.fileFingerprint = null
-        this.configError = ''
-        this.settings.appearanceStorage = { version: 1, legacyImport: 'eligible' }
-      } else this.configError = `无法读取桌面设置：${String(cause)}；原文件已保护，请修复后重新读取`
-    }
+    const app = await this.appFile.load((value) => this.parseAppPreferences(value), initialAppPreferences)
+    const ui = await this.uiFile.load(parseUiState, emptyUiState)
+    if (app) this.app = app
+    if (ui) this.ui = ui
     this.loaded = true
-    this.settings.appearance = migrateAppearance(this.settings, this.themes)
     await this.reloadThemes()
-    if (hintEnabled !== (this.settings.showComposerHint !== false))
-      await this.composerHintObserver?.(this.settings.showComposerHint !== false)
+    if (hintEnabled !== (this.app.showComposerHint !== false))
+      await this.composerHintObserver?.(this.app.showComposerHint !== false)
     return this.snapshot()
   }
 
-  private async assertWritable() {
-    if (!this.loaded || this.configError) throw new Error(this.configError || '应用设置尚未读取，不能保存')
-    try {
-      await this.assertFileTarget()
-      const raw = await readFile(this.settingsFile).catch((cause: NodeJS.ErrnoException) => {
-        if (cause.code === 'ENOENT') return null
-        throw cause
-      })
-      if ((raw === null ? null : this.fingerprint(raw)) !== this.fileFingerprint)
-        throw new Error('应用配置已被外部修改，请重新读取后保存；当前修改仍保留')
-    } catch (cause) {
-      this.configError = String(cause)
-      throw cause
+  private parseAppPreferences(value: unknown): AppPreferences {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('应用配置必须是对象')
+    const input = value as Partial<AppPreferences>
+    const defaults = initialAppPreferences()
+    for (const key of Object.keys(input)) {
+      if (
+        !Object.hasOwn(defaults, key) &&
+        !['subagentDefaults', 'defaultAgentPlugins', 'preferredProjectApp', 'defaultAccessMode'].includes(key)
+      )
+        throw new Error(`app.json 含有未知的用户偏好：${key}`)
     }
+    const next: AppPreferences = {
+      ...defaults,
+      ...input,
+      memory: parseMemoryPreferences(input.memory === undefined ? defaultMemoryPreferences : input.memory),
+      appearanceStorage: input.appearanceStorage ?? { version: 1, legacyImport: 'complete' },
+    }
+    this.validateSettings(next)
+    next.enabledSubagents = normalizeEnabledSubagents(next.enabledSubagents ?? [])
+    next.codemodeEnabled = Boolean(next.codemodeEnabled || next.mcpEnabled)
+    if (next.defaultAgentPlugins) next.defaultAgentPlugins = [...new Set(next.defaultAgentPlugins)]
+    if (!input.appearance && input.themeId !== undefined)
+      next.appearance = migrateAppearance({ ...next, appearance: undefined }, this.themes)
+    return next
   }
 
-  private validateSettings(value: unknown): asserts value is DesktopSettings {
-    const settings = value as DesktopSettings | null
+  private validateSettings(settings: AppPreferences) {
     if (
-      !settings ||
       typeof settings.themeId !== 'string' ||
-      (settings.pinnedPaths !== undefined &&
-        (!Array.isArray(settings.pinnedPaths) || settings.pinnedPaths.some((entry) => typeof entry !== 'string'))) ||
       (settings.preferredProjectApp !== undefined && !projectAppIds.includes(settings.preferredProjectApp))
     )
       throw new Error('主题 ID 无效')
@@ -393,7 +273,6 @@ export class SettingsStore {
         Object.keys(settings.appearanceStorage).some((key) => key !== 'version' && key !== 'legacyImport'))
     )
       throw new Error('外观存储版本标记无效')
-    if (settings.sidebar !== undefined) validateSidebarPreferences(settings.sidebar)
     if (settings.defaultAccessMode !== undefined && !isAgentAccessMode(settings.defaultAccessMode))
       throw new Error('Agent 访问权限默认值无效')
   }
@@ -407,17 +286,22 @@ export class SettingsStore {
   save(value: unknown) {
     return this.enqueue(() => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('应用设置必须是对象')
-      const input = value as Partial<DesktopSettings>
+      const input = value as Partial<AppPreferences>
       if (
-        (input.themeId !== undefined && input.themeId !== this.settings.themeId) ||
-        (input.appearance !== undefined &&
-          (validateAppearance(input.appearance),
-          canonicalAppearance(input.appearance) !== canonicalAppearance(this.settings.appearance!))) ||
-        (input.appearanceStorage !== undefined &&
-          JSON.stringify(input.appearanceStorage) !== JSON.stringify(this.settings.appearanceStorage))
+        Object.keys(input).some((key) =>
+          [
+            'memory',
+            'sidebar',
+            'pinnedPaths',
+            'subagentDefaults',
+            'appearance',
+            'appearanceStorage',
+            'themeId',
+          ].includes(key),
+        )
       )
-        throw new Error('外观修改必须携带修订并通过外观接口保存，请重新读取或更新客户端')
-      return this.saveNow({ ...this.settings, ...input })
+        throw new Error('请使用记忆、侧栏、Swarm 默认设置或外观的专用保存接口')
+      return this.saveApp({ ...this.app, ...input })
     })
   }
 
@@ -430,7 +314,7 @@ export class SettingsStore {
         ...this.settings.subagentDefaults,
         ...patch,
       }
-      await this.saveNow({ ...this.settings, subagentDefaults: defaults }, false, false, true)
+      await this.saveApp({ ...this.app, subagentDefaults: defaults })
       return structuredClone(defaults)
     })
   }
@@ -451,7 +335,7 @@ export class SettingsStore {
             key === 'contextWindowArchive' ? '上下文正文归档开关必须是布尔值' : '编辑器显示开关必须是布尔值',
           )
       }
-      return this.saveNow({ ...this.settings, ...value })
+      return this.saveApp({ ...this.app, ...value })
     })
   }
 
@@ -465,7 +349,7 @@ export class SettingsStore {
         collapsed: { ...current.collapsed, ...patch.collapsed },
         orders: { ...current.orders, ...patch.orders },
       }
-      await this.saveNow({ ...this.settings, sidebar }, false, true)
+      await this.saveUi({ ...this.ui, sidebar })
       return structuredClone(sidebar)
     })
   }
@@ -500,15 +384,12 @@ export class SettingsStore {
     const changed = canonicalAppearance(before) !== canonicalAppearance(appearance)
     if (changed || this.settings.appearanceStorage?.legacyImport !== 'complete') {
       const themeId = appearance.mode === 'light' ? appearance.lightThemeId : appearance.darkThemeId
-      await this.saveNow(
-        {
-          ...this.settings,
-          appearance,
-          themeId,
-          appearanceStorage: { version: 1, legacyImport: 'complete' },
-        },
-        true,
-      )
+      await this.saveApp({
+        ...this.app,
+        appearance,
+        themeId,
+        appearanceStorage: { version: 1, legacyImport: 'complete' },
+      })
     }
     const snapshot = this.snapshot()
     this.auditAppearance(operation, 'committed', before, appearance)
@@ -527,7 +408,7 @@ export class SettingsStore {
       const before = this.settings.appearance ?? defaultAppearance()
       try {
         validateAppearanceUpdate(value)
-        await this.assertWritable()
+        await this.appFile.assertWritable()
         if (value.expectedRevision !== this.snapshot().appearanceRevision) {
           this.auditAppearance(value.operation.type, 'conflict', before)
           return { status: 'conflict', snapshot: this.snapshot() }
@@ -543,7 +424,7 @@ export class SettingsStore {
 
   importLegacyAppearance(value: unknown): Promise<AppearanceMigrationResult> {
     return this.enqueue(async () => {
-      await this.assertWritable()
+      await this.appFile.assertWritable()
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('旧外观迁移参数无效')
       const input = value as AppearanceMigration
       if (Object.keys(input).some((key) => key !== 'appearance' && key !== 'expectedRevision'))
@@ -586,64 +467,28 @@ export class SettingsStore {
     await writeFile(filename, `${JSON.stringify(theme, null, 2)}\n`, 'utf8')
   }
 
-  private async saveNow(value: unknown, appearanceOnly = false, sidebarOnly = false, subagentsOnly = false) {
-    const hintEnabled = this.settings.showComposerHint !== false
-    await this.assertWritable()
-    this.validateSettings(value)
-    const appearance = appearanceOnly ? value.appearance : this.settings.appearance
-    const next: DesktopSettings = {
-      subagentDefaults: subagentsOnly ? value.subagentDefaults : this.settings.subagentDefaults,
-      defaultAgentPlugins: [...new Set(value.defaultAgentPlugins ?? this.settings.defaultAgentPlugins ?? [])],
-      sidebar: sidebarOnly ? value.sidebar : (this.settings.sidebar ?? defaultSidebarPreferences()),
-      appearance,
-      appearanceStorage: appearanceOnly ? value.appearanceStorage : this.settings.appearanceStorage,
-      themeId: appearanceOnly ? value.themeId : this.settings.themeId,
-      mcpEnabled: value.mcpEnabled ?? this.settings.mcpEnabled ?? false,
-      subagentsEnabled: value.subagentsEnabled ?? this.settings.subagentsEnabled ?? false,
-      enabledSubagents: normalizeEnabledSubagents(value.enabledSubagents ?? this.settings.enabledSubagents ?? []),
-      codemodeEnabled: Boolean(
-        (value.mcpEnabled ?? this.settings.mcpEnabled) || (value.codemodeEnabled ?? this.settings.codemodeEnabled),
-      ),
-      defaultAccessMode: value.defaultAccessMode ?? this.settings.defaultAccessMode,
-      showComposerHint: value.showComposerHint ?? this.settings.showComposerHint ?? true,
-      taskProgressEnabled: value.taskProgressEnabled ?? this.settings.taskProgressEnabled ?? true,
-      showContextUsage: value.showContextUsage ?? this.settings.showContextUsage ?? true,
-      contextWindowArchive: value.contextWindowArchive ?? this.settings.contextWindowArchive ?? false,
-      pinnedPaths: Array.isArray(value.pinnedPaths)
-        ? value.pinnedPaths.filter((entry): entry is string => typeof entry === 'string')
-        : (this.settings.pinnedPaths ?? []),
-      preferredProjectApp: value.preferredProjectApp ?? this.settings.preferredProjectApp ?? 'finder',
-    }
-    await mkdir(path.dirname(this.settingsFile), { recursive: true, mode: 0o700 })
-    const temporary = path.join(path.dirname(this.settingsFile), `.app-${randomUUID()}.tmp`)
-    const raw = `${JSON.stringify(next, null, 2)}\n`
-    try {
-      const handle = await open(temporary, 'wx', 0o600)
-      try {
-        await handle.writeFile(raw, 'utf8')
-        await handle.sync()
-      } finally {
-        await handle.close()
-      }
-      await this.assertWritable()
-      await rename(temporary, this.settingsFile)
-      this.fileFingerprint = this.fingerprint(raw)
-      this.settings = next
-    } finally {
-      await rm(temporary, { force: true }).catch((cause: unknown) =>
-        console.error(`无法清理设置临时文件：${String(cause)}`),
-      )
-    }
-    if (hintEnabled !== (this.settings.showComposerHint !== false))
-      await this.composerHintObserver?.(this.settings.showComposerHint !== false)
+  private async saveApp(value: AppPreferences) {
+    const hintEnabled = this.app.showComposerHint !== false
+    const next = this.parseAppPreferences(value)
+    await this.appFile.save(next)
+    this.app = next
+    if (hintEnabled !== (next.showComposerHint !== false))
+      await this.composerHintObserver?.(next.showComposerHint !== false)
+    return this.snapshot()
+  }
+
+  private async saveUi(value: DesktopUiState) {
+    const next = parseUiState(value)
+    await this.uiFile.save(next)
+    this.ui = next
     return this.snapshot()
   }
 
   removePins(paths: string[]) {
     const removed = new Set(paths)
     return this.enqueue(() =>
-      this.saveNow({
-        ...this.settings,
+      this.saveUi({
+        ...this.ui,
         pinnedPaths: (this.settings.pinnedPaths ?? []).filter((item) => !removed.has(item)),
       }),
     )
@@ -668,7 +513,7 @@ export class SettingsStore {
         else current.delete(target)
       }
       const pinnedPaths = [...current]
-      await this.saveNow({ ...this.settings, pinnedPaths })
+      await this.saveUi({ ...this.ui, pinnedPaths })
       return pinnedPaths
     })
   }
@@ -683,7 +528,7 @@ export class SettingsStore {
         else current.add(target)
       }
       const pinnedPaths = Array.from(current)
-      await this.saveNow({ ...this.settings, pinnedPaths })
+      await this.saveUi({ ...this.ui, pinnedPaths })
       return pinnedPaths
     })
   }
@@ -711,13 +556,6 @@ export class SettingsStore {
     return this.snapshot()
   }
 
-  refreshImportedThemes() {
-    return this.enqueue(async () => {
-      const snapshot = await this.reloadThemes()
-      this.appearanceObserver?.(snapshot.appearanceRevision)
-    })
-  }
-
   setPluginThemes(themes: Theme[]) {
     return this.enqueue(async () => {
       this.pluginThemes = structuredClone(themes)
@@ -729,13 +567,15 @@ export class SettingsStore {
     return {
       settings: structuredClone(this.settings),
       appearanceRevision: this.fingerprint(canonicalAppearance(this.settings.appearance ?? defaultAppearance())),
-      writeState: this.configError
-        ? { status: 'blocked', error: this.configError }
+      writeState: this.appFile.error
+        ? { status: 'blocked', error: this.appFile.error }
         : { status: this.loaded ? 'ready' : 'blocked', ...(!this.loaded ? { error: '应用设置尚未读取' } : {}) },
       legacyAppearanceImport: this.settings.appearanceStorage?.legacyImport ?? 'complete',
       themes: [...this.themes],
       themesDirectory: this.themesDirectory,
-      errors: [...(this.configError ? [this.configError] : []), ...this.errors],
+      errors: [this.appFile.error, this.uiFile.error, ...this.errors].filter((entry): entry is string =>
+        Boolean(entry),
+      ),
     }
   }
 }

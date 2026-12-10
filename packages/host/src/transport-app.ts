@@ -190,12 +190,8 @@ function registerRpc(app: Hono<TransportEnv>, { host, remotes, auth }: Transport
   app.post('/api/rpc', async (c) => {
     const value = await jsonBody(c.req.raw, true)
     if (!isHostRpcRequest(value)) throw new Error('请求参数无效')
-    if (
-      (['host:import-keychain', 'host:credential-import-status'].includes(value.method) ||
-        value.method.startsWith('browser:')) &&
-      !auth.localRequest(c.env.incoming)
-    )
-      return reply(403, { error: '旧凭据只能在本机服务导入' })
+    if (value.method.startsWith('browser:') && !auth.localRequest(c.env.incoming))
+      return reply(403, { error: '内置浏览器仅允许在本机服务调用' })
     if (value.hostId && value.hostId !== host.hostId) throw new Error('请求服务身份不匹配')
     if (value.method === 'host:running-session-count') {
       if (!auth.localRequest(c.env.incoming)) return reply(403, { error: '退出状态只允许在本机读取' })

@@ -25,7 +25,6 @@ export function createModelHandlers({ pi, models, agentDir, service }: ModelHand
   }
   const builtin = createBuiltinAuth({
     agentDir,
-    modelsPath: models.filePath,
     credentials: models.credentialStorage,
     reconnect,
   })

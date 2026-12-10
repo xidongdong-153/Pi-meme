@@ -349,7 +349,7 @@ export function ModelConfigForm({
         baseUrl,
         apiKey: apiKey || undefined,
         clearApiKey: clearKey,
-        headers: jsonObject(headers, '服务商请求头') as Record<string, string> | undefined,
+        headers: (jsonObject(headers, '服务商请求头') as Record<string, string> | undefined) ?? {},
       })
       setCatalog(result)
       if (isConfigurableFastModeApi(api) && providerCompat && providerCompat.supportsFastMode === undefined) {
@@ -443,7 +443,7 @@ export function ModelConfigForm({
             setApiKey(event.target.value)
             setClearKey(false)
           }}
-          placeholder="输入 API Key 或 $环境变量名（本地无鉴权可填 ollama）"
+          placeholder="输入 API Key（本地无鉴权可填 ollama）"
         />
         <Button
           type="button"

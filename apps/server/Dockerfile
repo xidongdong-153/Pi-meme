@@ -3,7 +3,7 @@ FROM ubuntu:24.04
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash bubblewrap ca-certificates git openssl \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.pi-meme /run/pi-meme/tls \
+    && install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.pi /home/ubuntu/.pi/meme /run/pi-meme/tls \
     && install -d -o ubuntu -g ubuntu /workspace
 
 ARG VERSION

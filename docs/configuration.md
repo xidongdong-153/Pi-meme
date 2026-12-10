@@ -44,23 +44,25 @@ paths:
 
 ## 数据目录
 
-配置写入当前 Host 的数据根。构建 App、构建后的 Server 和独立包默认使用 `~/.pi-meme`；Desktop 与 Server 开发入口使用 `~/.pi-meme-dev`。`PI_MEME_DATA_ROOT` 可覆盖目录，Desktop 还支持本机保存的自定义目录。
+配置写入当前 Host 的数据根。安装版 Desktop、构建后的 Server 和独立包默认 `~/.pi/meme`，统一开发入口默认 `~/.pi/meme-dev`；分别用 `PI_MEME_HOME`、`PI_MEME_DEV_HOME` 指定。v3 不自动导入旧布局或原生 Pi 的配置。独立 MCP 客户端的 `~/.pi/meme-mcp` 也不是 Host 的服务配置目录。
 
 完整文件布局、唯一写入锁、[Desktop 更改目录](storage.md#desktop-自定义目录)与[缓存清理](storage.md#缓存清理白名单与保护边界)统一见[数据目录与存储](storage.md)。Web 和远程页面不提供本机迁移或清理操作。
 
 ## 应用设置与模型
 
-[config/app.json](../packages/settings/src/server/store.ts)（原 `settings.json`）保存应用外观、主题、侧栏、新会话默认权限和 `defaultAgentPlugins` 等设置；字段见 [DesktopSettings](../packages/contracts/src/settings.ts)。`config/agent/settings.json`（原 `pi/settings.json`）是 SDK 设置文件，与应用设置分开。项目 `.pi/settings.json` 可读，SDK 存储适配器不向项目写回，见 [sdk/settings.ts](../packages/pi-runtime/src/sdk/settings.ts)。
+根目录的 [app.json](../packages/settings/src/server/store.ts) 保存外观、默认权限、`defaultAgentPlugins` 和记忆偏好；侧栏和固定路径单独写入 `runtime/state/ui-state.json`。根 `settings.json` 专供 Pi SDK 使用。项目 `.pi/settings.json` 可读，桌面适配器不向项目写回，见 [sdk/settings.ts](../packages/pi-runtime/src/sdk/settings.ts)。
+
+名称、用户名、邮箱及头像引用保存在 `profile.json`。上传头像可用 PNG、JPEG、WebP、GIF，最多 8 MiB；`avatarFile` 只接受根目录中对应的 `avatar.*` 实体文件，不接受任意路径或链接。见[个人资料存储](../packages/settings/src/server/user-profile-store.ts)。
 
 升级至 Pi SDK 1.7.0 后，SDK 读取旧 `showCacheMissNotices` 时，将其作为 `notices.cacheMisses`、`notices.cacheWarming`、`notices.compactionCosts` 和 `notices.reasoningDrops` 的初值。已单独设置的通知沿用各自的值。
 
-“设置 → Agent → 模型”管理 Host 的 `config/agent/models.json`（原 `pi/models.json`）。服务地址和模型声明保存在此文件，API Key、OAuth 与请求头的值由凭据存储管理。配置读取以占位值表示保存的地址和请求头，原样提交会保留已存值。协议与可编辑字段见 [model-config.ts](../packages/contracts/src/model-config.ts)，校验和保存见 [config-store.ts](../packages/models/src/server/config-store.ts)。
+“设置 → Agent → 模型”管理根 [models.json](../packages/models/src/server/config-store.ts)。服务商和模型两级 `baseUrl`、协议、模型 ID 和参数都能直接查看或手改。设置页保存后，API Key 和 OAuth 凭据仅存在凭据库中；服务商和模型级每个 Header 的值单独写为 `$PI_MEME_SECRET_MODEL_<24位十六进制>`。引用绑定服务商、字段所属层级、Header 名称和目标 origin（协议、主机和端口）。模型级地址须与服务商同源。不要手工构造或在字段间复制引用。协议与字段见 [model-config.ts](../packages/contracts/src/model-config.ts)。
 
-同一页可以登录 Pi 自带目录里的服务商。登录或退出后重连 Pi，模型选择器会刷新可用模型。会话正在运行时凭据仍会保存，重连失败时页面会提示稍后再点“重新连接”。通用登录调用 `ModelRuntime.login`，退出调用 `logout`。OpenAI 等登录用的设备标识写在 `config/agent/device-id`（原 `pi/device-id`）。
+同一页可以登录 Pi 自带目录里的服务商。登录或退出后重连 Pi，模型选择器会刷新可用模型。会话正在运行时凭据仍会保存，重连失败时页面会提示稍后再点“重新连接”。通用登录调用 `ModelRuntime.login`，退出调用 `logout`。OpenAI 等登录用的设备标识写在 `runtime/auth/device-id`。
 
 Azure OpenAI 在内置服务商列表使用「配置 Azure」或「更新配置」。依次填写端点或资源名、部署映射和 API Key。多组映射以英文逗号分隔，例如 `gpt-6.2-sol=my-sol,gpt-6.2-astra=my-astra`。部署名称与目录里的模型 ID 相同时可略过映射。三个值一并写入当前 Host 的凭据存储，供模型请求使用。 [内置服务商登录](../packages/models/src/server/builtin-auth.ts)
 
-默认模型和原生思考强度写入 `config/agent/settings.json` 的 `defaultProvider`、`defaultModel`、`defaultThinkingLevel`。原生档位为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；未设置时 Pi 使用 `medium`。同一文件里的 `modelThinkingLevels` 可按 `provider/modelId` 覆盖该模型的启动强度。新会话优先使用可用的显式默认模型，再按 Pi SDK 的服务商推荐顺序选取可用模型，最后取可用目录的首项。已选定模型的会话沿用自己的配置。对话选择器额外提供的 [Ultra 会话策略](sessions.md#思考强度与-ultra)不属于模型能力或默认原生档位。
+默认模型和原生思考强度写入数据根的 `settings.json` 的 `defaultProvider`、`defaultModel`、`defaultThinkingLevel`。原生档位为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；未设置时 Pi 使用 `medium`。同一文件里的 `modelThinkingLevels` 可按 `provider/modelId` 覆盖该模型的启动强度。新会话优先使用可用的显式默认模型，再按 Pi SDK 的服务商推荐顺序选取可用模型，最后取可用目录的首项。已选定模型的会话沿用自己的配置。对话选择器额外提供的 [Ultra 会话策略](sessions.md#思考强度与-ultra)不属于模型能力或默认原生档位。
 
 自定义提供商的模型使用 OpenAI Responses 或 OpenAI Chat Completions 时，可以在“已选模型”卡片上勾选“支持快速模式”。保存后，在聊天模型面板左上角点击闪电即可开启 Fast。每个模型单独配置，开关与“高级模型参数 → compat JSON”中的 `supportsFastMode` 同步。
 
@@ -72,6 +74,8 @@ Azure OpenAI 在内置服务商列表使用「配置 Azure」或「更新配置�
 
 模型配置的主要限制：
 
+- 手改文件后在模型页重新读取。配置或凭据绑定报错时，原文件不会因读取而被重置；恢复正确声明，或在对应服务商重填、移除相关请求头与 API Key。
+
 - Base URL 必须是完整 HTTP(S) 地址，不包含账号、查询参数或片段。
 - 模型 ID 非空，`contextWindow` 和 `maxTokens` 为正整数；输入类型包含 `text`，可包含 `image`。
 - 凭据和请求头不能引用本机环境变量或 `!command`；请求头不能含换行。
@@ -81,11 +85,11 @@ Azure OpenAI 在内置服务商列表使用「配置 Azure」或「更新配置�
 
 “设置 → Agent → 记忆”管理所选 Host 的内置记忆，主开关 `enabled` 默认关闭。`autoLearn` 默认开启但受主开关约束；关闭自动学习后仍可使用已有条目。`model: null` 跟随来源会话模型，`dailyTokenBudget` 默认 `100000`，允许 `20000`～`1000000`。
 
-上述配置、记忆条目和任务统一保存在记忆模块的 `memory-state.json`，不属于 `config/app.json` 或 SDK 设置。手工保存会保护条目，自动学习只写当前项目，不自动生成通用记忆。主开关关闭后仍可在设置中管理已存内容，不能撤回已发给模型的上下文。来源、预算、存储与接口边界见 [记忆](memory.md)。
+这些偏好存于 `app.json` 的 `memory`。条目、后台任务、配置修订及用量另存于 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json`；更新偏好不覆盖运行账本。手工保存会保护条目，自动学习只写当前项目。关闭后仍可管理已有条目，不能撤回已发给模型的上下文。见[记忆](memory.md)。
 
 ## 第三方注入自定义提供商
 
-网关、CLI 或 IDE 通过已认证的 Host 连接复用现有模型 RPC：`models:get` 读取配置和修订，`models:save` 保存一个普通自定义提供商，`models:delete` 删除指定提供商。外部注入和界面手动添加使用同一份 `config/agent/models.json` 与凭据存储，统一显示在“自定义提供商”中。模型 ID 原样发送，不增加前缀或来源标识。
+网关、CLI 或 IDE 通过已认证的 Host 连接复用现有模型 RPC：`models:get` 读取配置和修订，`models:save` 保存一个普通自定义提供商，`models:delete` 删除指定提供商。外部注入和界面手动添加使用同一份 `models.json` 与凭据存储，统一显示在“自定义提供商”中。模型 ID 原样发送，不增加前缀或来源标识。
 
 接入方可使用现有 [Node 客户端](host-api.md#node-客户端) 的 `rpc()`，登录、Cookie 和 Host 身份检查由客户端处理。普通配置注入只需读取修订后保存一个提供商：
 
@@ -116,7 +120,7 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 模型只要求 `id`。模型级 `api` 与 `baseUrl` 可以覆盖服务商默认值，地址须同 origin；跨 origin 使用不同提供商。`contextWindow`、`maxTokens`、`input`、`reasoning`、`thinkingLevelMap`、`headers`、`compat` 均可省略，不猜测上游能力。可用协议见 [model-config.ts](../packages/contracts/src/model-config.ts)。
 
-保存时 API Key 和请求头的值进入凭据存储。编辑时可原样回传 `models:get` 返回的地址和请求头占位值。只有同源的模型发现请求才复用已保存的凭据。操作使用现有空闲守卫：运行中拒绝写入，空闲时自动重连并保留已选模型；移除当前模型时沿用原有回退行为。重连失败返回 `reconnectError`，配置已保存，接入方可在空闲后调用 `models:reconnect`。设置页随模型目录更新自动读取配置，仍在原有自定义提供商列表中编辑和删除。
+保存时 API Key 和请求头的值进入凭据存储。`models:get` 返回可编辑的实际地址；已有 Header 只返回名称和空值，原样回传可在原绑定范围内保留。改用不同 origin 时，要重填或清除旧凭据；同源校验也用于模型发现请求。操作使用现有空闲守卫：运行中拒绝写入，空闲时自动重连并保留已选模型；移除当前模型时沿用原有回退行为。重连失败返回 `reconnectError`，配置已保存，接入方可在空闲后调用 `models:reconnect`。设置页随模型目录更新自动读取配置，仍在原有自定义提供商列表中编辑和删除。
 
 查询可用模型使用 [HostApi.models.list](host-api.md#模型目录)，配置写入复用内置 RPC，不向可信插件的 `context.host` 增加全局模型写方法。
 
@@ -126,7 +130,7 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 第一条带凭据的配置自动设为默认，生图与编辑共用默认模型。修改配置后下一次调用生效；删除默认模型后需重新选择。保存不发起生成请求。“生成测试图片”会明确提示可能产生费用，只验证生图能力。
 
-模型元数据保存在 `config/agent/image-generation.json`。Base URL 和 API Key 一并保存在 Host 凭据存储，由 Host 生图服务直接使用。配置损坏时保留原文件，其他聊天功能仍可使用。
+根 `image-generation.json` 保存名称、`baseUrl`、模型、尺寸、质量和默认项。通过设置页保存时仅 API Key 写入凭据库，文件里的 `apiKey` 变为 `$PI_MEME_SECRET_IMG_<24位十六进制>`，绑定图片配置 ID 与目标 origin。换目标或引用无效时不会使用旧 Key；在详情中重填或清除。保存和读取规则见[图片模型配置](../packages/image-generation/src/server/config-store.ts)。
 
 配置完成后，普通任务在“工作区内修改”或“完全权限”下自动获得内置 `image_gen` 工具；规划与只读模式不可使用。参数如下：
 
@@ -159,33 +163,33 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 从「设置 → Agent → MCP」新增全局服务，或查看当前项目合并后的服务。HTTP 支持自动检测 OAuth、请求头凭据和服务商账号，本地进程支持命令、参数、工作目录和环境变量。「保存并检查」连接所选服务，显示检查时间和工具数量。OAuth 在详情页发起，在客户端浏览器授权，回调到达后自动检查连接。远程 Host 收不到回调时，可在同一详情粘贴完整回调地址。重新登录、取消和退出也在详情页操作。
 
-MCP 合并 Host `config/agent/mcp.json`（原 `pi/mcp.json`）、项目只读 `.pi/mcp.json` 和 Host 侧 `config/workspaces/<cwd-hash>/mcp-overrides.json`。项目级启停写入 Host 的覆盖配置。设置显示最近一次检查的结果与时间。
+全局服务在 Host 根 `mcp.json` 的 `mcpServers` 中声明。HTTP 的 `url`、Stdio 的 `command`、`args`、`cwd` 和非敏感选项保持可读；设置不把地址或命令替换成“已保存”。设置页保存后，Header、Env 的值和 OAuth `clientSecret` 分别写为 `$PI_MEME_SECRET_MCP_<24位十六进制>`。每个引用绑定服务名、字段和目标：HTTP 按 origin，Stdio 按命令、参数、工作目录；OAuth Client Secret 还区分客户端和授权元数据目标。
 
-逐服务启停与明确授权分开校验，授权绑定配置摘要；外部修改配置后旧授权不能继续使用。旧 `mcpEnabled: false` 保留不连接未重新授权服务的选择，升级不会自动连接。MCP 只在完全权限的普通任务中装配，规划模式不运行 MCP。
+Host 按全局 `mcp.json`、项目 `.pi/mcp.json`、`runtime/state/workspaces/<cwd-hash>/mcp-overrides.json` 合并。后两者**不展开 Host 凭据占位符**；对已定义全局服务的项目局部覆盖只允许 `enabled`、`exposure` 和 `toolExposure`。启用不是授权：项目来源（含项目覆盖）总是按配置指纹确认；全局服务在要求授权的模式下，或借用服务商账号时也须确认。授权保存在 `runtime/state/mcp-authorizations.json`：`global` 和 `workspace:<cwd-hash>` 各自记录服务名到指纹的映射。把授权字段写进 `mcp.json` 无效，需授权的配置改动后须重新确认。
 
-配置损坏时显示错误并保留原文件。保存使用修订检查。全局 MCP 的连接配置、OAuth Client Secret 和令牌进入凭据存储。新绑定的服务商账号要求 MCP 地址与服务商同源。项目配置继续由原项目管理。配置合并、授权和诊断见 [runtime-config.ts](../packages/mcp/src/server/runtime-config.ts) 与 [config-store.ts](../packages/mcp/src/server/config-store.ts)。
+MCP 只在完全权限的普通任务中装配。连接目标或凭据字段变动后若提示绑定无效，到全局服务详情重填或移除该字段，再授权、检查；不会把旧凭据发给新目标。`auth.provider` 借用模型账号时，实际连接的 URL 也必须与该账号允许的 origin 相符。日志位于 `runtime/logs/mcp.log`；损坏配置保留原文件并报错。见[配置合并](../packages/mcp/src/server/config-loader.ts)、[凭据绑定](../packages/mcp/src/server/private-config.ts)和[运行时连接](../packages/mcp/src/server/runtime-config.ts)。
 
 ## 指令、资源与主题
 
-Host 指令在 `config/agent/AGENTS.md`、`config/agent/SYSTEM.md`、`config/agent/APPEND_SYSTEM.md`（原 `pi/` 目录）；当前项目分别读取根目录 AGENTS 文件和 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md`。同目录存在 `AGENTS.override.md` 时优先于 `AGENTS.md`，不会向祖先目录扫描或读取其他命名。
+Host 从数据根读取 `AGENTS.md`（同目录 `AGENTS.override.md` 优先）、`SYSTEM.md`、`APPEND_SYSTEM.md`。当前项目分别读取根目录 AGENTS 文件和 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md`；指令不向祖先扫描。目标须为允许范围内的普通文件，越界或指向 Host 私有文件的链接不会被采用，正文不再当成文件名读取。
 
 界面从“设置 → Agent → 指令”编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。Host 和项目 AGENTS 可组合，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。管理页只保存 Host 指令，携带读取修订；项目指令只读。具体优先级与写入边界见 [context-files.ts](../packages/pi-runtime/src/sdk/context-files.ts) 和 [instructions.ts](../packages/settings/src/server/instructions.ts)。
 
-技能来源包括内置技能（`resources/builtin/skills/`）、Host 用户技能（`resources/skills/`）、项目 `.agents/skills/` 和 App 附带技能。项目资源只读，导入、修订、优先级和策略见 [技能与资源](skills-and-extensions.md)。不装配裸 Pi 扩展或原生 Pi 包，不读取本机 Pi CLI、Codex、Claude、Gemini 的全局资源配置。
+技能由 Host 从内置、项目 `.pi`、项目 `.agents`、Host 用户、原生 Pi、用户通用 `.agents` 和 App 插件七类来源发现。原生 Pi 和通用资源只读复用，不导入其设置、凭据、包或裸扩展。扫描范围、覆盖与软链接卸载见[七种技能来源](skills-and-extensions.md#七种技能来源)。
 
-外观页的明暗模式、主题、分模式覆盖、字体与字形、字号、颜色、对比度、减少动态效果、透明侧栏、布局和背景参数统一保存在外观 Host 的 `config/app.json`。Desktop 多服务界面使用客户端本地 Host；独立 Web 使用连接入口的 Host。每个窗口只有一个外观状态与保存队列，切换项目、会话、页面或远程服务不更换外观保存目标。
+外观页的明暗模式、主题、分模式覆盖、字体与字形、字号、颜色、对比度、减少动态效果、透明侧栏、布局和背景参数统一保存在外观 Host 的 `app.json`。Desktop 多服务界面使用客户端本地 Host；独立 Web 使用连接入口的 Host。每个窗口只有一个外观状态与保存队列，切换项目、会话、页面或远程服务不更换外观保存目标。
 
 修改立即预览，Host 校验内容修订并原子替换配置后才确认保存。外观写入使用字段补丁或明确的主题选择、分模式转换和恢复默认操作；旧的无修订整份写入被拒绝。缺席字段保持不变，可选覆盖叶子的 `null` 表示删除并恢复继承，必填值不接受 `null`。多客户端修改发生冲突时保留未确认意图，不用旧快照覆盖最新配置；提交后的事件与重新连接只触发读取。切换主题保留当前作用域的显式字体、字形及全局字号，重选同一主题不清覆盖；选择“跟随主题”才删除对应字体及字形覆盖，恢复全部默认仍需确认。
 
 读取设置不执行旧缓存迁移。客户端只向本机外观 Host 发起独立迁移请求，由 Host 校验导入资格与修订；已有外观配置（包括空覆盖或默认值）保持权威。迁移完成、确认已迁移或确认 Host 已有权威配置后才删除旧 key；失败或冲突保留来源，独立 Web 不自动将无 Host 归属的旧缓存写入远端。旧版内存浏览器分区中已经随进程退出消失的字体无法恢复。
 
-配置读取、解析或校验失败时保护原文件，并阻止所有 `app.json` 写入，包括外观、侧栏、固定项目与其他设置。修复文件后需真正重新读取配置并通过校验，重新加载主题不能解除写保护。运行中发现磁盘内容已被外部修改时拒绝旧内存值覆盖，要求重新读取。暂时缺失的主题仅在运行时使用内置回退，保留所选主题 ID 和字体，不由主题刷新重写用户配置。
+`app.json` 与 `runtime/state/ui-state.json` 分别做读取、校验和发布前复核。某份文档损坏时保护原文件，不以默认值覆盖；侧栏和固定路径的写入不需要重写 `app.json`。修复文件后需真正重新读取配置并通过校验，重新加载主题不能解除写保护。运行中发现磁盘内容已被外部修改时拒绝旧内存值覆盖，要求重新读取。暂时缺失的主题仅在运行时使用内置回退，保留所选主题 ID 和字体，不由主题刷新重写用户配置。
 
 Desktop 正常关窗、退出、受控重新加载和存储维护前等待外观保存确认；失败或超时不会自动把未确认修改当作已保存，原有文件、指令和草稿离开守卫继续生效。普通关闭允许明确放弃本次未确认修改，存储维护不能绕过保存。独立 Web 对未确认修改使用浏览器离开提示；浏览器强关、进程崩溃、系统强杀、断电或断线前尚未确认的修改不保证落盘。
 
-用户主题保存在 `resources/themes/`，App 主题由插件的 `resources.themes/assets` 分发。主题保持 JSON，背景图来自包内素材，不执行 JavaScript 或任意 CSS；字段和范围见 [结构化主题](plugins.md#结构化主题)。
+用户主题保存在 根 `themes/`，App 主题由插件的 `resources.themes/assets` 分发。主题保持 JSON，背景图来自包内素材，不执行 JavaScript 或任意 CSS；字段和范围见 [结构化主题](plugins.md#结构化主题)。
 
-内置默认深色主题定义在 [themes.ts](../packages/settings/src/shared/themes.ts)，当前采用沉墨哑光色板（底色 `#0e0f11` / `#141619` / `#1b1e22`，边框 `#272b30`，正文 `#d4d7dc`，辅助文字 `#858b94`，强调色 `#52a896`；主题背景未指定 `overlay` 时默认回退为 `#0e0f11`）。首屏与运行时暗色回退统一维护在 [tokens.css](../packages/ui/src/tokens.css)，同时提供暗色细线 `--surface-hairline` 及按明暗模式区分的输入框底色变量 `--composer-background` / `--composer-background-mobile` 供 [composer.tsx](../packages/chat/src/ui/composer/composer.tsx) 使用。调整默认深色色板时需同步更新桌面窗口与壳层回退（[main.ts](../apps/desktop/src/main/main.ts)、[create-window.ts](../apps/desktop/src/main/window/create-window.ts)、[recovery-page.ts](../apps/desktop/src/main/window/recovery-page.ts)、[browser-guest.ts](../apps/desktop/src/preload/browser-guest.ts)）、Web/PWA 主题色（[index.html](../apps/web/index.html)、[site.webmanifest](../apps/web/public/site.webmanifest)）、终端默认 ANSI 暗色表（[terminal-appearance.ts](../packages/terminal/src/ui/terminal-appearance.ts)）以及 Pi CLI 主题迁移的强调色文字计算（[pi-migration-format.ts](../packages/host/src/pi-migration-format.ts)）。
+内置默认深色主题定义在 [themes.ts](../packages/settings/src/shared/themes.ts)，当前采用沉墨哑光色板（底色 `#0e0f11` / `#141619` / `#1b1e22`，边框 `#272b30`，正文 `#d4d7dc`，辅助文字 `#858b94`，强调色 `#52a896`；主题背景未指定 `overlay` 时默认回退为 `#0e0f11`）。首屏与运行时暗色回退统一维护在 [tokens.css](../packages/ui/src/tokens.css)，同时提供暗色细线 `--surface-hairline` 及按明暗模式区分的输入框底色变量 `--composer-background` / `--composer-background-mobile` 供 [composer.tsx](../packages/chat/src/ui/composer/composer.tsx) 使用。调整默认深色色板时需同步更新桌面窗口与壳层回退（[main.ts](../apps/desktop/src/main/main.ts)、[create-window.ts](../apps/desktop/src/main/window/create-window.ts)、[recovery-page.ts](../apps/desktop/src/main/window/recovery-page.ts)、[browser-guest.ts](../apps/desktop/src/preload/browser-guest.ts)）、Web/PWA 主题色（[index.html](../apps/web/index.html)、[site.webmanifest](../apps/web/public/site.webmanifest)）及终端默认 ANSI 暗色表（[terminal-appearance.ts](../packages/terminal/src/ui/terminal-appearance.ts)）。
 
 进入外观页后，三个字体选择器共用字体列表，代码字体优先显示等宽字体。Desktop 后台读取本机 Host 的字体：macOS 通过系统自带的 `osascript` 调用 AppKit；Windows 通过随包原生程序调用 DirectWrite，读取字体族名、字重、斜体和等宽属性，映射为现有四种样式。列表由 Host 进程内存缓存，读取失败可重试；安装或移除字体后需重启 Host 更新列表。其他 Desktop 系统保持默认字体选项。实现见 [fonts.ts](../packages/settings/src/server/fonts.ts)。
 
@@ -195,13 +199,13 @@ Desktop 正常关窗、退出、受控重新加载和存储维护前等待外观
 
 ## 凭据
 
-Host 启动时自动迁移受管的旧凭据和连接配置，无需操作设置。[FileCredentialStore](../packages/pi-adapter/src/file-credentials.ts) 使用 AES-256-GCM 封存凭据，密钥由系统随机生成并保存在 `credentials/auth.key`。SSH 探测所需的本机 `host:token` 保留在 `credentials/auth.json` 顶层。两份文件权限均为 `0600`，应随数据目录一同恢复。历史备份可能含有明文。详见 [数据目录与存储](storage.md)。
+[FileCredentialStore](../packages/pi-adapter/src/file-credentials.ts) 将模型、MCP、生图和远程访问凭据封装在 `runtime/auth/auth.json` 的 AES-256-GCM 密文中，密钥位于同目录的 `auth.key`。例外是供 SSH 探测的本机 `host:token`：它保存在 `auth.json` 顶层，**整个文件均须保密**。在 POSIX 上，凭据目录为 `0700`，这两份文件为 `0600`。备份或恢复 v3 时应离线保留整个目录及访问权限；不要单独分享配置、密钥、备份或包含它们的日志。
 
-启动不读系统钥匙串。旧 macOS 凭据只通过主动导入操作读取，保留已有文件凭据和旧钥匙串条目；实现见 [credentials.ts](../packages/host/src/credentials.ts) 与 [HostSettings](../packages/app-ui/src/settings/host-settings.tsx)。Linux 不提供该导入操作。
+手工在全局 JSON 写入字面量密钥会使该文件带有明文，Host 不会仅因读取就重写文件。优先用设置页填写；保存对应配置时会把敏感值收回凭据库。随机占位符不是操作系统环境变量，不支持借用其他服务的槽或执行 `!command` 取值；丢失绑定请重填，不从原生 Pi 或旧 macOS 钥匙串恢复。
 
-Desktop 使用内存 Electron Session，认证 Cookie 不写磁盘；本机 Host 的自动登录同时校验真实连接来源、Host 和 Origin，不向 Renderer 传递长期令牌。HTTPS 和 SSH 的远程令牌留在入口 Host 凭据存储，不返回 Renderer。SSH 令牌使用 `ssh-host:<稳定连接ID>` 键，与 `config/ssh-connections.json` 中的目标、名称、身份文件路径、启用状态和已确认 `hostId` 分开；身份文件只保存路径引用，不复制私钥。认证与远程代理规则见 [Remote](remote.md)。
+Desktop 使用内存 Electron Session，认证 Cookie 不写磁盘；本机 Host 的自动登录同时校验真实连接来源、Host 和 Origin，不向 Renderer 传递长期令牌。HTTPS 和 SSH 的远程令牌留在入口 Host 凭据存储，不返回 Renderer。SSH 令牌使用 `ssh-host:<稳定连接ID>` 键，与 `ssh-connections.json` 中的目标、名称、身份文件路径、启用状态和已确认 `hostId` 分开；身份文件只保存路径引用，不复制私钥。认证与远程代理规则见 [Remote](remote.md)。
 
-当前 Pi SDK 的 `ModelRuntime.create` 没有公开的认证环境注入参数。[model-runtime.ts](../packages/pi-runtime/src/sdk/model-runtime.ts) 是唯一依赖 SDK private shape 的认证隔离层：检查 `runtime.models.authContext` 后注入空环境和不可用文件检查，阻止隐式读取本机模型认证。守卫失败报错；升级 SDK 时需重新核对该守卫，并验证模型配置与认证隔离。会话、JSONL 与扩展仍使用公开 SDK。
+[模型运行时](../packages/pi-runtime/src/sdk/model-runtime.ts)使用 SDK 的内存模型存储，不在数据根生成模型 Store，验证后的模型凭据仅用于其绑定目标。内置服务商保留原生登录与 OAuth 刷新，设备标识在 `runtime/auth/`；Pi CLI 的凭据库和本机模型认证环境不作为自动回退。
 
 ## SSH 连接配置与信任边界
 
@@ -231,7 +235,11 @@ Plan 始终按本地只读执行，覆盖会话保存的完全权限；选择器
 
 权限或任务模式改变前，主任务及子任务树必须结束，包括等待、排队、暂停待启动和清理中的任务；存在权限高于目标的后台服务时，需要先停止服务。先检查、释放旧运行时与连接，再提交状态；检查失败保留原选择。设置、RPC、消息、队列和恢复入口使用同一规则。
 
-Agent 文件工具和 Host 文件接口限制读取应用的私有配置、凭据及备份。只读和工作区写入模式的命令也受平台沙箱限制。完全权限的命令和可信插件仍拥有相应的系统账号访问能力。联网、聊天、计划、可视化和业务写入继续沿用各自的权限。
+[Agent 文件工具和 Host 文件接口](../packages/pi-runtime/src/sdk/private-host-files.ts)按实际路径保护 `models.json`、`mcp.json`、`image-generation.json`、`ssh-connections.json` 及凭据、状态、历史、缓存、日志、临时会话和插件私有数据。
+
+受限命令不能读取整个 Host 数据根。[只读开放的资源目录](../packages/pi-runtime/src/sdk/sandbox-paths.ts)是 `skills/`、`prompts/`、`subagents/`、`themes/`、`runtime/builtin-skills/`、`runtime/snapshots/` 和 `runtime/data/attachments/`。技能通过软链接引用外部目录时，Host 把允许的文件放入执行快照，不因此把外部目标目录授权给命令。选中受管工作区时，命令按当前权限访问具体的 standalone 或 worktree 子目录，而非整个 `workspaces/`。
+
+这份资源清单不授予受限插件：插件只获得自身代码、固定运行时、私有临时目录及显式授权的工作区。完全权限的命令和可信插件仍具有相应系统账号的访问能力。
 
 三档权限仍受 Host 操作系统的文件授权限制。App 内的“完全权限”不会授予 macOS 的“完全磁盘访问权限”；开发态终端与 Finder 启动的应用也可能具有不同授权。系统提示与处理方法见[首次打开与目录授权的区别](getting-started.md#首次打开与目录授权的区别)。
 
@@ -271,11 +279,11 @@ Windows 11 x64 本机 Host 使用 PSEC 执行受限命令、插件和 Agent 受�
 
 ### Linux 与 WSL 隔离
 
-内置受限工具通过 `/usr/bin/bwrap` 执行，文件写入另有路径校验。根文件系统只读，`workspace-write` 只开放真实工作区和会话临时目录；Host 数据位于项目内时再次挂为只读。无项目会话的工作区为 `workspaces/standalone/<id>`。根目录、用户主目录、Pi 配置与系统临时目录不能整体授权，符号链接不能扩大写入范围。
+内置受限工具通过 `/usr/bin/bwrap` 执行，文件写入另有路径校验。根文件系统只读，`workspace-write` 只开放真实工作区和会话临时目录；Host 根默认被遮蔽，再单独开放允许的资源和工作目录。无项目会话的工作区为 `workspaces/standalone/<id>`。根目录、用户主目录、Pi 配置与系统临时目录不能整体授权，符号链接不能扩大写入范围。
 
 每次启动命令或后台服务前，重新扫描可写目录，将链接数大于 1 的普通文件挂为只读，防止通过预先存在的硬链接改写工作区外的同一 inode。Linux 不能枚举一个 inode 的全部名称，因此工作区内部互相硬链接的文件也只读；需要修改时先在沙箱外替换为独立副本。`node_modules/.pnpm` 和已安装依赖目录整体只读，跳过依赖逐文件扫描，`.vite` 等点号缓存目录仍可写。受限插件使用同一规则。seccomp 同时禁止 `link`、`linkat` 和 `io_uring`，不能在运行期间新建可写硬链接别名；需要硬链接的安装操作可能失败，应使用复制方式。此边界不防御沙箱外的可信进程主动向可写目录并发注入或移动共享 inode。
 
-Linux 隔离 user、mount、PID 和 IPC namespace，保留 TCP/UDP 网络与 DNS；seccomp 拒绝 Unix socket，包括 abstract socket。x64 同时处理 i386 ABI，拒绝 x32 与 io_uring 绕过；arm64 拒绝未知兼容 ABI。未知 CPU 架构不能启用受限权限。公共 `/tmp`、`/var/tmp` 和 `/run` 不提供额外可写空间，`TMPDIR` 指向会话临时目录；调用 `setsid` 的后代仍受 PID namespace 清理约束。这不提供秘密文件读取隔离或网络访问控制。
+Linux 隔离 user、mount、PID 和 IPC namespace，保留 TCP/UDP 网络与 DNS；seccomp 拒绝 Unix socket，包括 abstract socket。x64 同时处理 i386 ABI，拒绝 x32 与 io_uring 绕过；arm64 拒绝未知兼容 ABI。未知 CPU 架构不能启用受限权限。公共 `/tmp`、`/var/tmp` 和 `/run` 不提供额外可写空间，`TMPDIR` 指向会话临时目录；调用 `setsid` 的后代仍受 PID namespace 清理约束。这不会为 Host 数据目录之外的所有秘密文件或网络流量提供通用隔离。
 
 每次启动从宿主读取当前 DNS 配置，通过独立文件描述符在私有 `/etc` 中提供只读的 `resolv.conf`；其他系统配置保留原文件或符号链接。DNS 不依赖被隐藏的 `/run`、WSL 路径或会话创建时缓存的链接目标。挂载参数通过独立文件描述符传入，避免大量共享文件触发命令行长度限制；命令和服务均等待启动准备结束后完成取消与释放。
 
@@ -296,9 +304,9 @@ SDK 3 将 `agent/server` 分为 `trusted` 与 `restricted`。可信 Server 是 H
 
 有效能力取 manifest 申请、用户 grant、项目可用策略、任务 mode/access 与实际运行边界的交集。安装、启用和会话选择不自动授予能力。工具 `effect/capabilities` 是分派检查，不替代 OS 拒写；同一个可写进程内的 read 标签也不提供逐工具 OS 隔离。
 
-[state/plugins.json（原 installed.json）管理](../packages/plugin-runtime/src/manager.ts) 保存 policyHash、grant revision 与可信入口、UI 能力、受限访问、网络、命名共享数据、发送前处理器的授权。代码或申请变化后旧授权不匹配；SDK 2 记录保留为不兼容，不执行旧入口、不删除私有数据。读取损坏文件时保留原文件并报告，不默认扩大授权。
+[runtime/state/plugins.json 管理](../packages/plugin-runtime/src/manager.ts) 保存 policyHash、grant revision 与可信入口、UI 能力、受限访问、网络、命名共享数据、发送前处理器的授权。代码或申请变化后旧授权不匹配；SDK 2 记录保留为不兼容，不执行旧入口、不删除私有数据。读取损坏文件时保留原文件并报告，不默认扩大授权。
 
-受限启动器见 [plugin-sandbox.ts](../packages/host/src/plugin-sandbox.ts)，协议与生命周期见 [restricted-runner.ts](../packages/plugin-runtime/src/restricted-runner.ts)。Linux 使用 bubblewrap 的 user/pid/ipc/net namespace 与 seccomp；工作区按权限只读或可写，环境使用白名单，不继承模型 key、代理、SSH socket 或 Node 注入变量。macOS 使用单独的 deny-by-default profile；Windows 使用上节的 PSEC 后端，WSL Windows 盘工作区拒绝受限插件。不能把 Host 数据根或其私有目录直接授权为插件工作区，Host 管理的 standalone 精确工作目录除外；路径别名先解析 realpath。平台缺少必要能力时拒绝执行，不降级为无沙箱。macOS 签名后 Node/JIT 与沙箱行为需在真实目标产物单独验收，Linux 检查不能代表 macOS 已通过。
+受限启动器见 [plugin-sandbox.ts](../packages/host/src/plugin-sandbox.ts)，协议与生命周期见 [restricted-runner.ts](../packages/plugin-runtime/src/restricted-runner.ts)。Linux 使用 bubblewrap 的 user/pid/ipc/net namespace 与 seccomp；工作区按权限只读或可写，环境使用白名单，不继承模型 key、代理、SSH socket 或 Node 注入变量。macOS 使用单独的 deny-by-default profile；Windows 使用上节的 PSEC 后端，WSL Windows 盘工作区拒绝受限插件。不能把 Host 数据根或其私有目录直接授权为插件工作区，只有明确选中的受管 standalone/worktree 子目录可作为工作区；路径别名先解析 realpath。平台缺少必要能力时拒绝执行，不降级为无沙箱。macOS 签名后 Node/JIT 与沙箱行为需在真实目标产物单独验收，Linux 检查不能代表 macOS 已通过。
 
 独立插件能力探测见 [plugin-sandbox-probe.ts](../packages/host/src/plugin-sandbox-probe.ts)，结果通过连接的 `restrictedPluginRuntimeSupported/restrictedPluginRuntimeReason` 提供，不能用旧 `restrictedAccessSupported` 的 bash 检查代替。探测运行 Node 并检查工作区读写、边界秘密、TCP/Unix socket、子进程与环境白名单；它不代替真实插件协议、取消和目标产物的专项测试。开发态 Node 准备命令见 [受限 Node 运行时](plugins.md#受限-node-运行时)。
 

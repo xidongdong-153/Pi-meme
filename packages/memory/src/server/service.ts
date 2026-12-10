@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { parseMemoryPreferences } from '@pi-meme/contracts/memory'
 import type {
+  MemoryPreferences,
+  MemoryPreferencesAccess,
   MemoryApi,
   MemoryEntry,
   MemoryEntryInput,
@@ -29,7 +32,18 @@ import {
   scope,
   text,
 } from '../shared/validation'
-import { initialState, validateSource, validateState, validateTicket, type MemoryState, type StoredJob } from './state'
+import {
+  initialState,
+  validateLedger,
+  toMemoryLedger,
+  preferenceDigests,
+  preferencesOf,
+  validateSource,
+  validateTicket,
+  type MemoryLedger,
+  type MemoryState,
+  type StoredJob,
+} from './state'
 import { MemoryStore } from './store'
 import { redactMemoryText, stripMemoryContext } from '../shared/redact'
 
@@ -45,7 +59,8 @@ class IdleDeferred extends Error {}
 /** Host-owned memory. All durable effects go through one serial transaction queue. */
 export class MemoryService {
   private state = initialState()
-  private readonly store: MemoryStore<MemoryState>
+  private readonly store: MemoryStore<MemoryLedger>
+  private unsubscribePreferences?: () => void
   private tail: Promise<unknown> = Promise.resolve()
   private timer?: ReturnType<typeof setInterval>
   private current?: { jobId: string; controller: AbortController }
@@ -53,13 +68,15 @@ export class MemoryService {
   private delivering?: Promise<void>
   private closing = false
   private initialized = false
+  private initializing?: Promise<void>
+  private preferencesError?: string
   private running = false
   private networkPending = false
   readonly api: MemoryApi
 
   constructor(private readonly options: MemoryServiceOptions) {
-    this.store = new MemoryStore(options.directory, (value: unknown): asserts value is MemoryState => {
-      validateState(value)
+    this.store = new MemoryStore(options.directory, (value: unknown): asserts value is MemoryLedger => {
+      validateLedger(value)
       if (
         value.tickets.some((ticket) => ticket.session.hostId !== options.hostId) ||
         value.jobs.some((job) => job.session.hostId !== options.hostId) ||
@@ -70,24 +87,20 @@ export class MemoryService {
     this.api = {
       status: async () => this.status(),
       configure: (patch, revision, mutation) =>
-        this.mutate('configure', [patch, revision], mutation, async (state) => {
-          object(patch)
-          keys(patch, ['enabled', 'autoLearn', 'model', 'dailyTokenBudget'])
-          integer(revision, '配置修订')
-          if (revision !== state.config.revision) throw new Error('记忆配置已变化，请重新读取')
-          const next = { ...state.config, ...patch, revision: revision + 1 }
-          validateState({ ...state, config: next })
-          const changed = next.enabled !== state.config.enabled
-          if (changed) state.epoch++
-          if (changed || next.autoLearn !== state.config.autoLearn || hash(next.model) !== hash(state.config.model)) {
-            state.learningEpoch++
-            state.tickets = []
-            this.cancelJobs(state, () => true)
-          }
-          state.config = next
-          state.revision++
-          return this.status(state)
-        }),
+        this.mutate(
+          'configure',
+          [patch, revision],
+          mutation,
+          (state) => {
+            object(patch)
+            keys(patch, ['enabled', 'autoLearn', 'model', 'dailyTokenBudget'])
+            integer(revision, '配置修订')
+            if (revision !== state.config.revision) throw new Error('记忆配置已变化，请重新读取')
+            this.applyPreferences(state, parseMemoryPreferences({ ...preferencesOf(state.config), ...patch }))
+            return this.status(state)
+          },
+          this.options.preferences.update,
+        ),
       list: async (query) => this.list(query),
       get: async (id) => {
         text(id, '记忆标识', 256)
@@ -173,6 +186,30 @@ export class MemoryService {
         }),
     }
   }
+  private applyPreferences(state: MemoryState, next: MemoryPreferences) {
+    const changed = next.enabled !== state.config.enabled
+    if (changed) state.epoch++
+    if (changed || next.autoLearn !== state.config.autoLearn || hash(next.model) !== hash(state.config.model)) {
+      state.learningEpoch++
+      state.tickets = []
+      this.cancelJobs(state, () => true)
+    }
+    state.config = { ...next, revision: state.config.revision + 1 }
+    state.revision++
+  }
+
+  private async reloadPreferences() {
+    if (this.closing || this.store.error) return
+    if (!this.initialized) return this.init()
+    const differs = (prefs: MemoryPreferences, state: MemoryState) => hash(prefs) !== hash(preferencesOf(state.config))
+    const observed = this.options.preferences.read()
+    if (!observed || !differs(observed, this.state)) return
+    await this.transaction((state) => {
+      const current = this.options.preferences.read()
+      if (current && differs(current, state)) this.applyPreferences(state, current)
+    })
+  }
+
   private now() {
     return this.options.now?.() ?? Date.now()
   }
@@ -210,20 +247,28 @@ export class MemoryService {
         date: this.date(),
         ...(state.budgets[this.date()] ?? { tokens: 0, reserved: 0, calls: 0, unknownCalls: 0 }),
       },
-      ...(this.store.error
-        ? { error: this.store.error }
+      ...(this.store.error || this.preferencesError
+        ? { error: this.store.error ?? this.preferencesError }
         : this.deliveryFailures >= 8
           ? { error: '用量投递连续失败8次，自动学习已暂停；记录已保留，请修复存储后重启Host' }
           : {}),
     })
   }
-  private async transaction<T>(work: (state: MemoryState) => T | Promise<T>): Promise<T> {
+  private async transaction<T>(
+    work: (state: MemoryState) => T | Promise<T>,
+    updatePreferences?: MemoryPreferencesAccess['update'],
+  ): Promise<T> {
     const next = this.tail.then(async () => {
+      if (this.preferencesError) throw new Error(this.preferencesError)
       if (!this.initialized || this.closing) throw new Error('记忆服务尚未就绪或正在退出')
       if (this.store.error) throw new Error(this.store.error)
       const draft = structuredClone(this.state)
       const result = await work(draft)
-      await this.store.save(draft)
+      const publishPreferences =
+        updatePreferences && this.state.config.revision !== draft.config.revision
+          ? () => updatePreferences(preferencesOf(this.state.config), preferencesOf(draft.config))
+          : undefined
+      await this.store.save(toMemoryLedger(draft), publishPreferences)
       this.state = draft
       if (this.current && !this.state.jobs.some((job) => job.id === this.current!.jobId && active(job)))
         this.current.controller.abort()
@@ -238,6 +283,7 @@ export class MemoryService {
     args: unknown[],
     options: MutationOptions,
     work: (state: MemoryState) => T | Promise<T>,
+    updatePreferences?: MemoryPreferencesAccess['update'],
   ) {
     return this.transaction(async (state) => {
       object(options)
@@ -262,7 +308,7 @@ export class MemoryService {
       state.mutations.push({ key: options.idempotencyKey, input, result: receipt })
       if (state.mutations.length > 256) state.mutations.shift()
       return result
-    })
+    }, updatePreferences)
   }
   private entry(state: MemoryState, id: string, revision?: number) {
     text(id, '记忆标识', 256)
@@ -298,12 +344,38 @@ export class MemoryService {
         job.updatedAt = this.timestamp()
       }
   }
-  async init(): Promise<void> {
-    if (this.initialized) return
-    this.state = (await this.store.load()) ?? initialState()
+  init(): Promise<void> {
+    this.unsubscribePreferences ??= this.options.preferences.onReload(() => this.reloadPreferences())
+    if (this.initialized) return Promise.resolve()
+    this.initializing ??= this.initializeLedger().finally(() => {
+      this.initializing = undefined
+    })
+    return this.initializing
+  }
+  private async initializeLedger() {
+    const prefs = this.options.preferences.read()
+    if (!prefs) {
+      this.preferencesError = '应用偏好尚未成功读取，记忆账本未改动；请修复 app.json 后重新读取设置'
+      return
+    }
+    this.preferencesError = undefined
+    const ledger = await this.store.load()
+    const { configRevision, preferencesDigest, learningDigest, ...data } = ledger ?? toMemoryLedger(initialState())
+    this.state = { ...data, config: { ...prefs, revision: configRevision } }
     this.initialized = true
     if (this.store.error) return
     await this.transaction((state) => {
+      // A hand edit or interrupted two-file commit must not revive previously authorized learning.
+      const observed = preferenceDigests(prefs)
+      if (ledger && preferencesDigest !== observed.preferencesDigest) {
+        state.config.revision++
+        state.revision++
+        if (learningDigest !== observed.learningDigest) {
+          state.epoch++
+          state.learningEpoch++
+          this.cancelJobs(state, () => true)
+        }
+      }
       state.tickets = []
       for (const job of state.jobs)
         if (['extracting', 'consolidating'].includes(job.state)) {
@@ -330,14 +402,14 @@ export class MemoryService {
     })
   }
   start(): void {
-    if (this.running || this.closing || !this.initialized) return
+    if (this.running || this.closing) return
     this.running = true
     this.timer = setInterval(() => this.tick(), 1000)
     this.timer.unref()
     this.tick()
   }
   private tick() {
-    if (!this.running || this.closing || this.store.error) return
+    if (!this.running || this.closing || !this.initialized || this.store.error) return
     if (!this.delivering)
       this.delivering = this.deliverUsage()
         .catch((cause) => this.report(cause))
@@ -352,9 +424,11 @@ export class MemoryService {
         })
   }
   async dispose(): Promise<void> {
+    this.unsubscribePreferences?.()
     this.running = false
     clearInterval(this.timer)
     this.current?.controller.abort()
+    await this.initializing
     await this.pumping
     await this.delivering
     await this.tail
@@ -363,14 +437,14 @@ export class MemoryService {
   /** Execution-scoped reads filter before pagination and never touch the transaction queue. */
   listForAgent(session: SessionRef, projectId: string | undefined, query: MemoryQuery = {}) {
     if (session.hostId !== this.options.hostId) throw new SystemReadError('invalid-input', '记忆所属 Host 不匹配')
-    if (!this.state.config.enabled)
-      throw new SystemReadError('disabled', '记忆已关闭；可在设置 → Agent → 记忆中管理已存内容')
+    if (this.store.error || !this.state.config.enabled)
+      throw new SystemReadError('disabled', '记忆不可用；可在设置 → Agent → 记忆中查看状态')
     return this.list(query, { session, projectId })
   }
   readEntryForAgent(session: SessionRef, projectId: string | undefined, id: string) {
     if (session.hostId !== this.options.hostId) throw new SystemReadError('invalid-input', '记忆所属 Host 不匹配')
-    if (!this.state.config.enabled)
-      throw new SystemReadError('disabled', '记忆已关闭；可在设置 → Agent → 记忆中管理已存内容')
+    if (this.store.error || !this.state.config.enabled)
+      throw new SystemReadError('disabled', '记忆不可用；可在设置 → Agent → 记忆中查看状态')
     text(id, '记忆标识', 256)
     const entry = this.state.entries.find((item) => item.id === id)
     if (!entry) throw new SystemReadError('not-found', '记忆不存在')

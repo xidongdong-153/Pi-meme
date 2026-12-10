@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto'
+import { defaultMemoryPreferences } from '@pi-meme/contracts/memory'
 import type {
   MemoryConfig,
+  MemoryPreferences,
   MemoryEntry,
   MemoryJob,
   MemoryLearningSource,
@@ -44,10 +47,32 @@ export type MemoryState = {
   usageOutbox: MemoryUsageRecord[]
   mutations: Array<{ key: string; input: string; result: unknown }>
 }
+export type MemoryLedger = Omit<MemoryState, 'config'> & {
+  configRevision: number
+  preferencesDigest: string
+  learningDigest: string
+}
+
+export function preferencesOf(config: MemoryConfig): MemoryPreferences {
+  const { enabled, autoLearn, model, dailyTokenBudget } = config
+  return { enabled, autoLearn, model, dailyTokenBudget }
+}
+
+export function preferenceDigests(prefs: MemoryPreferences) {
+  const learning = [prefs.enabled, prefs.autoLearn, prefs.model?.provider ?? null, prefs.model?.id ?? null]
+  const digest = (values: unknown[]) => createHash('sha256').update(JSON.stringify(values)).digest('hex')
+  return { learningDigest: digest(learning), preferencesDigest: digest([...learning, prefs.dailyTokenBudget]) }
+}
+
+export function toMemoryLedger(state: MemoryState): MemoryLedger {
+  const { config, ...ledger } = state
+  return { ...ledger, configRevision: config.revision, ...preferenceDigests(config) }
+}
+
 export function initialState(): MemoryState {
   return {
     version: 1,
-    config: { enabled: false, autoLearn: true, model: null, dailyTokenBudget: 100000, revision: 0 },
+    config: { ...defaultMemoryPreferences, revision: 0 },
     revision: 0,
     epoch: 0,
     learningEpoch: 0,
@@ -66,22 +91,15 @@ export function initialState(): MemoryState {
     mutations: [],
   }
 }
-export function validateState(value: unknown): asserts value is MemoryState {
+export function validateLedger(value: unknown): asserts value is MemoryLedger {
   object(value)
-  keys(value, Object.keys(initialState()))
+  keys(value, Object.keys(toMemoryLedger(initialState())))
   if (value.version !== 1) throw new Error('不支持的记忆存储版本')
   for (const key of ['revision', 'epoch', 'learningEpoch', 'sequence']) integer(value[key], key)
-  object(value.config)
-  keys(value.config, ['enabled', 'autoLearn', 'model', 'dailyTokenBudget', 'revision'])
-  if (typeof value.config.enabled !== 'boolean' || typeof value.config.autoLearn !== 'boolean')
-    throw new Error('记忆开关无效')
-  integer(value.config.revision, '配置修订')
-  integer(value.config.dailyTokenBudget, '每日额度', 20000, 1000000)
-  if (value.config.model !== null) {
-    object(value.config.model)
-    keys(value.config.model, ['provider', 'id'])
-    text(value.config.model.provider, '模型服务商', 256)
-    text(value.config.model.id, '模型标识', 256)
+  integer(value.configRevision, '配置修订')
+  for (const key of ['preferencesDigest', 'learningDigest']) {
+    const digest = value[key]
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('记忆配置指纹无效')
   }
   const bounds = {
     entries: memoryLimits.entries,

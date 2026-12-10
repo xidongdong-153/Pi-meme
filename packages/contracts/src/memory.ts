@@ -4,12 +4,48 @@ import type { TaskMode } from './plan'
 
 export type MemoryScope = { kind: 'global' } | { kind: 'project'; projectId: string }
 export type MemoryModel = { provider: string; id: string }
-export type MemoryConfig = {
+export type MemoryPreferences = {
   enabled: boolean
   autoLearn: boolean
   model: MemoryModel | null
   dailyTokenBudget: number
-  revision: number
+}
+export type MemoryConfig = MemoryPreferences & { revision: number }
+
+export const defaultMemoryPreferences: Readonly<MemoryPreferences> = {
+  enabled: false,
+  autoLearn: true,
+  model: null,
+  dailyTokenBudget: 100000,
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function parseMemoryPreferences(value: unknown): MemoryPreferences {
+  if (!record(value) || Object.keys(value).some((key) => !Object.hasOwn(defaultMemoryPreferences, key)))
+    throw new Error('记忆偏好必须是包含有效字段的对象')
+  const { enabled, autoLearn, model, dailyTokenBudget } = { ...defaultMemoryPreferences, ...value }
+  if (typeof enabled !== 'boolean' || typeof autoLearn !== 'boolean') throw new Error('记忆开关必须是布尔值')
+  if (!Number.isSafeInteger(dailyTokenBudget) || dailyTokenBudget < 20000 || dailyTokenBudget > 1000000)
+    throw new Error('记忆每日额度必须是 20000 到 1000000 的整数')
+  if (
+    model !== null &&
+    (!record(model) ||
+      Object.keys(model).some((key) => key !== 'provider' && key !== 'id') ||
+      [model.provider, model.id].some(
+        (id) => typeof id !== 'string' || !id.trim() || id.length > 256 || id.includes('\0'),
+      ))
+  )
+    throw new Error('记忆提炼模型无效')
+  return { enabled, autoLearn, model: model && { provider: model.provider, id: model.id }, dailyTokenBudget }
+}
+
+export type MemoryPreferencesAccess = {
+  read: () => MemoryPreferences | undefined
+  update: (expected: MemoryPreferences, next: MemoryPreferences) => Promise<void>
+  onReload: (listener: () => Promise<void>) => () => void
 }
 export type MemorySource = {
   id: string
@@ -126,6 +162,7 @@ export type MemoryUsageRecord = {
 }
 export type MemoryServiceOptions = {
   directory: string
+  preferences: MemoryPreferencesAccess
   hostId: string
   complete: (input: {
     model: MemoryModel

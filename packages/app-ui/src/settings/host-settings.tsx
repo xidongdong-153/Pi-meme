@@ -1,19 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Monitor, Server } from 'lucide-react'
-import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { RevealContent } from '@pi-meme/ui/components/reveal-content'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { SettingsCard, SettingsGroup, SettingsRow, settingsControlClassName } from '@pi-meme/ui/components/settings'
-import type { CredentialImportResult, SavedHostConnection } from '@pi-meme/contracts/host'
+import type { SavedHostConnection } from '@pi-meme/contracts/host'
 
 export function HostSettings({
   address,
   local,
   onConnect,
   connections,
-  call,
 }: {
-  hostId?: string
   address?: string
   local: boolean
   onConnect: () => void
@@ -22,24 +19,16 @@ export function HostSettings({
     connect: (url: string) => Promise<void>
     remove: (url: string) => Promise<void>
   }
-  call: <T>(method: string, args?: unknown[]) => Promise<T>
 }) {
   const [saved, setSaved] = useState<SavedHostConnection[]>([])
-  const [canImport, setCanImport] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const list = connections?.list
   useEffect(() => {
     let active = true
-    void Promise.all([
-      list ? list() : Promise.resolve([]),
-      local ? call<{ available: boolean }>('host:credential-import-status') : Promise.resolve({ available: false }),
-    ])
-      .then(([profiles, status]) => {
-        if (!active) return
-        setSaved(profiles)
-        setCanImport(status.available)
+    void (list?.() ?? Promise.resolve([]))
+      .then((profiles) => {
+        if (active) setSaved(profiles)
       })
       .catch((cause: unknown) => {
         if (active) setError(String(cause))
@@ -47,12 +36,11 @@ export function HostSettings({
     return () => {
       active = false
     }
-  }, [list, local, call])
+  }, [list])
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await action()
     } catch (cause) {
@@ -121,38 +109,9 @@ export function HostSettings({
         <Server />
         配置远程服务
       </Button>
-      <RevealContent ready={canImport}>
-        <SettingsGroup title="旧钥匙串凭据">
-          <SettingsCard className="space-y-3 divide-y-0 p-4">
-            <p className="text-[11px] text-muted-foreground">
-              主动导入时可能需要输入系统密码；auth.json 中已有的凭据会保留。
-            </p>
-            <Button
-              variant="secondary"
-              className={settingsControlClassName}
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const result = await call<CredentialImportResult>('host:import-keychain')
-                  setNotice(
-                    `已导入 ${result.imported} 项，保留已有 ${result.skipped} 项。${result.reconnectError ?? ''}`,
-                  )
-                })
-              }
-            >
-              导入旧钥匙串凭据
-            </Button>
-          </SettingsCard>
-        </SettingsGroup>
-      </RevealContent>
       {error && (
         <p role="alert" className="break-words text-xs text-destructive">
           {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="text-xs text-muted-foreground">
-          <CrossfadeText>{notice}</CrossfadeText>
         </p>
       )}
     </div>

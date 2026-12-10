@@ -5,7 +5,7 @@ import { defaultDevelopmentHostPort, defaultHostPort, hostPort, localHostUrl } f
 import { acquireLocalHost } from '@pi-meme/host/local-host'
 import { prepareDesktopHostEnv } from './user-login-path'
 
-export type DesktopHostOperation = 'migration:scan' | 'migration:apply' | 'shortcuts:read' | 'shortcuts:save'
+export type DesktopHostOperation = 'shortcuts:read' | 'shortcuts:save'
 
 export type DesktopHostProcess = {
   url: string
@@ -164,7 +164,7 @@ export function acquireDesktopHost(options: { entry: string; env: NodeJS.Process
     launchHost(options.entry, {
       ...(await prepareDesktopHostEnv(options.env)),
       PI_MEME_PORT: String(listenPort),
-      PI_MEME_DATA_ROOT: options.dataRoot,
+      PI_MEME_HOME: options.dataRoot,
       PI_MEME_PLUGIN_NODE: app.isPackaged
         ? path.join(process.resourcesPath, 'runtime/bin', process.platform === 'win32' ? 'node.exe' : 'node')
         : (options.env.PI_MEME_PLUGIN_NODE ?? ''),

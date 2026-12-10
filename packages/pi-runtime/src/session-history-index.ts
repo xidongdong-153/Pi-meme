@@ -85,23 +85,15 @@ export function invalidateHistoryIndex(file: string) {
   revisions.set(file, (revisions.get(file) ?? 0) + 1)
 }
 
-function indexFile(file: string) {
-  const marker = `${path.sep}data${path.sep}sessions${path.sep}`
-  const start = file.lastIndexOf(marker)
-  if (start < 0) return
-  return path.join(
-    file.slice(0, start),
-    'cache/session-history',
-    `${createHash('sha256').update(file).digest('hex')}.json`,
-  )
+function indexFile(file: string, cacheDirectory: string) {
+  return path.join(cacheDirectory, `${createHash('sha256').update(file).digest('hex')}.json`)
 }
 
-export async function removeHistoryIndexes(files: string[]) {
+export async function removeHistoryIndexes(files: string[], cacheDirectory: string) {
   await Promise.all(
     files.map(async (file) => {
       invalidateHistoryIndex(file)
-      const target = indexFile(file)
-      if (target) await rm(target, { force: true }).catch(() => {})
+      await rm(indexFile(file, cacheDirectory), { force: true }).catch(() => {})
     }),
   )
 }
@@ -303,9 +295,13 @@ async function appendIndex(file: string, previous: Index, expected: string): Pro
   }
 }
 
-async function readIndex(file: string, background = false): Promise<Index | undefined> {
-  const target = indexFile(file)
-  if (!target) return
+async function readIndex(
+  file: string,
+  cacheDirectory: string | undefined,
+  background = false,
+): Promise<Index | undefined> {
+  if (!cacheDirectory) return
+  const target = indexFile(file, cacheDirectory)
   const expected = await signature(file)
   const version = `10:${getPiVersion()}`
   const retained = cache.get(file)
@@ -404,14 +400,18 @@ async function readIndex(file: string, background = false): Promise<Index | unde
   }
 }
 
-export async function prefetchHistoryIndex(file: string) {
-  await readIndex(await realpath(file), true)
+export async function prefetchHistoryIndex(file: string, cacheDirectory: string) {
+  await readIndex(await realpath(file), cacheDirectory, true)
 }
 
 /** 使用现有完整索引取当前分支的原生用户 ID，不加载消息分页和正文。 */
-export async function readIndexedBranchUserEntries(original: string, full: () => Promise<SessionHistoryData>) {
+export async function readIndexedBranchUserEntries(
+  original: string,
+  cacheDirectory: string,
+  full: () => Promise<SessionHistoryData>,
+) {
   const file = await realpath(original)
-  const index = await readIndex(file)
+  const index = await readIndex(file, cacheDirectory)
   const history = index ? undefined : await full()
   const entries = index?.entries ?? history?.sessionEntries?.entries
   const leafId = index?.leafId ?? history?.sessionEntries?.leafId ?? null
@@ -442,10 +442,11 @@ export async function readIndexedBranchUserEntries(original: string, full: () =>
 export async function readIndexedSessionHistory(
   original: string,
   window: SessionWindow,
+  cacheDirectory: string | undefined,
   full: () => Promise<SessionHistoryData>,
 ): Promise<SessionHistoryData> {
   const file = await realpath(original)
-  const index = await readIndex(file)
+  const index = await readIndex(file, cacheDirectory)
   if (!index) return projectSessionDetails(projectSessionWindow(await full(), window), window)
   const placeholders = index.rows.map((row) => ({ role: row.role, sourceEntry: row.metadata.sourceEntry }) as PiMessage)
   const selection = projectSessionWindow({ messages: placeholders }, window)

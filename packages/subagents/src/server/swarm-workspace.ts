@@ -30,7 +30,7 @@ type CopyRecord = Source & {
 
 type ManagedPaths = { copies: string; recordFile: string }
 const copiesPath = `${storageLayoutRelativePaths.standaloneWorkspacesDirectory}/swarm`
-const recordsPath = `${storageLayoutRelativePaths.stateDirectory}/swarm/workspaces`
+const recordsPath = storageLayoutRelativePaths.swarmWorkspacesDirectory
 const objectIdPattern = /^(?:[\da-f]{40}|[\da-f]{64})$/u
 const copyIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u
 

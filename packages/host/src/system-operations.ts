@@ -595,7 +595,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     register(
       'images.import',
       '收录当前 Host 附件目录内已有图片',
-      '[{path,name?}]，路径必须位于当前 Host 的 data/attachments 内',
+      '[{path,name?}]，路径必须位于当前 Host 的 runtime/data/attachments 内',
       true,
       'host',
       ([input], mutation) =>

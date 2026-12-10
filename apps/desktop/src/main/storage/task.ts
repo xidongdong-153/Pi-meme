@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import type { StorageProgress } from '@pi-meme/contracts/storage'
 import { lockDataRoot, relocatedMarker } from '@pi-meme/host/data-root'
 import { readJson } from '@pi-meme/host/storage/files'
@@ -41,7 +42,9 @@ export async function executeStorageTask(request: StorageProcessRequest, progres
     } else {
       const release = await lockDataRoot(job.source)
       try {
-        if ((await readFile(path.join(job.source, 'host-id'), 'utf8')).trim() !== job.hostId)
+        if (
+          (await readFile(path.join(job.source, storageLayoutRelativePaths.hostIdFile), 'utf8')).trim() !== job.hostId
+        )
           throw new Error('维护目标服务身份不匹配')
         progress({ stage: 'cleaning', completedBytes: 0, totalBytes: 0 })
         await clearCaches(job.source, anchor)

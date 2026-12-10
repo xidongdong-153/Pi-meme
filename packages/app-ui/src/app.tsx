@@ -41,7 +41,6 @@ import { createResourceClient } from '@pi-meme/client/resource-client'
 import { appendSkillInvocation, invokeSkillInNewSession } from './settings/invoke-skill'
 import { AccessSettings } from '@pi-meme/permissions/ui/access-settings'
 import { GeneralSettings } from '@pi-meme/settings/ui/general-settings'
-import { PiMigrationSettings } from './settings/pi-migration-settings'
 import { ModelConfigSettings } from '@pi-meme/models/ui/model-config/model-config-settings'
 import { AgentAccessSelector } from '@pi-meme/permissions/ui/agent-access-selector'
 import { AppHeader } from './layout/app-header'
@@ -592,7 +591,6 @@ function AppContent({
   const agentPlugins = agentPluginSelection.ids
   const [instructionsDirty, setInstructionsDirty] = useState(false)
   const [instructionsSaving, setInstructionsSaving] = useState(false)
-  const [migrationSubpage, setMigrationSubpage] = useState(false)
   const [memoryDirty, setMemoryDirty] = useState(false)
   const [memorySaving, setMemorySaving] = useState(false)
   const [memoryDiscardVersion, setMemoryDiscardVersion] = useState(0)
@@ -1569,6 +1567,7 @@ function AppContent({
     editing: chat.editing,
     onCancelEdit: chat.cancelEdit,
     commands: chat.commands,
+    onOpenCommands: chat.refreshCommands,
     widgetsAbove: (
       <>
         {currentService && !currentService.local && (
@@ -1874,6 +1873,7 @@ function AppContent({
             chat.setAttachments((value) => [...value, ...images]),
           onRemoveImage: (id: string) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
           commands: chat.commands,
+          onOpenCommands: chat.refreshCommands,
           agentPlugins: agentPluginSelection,
           mcp: composerProps.mcp,
           focusVersion: chat.draftFocusVersion,
@@ -2748,12 +2748,10 @@ function AppContent({
     if (section === 'host')
       return (
         <HostSettings
-          hostId={hostId}
           address={hostAddress}
           local={hostLocal}
           onConnect={onHostConnection}
           connections={hostConnections}
-          call={call}
         />
       )
     if (section === 'skills')
@@ -2807,10 +2805,9 @@ function AppContent({
         />
       )
     if (section === 'general') {
-      const renderGeneral = (migration?: ReactNode) => (
+      return (
         <div className="space-y-6">
           <GeneralSettings
-            migration={migration}
             mobile={mobileWeb}
             accessSettings={contentProps.accessSettings}
             settings={settings.snapshot?.settings}
@@ -2831,22 +2828,6 @@ function AppContent({
           )}
         </div>
       )
-      if (hostLocal && localPlatform && hostId && bridge.piMigration && !mobileWeb) {
-        return (
-          <PiMigrationSettings
-            key={hostId}
-            adapter={bridge.piMigration}
-            hostId={hostId}
-            onApplying={setInstructionsSaving}
-            onShortcutsChanged={shortcuts.reload}
-            onNavigateSettings={openSettings}
-            onSubpageChange={setMigrationSubpage}
-          >
-            {renderGeneral}
-          </PiMigrationSettings>
-        )
-      }
-      return renderGeneral()
     }
     if (section === 'about' || section === 'appearance' || section === 'instructions')
       return (
@@ -4091,7 +4072,6 @@ function AppContent({
           open={settingsOpen}
           sectionId={navigation.settings.section}
           saving={instructionsSaving || memorySaving || storageMaintaining}
-          hideSectionTitle={navigation.settings.section === 'general' && migrationSubpage}
           onDismiss={navigation.closeSettings}
           onReturnFocus={returnFromSettings}
           onNavigate={openSettings}

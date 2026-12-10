@@ -1,4 +1,4 @@
-import type { ForgeConfig } from '@electron-forge/shared-types'
+import type { ForgeConfig, StartOptions, StartResult } from '@electron-forge/shared-types'
 import { MakerZIP } from '@electron-forge/maker-zip'
 import { VitePlugin } from '@electron-forge/plugin-vite'
 import { FusesPlugin } from '@electron-forge/plugin-fuses'
@@ -10,6 +10,12 @@ import { preparePluginSkill } from '../../scripts/copy-builtin-skills.mjs'
 import { prepareNodeRuntime } from '../../scripts/node-runtime.mjs'
 import { prepareWindowsNative } from '../../scripts/windows-native.mjs'
 import { desktopResources, releaseResourceFiles, writeReleaseResources } from '../../scripts/release.mjs'
+
+class DesktopVitePlugin extends VitePlugin {
+  override startLogic({ runAsNode }: StartOptions): Promise<StartResult> {
+    return Promise.resolve(runAsNode ? false : [process.execPath, path.join(__dirname, 'dev/launch-electron.mjs')])
+  }
+}
 
 const signingIdentity = process.env.PI_DESKTOP_SIGNING_IDENTITY
 
@@ -68,7 +74,7 @@ const config: ForgeConfig = {
     },
   },
   plugins: [
-    new VitePlugin({
+    new DesktopVitePlugin({
       // `build` can specify multiple entry builds, which can be Main process, Preload scripts, Worker process, etc.
       // If you are familiar with Vite configuration, it will look really familiar.
       build: [

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import path from 'node:path'
 import { createHostStoragePaths } from './paths'
 import { readJson, writeText } from './files'
 
@@ -48,10 +47,8 @@ async function controlHostIdentities(root: string) {
       for (const [key, operation] of Object.entries(operations))
         entity(object(operation)?.result, `${location}.operations[${key}].result`)
   }
-  for (const file of [path.join(root, 'control.json'), paths.controlSnapshotFile]) {
-    const value = await readJson<unknown>(file)
-    if (value !== undefined) state(value, file)
-  }
+  const snapshot = await readJson<unknown>(paths.controlSnapshotFile)
+  if (snapshot !== undefined) state(snapshot, paths.controlSnapshotFile)
   for (const file of [paths.controlEventsFile, paths.controlOperationsFile]) {
     let text: string
     try {

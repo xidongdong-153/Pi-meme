@@ -34,7 +34,7 @@ macOS 下载包未做 Apple 公证。仅在确认来自项目 Release 且 SHA256
 ```bash
 PI_MEME_HOST=0.0.0.0 \
 PI_MEME_PORT=3185 \
-PI_MEME_DATA_ROOT=/absolute/path/pi-meme-data \
+PI_MEME_HOME=/absolute/path/pi-meme-data \
 PI_MEME_TLS_CERT=/absolute/path/fullchain.pem \
 PI_MEME_TLS_KEY=/absolute/path/private-key.pem \
 PI_MEME_TOKEN=replace-with-your-access-token \
@@ -54,11 +54,11 @@ PI_MEME_TOKEN=replace-with-your-access-token \
 
 远端需可运行 Python 3，探测脚本从 SSH 标准输入执行，不写远端文件。先检查 `~/.local/state/pi-meme/ssh-host` 的运行描述端口，再检查默认 `127.0.0.1:3185`；不扫描其他端口、进程、NVM 或 systemd。自定义端口没有运行描述时不能自动发现。
 
-已有 Host 的状态字段必须有效，身份和真实数据目录必须匹配远端 `~/.pi-meme`。入口从该目录 `credentials/auth.json` 的 `host:token` 读取令牌，建立隧道后校验 `token-required`、`sshTunnelAuth` 与 Host 身份。复用不要求发行版本同号，不区分 systemd、源码或独立包启动；不检查 Node、Git、bash、tar 或 bubblewrap，不下载包，不调用 `ssh-bootstrap`，也不停止或重启服务。
+已有 Host 的状态字段必须有效，身份和真实数据目录必须匹配远端 `~/.pi/meme`。入口从该目录 `runtime/auth/auth.json` 的 `host:token` 读取令牌，建立隧道后校验 `token-required`、`sshTunnelAuth` 与 Host 身份。复用不要求发行版本同号，不区分 systemd、源码或独立包启动；不检查 Node、Git、bash、tar 或 bubblewrap，不下载包，不调用 `ssh-bootstrap`，也不停止或重启服务。
 
-Python 3 缺失、运行描述损坏、权限或身份错误、认证失败均明确报错，不转安装。未找到端点但 `~/.pi-meme/host.lock` 目录 mtime 距当前不超过 30 秒时，也会报错保护正在启动的 Host，不删除锁。
+Python 3 缺失、运行描述损坏、权限或身份错误、认证失败均明确报错，不转安装。未找到端点但 `~/.pi/meme/runtime/host.lock` 目录 mtime 距当前不超过 30 秒时，也会报错保护正在启动的 Host，不删除锁。
 
-只有明确未发现已有 Host 才走自动安装：远端需要 Git、bash、tar，Linux 还需要实际可用的 bubblewrap，不需要预装 Node。应用不使用 sudo 安装系统依赖。安装位于 `~/.local/share/pi-meme/host/<版本>/<平台>`，数据固定在 `~/.pi-meme`；运行信息位于 `~/.local/state/pi-meme/ssh-host`。
+只有明确未发现已有 Host 才走自动安装：远端需要 Git、bash、tar，Linux 还需要实际可用的 bubblewrap，不需要预装 Node。应用不使用 sudo 安装系统依赖。安装位于 `~/.local/share/pi-meme/host/<版本>/<平台>`，数据固定在 `~/.pi/meme`；运行信息位于 `~/.local/state/pi-meme/ssh-host`。
 
 新建 Host 的业务端口自动分配、只监听 loopback，强制令牌认证，不需要 TLS 证书。令牌不返回界面。安装只使用当前版本发行包，没有匹配资源时明确失败，不回退其他版本；没有发行版本的源码入口仍可连接符合条件的已有 Host。
 
@@ -68,9 +68,9 @@ Python 3 缺失、运行描述损坏、权限或身份错误、认证失败均�
 
 ## 数据与升级
 
-数据默认位于 `~/.pi-meme`，不写入安装目录。入口 SSH 连接资料保存在 `config/ssh-connections.json`，Host 令牌在 `credentials/auth.json` 的 `ssh-host:<连接ID>` 键中；凭据文件权限为 `0600`，不代表加密。`cache/remote-services.json` 只是可重建摘要，清缓存不移除连接。SSH 私钥不复制到数据目录。同一目录只允许一个 Host 写入；Desktop 与 Host 的数据目录和端口相同时可能复用已有实例。
+Host 默认使用 `~/.pi/meme`，也可通过 `PI_MEME_HOME` 指定目录。`settings.json` 是 Pi 设置，`app.json` 是应用偏好；`models.json`、`mcp.json` 和 `image-generation.json` 的连接结构可以直接编辑。SSH 连接清单在根目录的 `ssh-connections.json`。远端令牌等凭据保存在 `runtime/auth/` 的密封凭据库中；本机 Host 的 `host:token` 供 SSH 引导读取。备份时把凭据文件与密封密钥一并视为敏感数据。`runtime/cache/` 可重建，清空缓存不会移除连接。SSH 私钥不复制到数据目录。同一目录只允许一个 Host 写入。
 
-升级前先停止旧 Host 的管理方，备份数据目录，再解压新版并使用原来的 `PI_MEME_DATA_ROOT` 启动。不要将备份中的模型凭据或令牌上传到 GitHub。数据格式变化后不承诺可直接降级。
+**从旧布局升级时不要把新版指向旧目录。** 先停止旧 Host 并备份原目录，再让新版从空目录初始化。新版只打开带 `runtime/storage.json` 的 v3 目录或初始化空目录；不会扫描、转换或删除旧版配置。Desktop 的“更改目录”只用于已运行的 v3 数据，不是旧版导入器。
 
 用户配置的 MCP、Python 等外部工具仍需自行安装依赖。包内 Node 会进入 Host 子进程的 PATH，但不提供 npm、pnpm 或其他开发工具。
 

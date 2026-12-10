@@ -1,6 +1,6 @@
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { BrowserWindow, dialog, shell } from 'electron'
 import { mkdir, realpath, rm, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { defaultHomeDirectory } from '@pi-meme/host/data-root'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -28,9 +28,10 @@ export function createStorageController(options: {
   cancelPreparation?: () => void
   stopHost: () => Promise<void>
   recoverHost?: () => Promise<void>
+  relaunch: () => void
 }) {
   const file = path.join(options.anchor, 'storage-location.json')
-  const defaultRoot = options.defaultRoot ?? path.join(homedir(), '.pi-meme')
+  const defaultRoot = options.defaultRoot ?? defaultHomeDirectory()
   let preferences: StoragePreferences = { version: 1, backupPaths: [] }
   let root = path.resolve(options.override ?? defaultRoot)
   let busy = false
@@ -42,7 +43,7 @@ export function createStorageController(options: {
   const assertManaged = (hostId: string) => {
     assertHost(hostId)
     if (!options.ownsHost()) throw new Error('当前服务由其他入口管理，不能从 Desktop 维护')
-    if (options.override !== undefined) throw new Error('数据目录由 PI_MEME_DATA_ROOT 管理，不能从界面维护')
+    if (options.override !== undefined) throw new Error('数据目录由 PI_MEME_HOME 管理，不能从界面维护')
     if (busy || preferences.pending) throw new Error('已有存储维护任务，请等待完成')
   }
   async function schedule(job: StorageJob) {
@@ -54,8 +55,7 @@ export function createStorageController(options: {
       await options.stopHost()
       preferences = { ...preferences, dataRoot: preferences.dataRoot ?? root, pending: job, lastError: undefined }
       await writeStoragePreferences(file, preferences)
-      app.relaunch()
-      app.exit(0)
+      options.relaunch()
     } catch (cause) {
       options.cancelPreparation?.()
       // A failed renderer barrier must not stop/restart the Host or create maintenance state.
@@ -95,7 +95,7 @@ export function createStorageController(options: {
         maintenanceDisabledReason: !options.ownsHost()
           ? '当前服务由其他入口管理，不能从 Desktop 维护。'
           : options.override !== undefined
-            ? '由 PI_MEME_DATA_ROOT 管理，不能从界面维护。'
+            ? '由 PI_MEME_HOME 管理，不能从界面维护。'
             : busy || preferences.pending
               ? '已有存储维护任务，请等待完成。'
               : undefined,
@@ -175,8 +175,7 @@ export function createStorageController(options: {
           await runPending(preferences.pending)
           preferences = await readStoragePreferences(file)
           if (preferences.pending) throw new Error(preferences.lastError ?? '存储维护尚未完成，无法启动应用')
-          app.relaunch()
-          app.exit(0)
+          options.relaunch()
           await new Promise<void>(() => {})
         } finally {
           busy = false

@@ -111,7 +111,7 @@ Host 先校验执行会话、临时会话归属和分支访问，再向固定客
 
 ## 存储、隔离与兼容
 
-- 正式产物：`<dataRoot>/state/modules/%40pi-meme%2Fvisualize/artifacts/<id>/<revision>.json`，保存元数据、控件、初始状态、布局、库声明和 HTML；Host 串行写入并原子重命名。
+- 正式产物：`<dataRoot>/runtime/state/modules/%40pi-meme%2Fvisualize/artifacts/<id>/<revision>.json`，保存元数据、控件、初始状态、布局、库声明和 HTML；Host 串行写入并原子重命名。
 - 临时产物：`<temporaryRoot>/visualize/<id>/<revision>.json`，关闭临时会话时随目录删除。
 - 会话目录：沿 Pi 原生 entry ID 与 parent ID 祖先链读取顶层成功工具结果，以及内置扩展补存的结构化嵌套结果；压缩保留祖先引用，复制会话保留复制范围内引用。
 - UI 状态：宿主 UI 在当前浏览器按 Host、会话、可视化和版本保存状态与反馈草稿，选择另行保存；片段不直接使用 localStorage，不假设跨设备共享。

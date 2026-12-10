@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { chmod, lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { chmod, lstat, mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { inflateRawSync } from 'node:zlib'
+import { storageLayoutRelativePaths as layout } from '@pi-meme/contracts/storage-paths'
 
 export const resourceSizeLimit = 32 * 1024 * 1024
 export type ResourceFile = { path: string; content: Buffer; mode?: number }
@@ -12,66 +12,22 @@ export function safeRelative(value: string) {
   }
   const parts = value.split('/')
   if (parts.some((part) => part === '..' || part === '')) throw new Error('资源路径不能包含空目录或 ..')
+  if (
+    process.platform === 'win32' &&
+    parts.some(
+      (part) =>
+        part !== '.' &&
+        (/[<>:"|?*]|[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)),
+    )
+  )
+    throw new Error('资源路径包含 Windows 保留名称或字符')
   const relative = parts.filter((part) => part !== '.').join('/')
   if (!relative) throw new Error('资源路径必须指向包内文件')
   return relative
 }
-export async function readResourceFiles(directory: string): Promise<ResourceFile[]> {
-  const files: ResourceFile[] = []
-  const initial = await lstat(directory)
-  if (initial.isSymbolicLink()) throw new Error('资源不允许软链接')
-  const root = await realpath(directory)
-  const resolved = await lstat(root)
-  if (resolved.dev !== initial.dev || resolved.ino !== initial.ino) throw new Error('资源根目录在读取期间被替换')
-  let size = 0
-  let count = 0
-  async function walk(current: string, relative: string, depth: number) {
-    if (depth > 64 || ++count > 10000) throw new Error('资源目录层级或文件数超限')
-    const info = await lstat(current)
-    if (info.isSymbolicLink()) throw new Error('资源不允许软链接')
-    const actual = await realpath(current)
-    const fromRoot = path.relative(root, actual)
-    if (fromRoot === '..' || fromRoot.startsWith(`..${path.sep}`) || path.isAbsolute(fromRoot))
-      throw new Error('资源文件超出资源目录')
-    if (info.isDirectory()) {
-      for (const entry of (await readdir(actual)).sort())
-        await walk(path.join(actual, entry), relative ? `${relative}/${entry}` : entry, depth + 1)
-    } else if (info.isFile()) {
-      if (size + info.size > resourceSizeLimit) throw new Error('资源超过 32 MiB')
-      const file = await open(actual, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      let content: Buffer
-      try {
-        const opened = await file.stat()
-        if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino)
-          throw new Error('资源文件在读取期间被替换')
-        const available = resourceSizeLimit - size
-        const chunks: Buffer[] = []
-        let length = 0
-        while (length <= available) {
-          const chunk = Buffer.alloc(Math.min(64 * 1024, available + 1 - length))
-          const { bytesRead } = await file.read(chunk, 0, chunk.length, length)
-          if (!bytesRead) break
-          length += bytesRead
-          if (length > available) throw new Error('资源超过 32 MiB')
-          chunks.push(chunk.subarray(0, bytesRead))
-        }
-        const after = await file.stat()
-        if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || length !== opened.size)
-          throw new Error('资源文件在读取期间变化')
-        content = Buffer.concat(chunks, length)
-      } finally {
-        await file.close()
-      }
-      size += content.length
-      files.push({ path: relative || path.basename(current), content, mode: info.mode & 0o777 })
-    } else throw new Error('资源不允许特殊文件')
-  }
-  await walk(root, '', 0)
-  return files
-}
 export function resourceRevision(files: ResourceFile[]) {
   const hash = createHash('sha256')
-  for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+  for (const file of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     hash
       .update(file.path)
       .update('\0')
@@ -83,29 +39,60 @@ export function resourceRevision(files: ResourceFile[]) {
   }
   return hash.digest('hex')
 }
-export async function materializeResource(directory: string, files: ResourceFile[]) {
-  const target = path.join(directory, resourceRevision(files))
-  try {
-    if ((await lstat(target)).isDirectory()) return target
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
+async function snapshotRoot(dataRoot: string, create: boolean) {
+  let directory = await realpath(dataRoot)
+  for (const part of layout.snapshotsDirectory.split('/')) {
+    directory = path.join(directory, part)
+    if (create)
+      await mkdir(directory, { mode: 0o700 }).catch((cause: NodeJS.ErrnoException) => {
+        if (cause.code !== 'EEXIST') throw cause
+      })
+    try {
+      if (!(await lstat(directory)).isDirectory() || (await realpath(directory)) !== directory)
+        throw new Error('技能快照路径必须是实体目录')
+    } catch (cause) {
+      if (!create && (cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+      throw cause
+    }
   }
-  await mkdir(directory, { recursive: true })
+  return directory
+}
+
+export async function findResourceSnapshot(dataRoot: string, revision: string) {
+  if (!/^[a-f0-9]{64}$/.test(revision)) throw new Error('技能快照修订无效')
+  const directory = await snapshotRoot(dataRoot, false)
+  if (!directory) return undefined
+  const target = path.join(directory, revision)
+  try {
+    if (!(await lstat(target)).isDirectory() || (await realpath(target)) !== target)
+      throw new Error('技能快照必须是实体目录')
+    return target
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw cause
+  }
+}
+
+export async function materializeResource(dataRoot: string, files: ResourceFile[]) {
+  const revision = resourceRevision(files)
+  const current = await findResourceSnapshot(dataRoot, revision)
+  if (current) return current
+  const directory = (await snapshotRoot(dataRoot, true))!
+  const target = path.join(directory, revision)
   const staging = path.join(directory, `.stage-${randomUUID()}`)
-  await mkdir(staging)
+  await mkdir(staging, { mode: 0o700 })
   try {
     let size = 0
-    const seen = new Set<string>()
+    if (files.length > 10000) throw new Error('技能文件数量超过 10000')
     for (const file of files) {
       const relative = safeRelative(file.path)
-      if (seen.has(relative)) throw new Error(`资源文件重复：${relative}`)
-      seen.add(relative)
       size += file.content.length
-      if (size > resourceSizeLimit) throw new Error('资源超过 32 MiB')
+      if (size > resourceSizeLimit || relative.split('/').length > 64) throw new Error('技能快照超过 32 MiB 或 64 层')
       const output = path.join(staging, relative)
-      await mkdir(path.dirname(output), { recursive: true })
-      await writeFile(output, file.content, { mode: file.mode ?? 0o644 })
-      await chmod(output, file.mode ?? 0o644)
+      await mkdir(path.dirname(output), { recursive: true, mode: 0o700 })
+      const mode = ((file.mode ?? 0o644) & 0o555) | 0o400
+      await writeFile(output, file.content, { mode, flag: 'wx' })
+      await chmod(output, mode)
     }
     await rename(staging, target)
     return target
@@ -129,6 +116,7 @@ export function unzipResource(buffer: Buffer): ResourceFile[] {
   const count = buffer.readUInt16LE(end + 10)
   if (buffer.readUInt16LE(end + 4) || buffer.readUInt16LE(end + 6) || count === 65535)
     throw new Error('不支持分卷或 ZIP64')
+  if (count > 10000) throw new Error('ZIP 文件数量超过 10000')
   let offset = buffer.readUInt32LE(end + 16)
   let size = 0
   const files: ResourceFile[] = []

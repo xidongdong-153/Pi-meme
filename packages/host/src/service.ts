@@ -47,8 +47,7 @@ import { storeImageUpload } from './image-uploads'
 import { systemPlugins } from '@pi-meme/plugin-sdk/system-plugins'
 import { TerminalService } from './terminal-service'
 import { createBuiltinModules } from './builtin-modules'
-import { PiMigration, type PiMigrationShortcuts } from './pi-migration'
-import { readPiPrompts } from './pi-migration-files'
+import { readPiPrompts } from './prompt-templates'
 import { assertExternalPluginId } from '@pi-meme/plugin-sdk/reserved'
 import { assertPublicHostPath } from '@pi-meme/pi-runtime/sdk/private-host-files'
 import { constants } from 'node:fs'
@@ -111,15 +110,14 @@ import { createMcpRefreshLocks } from '@pi-meme/mcp/server/runtime-config'
 import { optionalRuntimeExtensions } from './runtime-extensions'
 import { RequestRegistry } from './request-registry'
 import { ConnectionCredentialStore } from './connection-credentials'
-import { assertActiveDataRoot, hostDataRoot, lockDataRoot } from './data-root'
+import { hostDataRoot, lockDataRoot } from './data-root'
 import { createHostStoragePaths } from './storage/paths'
-import { assertStorageLayout } from './storage/upgrade'
 import { ensureHostIdentity } from './storage/host-identity'
 import { cleanupTemporaryFiles } from './storage/cleanup-temporary-files'
 import { SessionCleanupService } from './session-cleanup'
 import { installBuiltinSkills } from '@pi-meme/resources/server/install-builtin-skills'
 import { ResourceStore } from '@pi-meme/resources/server/resource-store'
-import type { ResourceImportInput, ResourceSnapshot } from '@pi-meme/contracts/resources'
+import type { ResourceSnapshot } from '@pi-meme/contracts/resources'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 
 export type HostOptions = {
@@ -132,8 +130,6 @@ export type HostOptions = {
   clientGraceMs?: number
   credentials?: SecureCredentialStorage & { flush?: () => Promise<void> }
   testCredentials?: boolean
-  readLegacyCredentials?: () => Promise<Array<[string, string]>>
-  piMigrationShortcuts?: PiMigrationShortcuts
 }
 type Action = (...args: unknown[]) => unknown
 const sessionWrites = new Set([
@@ -199,7 +195,6 @@ const reads = new Set([
   'models:builtin-login-state',
   'models:default',
   'models:default-thinking',
-  'host:credential-import-status',
   'settings:get',
   'settings:reload',
   'settings:instructions',
@@ -242,8 +237,6 @@ export async function createHost(options: HostOptions = {}) {
   const unlock = await lockDataRoot(root)
   let cleanup: (() => Promise<void>) | undefined
   try {
-    await assertActiveDataRoot(root)
-    await assertStorageLayout(root)
     const hostId = await ensureHostIdentity(root)
     const cleanupReport = await cleanupTemporaryFiles(storagePaths)
     const paths = createPiRuntimePaths(root)
@@ -285,9 +278,7 @@ export async function createHost(options: HostOptions = {}) {
       options.credentials ??
       (options.testCredentials ? new MemoryCredentialStorage() : await FileCredentialStore.create(root))
     if (options.testCredentials) {
-      const seed = await readFile(path.join(storagePaths.credentialsDirectory, 'test-credentials.json'), 'utf8').catch(
-        () => '{}',
-      )
+      const seed = await readFile(storagePaths.testCredentialsFile, 'utf8').catch(() => '{}')
       const values: unknown = JSON.parse(seed)
       if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('测试凭据文件格式无效')
       for (const [key, value] of Object.entries(values)) {
@@ -572,7 +563,6 @@ export async function createHost(options: HostOptions = {}) {
     let closing = false
     const activityBridge = createActivityBridge({
       activities,
-      agentDir: paths.agentDir,
       caller: (session) => {
         const actor = collaboration.activityCaller(session)
         if (actor.depth !== 0) return actor
@@ -602,12 +592,14 @@ export async function createHost(options: HostOptions = {}) {
           subscriber({ hostId, type: 'resources-changed', value: { generation: resourceGeneration } })
     }
     const contextWindows = new ContextWindowStore(
-      path.join(root, 'state/modules/%40pi-meme%2Fcontext-window'),
+      storagePaths.moduleDirectory(encodeURIComponent('@pi-meme/context-window')),
       () => settings.settings.contextWindowArchive === true,
     )
     await contextWindows.init()
     let contextCaptureBytes = 0
-    const visualizations = new VisualizationStore(path.join(root, 'state/modules/%40pi-meme%2Fvisualize/artifacts'))
+    const visualizations = new VisualizationStore(
+      path.join(storagePaths.moduleDirectory(encodeURIComponent('@pi-meme/visualize')), 'artifacts'),
+    )
     const temporaryVisualizations = new Map<string, VisualizationStore>()
     const visualizationStore = (temporaryRoot?: string) => {
       if (!temporaryRoot) return visualizations
@@ -629,7 +621,9 @@ export async function createHost(options: HostOptions = {}) {
     }
     const imageLibrary = new ImageLibraryStore({
       hostId,
-      file: path.join(canonicalImageDataRoot, 'state/modules/%40pi-meme%2Fimage-generation/library.json'),
+      file: imageDataPath(
+        path.join(storagePaths.moduleDirectory(encodeURIComponent('@pi-meme/image-generation')), 'library.json'),
+      ),
       attachments: path.join(canonicalImageDataRoot, storageLayoutRelativePaths.attachmentsDirectory),
       existingSessionIds: async () => {
         const sessions = await appControl!.apiFor('image-library').sessions.list()
@@ -652,11 +646,10 @@ export async function createHost(options: HostOptions = {}) {
       },
     })
     const imageGeneration = new ImageGenerationService(
-      new ImageConfigStore(storagePaths.agentImageGenerationFile, credentials),
+      new ImageConfigStore(storagePaths.imageGenerationFile, credentials),
       (name, bytes, signal, destinationDirectory) =>
         storeChatAttachment(root, name, Readable.from([bytes]), signal, { destinationDirectory }),
     )
-    await imageGeneration.config.migratePrivateConfig()
     let builtins: Awaited<ReturnType<typeof createBuiltinModules>> | undefined
     let retireWorkers: (keys: string[]) => Promise<void>
     const workerSnapshots = new Map<string, ResourceSnapshot>()
@@ -1114,7 +1107,7 @@ export async function createHost(options: HostOptions = {}) {
               modelAuth: () => readConfiguredModelAuth(credentials),
               imageGeneration: () => imageGeneration.config.snapshot(),
               subagents: async () =>
-                (await optionalRuntimeExtensions(settings.settings, path.join(paths.agentDir, 'subagents'))).catalog,
+                (await optionalRuntimeExtensions(settings.settings, storagePaths.subagentsDirectory)).catalog,
               plugins: () => plugins.list(),
               pluginDiagnostics: () => plugins.diagnostics(),
               sessionPlugins: () => workerPlugins.get(actor.rootSessionKey) ?? [],
@@ -1148,7 +1141,7 @@ export async function createHost(options: HostOptions = {}) {
                 hostId,
                 dataRoot: root,
                 source:
-                  process.env.PI_MEME_DATA_ROOT && hostDataRoot(process.env.PI_MEME_DATA_ROOT) === root
+                  process.env.PI_MEME_HOME && hostDataRoot(process.env.PI_MEME_HOME) === root
                     ? 'environment'
                     : options.dataRoot
                       ? 'custom'
@@ -1179,7 +1172,7 @@ export async function createHost(options: HostOptions = {}) {
                     error: entry.error ? { code: 'mcp-entry-error' } : undefined,
                     enabled: config?.enabled !== false,
                     transport: config?.command ? 'stdio' : 'http',
-                    authorized: config?.desktopAuthorized === true,
+                    authorized: entry.authorized,
                   }
                 }),
               }
@@ -1857,14 +1850,12 @@ export async function createHost(options: HostOptions = {}) {
       mcpEnabled: settings.settings.mcpEnabled ?? false,
     })
     if (settings.settings.defaultAccessMode) await pi.configureDefaultAccessMode(settings.settings.defaultAccessMode)
-    models = new ModelConfigStore(path.join(paths.agentDir, 'models.json'), credentials, paths.agentDir)
-    await models.migratePlaintextCredentials()
+    models = new ModelConfigStore(storagePaths.modelsFile, credentials, paths.agentDir)
     modelService = new ModelService(pi, models)
     await modelService.refreshCatalog()
-    mcp = new McpConfigStore(storagePaths.agentMcpFile, credentials, (provider, origin) =>
+    mcp = new McpConfigStore(root, credentials, (provider, origin) =>
       modelService.providerAllowsOrigin(provider, origin),
     )
-    await mcp.migratePrivateConfig()
     const uiDescriptors = (descriptors: PluginDescriptor[]) =>
       descriptors.map((descriptor) => ({
         ...descriptor,
@@ -2033,7 +2024,7 @@ export async function createHost(options: HostOptions = {}) {
         emit('sessions-changed')
         return value
       },
-      'project:preferred-app': (value: unknown) => settings.save({ ...settings.settings, preferredProjectApp: value }),
+      'project:preferred-app': (value: unknown) => settings.save({ preferredProjectApp: value }),
     }
     const settingsHandlers: Record<string, Action> = {
       'settings:import-theme-content': async (value: unknown) => {
@@ -2052,7 +2043,7 @@ export async function createHost(options: HostOptions = {}) {
         themes: settings.themesDirectory,
       }),
     }
-    const backgroundUsageDirectory = path.join(root, 'state/usage')
+    const backgroundUsageDirectory = storagePaths.usageDirectory
     const backgroundUsage = new BackgroundUsageJournal(backgroundUsageDirectory)
     await backgroundUsage
       .init()
@@ -2060,6 +2051,7 @@ export async function createHost(options: HostOptions = {}) {
     const sharedContexts = {
       'host.memory': {
         hostId,
+        preferences: settings.memoryPreferences,
         complete: memoryModelCompletion(paths.agentDir, credentials),
         recordUsage: (record: import('@pi-meme/contracts/memory').MemoryUsageRecord) => backgroundUsage.record(record),
         validateProject: (id: string) =>
@@ -2089,6 +2081,7 @@ export async function createHost(options: HostOptions = {}) {
       'host.usage': { sessionsDirectory: paths.sessionsDirectory, backgroundDirectory: backgroundUsageDirectory },
       'host.chat': { pi, getCwd: () => pi.cwd },
       'host.workspace': {
+        sessionHistoryCacheDirectory: paths.sessionHistoryCacheDirectory,
         pi,
         projects,
         sessions,
@@ -2260,9 +2253,9 @@ export async function createHost(options: HostOptions = {}) {
         settings,
         handlers: settingsHandlers,
         getSubagents: async () =>
-          (await optionalRuntimeExtensions(settings.settings, path.join(paths.agentDir, 'subagents'))).catalog,
+          (await optionalRuntimeExtensions(settings.settings, storagePaths.subagentsDirectory)).catalog,
         configureOptionalExtensions: async (value: typeof settings.settings) =>
-          (await optionalRuntimeExtensions(value, path.join(paths.agentDir, 'subagents'))).catalog,
+          (await optionalRuntimeExtensions(value, storagePaths.subagentsDirectory)).catalog,
       },
       'host.interaction': { pi },
       'host.mcp': {
@@ -2293,7 +2286,7 @@ export async function createHost(options: HostOptions = {}) {
       ).capability(),
     )
     pi.configureResources(
-      (cwd) => resources.snapshotForExecution(cwd),
+      (cwd) => resources.snapshot(cwd),
       () => commandRevision,
       () => readPiPrompts(root),
     )
@@ -2306,46 +2299,6 @@ export async function createHost(options: HostOptions = {}) {
     const handlers: Record<string, Action> = {
       'pi:sessions': async () =>
         sessionAttention.decorate((await builtins!.handlers['pi:sessions']()) as PiSessionsSnapshot),
-      'resources:import': async (value, cwd) => {
-        if (!value || typeof value !== 'object') throw new Error('资源导入参数无效')
-        const input = value as ResourceImportInput
-        if (typeof input.path === 'string' && !input.kind) {
-          const content = await readFile(path.join(input.path, 'package.json'), 'utf8').catch(
-            (cause: NodeJS.ErrnoException) => {
-              if (cause.code === 'ENOENT' || cause.code === 'ENOTDIR') return undefined
-              throw cause
-            },
-          )
-          if (content && JSON.parse(content).piMeme) {
-            await plugins.loadDirectory(input.path)
-            return resources.refresh(typeof cwd === 'string' ? cwd : pi.cwd)
-          }
-        }
-        return resources.import(input, typeof cwd === 'string' ? cwd : pi.cwd)
-      },
-      'host:credential-import-status': () => ({
-        available:
-          (process.platform === 'darwin' || Boolean(options.readLegacyCredentials)) &&
-          credentials instanceof FileCredentialStore,
-      }),
-      'host:import-keychain': () =>
-        pi.idle(async () => {
-          if (!(credentials instanceof FileCredentialStore)) throw new Error('当前服务不使用文件凭据存储')
-          const readLegacy =
-            options.readLegacyCredentials ??
-            (async () => {
-              if (process.platform !== 'darwin') throw new Error('旧钥匙串导入仅支持 macOS')
-              const { KeychainCredentialStore } = await import('@pi-meme/pi-adapter/credentials')
-              return (await KeychainCredentialStore.create(root)).entries()
-            })
-          const result = await credentials.importMissing(await readLegacy())
-          try {
-            await pi.reconnectModels()
-            return result
-          } catch {
-            return { ...result, reconnectError: '凭据已导入，但 Pi 重连失败；请重新连接模型' }
-          }
-        }, true),
       'host:session-ref': (key) => {
         if (typeof key !== 'string') throw new Error('会话 ID 参数无效')
         return appControl!.sessionForRuntime(key)
@@ -2784,7 +2737,7 @@ export async function createHost(options: HostOptions = {}) {
           ),
         setDefaultAgentPlugins: async (ids) => {
           validateAgentIds(ids)
-          await settings.save({ ...settings.settings, defaultAgentPlugins: [...new Set(ids)] })
+          await settings.save({ defaultAgentPlugins: [...new Set(ids)] })
           return [...settings.settings.defaultAgentPlugins!]
         },
       },
@@ -2984,28 +2937,6 @@ export async function createHost(options: HostOptions = {}) {
     }
     let disposal: Promise<void> | undefined
     const inflight = new Set<Promise<unknown>>()
-    const migration = options.piMigrationShortcuts
-      ? new PiMigration({
-          root,
-          instructions,
-          resources,
-          models,
-          mcp,
-          settings,
-          shortcuts: options.piMigrationShortcuts,
-          sealBackup: credentials instanceof FileCredentialStore ? (value) => credentials.sealBackup(value) : undefined,
-        })
-      : undefined
-    async function runMigration<T>(operation: () => Promise<T>) {
-      if (closing) throw new Error('服务正在退出，迁移未执行')
-      const pending = operation()
-      inflight.add(pending)
-      try {
-        return await pending
-      } finally {
-        inflight.delete(pending)
-      }
-    }
     const goalStates = new Map(goals.list().map((goal) => [goal.goalId, goal.status]))
     const unsubscribeGoals = goals.subscribe((ref, goal, goalId) => {
       const previousStatus = goalStates.get(goalId)
@@ -3039,36 +2970,6 @@ export async function createHost(options: HostOptions = {}) {
       instanceId,
       root,
       cleanupReport,
-      piMigration: migration && {
-        scan: () => runMigration(() => migration.scan()),
-        apply: (input: unknown) =>
-          runMigration(async () => {
-            pi.assertCheckoutIdle(() => true)
-            collaboration.assertCheckoutIdle(() => true)
-            return pi.idle(async () => {
-              const result = await migration.apply(input)
-              const categories = new Set(
-                result.items.filter(({ status }) => status === 'imported').map(({ category }) => category),
-              )
-              const operations: Promise<unknown>[] = []
-              if (categories.has('theme')) operations.push(settings.refreshImportedThemes())
-              if (categories.has('model') || categories.has('credential'))
-                operations.push(modelService.refreshCatalog())
-              const updateRuntime = [...categories].some((category) => category !== 'theme' && category !== 'shortcut')
-              if (updateRuntime)
-                operations.push(
-                  pi.refreshImportedConfiguration(),
-                  collaboration.retireCheckout(() => true),
-                )
-              if ((await Promise.allSettled(operations)).some(({ status }) => status === 'rejected')) {
-                result.refreshError = '配置已写入。部分设置未能即时刷新，请重新打开应用。'
-              }
-              if (updateRuntime) publishResourcesChanged()
-              if (categories.size) systemChanged()
-              return result
-            }, true)
-          }),
-      },
       prepareMaintenance() {
         if (closing || inflight.size || checkoutGates.size || temporarySessions.size)
           throw new Error('服务仍有操作正在执行或有打开的临时会话，请先关闭临时会话后再维护存储')

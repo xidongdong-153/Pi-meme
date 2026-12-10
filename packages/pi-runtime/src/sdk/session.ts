@@ -112,8 +112,9 @@ import { appendServiceTier, branchServiceTiers, restoreDraftServiceTiers } from 
 import type { TurnServiceTier } from './service-tier'
 import { contextCaptureOptions, type ContextObserverState } from './context-observer'
 import { withCompactionContextUsage } from './context-usage'
+import { createDesktopSessionServices } from './session-services'
 import { createDesktopSettingsManager } from './settings'
-import { readDesktopAgentContextFiles } from './context-files'
+import { createDesktopInstructionLoader } from './context-files'
 import { ExtensionUiBridge } from './ui-bridge'
 import { freezeResourceLoader, snapshotSkills } from './resource-loader'
 import { eventUiSource, persistMessageSource } from './ui-source'
@@ -561,7 +562,6 @@ export class SdkSession {
           mode: executionAccess,
           cwd: this.cwd,
           temporary: this.accessTemporary,
-          agentDir: this.paths.agentDir,
           dataRoot: this.paths.dataRoot,
         })
       } catch (cause) {
@@ -815,34 +815,33 @@ export class SdkSession {
         state: (runtime) => this.contextObserverState(runtime),
         capture: (event) => this.policy.onContextCapture?.(event),
       })
-      const services = await sdk.createAgentSessionServices({
+      const instructionLoader = createDesktopInstructionLoader(cwd, agentDir)
+      const services = await createDesktopSessionServices(sdk, {
         cwd,
         agentDir,
         settingsManager,
         modelRuntime,
         resourceLoaderOptions: {
-          noExtensions: true,
           noPromptTemplates: this.policy.requireRestrictedPolicy,
           additionalPromptTemplatePaths: this.policy.resourcePaths?.prompts ?? [],
           promptsOverride: ({ prompts, diagnostics }) => ({
             prompts: [...(this.policy.promptTemplates ?? []), ...prompts],
             diagnostics,
           }),
-          additionalExtensionPaths: [],
-          noSkills: true,
-          noContextFiles: true,
-          additionalSkillPaths: [],
+          ...instructionLoader.options,
           skillsOverride: () => ({ skills: snapshotSkills(this.policy.resourceSnapshot), diagnostics: [] }),
           disabledBuiltinExtensions: ['mcp'],
           extensionFactories,
-          agentsFilesOverride: () => ({ agentsFiles: readDesktopAgentContextFiles(cwd, agentDir) }),
         },
       })
-      services.resourceLoader = freezeResourceLoader(
-        services.resourceLoader,
-        (message) => this.report(message),
-        this.policy.resourceSnapshot,
-      )
+      services.resourceLoader = {
+        ...freezeResourceLoader(
+          services.resourceLoader,
+          (message) => this.report(message),
+          this.policy.resourceSnapshot,
+        ),
+        ...instructionLoader.sources,
+      }
       const savedBranch = sessionManager.getBranch()
       const savedThinking = savedBranch.findLast((entry) => entry.type === 'thinking_level_change')
       const preferences = readModelPreferences(settingsManager)

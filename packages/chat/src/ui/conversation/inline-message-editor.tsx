@@ -17,6 +17,7 @@ export type MessageEditorState = Pick<
   | 'sessionKey'
   | 'uploadAttachment'
   | 'onError'
+  | 'onOpenCommands'
   | 'composerStore'
   | 'files'
   | 'agentPlugins'
@@ -139,6 +140,7 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
           draft={editor.draft}
           onDraft={editor.onDraft}
           commands={editor.commands}
+          onOpenCommands={editor.onOpenCommands}
           focusVersion={editor.focusVersion}
           onClearQueue={() => {}}
           hasQueue={false}

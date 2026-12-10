@@ -40,7 +40,7 @@ Get-FileHash -Algorithm SHA256 "pi-meme-desktop-<版本>-windows-x64.zip"
 
 与 `SHA256SUMS` 中对应值一致后，解压整个 ZIP，运行目录内的 `Pi meme.exe`。保留同目录的 DLL、`resources` 和其他文件，不单独移动 EXE。Windows 使用未签名的 ZIP 分发，从「设置 → 关于」检查新版后按上述步骤安装。
 
-应用数据默认位于 `%USERPROFILE%\.pi-meme`。升级时完全退出 Desktop，用新版完整目录替换应用文件，保留数据目录。
+应用数据默认位于 `%USERPROFILE%\.pi\meme`。升级前先退出 Desktop 并备份。旧布局不会自动导入，详见[升级](#升级)。
 
 Windows 本机 Host 的只读、工作区写入和受限插件使用原生 PSEC 沙箱，无需管理员账户。需要已更新的 Windows 11 24H2（26100.9278）、25H2（26200.9278）或更新版本；应用启动时探测实际系统能力，不支持时明确报错，不自动改为完全权限。项目中的外部硬链接和应用数据目录等限制见 [Windows 隔离](configuration.md#windows-隔离)。命令与 Agent 项目服务默认使用 PowerShell 7，缺失时使用 Windows PowerShell 5.1。项目打开菜单识别已安装编辑器，外观设置读取 Windows 系统字体。
 
@@ -57,7 +57,7 @@ Windows 入口 Host 支持应用内 SSH 管理，需要 Windows 原生 OpenSSH �
 
 3. 校验一致后解压 ZIP。升级时先退出旧 Desktop；若独立 Host 正在使用同一数据目录，也先停止它，避免新版复用旧 Host。数据备份见[升级](#升级)。
 4. 在 Finder 中将 `Pi meme.app` 拖到“应用程序”（`/Applications`），再从该目录双击打开。
-5. 如遇系统启动提示，先完成下节的首次打开确认。看到主界面后，在设置中配置模型服务商和模型，选择项目开始聊天。已有 `~/.pi-meme` 配置会继续使用。
+5. 如遇系统启动提示，先完成下节的首次打开确认。看到主界面后，在设置中配置模型服务商和模型，选择项目开始聊天。首次运行会创建独立的 v3 数据目录；旧布局不会自动导入。
 
 安装版 Desktop 优先使用本机 `3185` 端口；默认端口被其他程序、不兼容 Host 或其他数据目录的 Host 占用时，自动让系统分配空闲端口，界面跟随实际地址连接，无需设置环境变量。已有同目录的兼容 Host 时仍直接复用。显式设置 `PI_MEME_PORT` 时按指定端口连接，冲突时报告错误。
 
@@ -104,7 +104,7 @@ pnpm --version
 
 如果工具在系统终端可用、App 内却找不到，先完全退出 Desktop 并停止同数据目录的旧独立 Host，再从 Finder 启动应用。连接已运行 Host 时不会改写它的环境，独立 Server 和远程 Host 也使用各自的启动环境。详细规则见[macOS Desktop 命令环境](configuration.md#macos-desktop-命令环境)。
 
-仍无法安装或执行时，在 [GitHub Issues](https://github.com/xidongdong-153/Pi-meme/issues) 提供：应用版本、macOS 版本与芯片、下载附件名、SHA256 校验结果、失败步骤、完整提示，以及任务涉及的目录类型。路径中的个人信息可隐藏，不上传 `~/.pi-meme` 整个目录、`auth.json`、令牌或模型凭据。
+仍无法安装或执行时，在 [GitHub Issues](https://github.com/xidongdong-153/Pi-meme/issues) 提供：应用版本、macOS 版本与芯片、下载附件名、SHA256 校验结果、失败步骤、完整提示，以及任务涉及的目录类型。路径中的个人信息可隐藏，不上传数据目录、`runtime/auth/`、令牌或模型凭据。
 
 ### 安装独立 Host
 
@@ -136,7 +136,7 @@ tar -xzf "pi-meme-host-<版本>-macos-arm64.tar.gz"
 
 若 macOS 阻止包内可执行文件，只在确认来源与校验值后，对这个解压目录执行 `xattr -dr com.apple.quarantine ./pi-meme-host`，不要扩大到其他目录。
 
-浏览器打开 `http://127.0.0.1:3185`，本机自动登录。Ctrl+C 或 SIGTERM 停止 Host。默认只监听 loopback；远程部署见 [Remote](remote.md)。Linux 的 bubblewrap 必须通过实际探测，不能通过切换完全权限来代替安装或系统策略排查。外部 MCP、Python 等仍需要各自的运行依赖。Host 包内不附 npm、pnpm，也不自动注册系统服务。已有 SSH 可登录且可运行 Python 3 的远程机器可以从“设置 → 系统 → 远程”直接添加。应用优先连接使用 `~/.pi-meme` 且兼容的已有 Host，只有明确未发现时才自动安装并启动，无需先手工部署；探测范围与安装前提见 [SSH 自动连接](remote.md#通过-ssh-自动连接)。
+浏览器打开 `http://127.0.0.1:3185`，本机自动登录。Ctrl+C 或 SIGTERM 停止 Host。默认只监听 loopback；远程部署见 [Remote](remote.md)。Linux 的 bubblewrap 必须通过实际探测，不能通过切换完全权限来代替安装或系统策略排查。外部 MCP、Python 等仍需要各自的运行依赖。Host 包内不附 npm、pnpm，也不自动注册系统服务。已有 SSH 可登录且可运行 Python 3 的远程机器可以从“设置 → 系统 → 远程”直接添加。应用优先连接使用 `~/.pi/meme` 且兼容的已有 Host，只有明确未发现时才自动安装并启动，无需先手工部署；探测范围与安装前提见 [SSH 自动连接](remote.md#通过-ssh-自动连接)。
 
 ### 本地 Docker 部署
 
@@ -196,7 +196,9 @@ curl --retry 5 --retry-all-errors --retry-delay 1 --cacert pi-meme-local.crt \
 
 Desktop 自带的 Host 随桌面包升级。复用独立 Host 或连接远程 Host 时，分别查看本机 Desktop 和当前服务。Web 显示所连服务的信息。Docker 请选择对应架构的镜像归档，按[本地 Docker 部署](#本地-docker-部署)加载镜像、切换 `PI_MEME_IMAGE` 并重建容器。由 SSH 或系统服务管理的 Host 请在部署机器上完成升级。
 
-先退出旧 Host 的管理方，备份数据目录，再替换 Desktop 的 `.app`、Windows 完整应用目录，或解压新版 Host。数据默认在 `~/.pi-meme`，与安装目录分离；独立 Host 继续使用原来的 `PI_MEME_DATA_ROOT`。新版 Host 启动时若检测到旧版数据根，会在独占锁下自动就地升级布局并建立备份，规则与异常恢复见 [数据目录与存储](storage.md)。不要覆盖或上传备份中的凭据。不承诺数据格式变化后可直接降级。Desktop 与独立 Host 使用相同目录和端口时可能复用旧实例，见[共享 Host](#desktop-与-server-共享-host)。
+**v3 是破坏性更新。** 先退出 Desktop 或停止管理旧 Host 的服务，离线备份整个旧目录，再替换应用或 Host 包。新版默认从新目录启动，不复制旧配置、凭据或会话，也不改动旧数据。不要改名旧目录冒充 v3；显式指向旧布局会被拒绝。请在新 Host 的设置页重新配置服务商和 MCP。
+
+已有 v3 数据使用同一目录即可；Desktop 的“更改目录”只搬运当前 v3 数据，不是从旧版本导入。独立部署可用 `PI_MEME_HOME` 指定新的空目录或现有 v3 根。Docker 若使用旧数据卷，请保留它，另挂空卷再启动。详见[数据目录与存储](storage.md)和[共享 Host](#desktop-与-server-共享-host)。不要覆盖或上传备份中的凭据。
 
 ## 源码开发
 
@@ -233,7 +235,7 @@ Windows 11 x64 源码开发还需要 Rust MSVC 工具链、Visual C++ Build Tool
 pnpm start
 ```
 
-命令启动 Electron Forge、Vite 和 Desktop。浏览器可同时打开 [开发界面](http://127.0.0.1:3181)，与 Desktop 共用默认 `127.0.0.1:3180` 的 Host，不需要再执行 `pnpm start:web` 或 `pnpm start:server`。已有兼容 Host 时直接复用，没有才启动本机子进程；两端均通过本机同源检查自动登录。开发版默认数据目录是 `~/.pi-meme-dev`，Electron 缓存和单实例锁使用 `appData/pi-meme-dev`（macOS 为 `~/Library/Application Support/pi-meme-dev`）。构建 App 继续使用 `3185` 和 `~/.pi-meme`，两者可同时运行。开发版需单独配置模型，不自动复制正式数据。根入口 `pnpm start` 不再继承 `PI_MEME_PORT`、`PI_MEME_DATA_ROOT` 和 `PI_MEME_HOST_URL`，避免从正式 App 的 Agent 终端启动时连接旧 Host；自定义开发环境请改用 `PI_MEME_DEV_PORT`、`PI_MEME_DEV_DATA_ROOT` 和 `PI_MEME_DEV_HOST_URL`（后者仅用于 Web 代理，Desktop Renderer 跟随本机端口）。这些开发变量会映射为子进程的对应运行变量。不要将开发端口和目录设置成正式环境。启动接线见 [main.ts](../apps/desktop/src/main/main.ts)、[local-host.ts](../apps/desktop/src/main/local-host.ts) 与 [host-process.ts](../apps/desktop/src/main/host-process.ts)。
+命令启动 Electron Forge、Vite 和 Desktop。浏览器可同时打开 [开发界面](http://127.0.0.1:3181)，与 Desktop 共用默认 `127.0.0.1:3180` 的 Host，不需要再执行 `pnpm start:web` 或 `pnpm start:server`。已有兼容 Host 时直接复用，没有才启动本机子进程；两端均通过本机同源检查自动登录。开发版默认数据目录是 `~/.pi/meme-dev`，Electron 缓存和单实例锁使用 `appData/pi-meme-dev`（macOS 为 `~/Library/Application Support/pi-meme-dev`）。构建 App 继续使用 `3185` 和 `~/.pi/meme`，两者可同时运行。开发版需单独配置模型，不自动复制正式数据。根入口 `pnpm start` 不再继承 `PI_MEME_PORT`、`PI_MEME_HOME` 和 `PI_MEME_HOST_URL`，避免从正式 App 的 Agent 终端启动时连接旧 Host；自定义开发环境请改用 `PI_MEME_DEV_PORT`、`PI_MEME_DEV_HOME` 和 `PI_MEME_DEV_HOST_URL`（后者仅用于 Web 代理，Desktop Renderer 跟随本机端口）。这些开发变量会映射为子进程的对应运行变量。不要将开发端口和目录设置成正式环境。启动接线见 [main.ts](../apps/desktop/src/main/main.ts)、[local-host.ts](../apps/desktop/src/main/local-host.ts) 与 [host-process.ts](../apps/desktop/src/main/host-process.ts)。
 
 打开“设置 → Agent → 模型”，连接服务商并选择默认模型和思考强度，再新建项目或会话。未配置模型时仍可查看设置、资源和历史。应用不读取本机 Pi CLI 的模型凭据，配置位置见 [配置与安全](configuration.md)。
 
@@ -261,9 +263,9 @@ pnpm start:web
 
 打开 [Web 开发界面](http://127.0.0.1:3181)。Vite 默认将 `/api` 的 HTTP 和 WebSocket 请求代理给 `127.0.0.1:3180`；Web 代码支持热更新，Host 源码修改后需重启 `pnpm start`，分开启动时只重启 `pnpm start:server`。3181 被占用时直接报错，不自动换端口。代理目标可用 `PI_MEME_HOST_URL` 修改，见 [Vite 配置](../apps/web/vite.config.ts)。
 
-`pnpm start:server` 从 [dev.ts](../apps/server/src/dev.ts) 启动，默认监听 `127.0.0.1:3180`，数据目录为 `~/.pi-meme-dev`，与正式环境的 `3185` 和 `~/.pi-meme` 分开。该入口和 Vite 开发服务器都会使用 `NODE_ENV=development`，即使终端继承了 `NODE_ENV=production`。开发环境需单独配置模型凭据，不自动复制正式数据。
+`pnpm start:server` 从 [dev.ts](../apps/server/src/dev.ts) 启动，默认监听 `127.0.0.1:3180`，数据目录为 `~/.pi/meme-dev`，与正式环境的 `3185` 和 `~/.pi/meme` 分开。该入口和 Vite 开发服务器都会使用 `NODE_ENV=development`，即使终端继承了 `NODE_ENV=production`。开发环境需单独配置模型凭据，不自动复制正式数据。
 
-分开运行 `pnpm start:server`、`pnpm start:web` 时，仍支持显式设置 `PI_MEME_PORT`、`PI_MEME_DATA_ROOT` 或 `PI_MEME_HOST_URL`；在 App 的 Agent 终端中分开启动前，应清除继承的正式环境变量。统一入口 `pnpm start` 则只接受上述 `PI_MEME_DEV_*` 开发覆盖变量，不再接受运行变量覆盖。不要把开发端口、目录或代理地址覆盖成正式环境。登录 Cookie 按 Host 身份区分，避免同一 `127.0.0.1` 下不同端口的登录互相覆盖。这里隔离的是应用数据和登录状态，不隔离项目源码及项目 `.agents/skills/`；两套环境修改同一个文件时仍会相互影响。
+分开运行 `pnpm start:server`、`pnpm start:web` 时，仍支持显式设置 `PI_MEME_PORT`、`PI_MEME_HOME` 或 `PI_MEME_HOST_URL`；在 App 的 Agent 终端中分开启动前，应清除继承的正式环境变量。统一入口 `pnpm start` 则只接受上述 `PI_MEME_DEV_*` 开发覆盖变量，不再接受运行变量覆盖。不要把开发端口、目录或代理地址覆盖成正式环境。登录 Cookie 按 Host 身份区分，避免同一 `127.0.0.1` 下不同端口的登录互相覆盖。这里隔离的是应用数据和登录状态，不隔离项目源码或指向同一来源的技能；两套环境修改同一个文件时仍会相互影响。
 
 需要查看构建后的页面时执行：
 
@@ -280,14 +282,14 @@ Desktop 和 Server 使用相同端口、相同真实数据目录时，只创建�
 
 macOS 上用 **⌘Q** 或应用菜单的**退出**结束 Desktop。红色按钮和 **⌘W** 只关闭窗口。Windows 关闭最后一个窗口时也会退出。空闲时应用直接退出。如果有会话会被打断，弹窗会显示数量。选**取消**或按 **Esc** 可以继续聊天，选**停止并退出**会结束这些会话的本轮执行和子任务。已保存的聊天记录可在下次打开时查看。
 
-Desktop 自定义目录保存在本机定位文件，Server 不读取它。先在 Desktop 查看数据目录，再以相同 `PI_MEME_DATA_ROOT` 启动 Server。安装版 Desktop 的默认端口冲突时自动分配空闲端口；开发入口、Server 和显式指定端口的 Desktop 仍报告冲突。设置新的令牌、TLS 或 Web 根目录属于创建配置，不能应用到已运行的 Host。
+Desktop 自定义目录保存在本机定位文件，Server 不读取它。先在 Desktop 查看数据目录，再以相同 `PI_MEME_HOME` 启动 Server。安装版 Desktop 的默认端口冲突时自动分配空闲端口；开发入口、Server 和显式指定端口的 Desktop 仍报告冲突。设置新的令牌、TLS 或 Web 根目录属于创建配置，不能应用到已运行的 Host。
 
-`pnpm start:server` 默认与 Desktop 开发版共用 `3180` 和 `~/.pi-meme-dev`，独立 Web 的代理也默认连接 `3180`，无需额外设置。构建后的 `node apps/server/dist/main.js` 和 Host 独立包默认使用 `3185` 和 `~/.pi-meme`，与构建 App 一致。
+`pnpm start:server` 默认与 Desktop 开发版共用 `3180` 和 `~/.pi/meme-dev`，独立 Web 的代理也默认连接 `3180`，无需额外设置。构建后的 `node apps/server/dist/main.js` 和 Host 独立包默认使用 `3185` 和 `~/.pi/meme`，与构建 App 一致。
 
 运行另一套独立 Host，目录和端口都要区分：
 
 ```bash
-PI_MEME_DATA_ROOT=/absolute/path/pi-meme-other-data PI_MEME_PORT=31417 pnpm start:server
+PI_MEME_HOME=/absolute/path/pi-meme-other-data PI_MEME_PORT=31417 pnpm start:server
 ```
 
 独立 Web 的 `PI_MEME_HOST_URL` 优先于 `PI_MEME_PORT`；未设置地址时使用本机端口。Forge Renderer 始终跟随 Desktop 的本机端口。已由 `pnpm start` 占用 3181 时，直接打开该页面，不再启动第二个 Vite。
@@ -302,7 +304,7 @@ pnpm build:server
 node apps/server/dist/main.js
 ```
 
-打开 [本机 Host](http://127.0.0.1:3185)。构建入口默认使用 `3185` 和 `~/.pi-meme`，不使用开发入口的默认值；显式设置 `PI_MEME_PORT` 或 `PI_MEME_DATA_ROOT` 时仍以环境变量为准。
+打开 [本机 Host](http://127.0.0.1:3185)。构建入口默认使用 `3185` 和 `~/.pi/meme`，不使用开发入口的默认值；显式设置 `PI_MEME_PORT` 或 `PI_MEME_HOME` 时仍以环境变量为准。
 
 Server 构建包含 `main.js`、供 SSH 自动准备使用的 `ssh-bootstrap.js`、静态会话 Worker 和内置技能；仍依赖本机安装的 `node_modules`，不是独立单文件。构建定义见 [vite.config.mts](../apps/server/vite.config.mts)。它不同于 `pnpm package:host` 生成的独立目录包，打包与验收见[版本发布](releasing.md)。远程监听和 HTTPS 参数见 [Remote](remote.md)。
 

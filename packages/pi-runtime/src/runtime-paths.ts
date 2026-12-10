@@ -6,6 +6,10 @@ import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 export type PiRuntimePaths = {
   dataRoot: string
   agentDir: string
+  authDirectory: string
+  tmpDirectory: string
+  cacheDirectory: string
+  sessionHistoryCacheDirectory: string
   skillsDirectory: string
   builtinSkillsDirectory: string
   sessionsDirectory: string
@@ -31,28 +35,34 @@ export function workspaceKey(cwd: string) {
 
 export function createPiRuntimePaths(dataRoot: string): PiRuntimePaths {
   const rel = storageLayoutRelativePaths
-  const agentDir = path.join(dataRoot, rel.agentDirectory)
-  const sessionsDirectory = path.join(dataRoot, rel.sessionsDataDirectory)
-  const workspaceDataRoot = path.join(dataRoot, rel.workspacesConfigDirectory)
-  const keyFor = (cwd: string) => workspaceKey(cwd)
+  const root = path.resolve(dataRoot)
+  const sessionsDirectory = path.join(root, rel.sessionsDirectory)
+  const workspaceDataRoot = path.join(root, rel.workspacesConfigDirectory)
   return {
-    dataRoot,
-    agentDir,
-    skillsDirectory: path.join(dataRoot, rel.skillsDirectory),
-    builtinSkillsDirectory: path.join(dataRoot, rel.builtinSkillsDirectory),
+    dataRoot: root,
+    agentDir: root,
+    authDirectory: path.join(root, rel.authDirectory),
+    tmpDirectory: path.join(root, rel.tmpDirectory),
+    cacheDirectory: path.join(root, rel.cacheDirectory),
+    sessionHistoryCacheDirectory: path.join(root, rel.sessionHistoryCacheDirectory),
+    skillsDirectory: path.join(root, rel.skillsDirectory),
+    builtinSkillsDirectory: path.join(root, rel.builtinSkillsDirectory),
     sessionsDirectory,
-    temporarySessionsDirectory: path.join(dataRoot, rel.temporarySessionsDirectory),
+    temporarySessionsDirectory: path.join(root, rel.temporarySessionsDirectory),
     workspaceDataRoot,
-    workspaceKey: keyFor,
-    sessionDirectory: (cwd) => path.join(sessionsDirectory, keyFor(cwd)),
-    workspaceDirectory: (cwd) => path.join(workspaceDataRoot, keyFor(cwd)),
+    workspaceKey,
+    sessionDirectory: (cwd) => path.join(sessionsDirectory, workspaceKey(cwd)),
+    workspaceDirectory: (cwd) => path.join(workspaceDataRoot, workspaceKey(cwd)),
   }
 }
 
 export function createTemporaryRuntimePaths(base: PiRuntimePaths, temporaryRoot: string): PiRuntimePaths {
   const sessionsDirectory = path.join(temporaryRoot, 'sessions')
+  const cacheDirectory = path.join(temporaryRoot, 'cache')
   return {
     ...base,
+    cacheDirectory,
+    sessionHistoryCacheDirectory: path.join(cacheDirectory, 'session-history'),
     sessionsDirectory,
     temporaryRoot,
     sessionDirectory: (cwd) => path.join(sessionsDirectory, base.workspaceKey(cwd)),

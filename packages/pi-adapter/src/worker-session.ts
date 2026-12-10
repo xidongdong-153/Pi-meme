@@ -1,5 +1,5 @@
 import { canUseExternalAgentTools, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
-import { mcpConfigCredentialPrefix } from '@pi-meme/contracts/mcp'
+import { mcpSecretCredentialPrefix } from '@pi-meme/contracts/mcp'
 import { serviceProcessEnvironment } from '@pi-meme/pi-runtime/sdk/managed-process'
 import type { SystemToolRequest } from '@pi-meme/contracts/system-tools'
 import { SystemReadError } from '@pi-meme/contracts/system-read'
@@ -125,7 +125,7 @@ export function createWorkerSession(
             ...options.credentials.entries('model-provider:'),
             ...(mcpCredentials
               ? [
-                  ...options.credentials.entries(mcpConfigCredentialPrefix),
+                  ...options.credentials.entries(mcpSecretCredentialPrefix),
                   ...options.credentials.entries('mcp-oauth:'),
                 ]
               : []),

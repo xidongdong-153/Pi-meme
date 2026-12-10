@@ -15,6 +15,7 @@ import { text } from '@pi-meme/contracts/ipc'
 import { projectSessionWindow } from '@pi-meme/contracts/session-window'
 
 type HistoryContext = {
+  sessionHistoryCacheDirectory: string
   sessions: {
     getSessionsDirectory: () => Promise<string>
     getSnapshot: (active: unknown, pinned: string[]) => Promise<PiSessionsSnapshot>
@@ -66,7 +67,7 @@ export function create(context: ServerPluginContext) {
         return host.readRuntimeHistory
           ? host.readRuntimeHistory(validated.path, options)
           : projectSessionWindow(validated.history, options)
-      return readSessionHistory(validated.path, options)
+      return readSessionHistory(validated.path, options, host.sessionHistoryCacheDirectory)
     },
     'session:search': async (query, values): Promise<SessionSearchMatch[]> => {
       if (typeof query !== 'string' || !query.trim() || query.length > 1024)
@@ -101,7 +102,7 @@ export function create(context: ServerPluginContext) {
     },
     'session:prefetch': async (value) => {
       const validated = await validate(value)
-      if (!validated.history) await prefetchSessionHistory(validated.path)
+      if (!validated.history) await prefetchSessionHistory(validated.path, host.sessionHistoryCacheDirectory)
     },
     'history:query': async (query) => {
       if (typeof query !== 'string' || query.length > 1024) throw new Error('历史查询必须是 1024 字符内的文本')

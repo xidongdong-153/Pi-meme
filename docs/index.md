@@ -20,7 +20,7 @@ pi-meme 的 Desktop 和 Web 共用 Node Host。应用入口在 `apps/`，基础�
 | 使用与部署 | [内置浏览器](browser.md)                    | 网页标签、元素批注、浏览数据、下载与网站权限    |
 | 使用与部署 | [可视化](visualize.md)                      | 图表、交互讲解、模拟、UI 预览、状态与导出       |
 | 使用与部署 | [会话上下文窗口](context-window.md)         | 实际请求、分类地图、正文、历史与归档            |
-| 使用与部署 | [数据目录与存储](storage.md)                | 文件布局、更改目录、缓存清理与升级恢复          |
+| 使用与部署 | [数据目录与存储](storage.md)                | v3 布局、旧目录边界、换根与缓存清理             |
 | 使用与部署 | [Remote](remote.md)                         | HTTPS 部署、SSH 连接、认证与断线排错            |
 | 使用与部署 | [MCP App](../apps/mcp/README.md)            | 本机常驻 MCP、快速启动、客户端连接与工具权限    |
 | 开发与发布 | [开发指南](development.md)                  | 功能修改位置、UI 原语、静态资源与 Git 提交规范  |
@@ -34,7 +34,7 @@ pi-meme 的 Desktop 和 Web 共用 Node Host。应用入口在 `apps/`，基础�
 | 实现与接口 | [Agent 读取覆盖](agent-read-coverage.md)    | 内置业务、设置入口、纯读取与验收边界            |
 | 实现与接口 | [HostApi](host-api.md)                      | 稳定目标、幂等提交、回执、事件与 Node 客户端    |
 | 实现与接口 | [App 插件开发](plugins.md)                  | SDK 3 入口、输入框、消息动作、业务页与生命周期  |
-| 实现与接口 | [技能与 App 资源](skills-and-extensions.md) | 技能导入、编辑、调用策略与资源快照              |
+| 实现与接口 | [技能与 App 资源](skills-and-extensions.md) | 七种技能来源、软链接、调用策略与资源快照        |
 
 维护时优先更新所属主题，其他页面链接引用；安装步骤放在快速开始，检查规则放在验证与测试基础设施，分发流程放在版本发布，数据路径和维护放在存储。资料空间的用户操作、接口与持久化分别在配置、HostApi 和存储中说明。
 

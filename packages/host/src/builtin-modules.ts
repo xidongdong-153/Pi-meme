@@ -30,6 +30,7 @@ import type {
 } from '@pi-meme/contracts/builtin-module'
 import { PluginScope } from '@pi-meme/plugin-sdk/scope'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
+import type { MemoryServiceOptions } from '@pi-meme/contracts/memory'
 
 const modules = [
   memory,
@@ -61,7 +62,7 @@ const modules = [
 
 export async function createBuiltinModules(
   dataRoot: string,
-  contexts: Record<string, object>,
+  contexts: Record<string, object> & { 'host.memory': Omit<MemoryServiceOptions, 'directory'> },
   hostApi?: () => import('@pi-meme/contracts/app-host').HostApi,
 ) {
   const services = { ...contexts }

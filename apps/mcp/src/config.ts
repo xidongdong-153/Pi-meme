@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { assertLocalHostUrl, defaultDevelopmentHostPort, hostPort, localHostUrl } from '@pi-meme/contracts/host-runtime'
+import { defaultMcpHomeRelativePath } from '@pi-meme/contracts/storage-paths'
 import { z } from 'zod'
 
 const envName = z.string().regex(/^[A-Za-z_]\w{0,127}$/)
@@ -138,6 +139,6 @@ export async function loadConfiguration(
     ...config,
     hosts,
     token,
-    clientDirectory: path.resolve(environment.PI_MEME_MCP_HOME || path.join(homedir(), '.pi-meme-mcp')),
+    clientDirectory: path.resolve(environment.PI_MEME_MCP_HOME || path.join(homedir(), defaultMcpHomeRelativePath)),
   }
 }

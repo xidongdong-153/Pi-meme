@@ -24,7 +24,6 @@ import {
 export type ActivityCaller = {
   session: SessionRef
   cwd: string
-  agentDir: string
   accessMode: AgentAccessMode
   sourceAgentId?: string
   sourceRun?: AgentRunRef
@@ -174,7 +173,6 @@ export class ActivityService {
               mode: caller.accessMode,
               cwd: workspace,
               temporary: record.temporary,
-              agentDir: caller.agentDir,
               dataRoot: this.options.dataRoot,
             }).then(
               (sandbox) => () =>

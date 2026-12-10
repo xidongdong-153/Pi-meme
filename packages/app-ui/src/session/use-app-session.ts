@@ -415,29 +415,33 @@ export function useAppSession(
     [setActiveSession],
   )
 
+  const refreshCommands = useCallback(async () => {
+    if (!chatEnabled || selection.current.current || preview.current) return
+    const expected = current.current
+    const request = ++commandRequest.current
+    const owns = () =>
+      mounted.current &&
+      !selection.current.current &&
+      !preview.current &&
+      request === commandRequest.current &&
+      expected.sessionKey === current.current.sessionKey &&
+      expected.generation === current.current.generation &&
+      expected.cwd === current.current.cwd
+    try {
+      const next = await bridge.getCommands()
+      if (owns()) setCommands(next)
+    } catch (cause) {
+      if (owns()) setError(`无法读取会话命令：${String(cause)}`)
+    }
+  }, [bridge, chatEnabled])
+
   const refresh = useCallback(async () => {
     if (selection.current.current || preview.current) return
     const modeRevision = chatRef.current?.captureModeRevision()
     const read = synchronization.current.begin(current.current)
     const ownsRead = () => mounted.current && synchronization.current.owns(read, current.current)
     const pluginRevision = pluginSynchronization.current.begin()
-    const request = ++commandRequest.current
-    const ownsCommands = () =>
-      mounted.current &&
-      !selection.current.current &&
-      !preview.current &&
-      request === commandRequest.current &&
-      read.connection.sessionKey === current.current.sessionKey &&
-      read.connection.generation === current.current.generation
-    if (chatEnabled)
-      void bridge.getCommands().then(
-        (next) => {
-          if (ownsCommands()) setCommands(next)
-        },
-        (cause) => {
-          if (ownsCommands()) setError(`无法读取会话命令：${String(cause)}`)
-        },
-      )
+    void refreshCommands()
     try {
       const snapshot = await bridge.getSnapshot(snapshotWindow(read.connection.sessionKey))
       if (
@@ -465,7 +469,7 @@ export function useAppSession(
     } finally {
       synchronization.current.finish(read)
     }
-  }, [bridge, chatEnabled, commitSnapshot, snapshotWindow])
+  }, [bridge, commitSnapshot, refreshCommands, snapshotWindow])
 
   const refreshUiPlugins = useCallback(async () => {
     const connection = current.current
@@ -1048,15 +1052,7 @@ export function useAppSession(
       const environment = await work(key)
       if (owns()) {
         setRefreshToken((value) => value + 1)
-        const request = ++commandRequest.current
-        void bridge.getCommands().then(
-          (next) => {
-            if (owns() && request === commandRequest.current) setCommands(next)
-          },
-          (cause) => {
-            if (owns() && request === commandRequest.current) setError(`无法读取会话命令：${String(cause)}`)
-          },
-        )
+        void refreshCommands()
       }
       return environment
     } finally {
@@ -1944,16 +1940,7 @@ export function useAppSession(
     commands: supportedCommands,
     uiPlugins,
     refreshSnapshot: refresh,
-    refreshCommands: async () => {
-      const expected = { ...current.current }
-      const next = await bridge.getCommands()
-      if (
-        mounted.current &&
-        current.current.sessionKey === expected.sessionKey &&
-        current.current.generation === expected.generation
-      )
-        setCommands(next)
-    },
+    refreshCommands,
     refreshUiPlugins,
     sessions: attentionSessions,
     setReadVisible,

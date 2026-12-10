@@ -25,10 +25,14 @@ export function invalidateSessionHistory(paths: string[]) {
   }
 }
 
-export async function readSessionHistory(filePath: string, window?: SessionWindow): Promise<SessionHistoryData> {
+export async function readSessionHistory(
+  filePath: string,
+  window?: SessionWindow,
+  cacheDirectory?: string,
+): Promise<SessionHistoryData> {
   if (window) {
     projectSessionWindow({ messages: [] }, { ...window, before: undefined, from: undefined })
-    return readIndexedSessionHistory(filePath, window, () => readSessionHistory(filePath))
+    return readIndexedSessionHistory(filePath, window, cacheDirectory, () => readSessionHistory(filePath))
   }
   const inFlight = pending.get(filePath)
   if (inFlight) return inFlight
@@ -89,13 +93,13 @@ export async function readSessionEntry(filePath: string, entryId: string) {
 }
 
 /** 冷旧格式回退复用完整历史缓存；常规路径仅读取已有索引。 */
-export async function readSessionBranchUserEntries(filePath: string) {
-  return readIndexedBranchUserEntries(filePath, () => readSessionHistory(filePath))
+export async function readSessionBranchUserEntries(filePath: string, cacheDirectory: string) {
+  return readIndexedBranchUserEntries(filePath, cacheDirectory, () => readSessionHistory(filePath))
 }
 
-export async function prefetchSessionHistory(filePath: string): Promise<void> {
+export async function prefetchSessionHistory(filePath: string, cacheDirectory: string): Promise<void> {
   try {
-    await prefetchHistoryIndex(filePath)
+    await prefetchHistoryIndex(filePath, cacheDirectory)
   } catch {
     // 悬停预读失败时，点击会话仍会重新读取并显示错误。
   }
