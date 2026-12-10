@@ -3,7 +3,7 @@ import { ChevronDown, ImageOff, Images } from 'lucide-react'
 import { maxImagePreviewBytes, type FilePreview } from '@pi-meme/contracts/app-host'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { ImageViewer } from './image-viewer'
+import { ImageViewer } from '@pi-meme/ui/components/image-viewer'
 import { fileLinkTarget } from './markdown-link'
 
 export type MessageImageLoader = (relativePath: string) => Promise<FilePreview>

@@ -1,22 +1,17 @@
 import * as React from 'react'
 import { Code, Copy, Download, Maximize2, MoreHorizontal } from 'lucide-react'
-import { Button } from '@pi-meme/ui/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@pi-meme/ui/components/ui/dropdown-menu'
+import { Button } from './ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './ui/dropdown-menu'
 import { CodeBlock } from './code-block'
 import { ImageViewer } from './image-viewer'
-import { readMermaidTheme, renderMermaid, type MermaidTheme } from './mermaid-renderer'
+import { readMermaidTheme, renderMermaid, type MermaidTheme } from '../lib/mermaid-renderer'
 
-interface MermaidBlockProps {
+export interface MermaidBlockProps {
   code: string
-  isStreaming: boolean
+  isStreaming?: boolean
 }
 
-export function MermaidBlock({ code, isStreaming }: MermaidBlockProps) {
+export function MermaidBlock({ code, isStreaming = false }: MermaidBlockProps) {
   const [theme, setTheme] = React.useState<MermaidTheme | null>(null)
   const [result, setResult] = React.useState<{
     code: string

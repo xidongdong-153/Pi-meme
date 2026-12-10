@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { ImageOff } from 'lucide-react'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { ImageViewer, imageSource } from '../content/image-viewer'
+import { ImageViewer, imageSource } from '@pi-meme/ui/components/image-viewer'
 import { ImageDisclosure } from '../content/message-image'
 import type { TurnImageGeneration } from '../model/turn-image-generations'
 import './turn-image-gallery.css'

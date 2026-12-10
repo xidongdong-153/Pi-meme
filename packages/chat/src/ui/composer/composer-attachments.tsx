@@ -5,7 +5,7 @@ import { maxImagePreviewBytes } from '@pi-meme/contracts/app-host'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import type { ComposerProps } from './composer'
 import type { ComposerAttachment, ComposerImageAttachment, ComposerPendingAttachment } from './image-attachment'
-import { ImageViewer, imageSource } from '../content/image-viewer'
+import { ImageViewer, imageSource } from '@pi-meme/ui/components/image-viewer'
 import { isImageLink, MessageImage } from '../content/message-image'
 
 function isOversizedImageAttachment(attachment: ComposerAttachment | ComposerPendingAttachment): boolean {

@@ -37,6 +37,7 @@
     "./lib/markdown-table-layout": "./src/lib/markdown-table-layout.ts",
     "./lib/codemirror-titles": "./src/lib/codemirror-titles.ts",
     "./lib/use-highlighter": "./src/lib/use-highlighter.ts",
+    "./lib/mermaid-renderer": "./src/lib/mermaid-renderer.ts",
     "./lib/agent-access-choices": "./src/lib/agent-access-choices.ts",
     "./lib/agent-name": "./src/lib/agent-name.ts",
     "./tokens.css": "./src/tokens.css",
@@ -45,7 +46,10 @@
     "./components/plugin-tool-card": "./src/components/plugin-tool-card.tsx",
     "./components/plugin-message": "./src/components/plugin-message.tsx",
     "./components/plugin-message-actions": "./src/components/plugin-message-actions.tsx",
-    "./components/visualization-renderer": "./src/components/visualization-renderer.tsx"
+    "./components/visualization-renderer": "./src/components/visualization-renderer.tsx",
+    "./components/code-block": "./src/components/code-block.tsx",
+    "./components/image-viewer": "./src/components/image-viewer.tsx",
+    "./components/mermaid-block": "./src/components/mermaid-block.tsx"
   },
   "scripts": {
     "type-check": "tsc --noEmit"
@@ -67,6 +71,7 @@
     "shiki": "^4.4.3",
     "lucide-react": "^1.48.0",
     "mdast-util-to-hast": "^13.2.1",
+    "mermaid": "12.2.0",
     "tailwind-merge": "^3.7.0"
   },
   "peerDependencies": {

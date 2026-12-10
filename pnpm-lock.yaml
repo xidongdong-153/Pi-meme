@@ -455,9 +455,6 @@ importers:
       lucide-react:
         specifier: ^1.48.0
         version: 1.48.0(react@19.3.0)
-      mermaid:
-        specifier: 12.2.0
-        version: 12.2.0
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.3.0)(react@19.3.0)
@@ -610,9 +607,15 @@ importers:
       react-markdown:
         specifier: ^10.1.0
         version: 10.1.0(@types/react@19.3.0)(react@19.3.0)
+      rehype-katex:
+        specifier: ^7.0.1
+        version: 7.0.1
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
+      remark-math:
+        specifier: ^6.0.0
+        version: 6.0.0
     devDependencies:
       '@pi-meme/plugin-sdk':
         specifier: workspace:*
@@ -1430,6 +1433,9 @@ importers:
       mdast-util-to-hast:
         specifier: ^13.2.1
         version: 13.2.1
+      mermaid:
+        specifier: 12.2.0
+        version: 12.2.0
       shiki:
         specifier: ^4.4.3
         version: 4.4.3

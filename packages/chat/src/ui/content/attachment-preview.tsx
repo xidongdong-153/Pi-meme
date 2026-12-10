@@ -1,7 +1,7 @@
 import * as React from 'react'
 import type { PiImage } from '@pi-meme/contracts/pi'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { ImageViewer, imageSource } from './image-viewer'
+import { ImageViewer, imageSource } from '@pi-meme/ui/components/image-viewer'
 
 export function AttachmentPreview({
   images,

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronRight, Copy, PanelLeft, RefreshCw, Save, Search } from 'lucide-react'
 import type { FileEntry, WorkspaceRef } from '@pi-meme/contracts/app-host'
 import type { UiContributionProps } from '@pi-meme/plugin-sdk/ui'
@@ -36,7 +36,8 @@ export function FilesPanel({
 }
 function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; cwd: string }) {
   const state = useSyncExternalStore(store.subscribe, () => store.state(root))
-  const [pending, setPending] = useState<string>()
+  const [pending, setPending] = useState<{ path: string; hash?: string }>()
+  const [pendingHash, setPendingHash] = useState<{ path: string; hash: string }>()
   const [copyNotice, setCopyNotice] = useState<{ message: string }>()
   const [editingPath, setEditingPath] = useState<string>()
   const preview = editingPath !== state.selected
@@ -77,13 +78,44 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
       setCopyNotice({ message: '复制失败，请检查剪贴板权限后重试。' })
     }
   }
-  function choose(path: string) {
-    if (dirty) setPending(path)
+  const loadImage = useCallback(
+    async (relativePath: string): Promise<string> => {
+      const result = await store.host.files.preview(root, relativePath)
+      if (result.kind === 'image') return result.dataUrl
+      if (result.kind === 'unsupported') {
+        if (result.reason === 'too-large') throw new Error('图片超过 8 MiB 预览上限')
+        throw new Error('该文件不是支持预览的图片格式')
+      }
+      throw new Error('目标文件不是图片')
+    },
+    [store, root],
+  )
+  const handleHashHandled = useCallback(() => setPendingHash(undefined), [])
+  function choose(path: string, hash?: string) {
+    if (dirty) setPending({ path, hash })
     else {
       setEditingPath(undefined)
+      setPendingHash(hash ? { path, hash } : undefined)
       void store.select(root, path)
     }
   }
+  const openMarkdownLink = useCallback(
+    (path: string, hash?: string) => {
+      const currentState = store.state(root)
+      if (path === currentState.selected) {
+        if (hash) setPendingHash({ path, hash })
+        return
+      }
+      if (fileDirty(currentState)) {
+        setPending({ path, hash })
+        return
+      }
+      setEditingPath(undefined)
+      setPendingHash(hash ? { path, hash } : undefined)
+      void store.select(root, path)
+    },
+    [store, root],
+  )
   const markdown = /\.(?:md|markdown|mdx)$/i.test(state.selected)
   return (
     <section aria-label="文件工具" className="flex min-h-0 flex-1 flex-col text-xs">
@@ -122,9 +154,9 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {state.preview?.kind === 'text' && store.canWrite(state) && (
+        {state.preview?.kind === 'text' && (markdown || store.canWrite(state)) && (
           <Button size="sm" variant="ghost" onClick={() => setEditingPath(preview ? state.selected : undefined)}>
-            {preview ? '编辑' : '预览'}
+            {preview ? (store.canWrite(state) ? '编辑' : '源码') : '预览'}
           </Button>
         )}
         {state.selected && (
@@ -278,7 +310,15 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
             </p>
           ) : state.preview?.kind === 'text' ? (
             markdown && preview ? (
-              <FileMarkdown>{state.draft}</FileMarkdown>
+              <FileMarkdown
+                filePath={state.selected}
+                initialHash={pendingHash?.path === state.selected ? pendingHash.hash : undefined}
+                onHashHandled={handleHashHandled}
+                loadImage={loadImage}
+                onOpenFile={openMarkdownLink}
+              >
+                {state.draft}
+              </FileMarkdown>
             ) : (
               <Suspense
                 fallback={
@@ -331,10 +371,11 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
               variant="outline"
               disabled={state.saving}
               onClick={() => {
-                const path = pending!
+                const targetFile = pending!
                 setPending(undefined)
                 setEditingPath(undefined)
-                void store.select(root, path)
+                setPendingHash(targetFile.hash ? { path: targetFile.path, hash: targetFile.hash } : undefined)
+                void store.select(root, targetFile.path)
               }}
             >
               丢弃修改
@@ -342,11 +383,12 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
             <Button
               disabled={state.saving}
               onClick={async () => {
-                const path = pending!
+                const targetFile = pending!
                 if ((await store.save(root)) && !fileDirty(store.state(root))) {
                   setPending(undefined)
                   setEditingPath(undefined)
-                  await store.select(root, path)
+                  setPendingHash(targetFile.hash ? { path: targetFile.path, hash: targetFile.hash } : undefined)
+                  await store.select(root, targetFile.path)
                 }
               }}
             >

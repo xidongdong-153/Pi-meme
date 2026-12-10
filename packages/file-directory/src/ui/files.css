@@ -26,57 +26,632 @@
   background: var(--card);
   color: var(--foreground);
 }
+
+/* ---- Markdown 文档预览 ---- */
 .file-markdown {
-  line-height: 1.8;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-content);
+  font-weight: var(--font-content-weight);
+  font-style: var(--font-content-style);
+  line-height: 1.75;
+  color: var(--foreground);
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.file-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.file-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+/* ---- 顶部元数据与目录容器 ---- */
+.file-md-meta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1.15rem;
+}
+
+.file-md-frontmatter,
+.file-md-toc {
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--card) 75%, transparent);
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+
+.file-md-card-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.file-md-card-trigger:hover {
+  background: color-mix(in srgb, var(--secondary) 55%, transparent);
+}
+
+.file-md-card-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.file-md-frontmatter-body {
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  padding: 0.55rem 0.75rem;
+}
+
+.file-md-fm-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.file-md-fm-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 28%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.file-md-fm-key {
+  font-family: var(--font-code);
+  font-size: 0.92em;
+  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
-.file-markdown h1 {
-  font-size: 1.7em;
+
+.file-md-fm-value {
+  margin: 0;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.file-md-fm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.file-md-fm-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.45rem;
+  border-radius: calc(var(--radius) * 0.625);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--secondary) 75%, transparent);
+  color: var(--foreground);
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+.file-md-toc-body {
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  padding: 0.4rem 0.55rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.file-md-toc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-md-toc-item {
+  margin: 0.05rem 0;
+}
+
+.file-md-toc-link {
+  display: block;
+  width: 100%;
+  padding: 0.22rem 0.45rem;
+  border: 0;
+  border-radius: calc(var(--radius) * 0.625);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.file-md-toc-link:hover {
+  background: color-mix(in srgb, var(--secondary) 65%, transparent);
+  color: var(--foreground);
+}
+
+.file-md-toc-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* ---- 标题 ---- */
+.file-md-h1,
+.file-md-h2,
+.file-md-h3,
+.file-md-h4,
+.file-md-h5,
+.file-md-h6 {
+  scroll-margin-top: 1rem;
+  color: var(--foreground);
+  line-height: 1.35;
+}
+
+.file-md-h1 {
+  font-size: 1.65em;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  margin: 1.5em 0 0.65em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.file-md-h2 {
+  font-size: 1.35em;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  margin: 1.45em 0 0.55em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+.file-md-h3 {
+  font-size: 1.15em;
   font-weight: 600;
-  margin-bottom: 1em;
+  letter-spacing: -0.01em;
+  margin: 1.25em 0 0.45em;
 }
-.file-markdown h2,
-.file-markdown h3 {
-  font-size: 1.3em;
+
+.file-md-h4 {
+  font-size: 1.02em;
   font-weight: 600;
-  margin: 1em 0;
+  margin: 1.1em 0 0.4em;
 }
-.file-markdown p,
-.file-markdown pre,
-.file-markdown ul,
-.file-markdown ol {
-  margin: 0.8em 0;
+
+.file-md-h5 {
+  font-size: 0.95em;
+  font-weight: 580;
+  margin: 1em 0 0.35em;
 }
-.file-markdown ul {
-  list-style: disc;
-  padding-left: 1.5em;
+
+.file-md-h6 {
+  font-size: 0.9em;
+  font-weight: 560;
+  margin: 0.95em 0 0.3em;
+  color: var(--muted-foreground);
 }
-.file-markdown ol {
-  list-style: decimal;
-  padding-left: 1.5em;
+
+.file-markdown > .file-md-h1:first-child,
+.file-markdown > .file-md-h2:first-child,
+.file-markdown > .file-md-h3:first-child,
+.file-markdown > .file-md-h4:first-child,
+.file-markdown > .file-md-h5:first-child,
+.file-markdown > .file-md-h6:first-child {
+  margin-top: 0;
 }
-.file-markdown pre {
+
+/* ---- 段落与行内文本 ---- */
+.file-md-p {
+  margin: 0 0 0.85em;
+}
+
+.file-md-p:last-child {
+  margin-bottom: 0;
+}
+
+.file-md-strong {
+  font-weight: 620;
+  color: var(--foreground);
+}
+
+.file-md-em {
+  font-style: italic;
+}
+
+.file-md-del {
+  text-decoration: line-through;
+  color: var(--muted-foreground);
+}
+
+/* ---- 链接 ---- */
+.file-md-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.file-md-link:hover {
+  text-decoration-color: var(--primary);
+}
+
+.file-md-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius) * 0.375);
+}
+
+.file-md-link .file-md-inline-code {
+  color: inherit;
+}
+
+.file-md-link-disabled {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-style: dotted;
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+
+/* ---- 列表与任务列表 ---- */
+.file-md-ul,
+.file-md-ol {
+  margin: 0 0 0.85em;
+  padding-left: 1.6em;
+}
+
+.file-md-ul {
+  list-style-type: disc;
+}
+
+.file-md-ol {
+  list-style-type: decimal;
+}
+
+.file-md-li {
+  margin-bottom: 0.28em;
+}
+
+.file-md-li::marker {
+  color: var(--muted-foreground);
+}
+
+.file-md-li > .file-md-p {
+  margin-bottom: 0.25em;
+}
+
+.file-md-li > .file-md-ul,
+.file-md-li > .file-md-ol {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.file-md-ul .file-md-ul {
+  list-style-type: circle;
+}
+
+.file-md-ul .file-md-ul .file-md-ul {
+  list-style-type: square;
+}
+
+.file-md-ul.contains-task-list {
+  padding-left: 1.4em;
+}
+
+.file-md-li.task-list-item {
+  list-style: none;
+}
+
+.file-md-li.task-list-item > input[type='checkbox'] {
+  margin: 0 0.45em 0 -1.35em;
+  vertical-align: -0.1em;
+  accent-color: var(--primary);
+}
+
+/* ---- 引用块 ---- */
+.file-md-blockquote {
+  margin: 0 0 0.9em;
+  padding: 0.5em 1rem;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: color-mix(in srgb, var(--card) 75%, transparent);
+  color: var(--muted-foreground);
+}
+
+.file-md-blockquote > *:last-child {
+  margin-bottom: 0;
+}
+
+/* ---- GitHub Alerts / Callouts ---- */
+.file-md-alert {
+  --file-md-alert-color: #58a6ff;
+  margin: 0 0 0.9em;
+  padding: 0.65rem 0.95rem;
+  border-radius: var(--radius);
+  border-left: 4px solid var(--file-md-alert-color);
+  background: color-mix(in srgb, var(--file-md-alert-color) 9%, transparent);
+  line-height: 1.65;
+}
+
+.file-md-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+  font-size: 0.92em;
+  color: var(--file-md-alert-color);
+}
+
+.file-md-alert-icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.file-md-alert-body > *:last-child {
+  margin-bottom: 0;
+}
+
+.file-md-alert-note {
+  --file-md-alert-color: #58a6ff;
+}
+
+.file-md-alert-tip {
+  --file-md-alert-color: #3fb950;
+}
+
+.file-md-alert-important {
+  --file-md-alert-color: #a371f7;
+}
+
+.file-md-alert-warning {
+  --file-md-alert-color: #d29922;
+}
+
+.file-md-alert-caution {
+  --file-md-alert-color: #f85149;
+}
+
+:root[data-appearance='light'] .file-md-alert-note {
+  --file-md-alert-color: #0969da;
+}
+
+:root[data-appearance='light'] .file-md-alert-tip {
+  --file-md-alert-color: #1a7f37;
+}
+
+:root[data-appearance='light'] .file-md-alert-important {
+  --file-md-alert-color: #8250df;
+}
+
+:root[data-appearance='light'] .file-md-alert-warning {
+  --file-md-alert-color: #9a6700;
+}
+
+:root[data-appearance='light'] .file-md-alert-caution {
+  --file-md-alert-color: #cf222e;
+}
+
+/* ---- 行内代码与兜底代码块 ---- */
+.file-md-inline-code {
+  padding: 0.12em 0.4em;
+  font-family: var(--font-code);
+  font-size: 0.9em;
+  background: color-mix(in srgb, var(--secondary) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: calc(var(--radius) * 0.625);
+  color: var(--primary);
+  font-weight: 450;
+}
+
+.file-md-pre {
+  margin: 0.85em 0;
+  padding: 0.9em 1em;
   overflow: auto;
   border-radius: var(--radius);
   background: var(--secondary);
-  padding: 1em;
-}
-.file-markdown code {
   font-family: var(--font-code);
   font-size: 0.9em;
 }
-.file-markdown a {
-  color: var(--primary);
-  text-decoration: underline;
+
+/* ---- 表格（平衡列宽 + 横向滚动） ---- */
+.file-md-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
 }
-.file-markdown table {
+
+.file-md-table-wrapper:has(> .file-md-table[data-layout='balanced']),
+.file-md-table-viewport {
+  container: file-markdown-table / inline-size;
+}
+
+.file-md-table {
+  --pi-table-reading-width: 9em;
+  width: 100%;
   border-collapse: collapse;
+  font-size: inherit;
 }
-.file-markdown th,
-.file-markdown td {
+
+.file-md-table[data-layout='compact'] {
+  width: auto;
+}
+
+.file-md-table th,
+.file-md-table td {
+  padding: 0.48em 0.72em;
   border: 1px solid var(--border);
-  padding: 0.4em 0.8em;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
+
+.file-md-table th {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.file-md-table [data-compact] {
+  white-space: nowrap;
+}
+
+.file-md-table[data-layout='balanced'] th:not([data-compact]) {
+  min-width: var(--pi-table-reading-width);
+  width: var(--pi-prose-share);
+}
+
+@container file-markdown-table (min-width: 20em) {
+  .file-md-table[data-layout='balanced'] [data-compact]:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    box-shadow: inset -1px 0 var(--border);
+  }
+
+  .file-md-table[data-layout='balanced'] td[data-compact]:first-child {
+    background: var(--background);
+  }
+}
+
+/* ---- 分隔线 ---- */
+.file-md-hr {
+  margin: 1.75em 0;
+  border: none;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--border) 18%, var(--border) 82%, transparent);
+}
+
+/* ---- 脚注 ---- */
+.file-markdown .footnotes {
+  margin-top: 2em;
+  padding-top: 0.9em;
+  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  font-size: 0.88em;
+  color: var(--muted-foreground);
+}
+
+.file-markdown .footnotes > h2 {
+  font-size: 0.95em;
+  font-weight: 600;
+  margin: 0 0 0.5em;
+  border-bottom: 0;
+  padding-bottom: 0;
+  color: var(--muted-foreground);
+}
+
+.file-markdown [data-footnote-ref] {
+  text-decoration: none;
+  padding: 0 0.12em;
+}
+
+.file-markdown [data-footnote-backref] {
+  margin-left: 0.25em;
+  text-decoration: none;
+}
+
+/* ---- 图片与状态占位 ---- */
+.file-md-img-trigger {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  vertical-align: middle;
+  cursor: zoom-in;
+  border-radius: var(--radius);
+}
+
+.file-md-img-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.file-md-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.file-md-img-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius);
+  border: 1px dashed color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--card) 75%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.85em;
+  line-height: 1.4;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.file-md-img-status > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-md-img-error {
+  border-color: color-mix(in srgb, var(--destructive) 45%, var(--border));
+  color: var(--destructive);
+}
+
+.file-md-img-retry {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: calc(var(--radius) * 0.625);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.file-md-img-retry:hover {
+  background: var(--secondary);
+}
+
+.file-md-img-retry:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* ---- KaTeX 数学公式 ---- */
+.file-markdown .katex-display {
+  margin: 1em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35em 0;
+}
+
+.file-markdown .katex {
+  font-size: 1em;
+  color: var(--foreground);
+}
+
+.file-markdown .katex-display > .katex {
+  font-size: 1em;
+}
+
 .file-image-stage {
   background-image: repeating-conic-gradient(var(--secondary) 0% 25%, transparent 0% 50%);
   background-size: 20px 20px;
