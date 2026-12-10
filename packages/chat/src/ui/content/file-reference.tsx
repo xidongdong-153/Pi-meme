@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import { Monitor, Network } from 'lucide-react'
+import { builtinCommandIcons } from '@pi-meme/assets/builtin'
+import { findSwarmCommandTokens } from '@pi-meme/contracts/swarm'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { composerReferences } from '../composer/completion-query'
 
@@ -18,16 +20,42 @@ export function fileReferenceDetails(path: string) {
 
 export function FileReferences({ text }: { text: string }) {
   const parts: ReactNode[] = []
+  const items = [
+    ...composerReferences(text).map((reference) => ({
+      kind: 'reference' as const,
+      start: reference.start,
+      end: reference.end,
+      reference,
+    })),
+    ...findSwarmCommandTokens(text).map((token) => ({ kind: 'swarm' as const, start: token.start, end: token.end })),
+  ].sort((left, right) => left.start - right.start)
+
   let offset = 0
-  for (const reference of composerReferences(text)) {
+  for (const item of items) {
+    if (item.start < offset) continue
+    if (item.kind === 'swarm') {
+      parts.push(
+        text.slice(offset, item.start),
+        <span
+          key={`swarm-${item.start}`}
+          className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium align-middle"
+        >
+          <img src={builtinCommandIcons.swarm} alt="" draggable={false} className="size-3.5 shrink-0 object-contain" />
+          swarm
+        </span>,
+      )
+      offset = item.end
+      continue
+    }
+    const { reference } = item
     if (reference.mcp) {
       parts.push(
         text.slice(offset, reference.start),
         <span
           key={reference.start}
-          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium align-baseline"
+          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium align-middle"
         >
-          <Network role="img" aria-label="MCP 服务" className="size-3.5" />
+          <Network role="img" aria-label="MCP 服务" className="size-3.5 shrink-0" />
           {reference.mcp}
         </span>,
       )
@@ -39,7 +67,7 @@ export function FileReferences({ text }: { text: string }) {
         text.slice(offset, reference.start),
         <span
           key={reference.start}
-          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium text-white align-baseline"
+          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium text-white align-middle"
         >
           <Monitor aria-hidden="true" className="size-3.5 shrink-0 opacity-90" />
           电脑操控

@@ -353,6 +353,7 @@ export function useCommandCompletion({
       onSkills(skills)
     }
     if (item.kind === 'skill') replaceQuery(`${skillMarker} `)
+    else if (command.source === 'builtin' && command.name === 'swarm') replaceQuery('/swarm ')
     else {
       const prefix = `/${command.name} `
       const body = (before + draft.slice(draftCaret)).trimStart()

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { AppSession } from '@pi-meme/contracts/app-host'
 import { freezeUiValue } from '@pi-meme/contracts/plugin-ui-data'
+import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
 import type {
   ComposerAdapter,
   ComposerEditResult,
@@ -391,7 +392,11 @@ export class PluginComposerController implements ComposerAdapter {
       source,
     )
     const command = (text: string) => text.trimStart().match(/^\/\S+/u)?.[0]
-    if (command(parsed.draft) !== command(source.draft)) throw new Error('发送前处理不能改变宿主命令')
+    if (
+      command(parsed.draft) !== command(source.draft) ||
+      Boolean(parseSwarmCommand(parsed.draft)) !== Boolean(parseSwarmCommand(source.draft))
+    )
+      throw new Error('发送前处理不能改变宿主命令')
     return {
       ...source,
       ...parsed,

@@ -9,28 +9,29 @@ import {
   type AgentRunRef,
   type AgentSummary,
 } from '@pi-meme/contracts/collaboration'
-import type {
-  SwarmActor,
-  SwarmAddInput,
-  SwarmBoardInput,
-  SwarmBoardPage,
-  SwarmChange,
-  SwarmCreateInput,
-  SwarmDelivery,
-  SwarmEventInput,
-  SwarmManageInput,
-  SwarmMember,
-  SwarmModelSelection,
-  SwarmPost,
-  SwarmPostInput,
-  SwarmRequest,
-  SwarmResults,
-  SwarmSnapshot,
-  SwarmTask,
-  SwarmTaskInput,
-  SwarmTeam,
-  SwarmWaitInput,
-  SwarmWaitResult,
+import {
+  parseSwarmCommand,
+  type SwarmActor,
+  type SwarmAddInput,
+  type SwarmBoardInput,
+  type SwarmBoardPage,
+  type SwarmChange,
+  type SwarmCreateInput,
+  type SwarmDelivery,
+  type SwarmEventInput,
+  type SwarmManageInput,
+  type SwarmMember,
+  type SwarmModelSelection,
+  type SwarmPost,
+  type SwarmPostInput,
+  type SwarmRequest,
+  type SwarmResults,
+  type SwarmSnapshot,
+  type SwarmTask,
+  type SwarmTaskInput,
+  type SwarmTeam,
+  type SwarmWaitInput,
+  type SwarmWaitResult,
 } from '@pi-meme/contracts/swarm'
 import { SwarmLedger, type SwarmDispatch as DispatchEntry, type SwarmLedgerTransaction } from './swarm-ledger'
 import { SwarmWorkspaceManager } from './swarm-workspace'
@@ -167,7 +168,8 @@ function fingerprint(value: unknown) {
 }
 
 function delegationGoal(prompt: string | undefined, brief: string) {
-  return prompt?.replace(/^\/swarm\s+/, '').trim() || brief
+  const parsed = prompt ? parseSwarmCommand(prompt) : undefined
+  return (parsed ? parsed.goal : prompt?.trim()) || brief
 }
 
 function canReopenTeam(team: SwarmTeam, root: RootState, operation: Operation) {

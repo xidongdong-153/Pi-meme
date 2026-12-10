@@ -1,7 +1,8 @@
 import { fileIconSprite, resolveFileIcon } from '@pi-meme/assets/file-icons'
 import { composerReferences } from './completion-query'
 import { createEditorToken } from './editor-plugin-tokens'
-import { fileReferenceClassName, fileReferenceDetails, fileReferenceIconClassName } from '../content/file-reference'
+import { createEditorInlineToken, createEditorTokenSvgIcon } from './editor-token-style'
+import { fileReferenceDetails } from '../content/file-reference'
 
 /** 文件引用仍保存为带引号的完整路径，编辑器只改变其显示。 */
 export function fileReferenceNodes(text: string): Node[] {
@@ -15,22 +16,8 @@ export function fileReferenceNodes(text: string): Node[] {
       offset = reference.end
       continue
     }
-    const token = document.createElement('span')
-    token.dataset.fileToken = reference.text
-    token.setAttribute('contenteditable', 'false')
     if (reference.computer) {
-      token.className = `${fileReferenceClassName} select-none`
-      token.setAttribute('aria-label', '已选择电脑操控')
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-      svg.setAttribute('viewBox', '0 0 24 24')
-      svg.setAttribute('fill', 'none')
-      svg.setAttribute('stroke', 'currentColor')
-      svg.setAttribute('stroke-width', '2')
-      svg.setAttribute('stroke-linecap', 'round')
-      svg.setAttribute('stroke-linejoin', 'round')
-      svg.setAttribute('class', fileReferenceIconClassName)
-      svg.setAttribute('aria-hidden', 'true')
-      svg.setAttribute('focusable', 'false')
+      const svg = createEditorTokenSvgIcon({ viewBox: '0 0 24 24', strokeWidth: '1.8' })
       const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
       rect.setAttribute('width', '20')
       rect.setAttribute('height', '14')
@@ -48,24 +35,27 @@ export function fileReferenceNodes(text: string): Node[] {
       line2.setAttribute('y1', '17')
       line2.setAttribute('y2', '21')
       svg.append(rect, line1, line2)
-      token.append(svg, document.createTextNode('电脑'))
+      const token = createEditorInlineToken({
+        ariaLabel: '已选择电脑操控',
+        icon: svg,
+        label: '电脑',
+      })
+      token.dataset.fileToken = reference.text
       nodes.push(token)
       offset = reference.end
       continue
     }
     const file = fileReferenceDetails(reference.path)
-    token.setAttribute('aria-label', file.label)
-    token.className = `${fileReferenceClassName} select-none [overflow-wrap:anywhere]`
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    icon.setAttribute('viewBox', '0 0 16 16')
-    icon.setAttribute('class', `pi-file-icon ${fileReferenceIconClassName}`)
-    icon.setAttribute('aria-hidden', 'true')
-    icon.setAttribute('focusable', 'false')
+    const icon = createEditorTokenSvgIcon({ viewBox: '0 0 16 16', extraClassName: 'pi-file-icon' })
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')
     use.setAttribute('href', `${fileIconSprite}#${resolveFileIcon(file.iconPath, file.directory)}`)
     icon.append(use)
-    token.append(icon)
-    token.append(document.createTextNode(reference.path))
+    const token = createEditorInlineToken({
+      ariaLabel: file.label,
+      icon,
+      label: reference.path,
+    })
+    token.dataset.fileToken = reference.text
     nodes.push(token)
     offset = reference.end
   }

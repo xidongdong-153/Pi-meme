@@ -1,5 +1,5 @@
 import { mcpReferences } from '@pi-meme/contracts/mcp'
-import { swarmCommandToken } from './editor-swarm-token'
+import { swarmCommandTokens } from './editor-swarm-token'
 
 export const computerMention = '@[电脑]'
 
@@ -25,8 +25,7 @@ export function fileReferences(text: string) {
 }
 
 export function completionQuery(draft: string, caret: number) {
-  const swarm = swarmCommandToken(draft)
-  if (swarm && caret > swarm.start && caret <= swarm.end) return null
+  if (swarmCommandTokens(draft).some((swarm) => caret > swarm.start && caret <= swarm.end)) return null
   if (composerReferences(draft).some((reference) => caret > reference.start && caret <= reference.end)) return null
   const before = draft.slice(0, caret)
   const file = before.match(/(?:^|\s|\uFFFC)(@"([^"]*)|@([^\s"@]*))$/)

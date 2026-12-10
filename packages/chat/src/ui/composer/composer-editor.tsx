@@ -11,7 +11,7 @@ import { skillMarker } from '@pi-meme/contracts/skills'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { editorCaret, editorSelection, readEditorText, setEditorCaret, setEditorSelection } from './rich-draft'
 import { adjacentPluginToken, editorPluginPositions, movePluginPositions } from './editor-plugin-tokens'
-import { swarmCommandToken } from './editor-swarm-token'
+import { swarmCommandTokens } from './editor-swarm-token'
 import { applyEditorTransaction, editorDraftNodes, editorMatchesDraft } from './composer-editor-transaction'
 import type { ComposerDraftData } from './composer-state'
 
@@ -392,12 +392,10 @@ export function ComposerEditor({
               return
             }
           }
-          const swarm = swarmCommandToken(draft)
-          if (
-            window.getSelection()?.isCollapsed &&
-            swarm &&
-            (event.key === 'Backspace' ? swarm.end === caret : event.key === 'Delete' && swarm.start === caret)
-          ) {
+          const swarm = swarmCommandTokens(draft).find((token) =>
+            event.key === 'Backspace' ? token.end === caret : event.key === 'Delete' && token.start === caret,
+          )
+          if (window.getSelection()?.isCollapsed && swarm) {
             event.preventDefault()
             onDraft(draft.slice(0, swarm.start) + draft.slice(swarm.end))
             setDraftCaret(swarm.start)

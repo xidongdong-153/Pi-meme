@@ -5,33 +5,30 @@ import { composerDocument } from './composer-document'
 import { createEditorToken, editorPluginPositions } from './editor-plugin-tokens'
 import { editorSelection, readEditorText, setEditorSelection } from './rich-draft'
 import { fileReferenceNodes } from './editor-file-tokens'
-import { createSwarmEditorToken, swarmCommandToken } from './editor-swarm-token'
+import { createSwarmEditorToken, swarmCommandTokens } from './editor-swarm-token'
 import { composerReferences } from './completion-query'
 
 type Selection = { anchor: number; focus: number }
 type EditorInline = ComposerInline | { kind: 'file'; text: string } | { kind: 'swarm'; text: string }
 function units(value: ComposerDraftData) {
-  let seenDraftContent = false
   return composerDocument(value).flatMap<EditorInline>((part) => {
-    if (part.kind !== 'text') {
-      if (part.kind === 'skill') seenDraftContent = true
-      return [part]
-    }
+    if (part.kind !== 'text') return [part]
     const result: EditorInline[] = []
     const textUnits = (text: string) => Array.from(text, (text): EditorInline => ({ kind: 'text', text }))
+    const inlineTokens = [
+      ...swarmCommandTokens(part.text).map((token) => ({ kind: 'swarm' as const, ...token })),
+      ...composerReferences(part.text).map((reference) => ({
+        kind: 'file' as const,
+        text: reference.text,
+        start: reference.start,
+        end: reference.end,
+      })),
+    ].sort((left, right) => left.start - right.start)
     let offset = 0
-    if (!seenDraftContent) {
-      seenDraftContent = true
-      const swarm = swarmCommandToken(part.text)
-      if (swarm) {
-        result.push({ kind: 'swarm', text: swarm.text })
-        offset = swarm.end
-      }
-    }
-    for (const reference of composerReferences(part.text)) {
-      if (reference.start < offset) continue
-      result.push(...textUnits(part.text.slice(offset, reference.start)), { kind: 'file', text: reference.text })
-      offset = reference.end
+    for (const token of inlineTokens) {
+      if (token.start < offset) continue
+      result.push(...textUnits(part.text.slice(offset, token.start)), { kind: token.kind, text: token.text })
+      offset = token.end
     }
     return [...result, ...textUnits(part.text.slice(offset))]
   })
@@ -88,10 +85,12 @@ export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftDat
   )
     return false
   const swarms = [...element.querySelectorAll<HTMLElement>('[data-swarm-token]')]
-  const expectedSwarm = swarmCommandToken(value.draft)
+  const expectedSwarms = swarmCommandTokens(value.draft).filter(
+    (token) => !references.some((reference) => reference.start <= token.start && reference.end > token.start),
+  )
   if (
-    swarms.length !== Number(Boolean(expectedSwarm)) ||
-    (expectedSwarm && swarms[0].dataset.swarmToken !== expectedSwarm.text)
+    swarms.length !== expectedSwarms.length ||
+    swarms.some((token, index) => token.dataset.swarmToken !== expectedSwarms[index].text)
   )
     return false
   const skills = [...element.querySelectorAll<HTMLElement>('[data-skill-token]')]

@@ -139,10 +139,57 @@ export type SwarmEventPage = SwarmChange & {
 export type SwarmEventInput = { teamId: string; afterSeq?: number; limit?: number }
 export type SwarmCreateInput = { goal: string; title?: string }
 
+export type SwarmCommandMatch = {
+  text: string
+  start: number
+  end: number
+}
+
+export function findSwarmCommandTokens(
+  text: string,
+  options?: { requireTrailingWhitespace?: boolean },
+): SwarmCommandMatch[] {
+  const pattern = options?.requireTrailingWhitespace
+    ? /(?:^|[\s\uFFFC])(\/swarm)(?=[ \t\r\n])/gu
+    : /(?:^|[\s\uFFFC])(\/swarm)(?=$|[\s\uFFFC])/gu
+  return [...text.matchAll(pattern)].map((match) => {
+    const start = match.index + match[0].length - match[1].length
+    return {
+      text: match[1],
+      start,
+      end: start + match[1].length,
+    }
+  })
+}
+
+export function removeSwarmCommandTokens(text: string): {
+  text: string
+  removed: Array<{ start: number; end: number }>
+} {
+  const tokens = findSwarmCommandTokens(text)
+  if (!tokens.length) return { text, removed: [] }
+  const removed: Array<{ start: number; end: number }> = []
+  let output = ''
+  let cursor = 0
+  for (const token of tokens) {
+    let start = token.start
+    let end = token.end
+    const hasLeadingInlineSpace = start > cursor && (text[start - 1] === ' ' || text[start - 1] === '\t')
+    const hasTrailingInlineSpace = end < text.length && (text[end] === ' ' || text[end] === '\t')
+    if (hasTrailingInlineSpace) end += 1
+    else if (hasLeadingInlineSpace) start -= 1
+    if (start > cursor) output += text.slice(cursor, start)
+    removed.push({ start, end })
+    cursor = end
+  }
+  if (cursor < text.length) output += text.slice(cursor)
+  return { text: output, removed }
+}
+
 /** 裸命令用于打开目标草稿，附带目标时沿用同一次正式提交。 */
 export function parseSwarmCommand(text: string): { goal: string } | undefined {
-  const match = text.match(/^\s*\/swarm(?=$|\s)/u)
-  return match ? { goal: text.slice(match[0].length).trim() } : undefined
+  const { text: stripped, removed } = removeSwarmCommandTokens(text)
+  return removed.length ? { goal: stripped.trim() } : undefined
 }
 
 export type SwarmPostInput = {

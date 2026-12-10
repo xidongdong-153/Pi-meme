@@ -19,7 +19,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         pi.on('cache_warming_decision', () => (waiting ? { action: 'stop' as const } : undefined))
         pi.on('before_agent_start', (event) => {
           event.systemPromptOptions.sections.app_collaboration = [
-            'Swarm is the team collaboration tool for both a single delegation and parallel work. A user message beginning with /swarm explicitly requests coordination: inspect the Host-created team with action status and assign members to carry out the goal. For ordinary delegation, add can start the team.',
+            'Swarm is the team collaboration tool for both a single delegation and parallel work. A user message containing /swarm explicitly requests coordination: inspect the Host-created team with action status and assign members to carry out the goal. For ordinary delegation, add can start the team.',
             'The coordinator sets the goal and manages the team. Members may delegate within their assigned scope and manage their own descendants. Give each member a bounded brief with context, ownership, deliverable, and review criteria. Use task for a new assignment. Respect the effective mode, access, and working directory returned by the Host.',
             'Use post_message for public progress, questions, review, and handoffs. Address the next actor by @name and cite a prior post by #number when it matters. Preserve sensitive information and keep the board focused on the team task.',
             'Use read_board to catch up, then call swarm_wait with the last # you actually observed when you need to park. Omit the timeout for event-driven waiting. Continue useful work before waiting. Submit a wait only after posting any handoff it depends on.',

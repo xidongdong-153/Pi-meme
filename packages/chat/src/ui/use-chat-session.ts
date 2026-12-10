@@ -1,6 +1,6 @@
 import type { SessionExecutionPolicy } from '@pi-meme/contracts/agent-access'
 import type { SessionRef, SubmissionInput, SubmissionReceipt } from '@pi-meme/contracts/app-host'
-import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
+import { parseSwarmCommand, removeSwarmCommandTokens } from '@pi-meme/contracts/swarm'
 import type { VisualizationMessageContext } from '@pi-meme/contracts/visualize'
 import { restoreAnnotationAttachments } from './composer/image-attachment'
 import { parseGoalCommand, validateGoalInput, type GoalEdit } from '@pi-meme/contracts/goal'
@@ -510,15 +510,44 @@ export function useChatSession(options: ChatSessionOptions) {
     const command = parseSwarmCommand(draft)
     const prefix = '/swarm '
     if (!command) {
-      const caret = selection ?? { anchor: draft.length, focus: draft.length }
+      const sortedAnchors = Object.values(pluginAnchors).sort((left, right) => left - right)
+      const toDraftOffset = (logical: number) => {
+        let offset = logical
+        for (const anchor of sortedAnchors) {
+          if (anchor < offset) offset -= 1
+          else break
+        }
+        return Math.max(0, Math.min(draft.length, offset))
+      }
+      const logicalEnd = draft.length + sortedAnchors.length
+      const caret = selection ?? { anchor: logicalEnd, focus: logicalEnd }
+      const logicalFrom = Math.min(caret.anchor, caret.focus)
+      const logicalTo = Math.max(caret.anchor, caret.focus)
+      const from = toDraftOffset(logicalFrom)
+      const to = toDraftOffset(logicalTo)
+      const needLeadingSpace = from > 0 && !/[\s\uFFFC]/u.test(draft[from - 1])
+      const hasTrailingSpace = to < draft.length && (draft[to] === ' ' || draft[to] === '\t')
+      const insertion = `${needLeadingSpace ? ' ' : ''}/swarm${hasTrailingSpace ? '' : ' '}`
+      const nextDraft = draft.slice(0, from) + insertion + draft.slice(to)
+      const delta = insertion.length - (to - from)
+      const pluginsBeforeFrom = sortedAnchors.filter((anchor) => anchor < from).length
+      const nextAnchors = Object.fromEntries(
+        Object.entries(pluginAnchors).map(([id, offset]) => {
+          if (offset < from) return [id, offset]
+          if (offset === from && from === to && logicalFrom > from + pluginsBeforeFrom) return [id, offset]
+          if (offset >= to) return [id, offset + delta]
+          return [id, from + insertion.length]
+        }),
+      )
+      const nextDraftCaret = from + insertion.length + (hasTrailingSpace ? 1 : 0)
+      const pluginsBeforeCaret = Object.values(nextAnchors).filter((anchor) => anchor < nextDraftCaret).length
+      const nextLogicalCaret = nextDraftCaret + pluginsBeforeCaret
       composerStore.applyEdit(
         {
-          draft: prefix + draft,
-          pluginAnchors: Object.fromEntries(
-            Object.entries(pluginAnchors).map(([id, offset]) => [id, offset + prefix.length]),
-          ),
+          draft: nextDraft,
+          pluginAnchors: nextAnchors,
         },
-        { anchor: caret.anchor + prefix.length, focus: caret.focus + prefix.length },
+        { anchor: nextLogicalCaret, focus: nextLogicalCaret },
       )
     } else if (!command.goal && draft !== prefix) {
       composerStore.applyEdit({ draft: prefix }, { anchor: prefix.length, focus: prefix.length })
@@ -978,7 +1007,11 @@ export function useChatSession(options: ChatSessionOptions) {
           await optionsRef.current.submitPlan(sessionKey, message, attempt.options, attempt.id)
           planSubmissions.current.delete(key)
         } else if (startingSwarm && submitSwarm) {
-          const text = `/swarm ${message}`
+          const originalSwarm = parseSwarmCommand(source.draft)
+          const text =
+            originalSwarm && draft === originalSwarm.goal
+              ? messageWithAttachments(source.draft.trim(), attachments).message
+              : `/swarm ${message}`
           const fingerprint = JSON.stringify([
             text,
             attachments.map(({ id }) => id),
@@ -1161,13 +1194,21 @@ export function useChatSession(options: ChatSessionOptions) {
         activateSwarm()
         return false
       }
-      const goalOffset = swarmCommand ? source.draft.trimEnd().length - swarmCommand.goal.length : 0
+      const strippedSwarm = swarmCommand ? removeSwarmCommandTokens(source.draft) : undefined
+      const leadingTrim = strippedSwarm ? strippedSwarm.text.length - strippedSwarm.text.trimStart().length : 0
       const composerInput = swarmCommand
         ? {
             ...source,
             draft: swarmCommand.goal,
             pluginAnchors: Object.fromEntries(
-              Object.entries(source.pluginAnchors).map(([id, offset]) => [id, Math.max(0, offset - goalOffset)]),
+              Object.entries(source.pluginAnchors).map(([id, offset]) => {
+                let adjusted = offset
+                for (const range of strippedSwarm?.removed ?? []) {
+                  if (offset >= range.end) adjusted -= range.end - range.start
+                  else if (offset > range.start) adjusted -= offset - range.start
+                }
+                return [id, Math.max(0, adjusted - leadingTrim)]
+              }),
             ),
           }
         : source
