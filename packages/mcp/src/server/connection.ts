@@ -6,9 +6,13 @@ import {
   McpAuthRequiredError,
   McpClient,
   McpHttpError,
+  McpInitializeRejectedError,
+  McpTimeoutError,
+  STATELESS_PROTOCOL_VERSION,
   StdioTransport,
   StreamableHttpTransport,
   type AuthProvider,
+  type McpProtocolMode,
 } from '@earendil-works/pi-mcp'
 import {
   createMcpAuthProvider,
@@ -145,6 +149,36 @@ export function oauthClient(
     },
   }
 }
+export async function connectMcpClient(
+  config: McpServerConfig,
+  createClient: (protocol: McpProtocolMode) => McpClient,
+  createTransport: () => ReturnType<typeof createMcpTransport>,
+  options: { signal?: AbortSignal; onClient?: (client: McpClient) => void } = {},
+): Promise<McpClient> {
+  let protocol: McpProtocolMode = config.protocol ?? 'auto'
+  let rejected: McpInitializeRejectedError | undefined
+  for (;;) {
+    const client = createClient(protocol)
+    options.onClient?.(client)
+    try {
+      await client.connect(createTransport())
+      return client
+    } catch (error) {
+      await client.close().catch(() => {})
+      const shouldRetry =
+        config.protocol === undefined &&
+        !rejected &&
+        !options.signal?.aborted &&
+        !('url' in config) &&
+        error instanceof McpInitializeRejectedError &&
+        !(error.discoverError instanceof McpTimeoutError)
+      if (!shouldRetry) throw rejected ?? error
+      rejected = error
+      protocol = STATELESS_PROTOCOL_VERSION
+    }
+  }
+}
+
 export async function probeMcpService(
   name: string,
   config: McpServerConfig,
@@ -155,14 +189,13 @@ export async function probeMcpService(
   let challenge: OAuthChallenge | undefined
   const checkedAt = new Date().toISOString()
   const timeoutMs = Math.min((config.timeout ?? 30) * 1000, 90_000)
-  const client = new McpClient({
-    name: 'pi-meme',
-    version: '1',
-    requestTimeoutMs: timeoutMs,
-    roots: [{ uri: pathToFileURL(cwd).href, name: path.basename(cwd) }],
-  })
+  let client: McpClient | undefined
   let auth: ReturnType<typeof createMcpAuthProvider> | undefined
-  const timer = setTimeout(() => void client.close().catch(() => {}), timeoutMs)
+  const controller = new AbortController()
+  const timer = setTimeout(() => {
+    controller.abort()
+    void client?.close().catch(() => {})
+  }, timeoutMs)
   let check: McpCheck
   try {
     if ('url' in config && authentication(config) === 'auto') {
@@ -176,14 +209,31 @@ export async function probeMcpService(
       })
     }
     const provider = 'url' in config ? config.auth?.provider : undefined
-    const transport = createMcpTransport(
+    const connected = await connectMcpClient(
       config,
-      cwd,
-      auth ?? (provider ? { token: () => providerToken(provider) } : undefined),
-      false,
+      (protocol) =>
+        new McpClient({
+          name: 'pi-meme',
+          version: '1',
+          protocol,
+          requestTimeoutMs: timeoutMs,
+          roots: [{ uri: pathToFileURL(cwd).href, name: path.basename(cwd) }],
+        }),
+      () =>
+        createMcpTransport(
+          config,
+          cwd,
+          auth ?? (provider ? { token: () => providerToken(provider) } : undefined),
+          false,
+        ),
+      {
+        signal: controller.signal,
+        onClient: (next) => {
+          client = next
+        },
+      },
     )
-    await client.connect(transport)
-    const tools = client.serverCapabilities?.tools ? (await client.listTools()).length : 0
+    const tools = connected.serverCapabilities?.tools ? (await connected.listTools()).length : 0
     check = { state: 'connected', checkedAt, tools }
   } catch (error) {
     const needsAuth = error instanceof McpOAuthAuthorizationRequiredError || error instanceof McpAuthRequiredError
@@ -200,7 +250,7 @@ export async function probeMcpService(
     }
   } finally {
     clearTimeout(timer)
-    await client.close().catch(() => {})
+    await client?.close().catch(() => {})
     await auth?.settled()
   }
   return { check, challenge }

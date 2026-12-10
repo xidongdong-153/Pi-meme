@@ -46,7 +46,7 @@ export async function readLocalPreferences(cwd: string, agentDir: string) {
   return { ...readModelPreferences(settings), steeringMode, followUpMode }
 }
 
-// Pi SDK 1.7.0 的 core/model-resolver.ts。SDK 未导出这张表，升级时同步顺序和模型 ID。
+// Pi SDK 1.8.0 的 core/model-resolver.ts。SDK 未导出这张表，升级时同步顺序和模型 ID。
 const providerDefaults = {
   'amazon-bedrock': 'us.anthropic.claude-opus-5-5',
   'ant-ling': 'Ling-3.1-flash',
@@ -76,7 +76,7 @@ const providerDefaults = {
   fireworks: 'accounts/fireworks/models/kimi-k3',
   together: 'moonshotai/Kimi-K3',
   baseten: 'zai-org/GLM-5.3',
-  opencode: 'kimi-k2.7-code',
+  opencode: 'kimi-k3.1-pro',
   'opencode-go': 'kimi-k3.1-pro',
   'kimi-coding': 'kimi-for-coding',
   meta: 'muse-spark-1.3',

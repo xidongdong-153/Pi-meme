@@ -1,33 +1,43 @@
 import { McpClient } from '@earendil-works/pi-mcp'
 import type { LoadedMcpConfig, McpServerEntry } from '@earendil-works/pi-coding-agent'
 import type { McpDiagnostic } from '@pi-meme/contracts/mcp'
-import { createMcpTransport } from './connection'
+import { connectMcpClient, createMcpTransport } from './connection'
 
 async function checkServer({ name, config }: McpServerEntry, cwd: string, timeoutMs: number) {
   if ('url' in config && (config.auth || config.oauth))
     return { line: `${name}: 请在设置 → Agent → MCP 中检查此服务，使用它配置的认证方式`, failed: true }
-  const client = new McpClient({
-    name: 'pi-meme',
-    version: '0.0.0',
-    requestTimeoutMs: Math.min((config.timeout ?? 30) * 1000, timeoutMs),
-  })
+  const effectiveTimeoutMs = Math.min((config.timeout ?? 30) * 1000, timeoutMs)
+  let client: McpClient | undefined
   const controller = new AbortController()
-  const timer = setTimeout(
-    () => {
-      controller.abort()
-      void client.close().catch(() => {})
-    },
-    Math.min((config.timeout ?? 30) * 1000, timeoutMs),
-  )
+  const timer = setTimeout(() => {
+    controller.abort()
+    void client?.close().catch(() => {})
+  }, effectiveTimeoutMs)
   try {
-    await client.connect(createMcpTransport(config, cwd, undefined, false))
-    const tools = client.serverCapabilities?.tools ? await client.listTools({ signal: controller.signal }) : []
+    const connected = await connectMcpClient(
+      config,
+      (protocol) =>
+        new McpClient({
+          name: 'pi-meme',
+          version: '0.0.0',
+          protocol,
+          requestTimeoutMs: effectiveTimeoutMs,
+        }),
+      () => createMcpTransport(config, cwd, undefined, false),
+      {
+        signal: controller.signal,
+        onClient: (next) => {
+          client = next
+        },
+      },
+    )
+    const tools = connected.serverCapabilities?.tools ? await connected.listTools({ signal: controller.signal }) : []
     return { line: `${name}: 已连接，共 ${tools.length} 个工具`, failed: false }
   } catch {
     return { line: `${name}: 连接失败，请检查服务地址、启动配置与网络`, failed: true }
   } finally {
     clearTimeout(timer)
-    await client.close().catch(() => {})
+    await client?.close().catch(() => {})
   }
 }
 

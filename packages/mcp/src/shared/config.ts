@@ -32,6 +32,8 @@ export function serverError(name: string, config: unknown): string | undefined {
       return `${key} 必须是字符串键值对象`
   }
   if (config.enabled !== undefined && typeof config.enabled !== 'boolean') return 'enabled 必须是布尔值'
+  if (config.protocol !== undefined && config.protocol !== 'auto' && config.protocol !== '2026-07-28')
+    return 'protocol 必须是 auto 或 2026-07-28'
   if (config.description !== undefined && typeof config.description !== 'string') return 'description 必须是字符串'
   if (
     config.timeout !== undefined &&

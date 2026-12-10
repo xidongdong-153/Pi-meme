@@ -8,7 +8,7 @@ const savedValue = '[已保存]'
 const savedCommand = '[已保存命令]'
 const savedCwd = '[已保存工作目录]'
 const savedArgument = (index: number) => `[已保存参数 ${index + 1}]`
-const editable = ['type', 'description', 'timeout', ...metadata] as const
+const editable = ['type', 'description', 'timeout', 'protocol', ...metadata] as const
 const oauthFields = ['clientId', 'scope', 'clientName', 'callbackPort', 'callbackUrl', 'clientRegistration'] as const
 
 function fields(config: Record<string, unknown>, names: readonly string[]) {
