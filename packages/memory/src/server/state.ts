@@ -9,7 +9,7 @@ import type {
   MemoryTurnTicket,
   MemoryUsageRecord,
 } from '@pi-meme/contracts/memory'
-import { entryInput, integer, keys, memoryLimits, object, text } from '../shared/validation'
+import { entryInput, integer, keys, object, text } from '../shared/validation'
 
 export type StoredJob = MemoryJob & {
   ticket: MemoryTurnTicket
@@ -20,15 +20,13 @@ export type StoredJob = MemoryJob & {
 export type Attempt = {
   id: string
   jobId: string
-  date: string
-  reserved: number
   finished: boolean
   purpose: MemoryUsageRecord['purpose']
   model: MemoryTurnTicket['model']
   timestamp: string
 }
 export type MemoryState = {
-  version: 1
+  version: 2
   config: MemoryConfig
   revision: number
   epoch: number
@@ -42,7 +40,6 @@ export type MemoryState = {
   invalidSources: string[]
   processed: string[]
   sessionCompleted: Record<string, number>
-  budgets: Record<string, { tokens: number; reserved: number; calls: number; unknownCalls: number }>
   attempts: Attempt[]
   usageOutbox: MemoryUsageRecord[]
   mutations: Array<{ key: string; input: string; result: unknown }>
@@ -50,28 +47,26 @@ export type MemoryState = {
 export type MemoryLedger = Omit<MemoryState, 'config'> & {
   configRevision: number
   preferencesDigest: string
-  learningDigest: string
 }
 
 export function preferencesOf(config: MemoryConfig): MemoryPreferences {
-  const { enabled, autoLearn, model, dailyTokenBudget } = config
-  return { enabled, autoLearn, model, dailyTokenBudget }
+  const { enabled, autoLearn, model } = config
+  return { enabled, autoLearn, model }
 }
 
-export function preferenceDigests(prefs: MemoryPreferences) {
-  const learning = [prefs.enabled, prefs.autoLearn, prefs.model?.provider ?? null, prefs.model?.id ?? null]
-  const digest = (values: unknown[]) => createHash('sha256').update(JSON.stringify(values)).digest('hex')
-  return { learningDigest: digest(learning), preferencesDigest: digest([...learning, prefs.dailyTokenBudget]) }
+export function preferenceDigest(prefs: MemoryPreferences) {
+  const values = [prefs.enabled, prefs.autoLearn, prefs.model?.provider ?? null, prefs.model?.id ?? null]
+  return createHash('sha256').update(JSON.stringify(values)).digest('hex')
 }
 
 export function toMemoryLedger(state: MemoryState): MemoryLedger {
   const { config, ...ledger } = state
-  return { ...ledger, configRevision: config.revision, ...preferenceDigests(config) }
+  return { ...ledger, configRevision: config.revision, preferencesDigest: preferenceDigest(config) }
 }
 
 export function initialState(): MemoryState {
   return {
-    version: 1,
+    version: 2,
     config: { ...defaultMemoryPreferences, revision: 0 },
     revision: 0,
     epoch: 0,
@@ -85,33 +80,71 @@ export function initialState(): MemoryState {
     invalidSources: [],
     processed: [],
     sessionCompleted: {},
-    budgets: {},
     attempts: [],
     usageOutbox: [],
     mutations: [],
   }
 }
-export function validateLedger(value: unknown): asserts value is MemoryLedger {
+
+function validateDigest(value: unknown) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) throw new Error('记忆配置指纹无效')
+}
+
+function migrateQuotaLedger(value: Record<string, unknown>) {
+  const { budgets, preferencesDigest, learningDigest, jobs, attempts, ...ledger } = value
+  validateDigest(preferencesDigest)
+  object(budgets)
+  for (const [date, budget] of Object.entries(budgets)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('预算日期无效')
+    object(budget)
+    for (const key of ['tokens', 'reserved', 'calls', 'unknownCalls']) integer(budget[key], key)
+  }
+  if (!Array.isArray(jobs) || !Array.isArray(attempts)) throw new Error('记忆任务或调用记录格式无效')
+  return {
+    ...ledger,
+    version: 2,
+    // The old learning digest already covers exactly the preferences that remain.
+    preferencesDigest: learningDigest,
+    jobs: jobs.map((job: unknown) => {
+      object(job)
+      if (job.state !== 'budget-paused') return job
+      const { error: _error, ...pending } = job
+      return { ...pending, state: 'waiting' }
+    }),
+    attempts: attempts.map((attempt: unknown) => {
+      object(attempt)
+      const { date, reserved, ...receipt } = attempt
+      text(date, '调用日期', 64)
+      integer(reserved, '调用预留')
+      return receipt
+    }),
+  }
+}
+
+export function parseLedger(raw: unknown): MemoryLedger {
+  object(raw)
+  const value = raw.version === 1 ? migrateQuotaLedger(raw) : raw
+  validateLedger(value)
+  return value
+}
+
+function validateLedger(value: unknown): asserts value is MemoryLedger {
   object(value)
+  if (value.version !== 2) throw new Error('不支持的记忆存储版本')
   keys(value, Object.keys(toMemoryLedger(initialState())))
-  if (value.version !== 1) throw new Error('不支持的记忆存储版本')
   for (const key of ['revision', 'epoch', 'learningEpoch', 'sequence']) integer(value[key], key)
   integer(value.configRevision, '配置修订')
-  for (const key of ['preferencesDigest', 'learningDigest']) {
-    const digest = value[key]
-    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('记忆配置指纹无效')
-  }
+  validateDigest(value.preferencesDigest)
   const bounds = {
-    entries: memoryLimits.entries,
     tickets: 1000,
     jobs: 200,
     attempts: 10000,
-    usageOutbox: 1000,
     mutations: 256,
   }
   for (const [key, max] of Object.entries(bounds)) {
     if (!Array.isArray(value[key]) || value[key].length > max) throw new Error(`记忆${key}超限或格式无效`)
   }
+  if (!Array.isArray(value.entries)) throw new Error('记忆条目列表格式无效')
   const entries = value.entries as MemoryEntry[]
   const ids = new Set<string>()
   for (const entry of entries) {
@@ -132,31 +165,16 @@ export function validateLedger(value: unknown): asserts value is MemoryLedger {
     text(entry.updatedAt, '更新时间', 64)
   }
   for (const key of ['invalidSessions', 'pausedSessions', 'invalidSources', 'processed']) {
-    if (!Array.isArray(value[key]) || value[key].length > 50000) throw new Error('记忆来源标记超限')
+    if (!Array.isArray(value[key])) throw new Error('记忆来源标记格式无效')
     for (const item of value[key]) text(item, '来源标记', 1024)
   }
   object(value.sessionCompleted)
   for (const timestamp of Object.values(value.sessionCompleted)) integer(timestamp, '会话时间')
-  object(value.budgets)
-  for (const [date, budget] of Object.entries(value.budgets)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('预算日期无效')
-    object(budget)
-    for (const key of ['tokens', 'reserved', 'calls', 'unknownCalls']) integer(budget[key], key)
-  }
   for (const job of value.jobs as StoredJob[]) {
     object(job)
     text(job.id, '任务标识', 256)
     if (
-      ![
-        'waiting',
-        'extracting',
-        'consolidating',
-        'completed',
-        'failed',
-        'cancelled',
-        'budget-paused',
-        'interrupted',
-      ].includes(job.state)
+      !['waiting', 'extracting', 'consolidating', 'completed', 'failed', 'cancelled', 'interrupted'].includes(job.state)
     )
       throw new Error('任务状态无效')
     validateTicket(job.ticket)
@@ -186,14 +204,13 @@ export function validateLedger(value: unknown): asserts value is MemoryLedger {
   for (const attempt of value.attempts as Attempt[]) {
     text(attempt.id, '调用标识', 256)
     text(attempt.jobId, '调用任务', 256)
-    text(attempt.date, '调用日期', 64)
-    integer(attempt.reserved, '调用预留')
     if (typeof attempt.finished !== 'boolean') throw new Error('调用状态无效')
     if (!['memory.extract', 'memory.consolidate'].includes(attempt.purpose)) throw new Error('调用用途无效')
     text(attempt.model.provider, '调用模型服务商', 256)
     text(attempt.model.id, '调用模型', 256)
     text(attempt.timestamp, '调用时间', 64)
   }
+  if (!Array.isArray(value.usageOutbox)) throw new Error('记忆用量记录列表格式无效')
   for (const usage of value.usageOutbox as MemoryUsageRecord[]) {
     text(usage.attemptId, '用量标识', 256)
     if (

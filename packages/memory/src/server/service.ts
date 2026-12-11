@@ -34,9 +34,9 @@ import {
 } from '../shared/validation'
 import {
   initialState,
-  validateLedger,
+  parseLedger,
   toMemoryLedger,
-  preferenceDigests,
+  preferenceDigest,
   preferencesOf,
   validateSource,
   validateTicket,
@@ -49,7 +49,8 @@ import { redactMemoryText, stripMemoryContext } from '../shared/redact'
 
 type Candidate = MemoryEntryInput & { sourceIds: string[] }
 type Proposal = { action: 'add' | 'update' | 'ignore'; candidate: number; id?: string }
-const active = (job: StoredJob) => ['waiting', 'extracting', 'consolidating', 'budget-paused'].includes(job.state)
+const active = (job: StoredJob) => ['waiting', 'extracting', 'consolidating'].includes(job.state)
+const exhaustedAttempts = `任务已达${memoryLimits.jobAttempts}次执行上限`
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const sourceKey = (source: MemorySource) => source.id
 const sourceIdentity = (source: MemorySource) => hash([source.session.hostId, source.entryId, source.revision])
@@ -75,32 +76,34 @@ export class MemoryService {
   readonly api: MemoryApi
 
   constructor(private readonly options: MemoryServiceOptions) {
-    this.store = new MemoryStore(options.directory, (value: unknown): asserts value is MemoryLedger => {
-      validateLedger(value)
+    this.store = new MemoryStore(options.directory, (raw) => {
+      const value = parseLedger(raw)
       if (
         value.tickets.some((ticket) => ticket.session.hostId !== options.hostId) ||
         value.jobs.some((job) => job.session.hostId !== options.hostId) ||
         value.entries.some((entry) => entry.sources.some((source) => source.session.hostId !== options.hostId))
       )
         throw new Error('记忆存储不属于当前Host')
+      return value
     })
     this.api = {
       status: async () => this.status(),
-      configure: (patch, revision, mutation) =>
-        this.mutate(
+      configure: async (patch, revision, mutation) => {
+        object(patch)
+        keys(patch, ['enabled', 'autoLearn', 'model'])
+        integer(revision, '配置修订')
+        return this.mutate(
           'configure',
           [patch, revision],
           mutation,
           (state) => {
-            object(patch)
-            keys(patch, ['enabled', 'autoLearn', 'model', 'dailyTokenBudget'])
-            integer(revision, '配置修订')
             if (revision !== state.config.revision) throw new Error('记忆配置已变化，请重新读取')
             this.applyPreferences(state, parseMemoryPreferences({ ...preferencesOf(state.config), ...patch }))
             return this.status(state)
           },
           this.options.preferences.update,
-        ),
+        )
+      },
       list: async (query) => this.list(query),
       get: async (id) => {
         text(id, '记忆标识', 256)
@@ -112,7 +115,6 @@ export class MemoryService {
           integer(epoch, '记忆代次')
           if (epoch !== state.epoch) throw new Error('记忆已清空或开关发生变化，请重新读取')
           await this.validScope(input.scope)
-          if (state.entries.length >= memoryLimits.entries) throw new Error('记忆已达1000条，请先删除条目')
           const entry: MemoryEntry = {
             ...structuredClone(input),
             id: randomUUID(),
@@ -175,9 +177,9 @@ export class MemoryService {
       retry: (id, mutation) =>
         this.mutate('retry', [id], mutation, async (state) => {
           const job = this.job(state, id)
-          if (!['failed', 'interrupted', 'budget-paused'].includes(job.state)) throw new Error('此任务不能重试')
+          if (!['failed', 'interrupted'].includes(job.state)) throw new Error('此任务不能重试')
           if (!this.jobValid(state, job)) throw new Error('任务来源、设置或记忆代次已失效')
-          if (job.attempts >= 3) throw new Error('任务已达3次执行上限')
+          if (job.attempts >= memoryLimits.jobAttempts) throw new Error(exhaustedAttempts)
           if (!(await this.validateSources(job))) throw new Error('原始来源已变化，不能重试')
           job.state = 'waiting'
           job.dueAt = this.now() + (this.options.idleMs ?? 120000)
@@ -216,10 +218,6 @@ export class MemoryService {
   private timestamp() {
     return new Date(this.now()).toISOString()
   }
-  private date() {
-    const date = new Date(this.now())
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-  }
   private report(cause: unknown) {
     try {
       this.options.onError(cause)
@@ -243,10 +241,6 @@ export class MemoryService {
       jobs: state.jobs
         .slice(-100)
         .map(({ ticket: _ticket, sources: _sources, dueAt: _due, attempts: _attempts, ...job }) => job),
-      budget: {
-        date: this.date(),
-        ...(state.budgets[this.date()] ?? { tokens: 0, reserved: 0, calls: 0, unknownCalls: 0 }),
-      },
       ...(this.store.error || this.preferencesError
         ? { error: this.store.error ?? this.preferencesError }
         : this.deliveryFailures >= 8
@@ -332,9 +326,7 @@ export class MemoryService {
       throw new Error('记忆项目不存在')
   }
   private addMarker(markers: string[], value: string) {
-    if (markers.includes(value)) return
-    if (markers.length >= 50000) throw new Error('记忆来源撤销记录已达上限，学习已停止')
-    markers.push(value)
+    if (!markers.includes(value)) markers.push(value)
   }
   private cancelJobs(state: MemoryState, select: (job: StoredJob) => boolean) {
     for (const job of state.jobs)
@@ -360,35 +352,28 @@ export class MemoryService {
     }
     this.preferencesError = undefined
     const ledger = await this.store.load()
-    const { configRevision, preferencesDigest, learningDigest, ...data } = ledger ?? toMemoryLedger(initialState())
+    const { configRevision, preferencesDigest, ...data } = ledger ?? toMemoryLedger(initialState())
     this.state = { ...data, config: { ...prefs, revision: configRevision } }
     this.initialized = true
     if (this.store.error) return
     await this.transaction((state) => {
       // A hand edit or interrupted two-file commit must not revive previously authorized learning.
-      const observed = preferenceDigests(prefs)
-      if (ledger && preferencesDigest !== observed.preferencesDigest) {
+      if (ledger && preferencesDigest !== preferenceDigest(prefs)) {
         state.config.revision++
         state.revision++
-        if (learningDigest !== observed.learningDigest) {
-          state.epoch++
-          state.learningEpoch++
-          this.cancelJobs(state, () => true)
-        }
+        state.epoch++
+        state.learningEpoch++
+        this.cancelJobs(state, () => true)
       }
       state.tickets = []
-      for (const job of state.jobs)
-        if (['extracting', 'consolidating'].includes(job.state)) {
-          job.state = 'interrupted'
-          job.error = 'Host重启，调用结果不确定；可手动重试'
-          job.updatedAt = this.timestamp()
-          job.unknownUsage = true
-        }
-      for (const attempt of state.attempts)
-        if (!attempt.finished) {
-          attempt.finished = true
-          const job = state.jobs.find((item) => item.id === attempt.jobId)
-          if (job) job.unknownUsage = true
+      this.cancelJobs(state, (job) => job.state === 'waiting' && !this.jobValid(state, job))
+      const interruptedJobs = new Set<string>()
+      const pendingUsage = new Set(state.usageOutbox.map((usage) => usage.attemptId))
+      for (const attempt of state.attempts) {
+        if (attempt.finished) continue
+        attempt.finished = true
+        interruptedJobs.add(attempt.jobId)
+        if (!pendingUsage.has(attempt.id)) {
           state.usageOutbox.push({
             attemptId: attempt.id,
             purpose: attempt.purpose,
@@ -396,9 +381,24 @@ export class MemoryService {
             timestamp: attempt.timestamp,
             outcome: 'unknown',
           })
-          const budget = state.budgets[attempt.date]
-          if (budget) budget.unknownCalls++
+          pendingUsage.add(attempt.id)
         }
+      }
+      state.attempts = state.attempts.filter((attempt) => pendingUsage.has(attempt.id))
+      for (const job of state.jobs) {
+        const interrupted = interruptedJobs.has(job.id)
+        if (interrupted) job.unknownUsage = true
+        if (['extracting', 'consolidating'].includes(job.state) || (job.state === 'waiting' && interrupted)) {
+          job.state = 'interrupted'
+          job.error = 'Host重启，调用结果不确定；可手动重试'
+          job.updatedAt = this.timestamp()
+          job.unknownUsage = true
+        } else if (job.state === 'waiting' && job.attempts >= memoryLimits.jobAttempts) {
+          job.state = 'failed'
+          job.error = exhaustedAttempts
+          job.updatedAt = this.timestamp()
+        }
+      }
     })
   }
   start(): void {
@@ -524,7 +524,7 @@ export class MemoryService {
           )}`
         : ''
     for (const entry of ranked) {
-      if (selected.length >= 30) break
+      if (selected.length >= memoryLimits.snapshotEntries) break
       if (Buffer.byteLength(render([...selected, entry])) > 7900) continue
       selected.push(entry)
     }
@@ -544,7 +544,7 @@ export class MemoryService {
   ): Promise<{ allowed: boolean }> {
     if (projectId !== '') text(projectId, '项目标识', 256)
     integer(epoch, '记忆代次')
-    if (typeof hasMemory !== 'boolean' || !Array.isArray(entries) || entries.length > memoryLimits.entries)
+    if (typeof hasMemory !== 'boolean' || !Array.isArray(entries) || entries.length > memoryLimits.snapshotEntries)
       throw new Error('记忆准入参数无效')
     for (const item of entries) {
       object(item)
@@ -644,7 +644,8 @@ export class MemoryService {
         (job) =>
           job.session.sessionId === ticket.session.sessionId &&
           job.state === 'waiting' &&
-          job.ticket.learningEpoch === state.learningEpoch,
+          job.projectId === ticket.projectId &&
+          this.jobValid(state, job),
       )
       if (pending) {
         const byId = new Map([...pending.sources, ...selected].map((item) => [sourceKey(item.source), item]))
@@ -789,9 +790,6 @@ export class MemoryService {
     const old = state.jobs.filter(terminal)
     const remove = new Set(old.slice(0, Math.max(0, old.length - 80)).map((job) => job.id))
     state.jobs = state.jobs.filter((job) => !remove.has(job.id))
-    // Finished attempts already recorded by usage no longer need a local receipt.
-    const pendingUsage = new Set(state.usageOutbox.map((usage) => usage.attemptId))
-    state.attempts = state.attempts.filter((attempt) => !attempt.finished || pendingUsage.has(attempt.id))
   }
   private jobValid(state: MemoryState, job: StoredJob) {
     return (
@@ -968,7 +966,7 @@ export class MemoryService {
       if (!this.store.error) {
         const failed = await this.transaction(async (state) => {
           const job = state.jobs.find((item) => item.id === selectedJobId)
-          if (!job || job.state === 'cancelled' || job.state === 'budget-paused') return false
+          if (!job || job.state === 'cancelled') return false
           if (this.options.sessionIdleSince && !(await this.requireIdle(state, job))) return false
           job.state = controller.signal.aborted ? 'cancelled' : 'failed'
           job.error = String(cause).slice(0, 1000)
@@ -1051,7 +1049,6 @@ export class MemoryService {
         )
         if (duplicate) continue
         if (operation.action === 'add') {
-          if (state.entries.length >= memoryLimits.entries) throw new Error('记忆已达1000条')
           state.entries.push({
             id: randomUUID(),
             title: candidate.title,
@@ -1097,32 +1094,20 @@ export class MemoryService {
     const estimate = Math.ceil(inputBytes / 3)
     if (inputBytes > memoryLimits.inputBytes || estimate > memoryLimits.inputTokens)
       throw new Error('记忆模型输入超过64KiB或12000估算token')
-    const reserve = estimate + memoryLimits.maxTokens
     const attemptId = randomUUID()
-    const date = this.date()
     const approved = await this.transaction(async (state) => {
       const current = this.job(state, job.id)
       if (!this.jobValid(state, current) || !active(current) || signal.aborted) throw new Error('记忆调用已取消')
-      if (!(await this.requireIdle(state, current))) return 'deferred' as const
-      const budget = (state.budgets[date] ??= { tokens: 0, reserved: 0, calls: 0, unknownCalls: 0 })
-      if (
-        budget.calls >= memoryLimits.callsPerDay ||
-        budget.tokens + budget.reserved + reserve > state.config.dailyTokenBudget
-      ) {
-        current.state = 'budget-paused'
-        current.error = '已达记忆每日调用或Token额度'
-        return false
-      }
+      if (!(await this.requireIdle(state, current))) return false
       if (state.usageOutbox.length >= 1000 || state.attempts.length >= 10000)
         throw new Error('用量记录积压，记忆调用已暂停')
-      budget.reserved += reserve
-      budget.calls++
-      if (purpose === 'memory.extract') current.attempts++
+      if (purpose === 'memory.extract') {
+        if (current.attempts >= memoryLimits.jobAttempts) throw new Error(exhaustedAttempts)
+        current.attempts++
+      }
       state.attempts.push({
         id: attemptId,
         jobId: job.id,
-        date,
-        reserved: reserve,
         finished: false,
         purpose,
         model: job.ticket.model,
@@ -1130,8 +1115,7 @@ export class MemoryService {
       })
       return true
     })
-    if (approved === 'deferred') throw new IdleDeferred()
-    if (!approved) throw new Error('记忆每日额度不足')
+    if (!approved) throw new IdleDeferred()
     const timeout = new AbortController()
     const abort = () => timeout.abort()
     signal.addEventListener('abort', abort, { once: true })
@@ -1180,7 +1164,6 @@ export class MemoryService {
       const attempt = state.attempts.find((item) => item.id === attemptId)
       if (!attempt || attempt.finished) return
       attempt.finished = true
-      const budget = state.budgets[date]!
       const usage = result?.usage
       const parts = usage ? [usage.input, usage.output, usage.cacheRead ?? 0, usage.cacheWrite ?? 0] : []
       const total = usage?.totalTokens ?? (parts.length ? parts.reduce((sum, value) => sum + value, 0) : undefined)
@@ -1190,10 +1173,6 @@ export class MemoryService {
         total > 0 &&
         parts.every((value) => Number.isSafeInteger(value) && value >= 0) &&
         total >= parts.reduce((sum, value) => sum + value, 0)
-      if (known) {
-        budget.reserved -= reserve
-        budget.tokens += total
-      } else budget.unknownCalls++
       if (!known && !timeout.signal.aborted && result) currentUsageWarning = true
       const current = state.jobs.find((item) => item.id === job.id)
       if (current) {
@@ -1213,7 +1192,7 @@ export class MemoryService {
       }
       state.usageOutbox.push(record)
     })
-    if (currentUsageWarning) this.report(new Error('记忆模型未返回有效用量；本次预留额度不会释放'))
+    if (currentUsageWarning) this.report(new Error('记忆模型未返回有效用量；本次调用已标为未知'))
     if (failure) throw failure
     if (!result) throw new Error('模型未返回结果')
     if (signal.aborted) throw new Error('记忆结果到达时任务已取消')
@@ -1228,6 +1207,7 @@ export class MemoryService {
       await this.options.recordUsage(usage)
       await this.transaction((state) => {
         state.usageOutbox = state.usageOutbox.filter((record) => record.attemptId !== usage.attemptId)
+        state.attempts = state.attempts.filter((attempt) => !attempt.finished || attempt.id !== usage.attemptId)
       })
       this.deliveryFailures = 0
     } catch (cause) {

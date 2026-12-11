@@ -29,10 +29,10 @@ const jobLabels: Record<MemoryJob['state'], string> = {
   completed: '已完成',
   failed: '学习失败',
   cancelled: '已停止',
-  'budget-paused': '预算暂停',
   interrupted: '已中断',
 }
-const runningJob = (job: MemoryJob) => ['waiting', 'extracting', 'consolidating', 'budget-paused'].includes(job.state)
+const runningJob = (job: MemoryJob) => ['waiting', 'extracting', 'consolidating'].includes(job.state)
+const retryableJob = (job: MemoryJob) => job.state === 'failed' || job.state === 'interrupted'
 
 export function MemorySettings({
   mobile = false,
@@ -67,7 +67,6 @@ export function MemorySettings({
   const [selected, setSelected] = useState<MemoryEntry>()
   const [latestEntry, setLatestEntry] = useState<MemoryEntry>()
   const [editor, setEditor] = useState<Editor>()
-  const [budgetDraft, setBudgetDraft] = useState<string>()
   const [confirmation, setConfirmation] = useState<Confirmation>()
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null)
   const [localError, setLocalError] = useState('')
@@ -78,12 +77,8 @@ export function MemorySettings({
   const selectedButton = useRef<HTMLButtonElement | null>(null)
   const createButton = useRef<HTMLButtonElement>(null)
   const config = memory.status?.config
-  const dirtyBudget = budgetDraft !== undefined && budgetDraft !== String(config?.dailyTokenBudget ?? '')
-  const dirty = Boolean(editor && JSON.stringify(editor.input) !== editor.baseline) || dirtyBudget
+  const dirty = Boolean(editor && JSON.stringify(editor.input) !== editor.baseline)
   const saving = Boolean(memory.busy)
-  const budgetValue = budgetDraft ?? String(config?.dailyTokenBudget ?? '')
-  const budgetValid =
-    Number.isInteger(Number(budgetValue)) && Number(budgetValue) >= 20000 && Number(budgetValue) <= 1000000
   const hasDetail = Boolean(editor || selected)
   const projectName = (id: string) => {
     const project = memory.projects.find((entry) => entry.projectId === id)
@@ -93,8 +88,7 @@ export function MemorySettings({
     entry.scope.kind === 'global' ? '通用' : projectName(entry.scope.projectId)
   const jobs = memory.status?.jobs ?? []
   const activeJob = jobs.find(runningJob)
-  const failedJob = jobs.find((job) => job.state === 'failed' || job.state === 'interrupted')
-  const budget = memory.status?.budget
+  const failedJob = jobs.find(retryableJob)
   const selectedModel = config?.model && models.find((model) => modelKey(model) === modelKey(config.model!))
   const modelUnavailable = Boolean(config?.model && !selectedModel)
 
@@ -111,7 +105,6 @@ export function MemorySettings({
   )
   useEffect(() => {
     setEditor(undefined)
-    setBudgetDraft(undefined)
     setLatestEntry(undefined)
     setPendingLeave(null)
     setLocalError('')
@@ -132,7 +125,6 @@ export function MemorySettings({
   function resetDraft() {
     selectedRequest.current++
     setEditor(undefined)
-    setBudgetDraft(undefined)
     setLatestEntry(undefined)
     setLocalError('')
   }
@@ -273,7 +265,7 @@ export function MemorySettings({
         <SettingsRow>
           <div className="min-w-0 space-y-1">
             <h3 className="font-medium">自动学习</h3>
-            <p className="text-muted-foreground">从新对话提炼项目记忆，会使用模型额度。</p>
+            <p className="text-muted-foreground">从新对话中提炼项目记忆，调用模型可能产生费用。</p>
           </div>
           <Switch
             label="自动学习"
@@ -342,49 +334,7 @@ export function MemorySettings({
                 </Button>
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-3">
-              <label htmlFor="memory-budget" className="flex-1">
-                每日学习预算（Token）
-              </label>
-              <Input
-                id="memory-budget"
-                type="number"
-                min={20000}
-                max={1000000}
-                step={10000}
-                value={budgetValue}
-                disabled={!config || saving}
-                onChange={(event) => setBudgetDraft(event.target.value)}
-                className="h-8 w-32 text-xs"
-                aria-invalid={dirtyBudget && !budgetValid}
-              />
-              {dirtyBudget && (
-                <Button
-                  size="sm"
-                  className={settingsControlClassName}
-                  disabled={!memory.writable || !budgetValid}
-                  onClick={async () => {
-                    if (await memory.configure({ dailyTokenBudget: Number(budgetValue) })) setBudgetDraft(undefined)
-                  }}
-                >
-                  保存预算
-                </Button>
-              )}
-            </div>
-            {dirtyBudget && !budgetValid && (
-              <p role="alert" className="text-destructive">
-                预算须为 20000–1000000 之间的整数。
-              </p>
-            )}
-            <p className="text-muted-foreground">
-              只从普通、完全权限根会话的新内容学习；预算为调度估算，不是金额上限。
-            </p>
-            {budget && (
-              <p className="tabular-nums text-muted-foreground">
-                {budget.date}：已知 {budget.tokens.toLocaleString()} Token，预留 {budget.reserved.toLocaleString()}，
-                {budget.calls} 次调用{budget.unknownCalls ? `，${budget.unknownCalls} 次用量未知` : ''}
-              </p>
-            )}
+            <p className="text-muted-foreground">只从普通、完全权限根会话的新内容学习。</p>
           </div>
         )}
       </SettingsCard>
@@ -475,7 +425,7 @@ export function MemorySettings({
                           停止
                         </Button>
                       )}
-                      {['failed', 'interrupted', 'cancelled', 'budget-paused'].includes(job.state) && (
+                      {retryableJob(job) && (
                         <Button
                           variant="outline"
                           size="sm"

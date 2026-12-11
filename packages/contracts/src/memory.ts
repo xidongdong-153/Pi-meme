@@ -8,7 +8,6 @@ export type MemoryPreferences = {
   enabled: boolean
   autoLearn: boolean
   model: MemoryModel | null
-  dailyTokenBudget: number
 }
 export type MemoryConfig = MemoryPreferences & { revision: number }
 
@@ -16,7 +15,6 @@ export const defaultMemoryPreferences: Readonly<MemoryPreferences> = {
   enabled: false,
   autoLearn: true,
   model: null,
-  dailyTokenBudget: 100000,
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -26,10 +24,8 @@ function record(value: unknown): value is Record<string, unknown> {
 export function parseMemoryPreferences(value: unknown): MemoryPreferences {
   if (!record(value) || Object.keys(value).some((key) => !Object.hasOwn(defaultMemoryPreferences, key)))
     throw new Error('记忆偏好必须是包含有效字段的对象')
-  const { enabled, autoLearn, model, dailyTokenBudget } = { ...defaultMemoryPreferences, ...value }
+  const { enabled, autoLearn, model } = { ...defaultMemoryPreferences, ...value }
   if (typeof enabled !== 'boolean' || typeof autoLearn !== 'boolean') throw new Error('记忆开关必须是布尔值')
-  if (!Number.isSafeInteger(dailyTokenBudget) || dailyTokenBudget < 20000 || dailyTokenBudget > 1000000)
-    throw new Error('记忆每日额度必须是 20000 到 1000000 的整数')
   if (
     model !== null &&
     (!record(model) ||
@@ -39,7 +35,7 @@ export function parseMemoryPreferences(value: unknown): MemoryPreferences {
       ))
   )
     throw new Error('记忆提炼模型无效')
-  return { enabled, autoLearn, model: model && { provider: model.provider, id: model.id }, dailyTokenBudget }
+  return { enabled, autoLearn, model: model && { provider: model.provider, id: model.id } }
 }
 
 export type MemoryPreferencesAccess = {
@@ -70,7 +66,7 @@ export type MemoryEntryInput = Pick<MemoryEntry, 'title' | 'content' | 'scope'>
 export type MemoryQuery = { query?: string; scope?: MemoryScope; cursor?: string; limit?: number }
 export type MemoryPage = { entries: MemoryEntry[]; nextCursor?: string; revision: number }
 export type MemoryJobState =
-  'waiting' | 'extracting' | 'consolidating' | 'completed' | 'failed' | 'cancelled' | 'budget-paused' | 'interrupted'
+  'waiting' | 'extracting' | 'consolidating' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
 export type MemoryJob = {
   id: string
   session: SessionRef
@@ -88,7 +84,6 @@ export type MemoryStatus = {
   epoch: number
   totalEntries: number
   jobs: MemoryJob[]
-  budget: { date: string; tokens: number; reserved: number; calls: number; unknownCalls: number }
   error?: string
 }
 export type MemoryApi = {

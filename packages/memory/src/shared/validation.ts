@@ -1,14 +1,13 @@
 import type { MemoryEntryInput, MemoryScope } from '@pi-meme/contracts/memory'
 
 export const memoryLimits = {
-  entries: 1000,
-  stateBytes: 20 * 1024 * 1024,
+  snapshotEntries: 30,
   inputBytes: 64 * 1024,
   inputTokens: 12000,
   outputBytes: 16 * 1024,
   candidates: 10,
   maxTokens: 2000,
-  callsPerDay: 20,
+  jobAttempts: 3,
 } as const
 
 export function object(value: unknown): asserts value is Record<string, unknown> {

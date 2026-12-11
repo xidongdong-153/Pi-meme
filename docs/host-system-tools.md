@@ -146,7 +146,7 @@ Agent 不能删除当前执行根会话或其所属项目，避免工具执行�
 
 ### 记忆
 
-记忆默认关闭，入口为“设置 → Agent → 记忆”。请求上下文中仅在每个会话/压缩窗口开局锁定一份紧凑记忆快照，模型需要完整正文或更多条目时按需调用 `memory.search`、`memory.list` 或 `memory.get` 检索。`memory.status([])` 可读取 Host 开关、预算及当前项目任务；主开关关闭时，其余记忆正文读取被拒绝，认证设置页仍可管理已存内容。
+记忆默认关闭，入口为“设置 → Agent → 记忆”。请求上下文中仅在每个会话/压缩窗口开局锁定一份紧凑记忆快照，模型需要完整正文或更多条目时按需调用 `memory.search`、`memory.list` 或 `memory.get` 检索。`memory.status([])` 可读取 Host 记忆设置及当前项目任务；主开关关闭时，其余记忆正文读取被拒绝，认证设置页仍可管理已存内容。
 
 `memory.list([{query?,cursor?,limit?:1..20}?])` 和 `memory.search([{query,cursor?,limit?:1..20}])` 只返回当前执行项目与通用记忆的有界摘要，搜索词最多 500 字符。`memory.get([memoryId])` 读取全文及最多 8 条来源；`memory.sources([memoryId,{cursor?,limit?,revision?}?])` 继续分页读取全部保留来源。不能借显式 ID 读取其他项目，目标不取界面选择。
 
@@ -156,7 +156,7 @@ Agent 不能删除当前执行根会话或其所属项目，避免工具执行�
 - `memory.update([memoryId,{title,content,scope?},revision])` 使用条目修订，省略范围保留原范围；保存后手工锁定，自动学习不覆盖。
 - `memory.forget([memoryId,revision])` 删除条目并撤销关联旧来源，保留原始聊天。已获准发出的上下文无法撤回。
 
-Agent 不通过此目录修改主开关、每日预算或清空整个 Host。管理 HostApi 另包含 `configure/create/update/remove/clear/stop/retry`，带修订及幂等键；记忆服务回执仅保留最近 256 条，不是永久防重放。完整范围、自动学习条件与费用见 [记忆](memory.md)。
+Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 另包含 `configure/create/update/remove/clear/stop/retry`，带修订及幂等键；记忆服务回执仅保留最近 256 条，不是永久防重放。完整范围、自动学习条件与费用见 [记忆](memory.md)。
 
 ### Desktop 网页
 

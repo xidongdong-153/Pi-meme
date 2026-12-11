@@ -82,7 +82,7 @@ Host 启动时另有[临时文件清理](../packages/host/src/storage/cleanup-te
 
 ### 记忆状态与后台用量
 
-开关、模型和预算在根 `app.json` 的 `memory`。条目、任务、配置指纹、来源水位及用量 outbox 在 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json`；后台用量日志为 `runtime/state/usage/background-usage.jsonl`。这些不是缓存；清空记忆不会抹去已发生的费用。见[记忆](memory.md)。
+记忆主开关、自动学习开关与提炼模型在根 `app.json` 的 `memory`。条目、任务、配置指纹、来源水位及用量 outbox 在 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json`；后台用量日志为 `runtime/state/usage/background-usage.jsonl`。这些不是缓存；清空记忆不会抹去已发生的费用。见[记忆](memory.md)。
 
 ### 资料空间图片
 

@@ -398,7 +398,7 @@ export function createSystemOperations(context: SystemOperationContext) {
   })
   if (api.memory) {
     for (const [name, description, parameters] of [
-      ['status', '读取当前 Host 记忆开关、预算与当前项目任务状态', '[]'],
+      ['status', '读取当前 Host 记忆配置、条目总数及当前项目的学习任务', '[]'],
       ['list', '列出当前项目与通用记忆摘要，关闭记忆时不返回正文', '[{query?,cursor?,limit?:1..20}?]'],
       ['search', '搜索当前项目与通用记忆，返回摘要及来源', '[{query,cursor?,limit?:1..20}]'],
       ['get', '读取当前项目或通用记忆全文及来源', '[memoryId]'],

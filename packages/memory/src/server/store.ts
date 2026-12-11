@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { memoryLimits } from '../shared/validation'
 
 /** One writer, guarded against external edits. The service serializes all transactions. */
 export class MemoryStore<T> {
@@ -10,7 +9,7 @@ export class MemoryStore<T> {
   private readonly file: string
   constructor(
     private readonly directory: string,
-    private readonly validate: (value: unknown) => asserts value is T,
+    private readonly parse: (value: unknown) => T,
   ) {
     this.file = path.join(directory, 'memory-state.json')
   }
@@ -25,16 +24,13 @@ export class MemoryStore<T> {
       })
       if (info?.isSymbolicLink()) throw new Error('记忆存储目录和文件不能是符号链接')
       if (info && (target === this.file ? !info.isFile() : !info.isDirectory())) throw new Error('记忆存储路径类型无效')
-      if (target === this.file && info && info.size > memoryLimits.stateBytes) throw new Error('记忆存储超过20MiB')
     }
   }
   async load(): Promise<T | undefined> {
     try {
       await this.target()
       const bytes = await readFile(this.file)
-      if (bytes.length > memoryLimits.stateBytes) throw new Error('记忆存储超过20MiB')
-      const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-      this.validate(value)
+      const value = this.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
       this.fingerprint = this.hash(bytes)
       return value
     } catch (cause) {
@@ -58,9 +54,7 @@ export class MemoryStore<T> {
   }
   async save(value: T, publishPreferences?: () => Promise<void>): Promise<void> {
     if (this.error) throw new Error(this.error)
-    const raw = `${JSON.stringify(value)}\n`
-    if (Buffer.byteLength(raw) > memoryLimits.stateBytes) throw new Error('记忆存储已达20MiB，请先清理记忆')
-    this.validate(value)
+    const raw = `${JSON.stringify(this.parse(value))}\n`
     let renamed = false
     let publishingPreferences = false
     const temporary = path.join(this.directory, `.memory-${randomUUID()}.tmp`)

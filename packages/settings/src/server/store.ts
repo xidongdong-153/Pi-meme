@@ -202,7 +202,13 @@ export class SettingsStore {
   private async loadNow() {
     const hintEnabled = this.app.showComposerHint !== false
     await mkdir(this.themesDirectory, { recursive: true })
-    const app = await this.appFile.load((value) => this.parseAppPreferences(value), initialAppPreferences)
+    const app = await this.appFile.load((value) => {
+      if (value && typeof value === 'object' && 'memory' in value) {
+        const memory = value.memory
+        if (memory && typeof memory === 'object' && 'dailyTokenBudget' in memory) delete memory.dailyTokenBudget
+      }
+      return this.parseAppPreferences(value)
+    }, initialAppPreferences)
     const ui = await this.uiFile.load(parseUiState, emptyUiState)
     if (app) this.app = app
     if (ui) this.ui = ui

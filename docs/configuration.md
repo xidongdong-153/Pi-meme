@@ -83,7 +83,7 @@ Azure OpenAI 在内置服务商列表使用「配置 Azure」或「更新配置�
 
 ## 记忆
 
-“设置 → Agent → 记忆”管理所选 Host 的内置记忆，主开关 `enabled` 默认关闭。`autoLearn` 默认开启但受主开关约束；关闭自动学习后仍可使用已有条目。`model: null` 跟随来源会话模型，`dailyTokenBudget` 默认 `100000`，允许 `20000`～`1000000`。
+“设置 → Agent → 记忆”管理所选 Host 的内置记忆，主开关 `enabled` 默认关闭。`autoLearn` 默认开启但受主开关约束；关闭自动学习后仍可使用已有条目。`model: null` 跟随来源会话模型。Host 不限制记忆总量，也不设自动学习的每日 Token 或调用次数上限。
 
 这些偏好存于 `app.json` 的 `memory`。条目、后台任务、配置修订及用量另存于 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json`；更新偏好不覆盖运行账本。手工保存会保护条目，自动学习只写当前项目。关闭后仍可管理已有条目，不能撤回已发给模型的上下文。见[记忆](memory.md)。
 
