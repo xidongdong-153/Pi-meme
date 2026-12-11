@@ -1446,6 +1446,7 @@ export async function createAppControl(options: Options) {
         'git-branch-switch-in-place',
         'interaction',
         'swarm',
+        'swarm-task-retry',
         'agents',
         'plans',
         'goals',

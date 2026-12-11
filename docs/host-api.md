@@ -321,6 +321,8 @@ try {
 
 `manage` 的 `group` 动作以 `name` 创建交付组，以 `groupId` 定位已有组并可选传 `name` 改名。模型工具 `swarm` 接受用于 Hive 展示的 `title`，映射到 Host 的 `name`，并兼容既有工具调用中的 `name`。`memberIds` 与 `taskIds` 分别指定本次移入组的在列执行成员和任务，可一起提交。协调者始终单列。成员归组影响后续的组提及。任务归组可以在运行中进行，保留负责人、运行和已有投递。省略名单或传空数组会保留现有归属。组、成员和任务 ID 由 Host 在同一事务中校验，任一无效引用会使整次操作失败。[分组工具契约](../packages/contracts/src/swarm.ts)
 
+Host 声明 `swarm-task-retry` 时，`manage` 的 `{ action: 'retry', taskId, description? }` 重派活跃团队中仍绑定原负责人的中断任务。成功后在当前轮次登记新派发，沿用任务、负责人及已有的成员会话和工作区。提供 `description` 可以同时更新派工说明。根会话已停止或失败时，需要先继续或恢复根会话。[Swarm 契约](../packages/contracts/src/swarm.ts)
+
 写操作通过 `options.idempotencyKey` 去重。同一业务启动选择一种入口。`type: 'swarm'` 控制事件依照 `sessionId` 过滤，`value` 含 `teamId` 和 `latestSeq`。客户端据此读取快照、补齐事件或恢复断线后的面板。`latestSeq` 追踪团队状态变化，消息引用使用 `SwarmPost.seq` 的公开帖号；两者与 Host 控制事件游标各自独立。[Swarm 契约](../packages/contracts/src/swarm.ts) · [用户入口](sessions.md#swarm-蜂群协作)
 
 ## 会话上下文窗口

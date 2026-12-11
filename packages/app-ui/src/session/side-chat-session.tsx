@@ -575,6 +575,7 @@ export function SideChatSession({
                   fileSession={session ?? undefined}
                   swarm={chat.swarmSupported ? host.swarm : undefined}
                   capabilityPending={chat.swarmSupported === undefined}
+                  taskRetrySupported={chat.swarmTaskRetrySupported}
                   models={host.models}
                   events={host.events}
                   gitAvailability={host.git.availability}

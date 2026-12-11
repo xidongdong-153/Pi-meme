@@ -160,6 +160,9 @@ function toModel(model: SessionModel | undefined): PiModel | undefined {
   return selected ? projectModel(selected) : undefined
 }
 
+export type RuntimePromptOrigin = PromptOrigin | 'stopped'
+export type RuntimeAdmission = { goalRun?: GoalRun; swarmRecoveryContext?: string }
+
 /**
  * 会话级 Pi SDK 运行时：包装 `AgentSessionRuntime`，对上层暴露与旧 RPC 控制器一致的接口。
  *
@@ -180,11 +183,11 @@ export type RuntimePolicy = {
     mode: TaskMode,
     continuation: boolean,
     signal: AbortSignal,
-    origin?: PromptOrigin,
+    origin?: RuntimePromptOrigin,
     expected?: GoalControl,
     sourceClientId?: string,
     selectedModel?: { provider: string; id: string },
-  ) => Promise<void | GoalRun>
+  ) => Promise<RuntimeAdmission | undefined>
   onGoalGate?: (tool: boolean) => Promise<unknown>
   onGoalUsage?: (run: GoalRun, entryId: string, usage: unknown, inputEntryId?: string) => Promise<void>
   uiEnabled?: boolean
@@ -285,6 +288,7 @@ export class SdkSession {
   private queueCancelled = false
   private stopped = false
   private admission?: AbortController
+  private swarmRecoveryContext?: { session: AgentSession; text: string }
   private pendingDeliveries = new Set<string>()
   private collaborationRevision = 0
   private visibleCollaborationMessages = new Set<string>()
@@ -756,9 +760,15 @@ export class SdkSession {
               this.delegatedTask === undefined &&
               this.sessionThinkingLevel(session) === 'ultra' &&
               collaborationAvailable(pi.getActiveTools())
-            return {
-              messages: event.messages.map((message) => projectCollaborationSystemMessage(message, ultraEnabled)),
+            const messages = event.messages.map((message) => projectCollaborationSystemMessage(message, ultraEnabled))
+            const recovery = this.swarmRecoveryContext
+            if (recovery && recovery.session.sessionManager === context.sessionManager) {
+              const head = messages[0]
+              const sections = { app_swarm_recovery: recovery.text }
+              if (head?.role === 'system') messages[0] = { ...head, sections: { ...head.sections, ...sections } }
+              else messages.unshift({ role: 'system', content: '', sections, timestamp: 0 })
             }
+            return { messages }
           })
           const syncThinking = (_event: unknown, context: { sessionManager: unknown }) => {
             const session = this.runtime?.session
@@ -1349,6 +1359,7 @@ export class SdkSession {
     }
     if (event.type === 'agent_settled') {
       const aborted = Boolean(event.aborted)
+      this.swarmRecoveryContext = undefined
       this.retry = undefined
       this.pendingSend = false
       if (!this.running && !forceSettled) return
@@ -1424,6 +1435,7 @@ export class SdkSession {
 
   private teardownRuntime() {
     this.toolStarts.clear()
+    this.swarmRecoveryContext = undefined
     this.viewProjection = undefined
     this.retry = undefined
     this.compactionError = undefined
@@ -1852,6 +1864,7 @@ export class SdkSession {
     this.admission = new AbortController()
     let edit: { commit: () => void; restore: () => void } | undefined
     let recovery: ReturnType<SdkSession['prepareRecovery']> | undefined
+    let swarmRecoveryContext: string | undefined
     let planDocument: PlanDocument | undefined
     try {
       if (!continuation) this.planReference = undefined
@@ -1894,24 +1907,17 @@ export class SdkSession {
       if (!command) {
         if (options?.serviceTier !== undefined && options.serviceTier !== 'inherit') this.queueConfiguration(options)
         const selectedModel = options?.model ?? this.getState().model
-        const run = await this.policy.onAdmission?.(
+        const admission = await this.policy.onAdmission?.(
           message,
           normalized.mode,
           Boolean(continuation) && continuation !== 'stopped',
           this.admission.signal,
-          continuation === 'goal'
-            ? 'goal'
-            : continuation === 'recovery'
-              ? 'recovery'
-              : continuation === 'stopped'
-                ? 'user'
-                : continuation
-                  ? 'collaboration'
-                  : 'user',
+          typeof continuation === 'string' ? continuation : continuation ? 'collaboration' : 'user',
           expectedGoal,
           options?.sourceClientId,
           selectedModel ? { provider: selectedModel.provider, id: selectedModel.id } : undefined,
         )
+        swarmRecoveryContext = admission?.swarmRecoveryContext
         if (generation !== this.generation || this.queueCancelled) throw new Error('消息发送已取消')
         if (editEntryId === undefined && (options?.model || options?.thinkingLevel !== undefined)) {
           const model = options.model
@@ -1960,7 +1966,7 @@ export class SdkSession {
           }
           this.turnServiceTier = model.supportsFastMode ? { provider: model.provider, id: model.id, tier } : undefined
         } else this.turnServiceTier = undefined
-        this.goalRun = run || undefined
+        this.goalRun = admission?.goalRun
         this.goalInputEntryId = undefined
         this.goalAccounted.clear()
         this.goalAccounting = Promise.resolve()
@@ -2042,8 +2048,15 @@ export class SdkSession {
       } else if (command?.name === 'name') await this.call(() => this.session.setSessionName(command.args!))
       else
         handled =
-          (await this.sendPrompt(message, images, continuation, Boolean(edit), recovery?.started, receipt)) ===
-          'handled'
+          (await this.sendPrompt(
+            message,
+            images,
+            continuation,
+            Boolean(edit),
+            recovery?.started,
+            receipt,
+            swarmRecoveryContext,
+          )) === 'handled'
       recovery = undefined
       if (handled && edit) throw new Error('Pi 扩展未发送编辑后的消息，已保留原对话')
       edit?.commit()
@@ -2122,6 +2135,7 @@ export class SdkSession {
     waitForUserEntry = false,
     onStarted?: () => void,
     receipt?: PromptReceipt & { requestId: string },
+    swarmRecoveryContext?: string,
   ) {
     const generation = this.generation
     await this.ready
@@ -2136,6 +2150,8 @@ export class SdkSession {
           if (event.type !== 'agent_start') return
           started = true
           unsubscribe()
+          if (swarmRecoveryContext && this.delegatedTask === undefined && this.runtime?.session === session)
+            this.swarmRecoveryContext = { session, text: swarmRecoveryContext }
           onStarted?.()
           resolve('started')
         })

@@ -229,6 +229,8 @@ export type SwarmTaskInput = {
   status?: 'pending' | 'in_review' | 'cancelled'
 } & ({ taskId?: never; title: string } | { taskId: string; title?: string })
 
+export type SwarmRetryInput = { action: 'retry'; taskId: string; description?: string }
+
 export type SwarmManageInput =
   | { action: 'title'; title: string }
   | SwarmAddInput
@@ -236,6 +238,7 @@ export type SwarmManageInput =
   | { action: 'stop' | 'remove'; memberId: string }
   | SwarmGroupInput
   | SwarmTaskInput
+  | SwarmRetryInput
   | { action: 'finishTask'; taskId: string; report?: string }
   | { action: 'close' }
 

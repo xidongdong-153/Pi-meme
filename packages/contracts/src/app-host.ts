@@ -123,6 +123,7 @@ export type AppHostCapabilities = {
     | 'interaction'
     | 'agents'
     | 'swarm'
+    | 'swarm-task-retry'
     | 'plans'
     | 'goals'
     | 'activities'

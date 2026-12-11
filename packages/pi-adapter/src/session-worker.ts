@@ -136,7 +136,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
         signal,
       )) as WorkerAdmission | undefined
       taskProgressEnabled = admission?.taskProgressEnabled ?? data.settings.taskProgressEnabled !== false
-      return admission?.goalRun
+      return admission
     },
     onGoalGate: (tool) => hostRequest('goal', { goalRequest: { method: 'gate', tool }, goalRun: session.getGoalRun() }),
     onGoalUsage: (goalRun, entryId, usage, inputEntryId) =>

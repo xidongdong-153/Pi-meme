@@ -6,7 +6,7 @@ import { SystemReadError } from '@pi-meme/contracts/system-read'
 import type { MemoryRuntimeBridge, MemoryRuntimeRequest } from '@pi-meme/contracts/memory'
 import type { ContextCapture } from '@pi-meme/contracts/context-window'
 import type { VisualizationRequest, VisualizationDocument } from '@pi-meme/contracts/visualize'
-import type { Goal, GoalControl, GoalRequest, GoalRun, PromptOrigin } from '@pi-meme/contracts/goal'
+import type { Goal, GoalControl, GoalRequest, GoalRun } from '@pi-meme/contracts/goal'
 import type { ImageGenerationRequest, ImageGenerationReply } from '@pi-meme/contracts/image-generation'
 import type { ServiceActivityRequest, ServiceActivityResult } from '@pi-meme/contracts/service-activity'
 import type { SwarmRequest, SwarmResults, SwarmWorkerInvocation } from '@pi-meme/contracts/swarm'
@@ -16,7 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Connection } from '@pi-meme/contracts/desktop'
 import type { DesktopSettings } from '@pi-meme/contracts/settings'
-import type { SdkSession } from '@pi-meme/pi-runtime/sdk/session'
+import type { RuntimeAdmission, RuntimePromptOrigin, SdkSession } from '@pi-meme/pi-runtime/sdk/session'
 import type { PiRuntimePaths } from '@pi-meme/pi-runtime/runtime-paths'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
 import type { RuntimeSdkSession } from '@pi-meme/pi-runtime/session-pool'
@@ -26,7 +26,7 @@ import type { AgentPluginEntry } from '@pi-meme/plugin-sdk/agent'
 import type { PromptTemplate } from '@earendil-works/pi-coding-agent'
 import type { HostWorkerMessage, SessionWorkerData, WorkerCommand, WorkerReply } from './worker-protocol'
 
-export type WorkerAdmission = { goalRun?: GoalRun; taskProgressEnabled: boolean }
+export type WorkerAdmission = RuntimeAdmission & { taskProgressEnabled: boolean }
 
 export type WorkerOptions = {
   memory?: MemoryRuntimeBridge
@@ -38,7 +38,7 @@ export type WorkerOptions = {
     mode: TaskMode,
     continuation: boolean,
     signal: AbortSignal,
-    origin?: PromptOrigin,
+    origin?: RuntimePromptOrigin,
     expected?: GoalControl,
     sourceClientId?: string,
     selectedModel?: { provider: string; id: string },
@@ -194,7 +194,7 @@ export function createWorkerSession(
             message?: string
             mode?: TaskMode
             continuation?: boolean
-            origin?: PromptOrigin
+            origin?: RuntimePromptOrigin
             expected?: GoalControl
             sourceClientId?: string
             selectedModel?: { provider: string; id: string }

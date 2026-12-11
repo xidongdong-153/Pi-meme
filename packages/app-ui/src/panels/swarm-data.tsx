@@ -230,7 +230,7 @@ export function useSwarmHistory({
   }
 }
 
-export function useSwarmMutation() {
+export function useSwarmMutation({ newKeyAfterRejection = false } = {}) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const active = useRef(false)
@@ -251,6 +251,14 @@ export function useSwarmMutation() {
       previous.current = undefined
       return result
     } catch (cause) {
+      if (
+        newKeyAfterRejection &&
+        cause instanceof Error &&
+        'code' in cause &&
+        (cause.code === 'operation-failed' || cause.code === 'failed')
+      ) {
+        previous.current = undefined
+      }
       setError(String(cause))
     } finally {
       active.current = false

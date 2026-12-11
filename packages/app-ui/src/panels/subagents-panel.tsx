@@ -24,7 +24,7 @@ import type { SwarmPostRequest } from './swarm-board'
 import { SwarmBoard } from './swarm-board'
 import { useSwarmConnection, useSwarmFeed, useSwarmHistory } from './swarm-data'
 import { SwarmGraphs, type SwarmReplayRequest } from './swarm-graphs'
-import type { SwarmManagementRequest } from './swarm-management'
+import type { SwarmManagementRequest, SwarmRetryRequest } from './swarm-management'
 import { SwarmManagement } from './swarm-management'
 import type { SwarmMemberRequest } from './swarm-members'
 import { memberStatuses, SwarmMembers } from './swarm-members'
@@ -46,6 +46,7 @@ export type SwarmPanelProps = FileScope & {
   bridge: DesktopBridge
   sessionKey?: string
   swarm?: HostApi['swarm']
+  taskRetrySupported?: boolean
   capabilityPending?: boolean
   events?: HostApi['events']
   models?: HostApi['models']
@@ -334,6 +335,7 @@ function SwarmTeamViews({
   onOpenConversation,
   onOpenPost,
   onManage,
+  onRetryTask,
   onSelectGraphs,
   onStartSwarm,
 }: {
@@ -350,6 +352,7 @@ function SwarmTeamViews({
   onOpenConversation: (memberId: string) => boolean
   onOpenPost: (seq: number) => void
   onManage: (request: SwarmManagementRequest) => void
+  onRetryTask?: (request: SwarmRetryRequest) => void
   onSelectGraphs: () => void
   onStartSwarm?: () => void
 }) {
@@ -388,6 +391,7 @@ function SwarmTeamViews({
           onAddGroup={() => onManage({ kind: 'group' })}
           onAddTask={() => onManage({ kind: 'task' })}
           onEditTask={(task) => onManage({ kind: 'task', task })}
+          onRetryTask={onRetryTask}
           onStartSwarm={connected && snapshot.team.status === 'closed' ? onStartSwarm : undefined}
         >
           <SwarmProgress
@@ -458,6 +462,7 @@ function SwarmContent({
   files,
   fileSession,
   swarm,
+  taskRetrySupported,
   capabilityPending = false,
   events,
   models,
@@ -594,6 +599,7 @@ function SwarmContent({
     const updated = await swarm.manage(fileSession, teamId, input, options)
     feed.accept(updated)
     feed.refresh()
+    if (input.action === 'retry') return updated
     if (input.action === 'add') {
       const member = updated.members.find((entry) => entry.name === input.name && entry.status !== 'removed')
       const interrupted =
@@ -793,6 +799,7 @@ function SwarmContent({
           }}
           onOpenPost={openPost}
           onManage={setManagement}
+          onRetryTask={taskRetrySupported ? setManagement : undefined}
           onSelectGraphs={() => {
             setTab('graphs')
             document.getElementById(`${id}-tab-graphs`)?.focus()
@@ -918,7 +925,10 @@ function SwarmContent({
           models={models}
           workspaceCheck={workspaceCheck}
           workspaceUnavailableReason={workspaceUnavailableReason}
-          disabledReason={disabledReason}
+          disabledReason={
+            disabledReason ??
+            (management.kind === 'retry' && !taskRetrySupported ? '当前 Host 不支持任务重试。' : undefined)
+          }
           visible={visible}
           onClose={() => setManagement(undefined)}
           onManage={manage}

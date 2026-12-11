@@ -26,6 +26,7 @@ import {
   type SwarmPostInput,
   type SwarmRequest,
   type SwarmResults,
+  type SwarmRetryInput,
   type SwarmSnapshot,
   type SwarmTask,
   type SwarmTaskInput,
@@ -96,6 +97,10 @@ function scopeFields({ rootTaskId, epoch, mode, accessMode, accessRevision }: Sw
 
 function liveMember(member: SwarmMember) {
   return member.status !== 'removed'
+}
+
+function parentBlocksDispatch(parent: SwarmMember) {
+  return parent.role !== 'coordinator' && ['stopped', 'interrupted', 'failed', 'removed'].includes(parent.status)
 }
 
 function latestPost(snapshot: SwarmSnapshot) {
@@ -609,6 +614,9 @@ export class SwarmDispatch {
         case 'task':
           this.upsertTask(tx, rootId, input, operation, actor)
           break
+        case 'retry':
+          this.retryTask(tx, rootId, input, operation, actor)
+          break
         case 'finishTask':
           this.finishTask(tx, input.taskId, input.report, operation, actor)
           break
@@ -789,6 +797,33 @@ export class SwarmDispatch {
           status: member ? task.status : (input.status ?? 'pending'),
         },
       })
+  }
+
+  private retryTask(
+    tx: SwarmLedgerTransaction,
+    rootId: string,
+    input: SwarmRetryInput,
+    operation: Operation,
+    actor: SwarmMember,
+  ) {
+    const board = requireBoard(tx)
+    const task = taskOf(board, requiredText(input.taskId, '任务 ID', 128))
+    if (task.status !== 'interrupted') throw new Error('只有已中断的任务可以重试')
+    const member = board.members.find((entry) => entry.memberId === task.memberId)
+    if (!member?.agentId || member.role !== 'member' || !liveMember(member))
+      throw new Error('任务没有可重试的原负责人，请调整任务负责人')
+    this.canManage(board, actor, member)
+    const root = this.root(rootId)
+    if (root.cleanupPending) throw new Error('主会话的子树清理尚未完成，完成后再重试')
+    if (!this.rootAvailable(root)) throw new Error('请先继续或恢复主会话，再重试 Swarm 任务')
+    if (member.parentMemberId && parentBlocksDispatch(memberOf(board, member.parentMemberId)))
+      throw new Error('原负责人的上级成员已停用，请先处理上级成员或调整任务负责人')
+
+    const description =
+      input.description === undefined ? task.description : requiredText(input.description, '任务描述', 32_000)
+    const retry = { ...task, description, run: undefined, report: undefined, completedAt: undefined, updatedAt: time() }
+    this.blockEntries(tx, (entry) => entry.taskId === task.taskId, '原派发已由重试取代')
+    this.queueTask(tx, rootId, retry, member, operation, description ?? task.title)
   }
 
   private queueTask(
@@ -1201,11 +1236,7 @@ export class SwarmDispatch {
       }
       if (this.stoppingMembers.has(agentId) || this.launching.get(rootId)?.has(agentId)) continue
       const parent = member.parentMemberId ? memberOf(board, member.parentMemberId) : undefined
-      if (
-        parent &&
-        parent.role !== 'coordinator' &&
-        ['stopped', 'interrupted', 'failed', 'removed'].includes(parent.status)
-      ) {
+      if (parent && parentBlocksDispatch(parent)) {
         this.blockEntries(tx, (value) => value.runId === entry.runId, '上级成员已停用，等待重新派发')
         continue
       }
@@ -1646,7 +1677,6 @@ export class SwarmDispatch {
             tx.append({ type: 'member_updated', member: { ...member, status: 'interrupted', updatedAt: time() } })
           }
         })
-      for (const agentId of this.waiters.get(rootId)?.keys() ?? []) this.finishWait(rootId, agentId, 'stopped')
     } catch (cause) {
       this.turning.delete(rootId)
       throw cause
@@ -1654,6 +1684,7 @@ export class SwarmDispatch {
   }
 
   releaseFence(rootId: string) {
+    for (const agentId of this.waiters.get(rootId)?.keys() ?? []) this.finishWait(rootId, agentId, 'stopped')
     this.turning.delete(rootId)
     this.schedule(rootId)
   }

@@ -22,6 +22,7 @@ const actions = [
   'remove',
   'group',
   'task',
+  'retry',
   'finish',
   'finishTask',
   'close',
@@ -66,14 +67,16 @@ export const swarmParameters = Type.Object(
         'Target group ID for add, group, or task. For add, the default comes from the assigned task, then the delegating member’s current task, then the member’s group.',
       ),
     ),
-    task_id: optional(text('add, task, finish, or finishTask: a task ID from swarm status.')),
+    task_id: optional(text('A task ID from swarm status for add, task, retry, finish, or finishTask.')),
     task_ids: optional(
       Type.Array(text('Task ID from swarm status.'), {
         description: 'Tasks to move into this group, including tasks in progress. Each task keeps its owner and run.',
       }),
     ),
     thread_id: optional(text('task: the discussion thread ID from swarm status.')),
-    description: optional(text('task: assigned work, context, ownership, and completion or review criteria.')),
+    description: optional(
+      text('Assigned work, context, ownership, and completion or review criteria for task or retry.'),
+    ),
     status: optional(choice(['pending', 'in_review', 'cancelled'] as const)),
     clear_group: optional(Type.Boolean({ description: 'task: clear the existing group assignment.' })),
     clear_member: optional(Type.Boolean({ description: 'task: clear the existing member assignment.' })),
@@ -179,6 +182,8 @@ export function swarmAction(params: Static<typeof swarmParameters>): SwarmToolAc
         ? { action, taskId, title, ...assignment }
         : { action, title: requireText(title, 'title'), ...assignment }
     }
+    case 'retry':
+      return { action, taskId: requireText(taskId, 'task_id'), description: params.description ?? undefined }
     case 'finish':
       return { action, taskId, report: requireText(params.report, 'report') }
     case 'finishTask':

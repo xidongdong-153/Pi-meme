@@ -108,15 +108,26 @@ export function useAppSession(
   const [sessionStats, setSessionStats] = useState<PiSessionStats | null>(null)
   const statsRequest = useRef(0)
   const [commands, setCommands] = useState<PiSlashCommand[]>([])
-  const [swarmCapability, setSwarmCapability] = useState<{ host: HostApi; supported: boolean }>()
-  const swarmSupported = host?.swarm ? (swarmCapability?.host === host ? swarmCapability.supported : undefined) : false
+  const [swarmCapability, setSwarmCapability] = useState<{
+    host: HostApi
+    supported: boolean
+    taskRetrySupported: boolean
+  }>()
+  const currentSwarmCapability = host?.swarm && swarmCapability?.host === host ? swarmCapability : undefined
+  const swarmSupported = host?.swarm ? currentSwarmCapability?.supported : false
+  const swarmTaskRetrySupported = currentSwarmCapability?.taskRetrySupported ?? false
   const connected = connection.status === 'ready' || connection.status === 'idle'
   useEffect(() => {
     if (!host?.swarm || !connected || !foreground) return
     let active = true
     void host.capabilities().then(
       (capabilities) => {
-        if (active) setSwarmCapability({ host, supported: capabilities.features.includes('swarm') })
+        if (active)
+          setSwarmCapability({
+            host,
+            supported: capabilities.features.includes('swarm'),
+            taskRetrySupported: capabilities.features.includes('swarm-task-retry'),
+          })
       },
       () => {
         // 保留当前 Host 最后确认的能力，连接恢复时重新读取。
@@ -1987,6 +1998,7 @@ export function useAppSession(
     activateGoal: chat.activateGoal,
     activateSwarm: chat.activateSwarm,
     swarmSupported,
+    swarmTaskRetrySupported,
     compactNow: chat.compactNow,
     goal: chat.chat.goal,
     goalsSupported: chat.chat.goalsSupported,

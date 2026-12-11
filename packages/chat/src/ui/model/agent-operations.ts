@@ -31,6 +31,7 @@ const swarmActions = {
   remove: '移除成员',
   group: '更新工作组',
   task: '更新任务',
+  retry: '重派任务',
   finishTask: '确认任务完成',
   finish: '提交成员报告',
   close: '结束 Swarm',

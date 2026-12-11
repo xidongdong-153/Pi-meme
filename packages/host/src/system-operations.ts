@@ -735,7 +735,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     )
     register(
       'swarm.manage',
-      '管理当前团队的成员、任务、分组和生命周期。group 按 name 建组，按 groupId 调整已有组，通过 memberIds 和 taskIds 分别归入普通成员和任务',
+      '管理当前团队的成员、任务、分组和生命周期。group 按 name 建组，按 groupId 调整已有组，通过 memberIds 和 taskIds 分别归入普通成员和任务。retry 按 taskId 向原负责人重派一项已中断的任务，可用 description 更新派工说明。',
       '[SwarmManageInput]',
       true,
       'session',
@@ -743,14 +743,20 @@ export function createSystemOperations(context: SystemOperationContext) {
         const action = (input as { action?: string } | undefined)?.action
         if (
           !action ||
-          !['title', 'add', 'model', 'stop', 'remove', 'group', 'task', 'finishTask', 'close'].includes(action)
+          !['title', 'add', 'model', 'stop', 'remove', 'group', 'task', 'retry', 'finishTask', 'close'].includes(action)
         )
           throw new SystemReadError('invalid-input', 'Swarm 管理动作无效')
+        if (action === 'retry') {
+          const { taskId, description } = readRecord(input, ['action', 'taskId', 'description'], 'Swarm 重试参数')
+          readString(taskId, '任务 ID', 128)
+          if (description !== undefined) readString(description, '任务描述', 32_000)
+        }
         return invokeSwarm({ method: 'swarm', toolCallId: mutation.idempotencyKey, params: input as SwarmManageInput })
       },
       [
         '[{"action":"group","name":"工作台搜索","memberIds":["<memberId>"]}]',
         '[{"action":"group","groupId":"<groupId>","taskIds":["<taskId>"]}]',
+        '[{"action":"retry","taskId":"<taskId>","description":"核对已完成的内容并继续剩余工作"}]',
       ],
     )
   }

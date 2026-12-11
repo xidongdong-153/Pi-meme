@@ -161,6 +161,7 @@ type RuntimeSession = {
   workerStopping?: Promise<void>
   cancelledPrompt: boolean
   error?: string
+  modelFailure?: string
   extensionError?: DesktopError
   state: PiState
   queueModes?: Partial<Pick<PiState, 'steeringMode' | 'followUpMode'>>
@@ -1128,6 +1129,11 @@ export class PiSessionPool implements PiRuntime {
     if (this.sessions.get(record.key) !== record) return
     const event = value.event
     if ('hostSubmission' in event && event.hostSubmission !== undefined && event.hostSubmission !== record.run) return
+    if (event.type === 'agent_start') record.modelFailure = undefined
+    if (event.type === 'agent_end') {
+      const response = event.messages.findLast((message) => message.role === 'assistant')
+      record.modelFailure = response?.stopReason === 'error' ? response.errorMessage || '模型请求失败' : undefined
+    }
     if (event.type === 'service_tier_update')
       record.state = { ...record.state, modelServiceTiers: event.modelServiceTiers }
     if (event.type === 'session_saved') {
@@ -1177,7 +1183,11 @@ export class PiSessionPool implements PiRuntime {
       record.state = { ...record.state, runIntervals: event.runIntervals }
     if (event.type === 'agent_settled') {
       record.state = { ...record.state, isStreaming: false, isCompacting: false, activeMode: undefined }
-      void this.collaboration?.settled(record.key, { ...event, runId: recordEvent.runId })
+      const modelFailure = record.modelFailure
+      record.modelFailure = undefined
+      if (completedTurn && !event.aborted && modelFailure)
+        void this.collaboration?.failed(record.key, modelFailure, recordEvent.runId)
+      else void this.collaboration?.settled(record.key, { ...event, runId: recordEvent.runId })
       record.liveEvents = []
       record.tools.clear()
     }

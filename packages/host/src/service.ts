@@ -877,6 +877,7 @@ export async function createHost(options: HostOptions = {}) {
           ) => {
             const actor = collaboration.goalCaller(session)
             const current = await appControl?.goalForRuntime(actor.rootSessionKey)
+            const promptOrigin = origin === 'stopped' ? 'user' : origin
             if (
               origin === 'goal' &&
               (!current ||
@@ -903,7 +904,7 @@ export async function createHost(options: HostOptions = {}) {
             }
             const run =
               actor.depth === 0
-                ? await appControl?.admitGoal(actor.rootSessionKey, origin, expected)
+                ? await appControl?.admitGoal(actor.rootSessionKey, promptOrigin, expected)
                 : current?.status === 'active'
                   ? await appControl?.goalRunForRuntime(actor.rootSessionKey)
                   : undefined
@@ -920,7 +921,7 @@ export async function createHost(options: HostOptions = {}) {
                   message,
                   mode,
                   !continuation &&
-                    origin === 'user' &&
+                    promptOrigin === 'user' &&
                     Boolean(sourceClientId) &&
                     !sourceClientId!.startsWith('host-') &&
                     !sourceClientId!.startsWith('system-api:') &&
@@ -931,7 +932,18 @@ export async function createHost(options: HostOptions = {}) {
                 emit('error', { generation: 0, message: `记忆来源登记失败：${String(cause)}` })
               }
             }
-            return { goalRun: run, taskProgressEnabled: settings.settings.taskProgressEnabled !== false }
+            const swarmRecoveryContext =
+              origin === 'recovery' || origin === 'stopped'
+                ? await collaboration.swarmRecoveryContext(session).catch((cause: unknown) => {
+                    console.error('读取 Swarm 恢复摘要失败', cause)
+                    return undefined
+                  })
+                : undefined
+            return {
+              goalRun: run,
+              taskProgressEnabled: settings.settings.taskProgressEnabled !== false,
+              swarmRecoveryContext,
+            }
           },
           goal: async (request, run, signal) => {
             if (signal.aborted) throw new Error('目标请求已取消')

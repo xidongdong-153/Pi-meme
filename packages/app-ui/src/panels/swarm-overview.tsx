@@ -30,6 +30,7 @@ import {
 import { cn } from '@pi-meme/ui/lib/utils'
 import { SwarmInlineDetails, SwarmTextButton } from './swarm-controls'
 import { taskGraphStatus } from './swarm-graph-data'
+import type { SwarmRetryRequest } from './swarm-management'
 
 type SwarmOverviewProps = {
   snapshot: SwarmSnapshot
@@ -42,6 +43,7 @@ type SwarmOverviewProps = {
   onAddGroup: () => void
   onAddTask: () => void
   onEditTask: (task: SwarmTask) => void
+  onRetryTask?: (request: SwarmRetryRequest) => void
   onStartSwarm?: () => void
 }
 
@@ -128,8 +130,9 @@ function TaskRow({
   canEdit,
   active,
   onEdit,
+  onRetryTask,
   onOpenMember,
-}: {
+}: Pick<SwarmOverviewProps, 'onRetryTask' | 'onOpenMember'> & {
   id: string
   task: SwarmTask
   member?: SwarmMember
@@ -137,9 +140,12 @@ function TaskRow({
   canEdit: boolean
   active: boolean
   onEdit: (task: SwarmTask) => void
-  onOpenMember: (memberId: string) => void
 }) {
   const status = taskGraphStatus[task.status]
+  const interruptedAssignee =
+    active && task.status === 'interrupted' && member?.role === 'member' && member.status !== 'removed'
+      ? member
+      : undefined
   return (
     <li
       id={id}
@@ -165,6 +171,27 @@ function TaskRow({
             <TaskAssignee member={member} />
           </SwarmTextButton>
         )}
+        {canEdit && interruptedAssignee?.agentId && onRetryTask && (
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={`重试任务 ${task.title}`}
+            onClick={(event) => {
+              const button = event.currentTarget
+              onRetryTask({
+                kind: 'retry',
+                task,
+                member: interruptedAssignee,
+                restoreFocus: () => {
+                  const target = button.isConnected ? button : document.getElementById(id)
+                  target?.focus({ preventScroll: true })
+                },
+              })
+            }}
+          >
+            重试
+          </Button>
+        )}
         {canEdit && !['completed', 'cancelled', 'running', 'waiting'].includes(task.status) && (
           <Button size="icon-sm" variant="ghost" aria-label={`管理任务 ${task.title}`} onClick={() => onEdit(task)}>
             <Pencil />
@@ -184,8 +211,12 @@ function TaskRow({
         </SwarmInlineDetails>
       )}
       {task.error && <p className="whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]">{task.error}</p>}
-      {active && task.status === 'interrupted' && member?.role === 'member' && member.status !== 'removed' && (
-        <RedispatchPrompt key={member.memberId} taskId={task.taskId} memberId={member.memberId} />
+      {interruptedAssignee && (
+        <RedispatchPrompt
+          key={interruptedAssignee.memberId}
+          taskId={task.taskId}
+          memberId={interruptedAssignee.memberId}
+        />
       )}
     </li>
   )
@@ -202,6 +233,7 @@ export function SwarmOverview({
   onAddGroup,
   onAddTask,
   onEditTask,
+  onRetryTask,
   onStartSwarm,
 }: SwarmOverviewProps) {
   const { team, tasks, groups, members, threads } = snapshot
@@ -507,6 +539,7 @@ export function SwarmOverview({
                           canEdit={!disabledReason}
                           active={team.status === 'active'}
                           onEdit={onEditTask}
+                          onRetryTask={onRetryTask}
                           onOpenMember={onOpenMember}
                         />
                       ))}

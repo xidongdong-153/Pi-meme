@@ -21,9 +21,12 @@ import { useSwarmMutation } from './swarm-data'
 import { taskGraphStatus } from './swarm-graph-data'
 import { workspaceLabels } from './swarm-members'
 
+export type SwarmRetryRequest = { kind: 'retry'; task: SwarmTask; member: SwarmMember; restoreFocus: () => void }
+
 export type SwarmManagementRequest =
   | { kind: 'add' | 'group' | 'title' | 'close' }
   | { kind: 'task'; task?: SwarmTask; memberId?: string }
+  | SwarmRetryRequest
   | { kind: 'model' | 'stop' | 'remove'; member: SwarmMember }
 
 const labels = {
@@ -32,13 +35,14 @@ const labels = {
   title: '更改 Swarm 名称',
   close: '结束 Swarm',
   task: '管理任务',
+  retry: '重试任务',
   model: '更改成员模型',
   stop: '停止成员',
   remove: '移除成员',
 } as const
 
 const assignable = new Set<SwarmTask['status']>(['pending', 'failed', 'interrupted'])
-const titleLimits = { add: 64, task: 160, group: 80, title: 120, model: 0, stop: 0, remove: 0, close: 0 }
+const titleLimits = { add: 64, task: 160, group: 80, title: 120, retry: 0, model: 0, stop: 0, remove: 0, close: 0 }
 const memberNameHelp = '以小写字母开头，可使用小写字母、数字、连字符和下划线。'
 const workspaces: SwarmWorkspaceMode[] = ['inherit', 'share', 'branch']
 function modelKey(model?: Pick<PiModel, 'provider' | 'id'> | null) {
@@ -69,6 +73,7 @@ export function SwarmManagement({
   onManage,
 }: SwarmManagementProps) {
   const { kind } = request
+  const retry = request.kind === 'retry' ? request : undefined
   const initialTask = request.kind === 'task' ? request.task : undefined
   const fixedMemberId = request.kind === 'task' ? request.memberId : undefined
   const member = 'member' in request ? request.member : undefined
@@ -89,17 +94,22 @@ export function SwarmManagement({
   const [modelError, setModelError] = useState('')
   const [modelAttempt, setModelAttempt] = useState(0)
   const [report, setReport] = useState(initialTask?.report ?? '')
-  const mutation = useSwarmMutation()
+  const mutation = useSwarmMutation({ newKeyAfterRejection: Boolean(retry) })
   const task = pickedTaskId ? (snapshot.tasks.find((entry) => entry.taskId === pickedTaskId) ?? initialTask) : undefined
-  const currentMember = member
-    ? (snapshot.members.find((entry) => entry.memberId === member.memberId) ?? member)
-    : undefined
+  const listedMember = member && snapshot.members.find((entry) => entry.memberId === member.memberId)
+  const currentMember = listedMember ?? member
+  const retryTask = retry && snapshot.tasks.find((entry) => entry.taskId === retry.task.taskId)
+  const retryChanged =
+    retry &&
+    (!listedMember?.agentId || retryTask?.status !== 'interrupted' || retryTask.memberId !== retry.member.memberId)
   const removed = currentMember?.status === 'removed'
   const independentWorkspace = Boolean(workspaceCheck && gitSupport)
-  const blocked = disabledReason || (removed ? '该成员已移除。' : undefined)
+  const blocked =
+    disabledReason ||
+    (removed ? '该成员已移除。' : retryChanged ? '任务状态或负责人已变更，请关闭弹窗查看。' : undefined)
   const busy = mutation.busy
   const disabled = Boolean(blocked || busy)
-  const confirm = kind === 'close' || kind === 'remove' || kind === 'stop'
+  const confirm = kind === 'close' || kind === 'remove' || kind === 'stop' || kind === 'retry'
   const heading = kind !== 'task' ? labels[kind] : initialTask ? '管理任务' : fixedMemberId ? '分派任务' : '新建任务'
   const canChangeOwner = !task || assignable.has(task.status)
   const canResolve = Boolean(task && (assignable.has(task.status) || task.status === 'in_review'))
@@ -207,11 +217,21 @@ export function SwarmManagement({
             event.preventDefault()
           }
         }}
+        onCloseAutoFocus={(event) => {
+          if (retry) {
+            event.preventDefault()
+            if (visible) retry.restoreFocus()
+          }
+        }}
         closeButtonProps={{ disabled: busy }}
       >
         <div className="px-4 pt-4 pr-10">
           <DialogTitle>{heading}</DialogTitle>
-          {confirm ? (
+          {retry ? (
+            <DialogDescription className="mt-2">
+              将由 @{retry.member.name} 重试「{retryTask?.title ?? retry.task.title}」，沿用该成员已有的对话和工作区。
+            </DialogDescription>
+          ) : confirm ? (
             <DialogDescription className="mt-2">
               {kind === 'close'
                 ? `结束「${snapshot.team.title || 'Swarm'}」会停止成员运行，并关闭消息发布和任务分派。`
@@ -270,6 +290,9 @@ export function SwarmManagement({
                 break
               case 'close':
                 void submit({ action: 'close' })
+                break
+              case 'retry':
+                void submit({ action: 'retry', taskId: request.task.taskId })
                 break
               case 'task': {
                 const fields = {
@@ -497,7 +520,7 @@ export function SwarmManagement({
             <Button
               size="sm"
               type="submit"
-              variant={confirm ? 'destructive' : 'default'}
+              variant={confirm && !retry ? 'destructive' : 'default'}
               disabled={!enough || disabled}
             >
               {busy
