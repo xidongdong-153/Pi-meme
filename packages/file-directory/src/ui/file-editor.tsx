@@ -6,9 +6,20 @@ import { json } from '@codemirror/lang-json'
 import { markdown } from '@codemirror/lang-markdown'
 import { html } from '@codemirror/lang-html'
 import { css } from '@codemirror/lang-css'
-import { EditorState, type Extension } from '@codemirror/state'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { go } from '@codemirror/lang-go'
+import { python } from '@codemirror/lang-python'
+import { sql } from '@codemirror/lang-sql'
+import { yaml } from '@codemirror/lang-yaml'
+import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile'
+import { shell } from '@codemirror/legacy-modes/mode/shell'
+import { toml } from '@codemirror/legacy-modes/mode/toml'
+import { EditorState, Prec, type Extension } from '@codemirror/state'
+import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
+
+const dockerfileLanguage = StreamLanguage.define(dockerFile)
+const shellLanguage = StreamLanguage.define(shell)
+const tomlLanguage = StreamLanguage.define(toml)
 
 const colors = syntaxHighlighting(
   HighlightStyle.define([
@@ -20,6 +31,17 @@ const colors = syntaxHighlighting(
     { tag: [tags.comment, tags.meta], color: 'var(--muted-foreground)', fontStyle: 'italic' },
     { tag: [tags.variableName, tags.propertyName, tags.typeName], color: 'var(--foreground)' },
   ]),
+)
+const yamlColors = Prec.high(
+  syntaxHighlighting(
+    HighlightStyle.define([
+      { tag: tags.definition(tags.propertyName), color: 'var(--primary)' },
+      { tag: tags.content, color: 'var(--color-success)' },
+    ]),
+  ),
+)
+const shellColors = Prec.high(
+  syntaxHighlighting(HighlightStyle.define([{ tag: tags.standard(tags.variableName), color: 'var(--primary)' }])),
 )
 
 const foldGutterTheme = EditorView.theme({
@@ -48,13 +70,24 @@ const foldGutterTheme = EditorView.theme({
 })
 
 function language(path: string): Extension {
-  const ext = path.split('.').at(-1)?.toLowerCase()
-  if (['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts'].includes(ext ?? ''))
-    return javascript({ typescript: ['ts', 'tsx', 'mts', 'cts'].includes(ext!), jsx: ['jsx', 'tsx'].includes(ext!) })
+  const filename = path.split(/[\\/]/).at(-1)?.toLowerCase() ?? ''
+  const extensionStart = filename.lastIndexOf('.')
+  const ext = extensionStart >= 0 ? filename.slice(extensionStart + 1) : ''
+  if (['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts'].includes(ext))
+    return javascript({ typescript: ['ts', 'tsx', 'mts', 'cts'].includes(ext), jsx: ['jsx', 'tsx'].includes(ext) })
   if (ext === 'json') return json()
-  if (['md', 'markdown', 'mdx'].includes(ext ?? '')) return markdown()
+  if (['md', 'markdown', 'mdx'].includes(ext)) return markdown()
   if (ext === 'html') return html()
-  if (['css', 'scss'].includes(ext ?? '')) return css()
+  if (ext === 'css' || ext === 'scss') return css()
+  if (ext === 'go') return go()
+  if (['py', 'pyi', 'pyw'].includes(ext)) return python()
+  if (ext === 'yaml' || ext === 'yml') return [yaml(), yamlColors]
+  if (ext === 'sql') return sql()
+  if (['sh', 'bash', 'zsh'].includes(ext) || filename === '.bashrc' || filename === '.zshrc') {
+    return [shellLanguage, shellColors]
+  }
+  if (ext === 'toml') return tomlLanguage
+  if (ext === 'dockerfile' || filename === 'dockerfile') return dockerfileLanguage
   return []
 }
 export function FileEditor({
