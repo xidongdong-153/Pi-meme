@@ -735,7 +735,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     )
     register(
       'swarm.manage',
-      '管理当前团队的成员、任务、分组和生命周期',
+      '管理当前团队的成员、任务、分组和生命周期。group 按 name 建组，按 groupId 调整已有组，通过 memberIds 和 taskIds 分别归入普通成员和任务',
       '[SwarmManageInput]',
       true,
       'session',
@@ -748,6 +748,10 @@ export function createSystemOperations(context: SystemOperationContext) {
           throw new SystemReadError('invalid-input', 'Swarm 管理动作无效')
         return invokeSwarm({ method: 'swarm', toolCallId: mutation.idempotencyKey, params: input as SwarmManageInput })
       },
+      [
+        '[{"action":"group","name":"工作台搜索","memberIds":["<memberId>"]}]',
+        '[{"action":"group","groupId":"<groupId>","taskIds":["<taskId>"]}]',
+      ],
     )
   }
   register('goals.get', '读取会话目标', '[SessionRef?]', false, 'session', ([ref]) => api.goals.get(target(ref)))

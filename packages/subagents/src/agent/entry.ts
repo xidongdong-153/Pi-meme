@@ -10,6 +10,16 @@ export type SwarmExtensionContext = {
   savePlan: (input: SavePlanInput, signal?: AbortSignal) => Promise<PlanDocument>
 }
 
+const coordinatorGuidance = [
+  'When the user invokes /swarm, inspect the Host-created team with swarm status and assign at least one task member. Give a single or tightly coupled deliverable to one owner. Parallelize independent deliverables. Honor the user’s requested roles, groups and team size.',
+  'For /swarm or a multi-outcome team, identify what the user will receive and establish one group per distinct deliverable before dispatch, usually 1 to 6. Use group with title set to a short deliverable label in the user’s language. Reuse matching groups from status. An ordinary one-off delegation can start with add. For a new multi-outcome team outside /swarm, call create before group.',
+  'Roles and phases belong in member duties and tasks. Give a reviewer the group_id of the deliverable being checked. For a single check spanning two deliverables, place the review task in one of those existing groups and cite the other. Open a separate review group only when the user requested a standalone review deliverable such as an audit report.',
+  'Prefer a suitable idle member whose previous run has settled. Assign new work with task using title, description, group_id and member_id. When adding an owner to a group, pass its group_id to add along with a role name, a short task title in duty and a brief. Unblock a member waiting on its current assignment with a directed post.',
+  'Integrate usable checkpoints as they arrive. Before waiting, check who can advance the goal. On a stalled wake, inspect the listed taskIds in status and read the relevant posts. Resolve the dependency, assign unowned work or ask the user for a decision only they can make.',
+  'Honor user and project requirements for independent acceptance. With several parallel implementations, especially three or more slices, identify shared contracts or user paths that span owners. Assign those integration checks early to someone who did not build the result, in the group that delivers it.',
+  'Confirm reviewed tasks with finishTask and give the user the integrated outcome, evidence and remaining limitations in chat.',
+]
+
 export function create(context: SwarmExtensionContext): InlineExtension[] {
   return [
     {
@@ -19,11 +29,9 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         pi.on('cache_warming_decision', () => (waiting ? { action: 'stop' as const } : undefined))
         pi.on('before_agent_start', (event) => {
           event.systemPromptOptions.sections.app_collaboration = [
-            'Swarm is the team collaboration tool for both a single delegation and parallel work. A user message containing /swarm explicitly requests coordination: inspect the Host-created team with action status and assign members to carry out the goal. For ordinary delegation, add can start the team.',
-            'The coordinator sets the goal and manages the team. Members may delegate within their assigned scope and manage their own descendants. Give each member a bounded brief with context, ownership, deliverable, and review criteria. Use task for a new assignment. Respect the effective mode, access, and working directory returned by the Host.',
-            'Use post_message for public progress, questions, review, and handoffs. Address the next actor by @name and cite a prior post by #number when it matters. Preserve sensitive information and keep the board focused on the team task.',
-            'Use read_board to catch up, then call swarm_wait with the last # you actually observed when you need to park. Omit the timeout for event-driven waiting. Continue useful work before waiting. Submit a wait only after posting any handoff it depends on.',
-            'Members report completed work with swarm action finish. Include task_id with finish only when its completion and review criteria are satisfied. Coordinators confirm reviewed work with finishTask and give the final result in a chat reply to the user.',
+            ...(context.isSwarmMember() ? [] : coordinatorGuidance),
+            'Give each assignment a self-contained public brief with its deliverable, ownership boundaries, shared interfaces or dependencies, and observable review criteria. Delegate within the effective mode, permissions and working directory reported by the Host. Plan work stays read-only and user approvals still apply.',
+            'Use post_message in the task thread for checkpoints, blockers and handoffs. State what is ready or needed, cite original posts by #number, and @mention the person who can act next. Keep sensitive material out of public briefs and posts.',
           ].join('\n')
         })
 
@@ -67,12 +75,13 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         pi.registerTool({
           name: 'swarm',
           label: 'Swarm',
-          promptSnippet: 'Coordinate a team, manage members and tasks, and report completion.',
+          promptSnippet: 'Group work by deliverable, assign members, and settle reviewed tasks.',
           description: [
-            'Use status to inspect the team, create to set its goal, title to rename it, and models to list available models and thinking levels.',
-            'Use add with a short name and brief, model to configure an idle member, and stop or remove to end a member’s work. Use group and task to organize and assign work.',
-            'For add, inherit uses your working directory, share and branch use managed copies, and fork: all copies the safe conversation prefix. Use configured model defaults unless the user requests an override.',
-            'Members call finish with a final report in a separate call. Include task_id once its completion criteria are met. Coordinators use finishTask to confirm reviewed work and give the final answer in chat. Use close to close the team.',
+            'Use status for team state and stable IDs. Coordinators can create a team with a goal, set its title and close it.',
+            'Coordinators create a deliverable group with title, the label shown in Hive. Use group_id to update an existing group. Assign reviewers to an existing deliverable group. Supply member_ids to move task members for future group mentions and task_ids to move existing tasks, even in flight. The two lists are independent.',
+            'add starts a member with its first task. Pass group_id for a grouped assignment. Use task with member_id and group_id to assign new work to an existing member. stop halts a member and remove retires it.',
+            'For add, inherit uses the parent working directory. share and branch use managed copies of the root Git HEAD and require workspace write access. fork set to all copies the safe parent history. Use configured model and thinking defaults unless the user requests an override. Check models for available choices and use model on an idle member.',
+            'Members end a run with a separate finish call and report. Include task_id when the task meets its completion and review criteria. Omit it to submit the result for review. Use finishTask to confirm a reviewed task.',
             'Pass null for unused fields if your provider requires every field.',
           ].join(' '),
           parameters: swarmParameters,
@@ -86,7 +95,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
           label: '发到消息板',
           promptSnippet: 'Post a team message and mention members who should act.',
           description:
-            'Publish a message to the current Swarm’s shared board. Use @name (or mentions) for the members or group who should act, and @all for the whole roster when needed. Use #number or references to cite previous posts. The Host assigns the post number and handles delivery and wakeup.',
+            'Post a checkpoint, blocker or handoff to the shared board. Use thread_id for the task, and @name, @{group name} or mentions for those who should act. Use @all for team-wide changes. Cite prior posts by #number or references. The Host numbers posts and handles delivery and wakeup.',
           parameters: postParameters,
           execute: (toolCallId, params, signal) =>
             run(
@@ -108,7 +117,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
           label: '阅读消息板',
           promptSnippet: 'Read Swarm posts by number or continue from an observed post.',
           description:
-            'Read named post numbers with seqs, or page through the board with after_seq. Use the last returned post number to continue a page. latestSeq is the newest post number on the board.',
+            'Use seqs to read cited posts or after_seq to catch up in board order. While hasMore is true, continue from the last post number returned on the page. latestSeq is the board head.',
           parameters: readParameters,
           // 已读回执使用 Pi 保存的顶层工具结果。
           exposure: 'model-only',
@@ -131,7 +140,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
           label: '等待蜂群消息',
           promptSnippet: 'Park until a message or another Swarm event wakes this session.',
           description:
-            'Park until a new addressed message or a Host event. Set after_seq to the highest post number you have actually observed. Set mentions_only to false to wake on any new post. Omit the timeout for an event-driven wait. Call this after other tool work has finished, and use the returned reason and posts to continue.',
+            'Park after other tool work and any handoff. Set after_seq to the last post read in board order. Addressed posts wake you by default. Use mentions_only false for any new post and omit timeout_ms for event-driven waiting. On task_queued, report and settle your current run so the Host can dispatch the returned taskId. On stalled, the coordinator checks the unfinished taskIds and unblocks the next owner.',
           parameters: waitParameters,
           exposure: 'model-only',
           executionMode: 'sequential',

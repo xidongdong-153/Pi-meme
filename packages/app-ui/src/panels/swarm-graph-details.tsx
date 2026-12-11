@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowUpRight, X } from 'lucide-react'
-import type { SwarmPost } from '@pi-meme/contracts/swarm'
+import type { SwarmPost, SwarmTask } from '@pi-meme/contracts/swarm'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { authorLabels, memberGraphStatus, taskGraphStatus, type SwarmGraphModel } from './swarm-graph-data'
 import { graphTargetKey, type GraphTarget } from './swarm-graph-layout'
@@ -36,6 +36,22 @@ function GraphPostList({ posts, onOpenPost }: { posts: readonly SwarmPost[]; onO
   )
 }
 
+function TaskButtons({ tasks, onSelect }: { tasks: readonly SwarmTask[]; onSelect: (target: GraphTarget) => void }) {
+  return tasks.map((task) => (
+    <Button
+      key={task.taskId}
+      type="button"
+      variant="outline"
+      size="sm"
+      className="max-w-full"
+      onClick={() => onSelect({ kind: 'task', id: task.taskId })}
+    >
+      <span className="min-w-0 truncate">{task.title}</span>
+      <span className="shrink-0 text-muted-foreground">{taskGraphStatus[task.status].label}</span>
+    </Button>
+  ))
+}
+
 export function SwarmGraphDetails({
   id,
   state,
@@ -67,10 +83,25 @@ export function SwarmGraphDetails({
       status = memberGraphStatus[member.status].label
       if (member.role === 'coordinator') status = `协调者 · ${status}`
       posts = state.posts.filter((post) => post.author.kind === 'member' && post.author.memberId === member.memberId)
+      const group =
+        model.view === 'hive'
+          ? model.groups.find((entry) => entry.members.some((worker) => worker.memberId === member.memberId))
+          : undefined
+      const tasks = model.view === 'hive' ? state.tasks.filter((task) => task.memberId === member.memberId) : []
       details = (
         <div className="space-y-1">
           {member.duty ? <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{member.duty}</p> : null}
           {member.model ? <p className="text-muted-foreground">{member.model.name || member.model.id}</p> : null}
+          {group ? (
+            <Button type="button" size="xs" variant="link" className="px-0" onClick={() => onSelect(group.target)}>
+              {group.name}
+            </Button>
+          ) : null}
+          {tasks.length > 0 ? (
+            <div role="group" aria-label="负责任务" className="flex flex-wrap gap-1">
+              <TaskButtons tasks={tasks} onSelect={onSelect} />
+            </div>
+          ) : null}
           {onOpenMember ? (
             <Button type="button" size="sm" variant="outline" onClick={() => onOpenMember(member.memberId)}>
               查看成员 <ArrowUpRight aria-hidden="true" />
@@ -80,9 +111,10 @@ export function SwarmGraphDetails({
       )
       break
     }
+    case 'activity':
     case 'group': {
       if (model.view !== 'hive') return null
-      const group = model.groups.find((entry) => entry.id === selected.id)
+      const group = model.groups.find((entry) => entry.target.kind === selected.kind && entry.target.id === selected.id)
       if (!group) return null
       title = group.name
       const done = group.tasks.filter((task) => task.status === 'completed').length
@@ -101,19 +133,7 @@ export function SwarmGraphDetails({
               <span className="truncate">{member.name}</span>
             </Button>
           ))}
-          {group.tasks.map((task) => (
-            <Button
-              key={task.taskId}
-              type="button"
-              variant="outline"
-              size="sm"
-              className="max-w-full"
-              onClick={() => onSelect({ kind: 'task', id: task.taskId })}
-            >
-              <span className="min-w-0 truncate">{task.title}</span>
-              <span className="shrink-0 text-muted-foreground">{taskGraphStatus[task.status].label}</span>
-            </Button>
-          ))}
+          <TaskButtons tasks={group.tasks} onSelect={onSelect} />
         </div>
       )
       break
@@ -124,10 +144,27 @@ export function SwarmGraphDetails({
       title = task.title
       status = taskGraphStatus[task.status].label
       const member = state.members.find((entry) => entry.memberId === task.memberId)
+      const selectMember =
+        member?.status === 'removed' ? onOpenMember : (id: string) => onSelect({ kind: 'member', id })
       posts = state.posts.filter((post) => post.threadId === task.threadId)
       details = (
         <div className="space-y-2 [overflow-wrap:anywhere]">
-          <p className="text-muted-foreground">{member ? `负责成员 · ${member.name}` : '待分派负责人'}</p>
+          {member && selectMember ? (
+            <Button
+              type="button"
+              variant="link"
+              size="xs"
+              className="px-0"
+              onClick={() => selectMember(member.memberId)}
+            >
+              负责成员 · @{member.name}
+              {member.status === 'removed' && '（已移除）'}
+            </Button>
+          ) : (
+            <p className="text-muted-foreground">
+              {task.memberId ? `负责成员 · ${member?.name ?? task.memberId}` : '待分派负责人'}
+            </p>
+          )}
           {task.description ? <p className="whitespace-pre-wrap">{task.description}</p> : null}
           {task.report ? <p className="whitespace-pre-wrap">{task.report}</p> : null}
           {task.error ? <p className="whitespace-pre-wrap text-destructive">{task.error}</p> : null}

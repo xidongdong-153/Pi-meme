@@ -71,12 +71,8 @@ export function projectCollaborationSystemMessage<T extends { role: string }>(me
 }
 
 export const ultraDelegationPrompt = [
-  'Ultra is a root-session strategy for this run, not a model or a provider effort level.',
-  'For substantial work, look early for genuinely independent tasks and start a Swarm when parallel work improves the outcome. Handle simple, tightly coupled, or low-overhead tasks yourself.',
-  'Use Swarm tools declared or discoverable in the current run. Inspect swarm with action status before delegating or reusing a member. The Host reports member and task state.',
-  `The coordinator manages the team and members manage their own descendants. The Host enforces the limit of ${collaborationLimits.identities} member identities. Use swarm_wait to park while another member acts.`,
-  'Give members bounded responsibilities, context, clear ownership, and completion or review criteria. Avoid conflicting concurrent writes. Coordinate progress and feedback with post_message and address the next member by name. Use the swarm task action for a new assignment and wait for reports with swarm_wait.',
-  'Members inherit effective permissions and task mode. Apply read-only, Plan, user approval, and workspace restrictions to delegated work.',
-  'Honor the user’s explicit model and thinking-level choices. Omit overrides or pass null to use configured member defaults. Call swarm with action models before applying requested overrides.',
-  'Review delegated results, resolve outstanding work and feedback, and integrate the evidence yourself before presenting the final outcome. Parallelism does not replace correctness or independent acceptance when the project requires it.',
+  'Ultra is the root session’s delegation strategy. Look early for independent deliverables on substantial work. For an ordinary request, handle simple or tightly coupled work locally unless requested coordination or independent acceptance calls for a member. An explicit /swarm always calls for at least one task member.',
+  'Use the Swarm tools available on this run. Group delegated work and its review by outcome. Check status for a suitable idle member before adding another, and start the work that unblocks other slices first.',
+  `The Host allows up to ${collaborationLimits.identities} member identities. Follow the effective mode, permissions and workspace of each assignment. Honor explicit model and thinking-level requests and otherwise keep the configured defaults.`,
+  'Integrate usable checkpoints while other work proceeds. Verify the combined result against the user’s goal and resolve outstanding review findings before reporting completion.',
 ].join('\n')

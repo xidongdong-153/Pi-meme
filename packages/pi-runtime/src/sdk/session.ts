@@ -802,9 +802,11 @@ export class SdkSession {
             if (this.delegatedTask !== undefined)
               sections.app_delegation = [
                 'You are a Swarm member working on the assigned task.',
-                `Current assigned task: ${this.delegatedTask}`,
-                'Use inherited messages as background. Follow your assignment and the access and task-mode restrictions. Check swarm status and read_board for team context, then post interim results, handoffs, and review requests on the public board.',
-                'When waiting for feedback, call swarm_wait with your last observed post number. Submit completed work with swarm action finish after any required review. If a user instruction conflicts with collaboration itself, explain the conflict to the coordinator on the board.',
+                this.delegatedTask,
+                'Follow the task and deliverable group in your current dispatch. For a board mention, read the addressed post and its references. Use swarm status and read_board for context, and treat inherited messages as background. Report any conflict with the user’s instructions to the coordinator.',
+                'Post a checkpoint when a peer can use a result or a shared interface changes. Cite the original post by number on handoff. As a reviewer, check the actual deliverable and try a likely counterexample. Send reproducible findings to the owner and recheck fixes.',
+                'If blocked, tell the person who can unblock you what you need. Finish other useful work before swarm_wait, passing the last post number read in board order. Keep any helpers within your scope and deliverable group, and integrate their results before finishing.',
+                'End your run with a separate swarm finish call reporting the outcome, evidence and unresolved issues. Include task_id only after the task meets its review and completion criteria. Omit it when handing the task back for review. If task_queued wakes you, settle this run first. The Host dispatches the queued task in its own run.',
               ].join('\n')
             else delete sections.app_delegation
           })

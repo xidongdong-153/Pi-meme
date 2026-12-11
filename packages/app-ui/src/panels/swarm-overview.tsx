@@ -150,7 +150,9 @@ function TaskRow({
         <TaskMark task={task} />
         <span className="min-w-0 flex-1">
           <span className="block font-medium [overflow-wrap:anywhere]">{task.title}</span>
-          <span className={cn('block text-xs text-muted-foreground', task.status === 'completed' && 'sr-only')}>
+          <span
+            className={cn('block text-xs text-muted-foreground', task.status === 'completed' && !group && 'sr-only')}
+          >
             {[status.label, group].filter(Boolean).join(' · ')}
           </span>
         </span>
@@ -210,7 +212,10 @@ export function SwarmOverview({
   const [memberFilter, setMemberFilter] = useState<string>()
   const [openThreads, setOpenThreads] = useState<ReadonlySet<string>>(() => new Set())
   const memberById = useMemo(() => new Map(members.map((member) => [member.memberId, member])), [members])
-  const groupNames = useMemo(() => new Map(groups.map((group) => [group.groupId, group.name])), [groups])
+  const groupNames = useMemo(
+    () => new Map(groups.filter((group) => group.name.trim()).map((group) => [group.groupId, group.name])),
+    [groups],
+  )
   const workers = useMemo(
     () =>
       members
@@ -241,10 +246,19 @@ export function SwarmOverview({
           tasks: [task],
         })
     }
-    return [...byThread.values()].filter((topic) => !selectedMember || topic.tasks.length > 0)
+    return [...byThread.values()]
+      .filter((topic) => !selectedMember || topic.tasks.length > 0)
+      .map((topic) => ({
+        ...topic,
+        groupIds: new Set(
+          topic.tasks.length ? topic.tasks.map((task) => task.groupId ?? topic.groupId) : [topic.groupId],
+        ),
+      }))
   }, [threads, visibleTasks, selectedMember])
-  const usedGroups = new Set([...topics.map((topic) => topic.groupId), ...tasks.map((task) => task.groupId)])
-  const emptyGroups = selectedMember ? [] : groups.filter((group) => !usedGroups.has(group.groupId))
+  const usedGroups = new Set(topics.flatMap((topic) => [...topic.groupIds]))
+  const emptyGroups = selectedMember
+    ? []
+    : groups.filter((group) => group.name.trim() && !usedGroups.has(group.groupId))
   const done = visibleTasks.filter((task) => task.status === 'completed').length
   const postsByMember = useMemo(() => {
     const latest = new Map<string, SwarmPost>()
@@ -261,6 +275,9 @@ export function SwarmOverview({
   const [headline, ...lines] = goal.split('\n')
   const goalDescription = lines.join('\n').trim()
   const longGoal = goal.length > 180 || lines.length > 3
+  function groupLabel(groupId?: string) {
+    return groupNames.get(groupId ?? '') ?? (groupNames.size ? '未分组' : undefined)
+  }
   function changeThread(threadId: string, open: boolean) {
     setOpenThreads((current) => {
       if (current.has(threadId) === open) return current
@@ -421,7 +438,8 @@ export function SwarmOverview({
             const description =
               topic.tasks.find((task) => task.error)?.error ??
               topic.tasks.find((task) => task.description && task.description !== topic.title)?.description
-            const summary = [groupNames.get(topic.groupId ?? ''), description].filter(Boolean).join(' · ')
+            const workGroups = [...new Set([...topic.groupIds].map(groupLabel))]
+            const summary = [workGroups.join('、'), description].filter(Boolean).join(' · ')
             return (
               <Collapsible
                 key={topic.threadId}
@@ -485,7 +503,7 @@ export function SwarmOverview({
                           id={`${id}-task-${task.taskId}`}
                           task={task}
                           member={memberById.get(task.memberId ?? '')}
-                          group={task.groupId !== topic.groupId ? groupNames.get(task.groupId ?? '') : undefined}
+                          group={workGroups.length > 1 ? groupLabel(task.groupId ?? topic.groupId) : undefined}
                           canEdit={!disabledReason}
                           active={team.status === 'active'}
                           onEdit={onEditTask}

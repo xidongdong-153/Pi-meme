@@ -1,9 +1,12 @@
 export type GraphColor = 'ink' | 'muted' | 'line' | 'paper' | 'panel' | 'amber' | 'teal' | 'green' | 'red'
 
+export type HiveActivity = 'working' | 'waiting' | 'idle' | 'ended'
+
 export type GraphTarget =
   | { kind: 'member'; id: string }
   | { kind: 'task'; id: string }
   | { kind: 'group'; id: string | null }
+  | { kind: 'activity'; id: HiveActivity }
   | { kind: 'edge'; id: string }
   | { kind: 'author'; id: 'user' | 'system' }
   | { kind: 'broadcast'; id: string }
@@ -75,7 +78,7 @@ export type HiveCell = {
 }
 
 export type HiveGroup = {
-  id: string | null
+  target: Extract<GraphTarget, { kind: 'group' | 'activity' }>
   name: string
   cells: HiveCell[]
   tasks: GraphDetailTarget[]
@@ -218,11 +221,11 @@ function placeHiveGroup(
     label({ x, y: y - 44 }, progress, 11, 'muted'),
   ]
   tiles.push({
-    key: `group:${JSON.stringify(group.id)}`,
+    key: `${group.target.kind}:${JSON.stringify(group.target.id)}`,
     marks,
-    target: { kind: 'group', id: group.id },
+    target: group.target,
     hit: { path: edge },
-    label: `工作组 ${group.name}，已完成 ${progress} 项任务${remaining.length ? `，另有 ${remaining.length} 位成员` : ''}`,
+    label: `${group.target.kind === 'activity' ? '成员状态' : '工作组'} ${group.name}，已完成 ${progress} 项任务${remaining.length ? `，另有 ${remaining.length} 位成员` : ''}`,
   })
   for (let index = 0; index < displayed; index++) {
     const row = Math.floor(index / 3)

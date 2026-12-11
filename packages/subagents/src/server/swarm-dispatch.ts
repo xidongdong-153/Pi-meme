@@ -19,6 +19,7 @@ import {
   type SwarmCreateInput,
   type SwarmDelivery,
   type SwarmEventInput,
+  type SwarmGroupInput,
   type SwarmManageInput,
   type SwarmMember,
   type SwarmModelSelection,
@@ -74,10 +75,12 @@ type Waiter = {
   memberId: string
   afterSeq: number
   mentionsOnly: boolean
+  hasDeadline: boolean
   timeout: boolean
   sequence: number
   finish: (result: SwarmWaitResult) => void
 }
+type Wake = { waiter: string; sequence: number; result: SwarmWaitResult; stallKey?: string }
 type Launch = {
   entry: DispatchEntry
   member: SwarmMember
@@ -157,10 +160,56 @@ function taskOf(board: SwarmSnapshot, taskId: string) {
   return task
 }
 
+function taskGroupId(board: SwarmSnapshot, task?: SwarmTask) {
+  return task && (task.groupId ?? board.threads.find((thread) => thread.threadId === task.threadId)?.groupId)
+}
+
+function claimedMemberRun(tx: SwarmLedgerTransaction, actor: SwarmActor) {
+  if (actor.kind !== 'member' || !actor.run) return
+  const { memberId, run } = actor
+  return tx.dispatches.find(
+    (entry) => entry.runId === run.runId && entry.memberId === memberId && entry.status === 'claimed',
+  )
+}
+
 function requiredText(value: string, name: string, limit: number) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit)
     throw new Error(`${name}必须为 1–${limit} 字符`)
   return value.trim()
+}
+
+function updateGroup(tx: SwarmLedgerTransaction, board: SwarmSnapshot, input: SwarmGroupInput) {
+  const current = board.groups.find((group) => group.groupId === input.groupId)
+  if (input.groupId !== undefined && !current) throw new Error('工作组不存在')
+  const { memberIds = [], taskIds = [] } = input
+  if (!Array.isArray(memberIds) || !Array.isArray(taskIds)) throw new Error('memberIds 和 taskIds 必须是 ID 数组')
+  const selectedMemberIds = new Set(memberIds)
+  const selectedTaskIds = new Set(taskIds)
+  const members = board.members.filter((member) => selectedMemberIds.has(member.memberId))
+  const tasks = board.tasks.filter((task) => selectedTaskIds.has(task.taskId))
+  if (members.length !== selectedMemberIds.size) throw new Error('Swarm 成员不存在')
+  if (selectedMemberIds.has(board.team.coordinatorMemberId)) throw new Error('协调者不能加入工作组')
+  if (members.some((member) => !liveMember(member))) throw new Error('成员已移除')
+  if (tasks.length !== selectedTaskIds.size) throw new Error('Swarm 任务不存在')
+
+  const groupId = current?.groupId ?? randomUUID()
+  if (!current || input.name !== undefined) {
+    const name = requiredText(input.name ?? '', '工作组名称', 80)
+    const normalized = name.toLowerCase()
+    if (
+      board.groups.some((group) => group !== current && group.name.toLowerCase() === normalized) ||
+      board.members.some((member) => member.name.toLowerCase() === normalized) ||
+      normalized === 'all'
+    )
+      throw new Error('工作组名称与已有名称冲突')
+    tx.append({ type: 'group_updated', group: { groupId, name, createdAt: current?.createdAt ?? time() } })
+  }
+  for (const member of members) {
+    if (member.groupId !== groupId) tx.append({ type: 'member_updated', member: { ...member, groupId } })
+  }
+  for (const task of tasks) {
+    if (task.groupId !== groupId) tx.append({ type: 'task_updated', task: { ...task, groupId } })
+  }
 }
 
 function fingerprint(value: unknown) {
@@ -184,6 +233,7 @@ export class SwarmDispatch {
   private readonly ledger: SwarmLedger
   private readonly workspaces: SwarmWorkspaceManager
   private readonly waiters = new Map<string, Map<string, Waiter>>()
+  private readonly lastStall = new Map<string, string>()
   private readonly launching = new Map<string, Map<string, string>>()
   private readonly turning = new Set<string>()
   private readonly scheduled = new Set<string>()
@@ -554,23 +604,10 @@ export class SwarmDispatch {
           )
           break
         }
-        case 'group': {
+        case 'group':
           this.canManage(board, actor)
-          const name = requiredText(input.name, '工作组名称', 80)
-          const current = input.groupId ? board.groups.find((group) => group.groupId === input.groupId) : undefined
-          if (input.groupId && !current) throw new Error('工作组不存在')
-          if (
-            board.groups.some((group) => group !== current && group.name.toLowerCase() === name.toLowerCase()) ||
-            board.members.some((member) => member.name.toLowerCase() === name.toLowerCase()) ||
-            name.toLowerCase() === 'all'
-          )
-            throw new Error('工作组名称与已有名称冲突')
-          tx.append({
-            type: 'group_updated',
-            group: { groupId: current?.groupId ?? randomUUID(), name, createdAt: current?.createdAt ?? time() },
-          })
+          updateGroup(tx, board, input)
           break
-        }
         case 'task':
           this.upsertTask(tx, rootId, input, operation, actor)
           break
@@ -655,8 +692,14 @@ export class SwarmDispatch {
     if (previous?.memberId) this.canManage(board, actor, memberOf(board, previous.memberId))
     if (previous && ['completed', 'running', 'waiting', 'queued'].includes(previous.status))
       throw new Error('该任务已有派发或已完成')
-    const groupId = input.groupId ?? previous?.groupId
-    if (groupId && !board.groups.some((group) => group.groupId === groupId)) throw new Error('工作组不存在')
+    let groupId = input.groupId ?? taskGroupId(board, previous)
+    if (groupId === undefined) {
+      const activeTaskId = claimedMemberRun(tx, operation.actor)?.taskId
+      const activeTask = activeTaskId ? taskOf(board, activeTaskId) : undefined
+      groupId = taskGroupId(board, activeTask) ?? actor.groupId
+    }
+    if (groupId !== undefined && !board.groups.some((group) => group.groupId === groupId))
+      throw new Error('工作组不存在')
     const now = time()
     const memberId = randomUUID()
     const member: SwarmMember = {
@@ -827,10 +870,7 @@ export class SwarmDispatch {
     taskId?: string,
     completeTask = false,
   ) {
-    const runId = operation.actor.kind === 'member' ? operation.actor.run?.runId : undefined
-    const entry = tx.dispatches.find(
-      (value) => value.runId === runId && value.memberId === actor.memberId && value.status === 'claimed',
-    )
+    const entry = claimedMemberRun(tx, operation.actor)
     if (actor.role === 'coordinator' && !taskId) return { accepted: true } as const
     if (!entry) throw new Error('当前成员没有可结束的 Swarm 运行')
     const board = requireBoard(tx)
@@ -1051,6 +1091,7 @@ export class SwarmDispatch {
         memberId: member.memberId,
         afterSeq,
         mentionsOnly: input.mentionsOnly ?? true,
+        hasDeadline: timeout !== undefined,
         timeout: false,
         sequence: ++this.waitSequence,
         finish: (result) => {
@@ -1075,14 +1116,16 @@ export class SwarmDispatch {
     })
   }
 
-  private finishWait(rootId: string, agentId: string, reason: SwarmWaitResult['reason'], page?: SwarmBoardPage) {
+  private finishWait(rootId: string, agentId: string, result: SwarmWaitResult | 'stopped' | 'user_steering') {
     const waiters = this.waiters.get(rootId)
     const waiter = waiters?.get(agentId)
     if (!waiter) return
     waiters?.delete(agentId)
     if (!waiters?.size) this.waiters.delete(rootId)
     this.runtime.park(rootId, agentId, false)
-    waiter.finish({ ...(page ?? { posts: [], latestSeq: waiter.afterSeq, hasMore: false }), reason })
+    waiter.finish(
+      typeof result === 'string' ? { reason: result, posts: [], latestSeq: waiter.afterSeq, hasMore: false } : result,
+    )
   }
 
   userSteering(rootId: string, agentId: string) {
@@ -1138,17 +1181,16 @@ export class SwarmDispatch {
       const outcome = await this.system(rootId, (tx) => this.next(rootId, tx))
       if (!outcome) return
       if ('waiter' in outcome) {
-        this.finishWait(rootId, outcome.waiter, outcome.reason, outcome.page)
+        if (this.waiters.get(rootId)?.get(outcome.waiter)?.sequence !== outcome.sequence) continue
+        if (outcome.stallKey) this.lastStall.set(rootId, outcome.stallKey)
+        this.finishWait(rootId, outcome.waiter, outcome.result)
         continue
       }
       this.launch(rootId, outcome)
     }
   }
 
-  private next(
-    rootId: string,
-    tx: SwarmLedgerTransaction,
-  ): Launch | { waiter: string; page: SwarmBoardPage; reason: SwarmWaitResult['reason'] } | undefined {
+  private next(rootId: string, tx: SwarmLedgerTransaction): Launch | Wake | undefined {
     const board = tx.snapshot
     const root = this.runtime.root(rootId)
     if (
@@ -1189,11 +1231,11 @@ export class SwarmDispatch {
       const actual = agents.find((value) => value.summary.agentId === agentId)
       if (actual?.cleanupPending) continue
       const wait = waiters?.get(agentId)
-      if (wait && entry.postId && !entry.taskId) {
+      if (wait && entry.postId) {
         const post = board.posts.find((item) => item.postId === entry.postId)
         if (!post || post.seq <= wait.afterSeq || !actual || !permitsWake(entry, actual.summary)) continue
-        const page = this.takeWaitPosts(rootId, tx, board, wait, pending)
-        if (page) return { waiter: agentId, page, reason: 'message' }
+        const result = this.takeWaitPosts(rootId, tx, board, wait, pending)
+        if (result) return { waiter: agentId, sequence: wait.sequence, result }
       }
       if (this.active(actual) || wait) continue
       if (agentId === rootId && !permitsWake(entry, root.scope)) {
@@ -1220,14 +1262,65 @@ export class SwarmDispatch {
         deliveryIds: post ? [post.postId] : [],
       }
     }
-    for (const [agentId, wait] of [...(waiters ?? [])].sort((a, b) => a[1].sequence - b[1].sequence)) {
+    if (!waiters) return
+    for (const [agentId, wait] of [...waiters].sort((a, b) => a[1].sequence - b[1].sequence)) {
       if (agentId !== rootId && !slot) continue
       if (!wait.mentionsOnly && latestPost(board) > wait.afterSeq) {
-        const page = this.takeWaitPosts(rootId, tx, board, wait, pending)
-        if (page) return { waiter: agentId, page, reason: 'message' }
+        const result = this.takeWaitPosts(rootId, tx, board, wait, pending)
+        if (result) return { waiter: agentId, sequence: wait.sequence, result }
       }
       if (wait.timeout)
-        return { waiter: agentId, page: { posts: [], latestSeq: latestPost(board), hasMore: false }, reason: 'timeout' }
+        return {
+          waiter: agentId,
+          sequence: wait.sequence,
+          result: { reason: 'timeout', posts: [], latestSeq: latestPost(board), hasMore: false },
+        }
+    }
+    return this.stalledCoordinator(rootId, board, agents, waiters)
+  }
+
+  private stalledCoordinator(
+    rootId: string,
+    board: SwarmSnapshot,
+    agents: AgentState[],
+    waiters: Map<string, Waiter>,
+  ): Wake | undefined {
+    const coordinator = waiters.get(rootId)
+    if (
+      !coordinator ||
+      this.launching.get(rootId)?.size ||
+      agents.some(
+        (agent) =>
+          agent.cleanupPending || (this.active(agent) && (!agent.parked || agent.summary.status === 'waiting_input')),
+      ) ||
+      [...waiters.values()].some((wait) => wait.hasDeadline)
+    )
+      return
+    const unsettled = board.tasks.filter(
+      (task) =>
+        task.status !== 'completed' &&
+        task.status !== 'cancelled' &&
+        (!task.run || (task.run.rootTaskId === coordinator.run.rootTaskId && task.run.epoch === coordinator.run.epoch)),
+    )
+    if (!unsettled.length) return
+    const latestSeq = latestPost(board)
+    const key = fingerprint([
+      coordinator.run.runId,
+      latestSeq,
+      unsettled.map((task) => [task.taskId, task.memberId, task.status]),
+    ])
+    if (this.lastStall.get(rootId) === key) return
+    return {
+      waiter: rootId,
+      sequence: coordinator.sequence,
+      stallKey: key,
+      result: {
+        reason: 'stalled',
+        posts: [],
+        latestSeq,
+        hasMore: false,
+        taskIds: unsettled.map((task) => task.taskId),
+      },
     }
   }
 
@@ -1237,26 +1330,25 @@ export class SwarmDispatch {
     board: SwarmSnapshot,
     wait: Waiter,
     pending: DispatchEntry[],
-  ) {
+  ): SwarmWaitResult | undefined {
     const page = boardPage(board, { afterSeq: wait.afterSeq, limit: 100 })
     if (!page.posts.length) return
     const ids = new Set(page.posts.map((post) => post.postId))
     const actual = this.runtime.agents(rootId).find(({ summary }) => summary.agentId === wait.run.agentId)
     const root = this.root(rootId)
+    let queuedTaskId: string | undefined
     for (const entry of pending) {
-      if (
-        entry.memberId !== wait.memberId ||
-        entry.taskId ||
-        !entry.postId ||
-        !ids.has(entry.postId) ||
-        !scoped(entry, root)
-      )
-        continue
+      if (entry.memberId !== wait.memberId || !entry.postId || !ids.has(entry.postId) || !scoped(entry, root)) continue
       if (actual && !permitsWake(entry, actual.summary)) continue
+      if (entry.taskId) {
+        // The assignment starts in its own run after this one settles.
+        queuedTaskId ??= entry.taskId
+        continue
+      }
       tx.setDispatch({ ...entry, status: 'claimed' })
       this.updateDelivery(tx, entry.postId, wait.memberId, 'pending', wait.run)
     }
-    return page
+    return queuedTaskId ? { ...page, reason: 'task_queued', taskId: queuedTaskId } : { ...page, reason: 'message' }
   }
 
   private launch(rootId: string, launch: Launch) {
@@ -1338,7 +1430,17 @@ export class SwarmDispatch {
       }
       const continuation = !task
       const source = posts[0]
-      const context = `Swarm 成员 @${member.name}。${task ? `当前任务 ${task.title}（${task.taskId}）。` : '消息板有新的点名。'}${source ? ` 原帖 #${source.seq}。` : ''}`
+      const assigned = task && taskOf(board, task.taskId)
+      const groupId = taskGroupId(board, assigned)
+      const group = groupId && board.groups.find((item) => item.groupId === groupId)
+      const context = [
+        `Swarm 成员 @${member.name}。`,
+        assigned ? `当前任务 ${assigned.title}（${assigned.taskId}）。` : '消息板有新的点名。',
+        group && `交付组 ${group.name}（${group.groupId}）。`,
+        source && `原帖 #${source.seq}。`,
+      ]
+        .filter(Boolean)
+        .join(' ')
       const messages: AgentMailboxMessage[] = continuation
         ? posts.map((post) => ({
             id: `swarm:${post.postId}:${member.memberId}`,
@@ -1553,6 +1655,7 @@ export class SwarmDispatch {
 
   async fence(rootId: string, reason: string) {
     this.turning.add(rootId)
+    this.lastStall.delete(rootId)
     try {
       if (this.rootRefs.has(rootId))
         await this.system(rootId, (tx) => {
@@ -1658,6 +1761,7 @@ export class SwarmDispatch {
     const ref = this.rootRefs.get(rootId)
     if (ref) this.formalRoots.delete(ref.sessionId)
     this.rootRefs.delete(rootId)
+    this.lastStall.delete(rootId)
     this.changedAgents.delete(rootId)
     this.scheduled.delete(rootId)
   }

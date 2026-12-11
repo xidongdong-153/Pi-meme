@@ -32,11 +32,15 @@ export const swarmParameters = Type.Object(
   {
     action: choice(actions),
     goal: optional(text('create: the overall user goal.')),
-    title: optional(text('create or title: the team title. task: the task title, required for a new task.')),
+    title: optional(
+      text(
+        'Use the team title for create or title. For group, use the user-visible deliverable title in the user’s language, e.g. “搜索结果”. For task, use the task title, required for a new task.',
+      ),
+    ),
     team_id: optional(text('status: the team ID within this session.')),
     name: optional(
       text(
-        'add: a unique member name using lowercase letters, digits, hyphens, or underscores, starting with a letter. group: the group name.',
+        'Member handle for add. Start with a lowercase letter and use lowercase letters, digits, hyphens or underscores.',
       ),
     ),
     brief: optional(text('add: scope, context, ownership, collaborators, and completion or review criteria.')),
@@ -52,8 +56,22 @@ export const swarmParameters = Type.Object(
     ),
     thinking_level: optional(choice(thinkingLevels)),
     member_id: optional(text('model, stop, remove, or task: a member ID from swarm status.')),
-    group_id: optional(text('add, group, or task: a group ID from swarm status.')),
+    member_ids: optional(
+      Type.Array(text('Member ID from swarm status.'), {
+        description: 'Move roster members with role member into this group for future group mentions.',
+      }),
+    ),
+    group_id: optional(
+      text(
+        'Target group ID for add, group, or task. For add, the default comes from the assigned task, then the delegating member’s current task, then the member’s group.',
+      ),
+    ),
     task_id: optional(text('add, task, finish, or finishTask: a task ID from swarm status.')),
+    task_ids: optional(
+      Type.Array(text('Task ID from swarm status.'), {
+        description: 'Tasks to move into this group, including tasks in progress. Each task keeps its owner and run.',
+      }),
+    ),
     thread_id: optional(text('task: the discussion thread ID from swarm status.')),
     description: optional(text('task: assigned work, context, ownership, and completion or review criteria.')),
     status: optional(choice(['pending', 'in_review', 'cancelled'] as const)),
@@ -142,8 +160,13 @@ export function swarmAction(params: Static<typeof swarmParameters>): SwarmToolAc
     case 'stop':
     case 'remove':
       return { action, memberId: requireText(memberId, 'member_id') }
-    case 'group':
-      return { action, groupId, name: requireText(params.name, 'name') }
+    case 'group': {
+      const groupName = title ?? params.name ?? undefined
+      const assignments = { memberIds: params.member_ids ?? undefined, taskIds: params.task_ids ?? undefined }
+      return groupId === undefined
+        ? { action, name: requireText(groupName, 'title'), ...assignments }
+        : { action, groupId, name: groupName, ...assignments }
+    }
     case 'task': {
       const assignment = {
         description: params.description ?? undefined,

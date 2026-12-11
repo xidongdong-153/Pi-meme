@@ -5,6 +5,7 @@ import {
   layoutMentions,
   type GraphColor,
   type GraphScene,
+  type HiveActivity,
   type HiveCell,
   type HiveGroup,
   type HiveLink,
@@ -20,36 +21,36 @@ export type SwarmGraphOptions = {
   expandBroadcast: boolean
 }
 
-type StatusStyle = { label: string; tone: GraphColor }
+type StatusStyle = { label: string; tone: GraphColor; activity: HiveActivity }
 
 export const memberGraphStatus: Record<SwarmMemberStatus, StatusStyle> = {
-  idle: { label: '空闲', tone: 'muted' },
-  starting: { label: '启动中', tone: 'teal' },
-  queued: { label: '排队中', tone: 'amber' },
-  running: { label: '执行中', tone: 'teal' },
-  waiting: { label: '等待消息', tone: 'amber' },
-  waiting_children: { label: '等待成员', tone: 'amber' },
-  waiting_input: { label: '等待输入', tone: 'amber' },
-  completed: { label: '已完成本轮', tone: 'green' },
-  failed: { label: '失败', tone: 'red' },
-  interrupted: { label: '已中断', tone: 'red' },
-  stopped: { label: '已停止', tone: 'muted' },
-  removed: { label: '已移除', tone: 'muted' },
+  idle: { label: '空闲', tone: 'muted', activity: 'idle' },
+  starting: { label: '启动中', tone: 'teal', activity: 'working' },
+  queued: { label: '排队中', tone: 'amber', activity: 'waiting' },
+  running: { label: '执行中', tone: 'teal', activity: 'working' },
+  waiting: { label: '等待消息', tone: 'amber', activity: 'waiting' },
+  waiting_children: { label: '等待成员', tone: 'amber', activity: 'waiting' },
+  waiting_input: { label: '等待输入', tone: 'amber', activity: 'waiting' },
+  completed: { label: '已完成本轮', tone: 'green', activity: 'ended' },
+  failed: { label: '失败', tone: 'red', activity: 'ended' },
+  interrupted: { label: '已中断', tone: 'red', activity: 'ended' },
+  stopped: { label: '已停止', tone: 'muted', activity: 'ended' },
+  removed: { label: '已移除', tone: 'muted', activity: 'ended' },
 }
 
 export const taskGraphStatus: Record<SwarmTaskStatus, StatusStyle> = {
-  pending: { label: '待分派', tone: 'muted' },
-  queued: { label: '排队中', tone: 'amber' },
-  running: { label: '执行中', tone: 'teal' },
-  waiting: { label: '等待中', tone: 'amber' },
-  in_review: { label: '待复核', tone: 'amber' },
-  completed: { label: '已完成', tone: 'green' },
-  failed: { label: '失败', tone: 'red' },
-  interrupted: { label: '已中断', tone: 'red' },
-  cancelled: { label: '已取消', tone: 'muted' },
+  pending: { label: '待分派', tone: 'muted', activity: 'waiting' },
+  queued: { label: '排队中', tone: 'amber', activity: 'waiting' },
+  running: { label: '执行中', tone: 'teal', activity: 'working' },
+  waiting: { label: '等待中', tone: 'amber', activity: 'waiting' },
+  in_review: { label: '待复核', tone: 'amber', activity: 'waiting' },
+  completed: { label: '已完成', tone: 'green', activity: 'ended' },
+  failed: { label: '失败', tone: 'red', activity: 'ended' },
+  interrupted: { label: '已中断', tone: 'red', activity: 'ended' },
+  cancelled: { label: '已取消', tone: 'muted', activity: 'ended' },
 }
 
-export type HiveGraphGroup = { id: string | null; name: string; members: SwarmMember[]; tasks: SwarmTask[] }
+export type HiveGraphGroup = { target: HiveGroup['target']; name: string; members: SwarmMember[]; tasks: SwarmTask[] }
 type MentionGraphEdge = { id: string; from: string; to: string; broadcast: boolean; posts: SwarmPost[] }
 
 export type SwarmGraphModel =
@@ -62,14 +63,11 @@ export type SwarmGraphModel =
       broadcasts: Map<string, SwarmPost[]>
     }
 
-const inactiveStatuses = new Set<SwarmMemberStatus>([
-  'idle',
-  'completed',
-  'failed',
-  'interrupted',
-  'stopped',
-  'removed',
-])
+function isInactive(status: SwarmMemberStatus) {
+  const { activity } = memberGraphStatus[status]
+  return activity === 'idle' || activity === 'ended'
+}
+
 const memberNameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 
 function memberCell(member: SwarmMember, highlightedMember: string | undefined): HiveCell {
@@ -89,7 +87,7 @@ function hiveLinks(state: SwarmGraphState, members: ReadonlyMap<string, SwarmMem
   const links: HiveLink[] = []
   for (const member of state.members) {
     const parent = member.parentMemberId && members.get(member.parentMemberId)
-    if (parent && parent.status === 'waiting_children' && !inactiveStatuses.has(member.status)) {
+    if (parent && parent.status === 'waiting_children' && !isInactive(member.status)) {
       links.push({ from: parent.memberId, to: member.memberId, kind: 'waiting' })
     }
   }
@@ -101,39 +99,89 @@ function hiveLinks(state: SwarmGraphState, members: ReadonlyMap<string, SwarmMem
   return links
 }
 
+function hiveGroup(target: HiveGroup['target'], name: string): HiveGraphGroup {
+  return { target, name, members: [], tasks: [] }
+}
+
+function activityGroups(workers: SwarmMember[], tasks: readonly SwarmTask[]) {
+  const groups = {
+    working: hiveGroup({ kind: 'activity', id: 'working' }, '进行中'),
+    waiting: hiveGroup({ kind: 'activity', id: 'waiting' }, '等待'),
+    idle: hiveGroup({ kind: 'activity', id: 'idle' }, '空闲'),
+    ended: hiveGroup({ kind: 'activity', id: 'ended' }, '已结束'),
+  }
+  const groupByMember = new Map<string, HiveGraphGroup>()
+  for (const member of workers) {
+    const group = groups[memberGraphStatus[member.status].activity]
+    group.members.push(member)
+    groupByMember.set(member.memberId, group)
+  }
+  for (const task of tasks) {
+    const group = groupByMember.get(task.memberId ?? '') ?? groups[taskGraphStatus[task.status].activity]
+    group.tasks.push(task)
+  }
+  return Object.values(groups).filter((group) => group.members.length || group.tasks.length)
+}
+
+function workPriority(task: SwarmTask, member: SwarmMember) {
+  if (task.status === 'running' || task.status === 'waiting') {
+    return task.run && task.run.runId === member.run?.runId ? 4 : 3
+  }
+  if (task.status === 'queued' || task.status === 'pending') return 2
+  return task.status === 'in_review' ? 1 : 0
+}
+
+function hiveGroups(state: SwarmGraphState, members: ReadonlyMap<string, SwarmMember>) {
+  const workers = state.members.filter((member) => member.role === 'member' && member.status !== 'removed')
+  const groups = new Map(
+    state.groups
+      .filter((group) => group.name.trim())
+      .map((group) => [group.groupId, hiveGroup({ kind: 'group', id: group.groupId }, group.name)]),
+  )
+  if (!groups.size) return activityGroups(workers, state.tasks)
+
+  const ungrouped = hiveGroup({ kind: 'group', id: null }, '未分组')
+  const threadGroups = new Map(state.threads.map((thread) => [thread.threadId, thread.groupId]))
+  for (const task of state.tasks) {
+    const group = groups.get(task.groupId ?? threadGroups.get(task.threadId) ?? '') ?? ungrouped
+    group.tasks.push(task)
+  }
+
+  const orderedGroups = [...groups.values(), ungrouped]
+  const workByMember = new Map<string, { group: HiveGraphGroup; priority: number }>()
+  for (const group of orderedGroups) {
+    for (const task of group.tasks) {
+      const member = members.get(task.memberId ?? '')
+      if (!member) continue
+      const priority = workPriority(task, member)
+      if (priority === 0 && group === ungrouped) continue
+      const previous = workByMember.get(member.memberId)
+      if (!previous || priority > previous.priority) workByMember.set(member.memberId, { group, priority })
+    }
+  }
+  for (const member of workers) {
+    const group = workByMember.get(member.memberId)?.group ?? groups.get(member.groupId ?? '') ?? ungrouped
+    group.members.push(member)
+  }
+  return orderedGroups.filter((group) => group !== ungrouped || group.members.length || group.tasks.length)
+}
+
 function buildHive(state: SwarmGraphState): SwarmGraphModel {
   const coordinatorId = state.team?.coordinatorMemberId
   const members = new Map(state.members.map((member) => [member.memberId, member]))
   const coordinator = coordinatorId && members.get(coordinatorId)
   const highlightedAuthor = state.highlightedPost?.author
   const highlightedMember = highlightedAuthor?.kind === 'member' ? highlightedAuthor.memberId : undefined
-  const groups = new Map<string | null, HiveGraphGroup>(
-    state.groups.map((group) => [group.groupId, { id: group.groupId, name: group.name, members: [], tasks: [] }]),
-  )
-  const getGroup = (id: string | undefined) => {
-    const key = id ?? null
-    const existing = groups.get(key)
-    if (existing) return existing
-    const group: HiveGraphGroup = { id: key, name: id ?? '未分组', members: [], tasks: [] }
-    groups.set(key, group)
-    return group
-  }
-  for (const member of state.members) {
-    if (member.memberId !== coordinatorId && member.status !== 'removed') getGroup(member.groupId).members.push(member)
-  }
-  const threads = new Map(state.threads.map((thread) => [thread.threadId, thread]))
-  for (const task of state.tasks) getGroup(task.groupId ?? threads.get(task.threadId)?.groupId).tasks.push(task)
-  const displayGroups = [...groups.values()]
+  const displayGroups = hiveGroups(state, members)
   const layouts: HiveGroup[] = displayGroups.map((group) => ({
-    id: group.id,
+    target: group.target,
     name: group.name,
     done: group.tasks.filter((task) => task.status === 'completed').length,
     total: group.tasks.length,
     cells: group.members
       .toSorted(
         (a, b) =>
-          Number(inactiveStatuses.has(a.status)) - Number(inactiveStatuses.has(b.status)) ||
-          memberNameOrder.compare(a.name, b.name),
+          Number(isInactive(a.status)) - Number(isInactive(b.status)) || memberNameOrder.compare(a.name, b.name),
       )
       .map((member) => memberCell(member, highlightedMember)),
     tasks: group.tasks.map((task) => ({
@@ -192,7 +240,7 @@ function buildMentions(state: SwarmGraphState, options: SwarmGraphOptions): Swar
       status: status.label,
       tone: status.tone,
       coordinator: member.memberId === coordinatorId || member.role === 'coordinator',
-      active: !inactiveStatuses.has(member.status),
+      active: !isInactive(member.status),
       recent: id === highlighted,
     })
   }

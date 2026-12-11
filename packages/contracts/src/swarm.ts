@@ -212,6 +212,14 @@ export type SwarmAddInput = SwarmModelSelection & {
   fork?: 'all' | 'none'
 }
 
+export type SwarmGroupInput = {
+  action: 'group'
+  /** 显式移入本组的在列普通成员。 */
+  memberIds?: string[]
+  /** 可移入任意状态的任务，保留负责人及其运行记录。 */
+  taskIds?: string[]
+} & ({ name: string; groupId?: string } | { groupId: string; name?: string })
+
 export type SwarmTaskInput = {
   action: 'task'
   description?: string
@@ -226,7 +234,7 @@ export type SwarmManageInput =
   | SwarmAddInput
   | (SwarmModelSelection & { action: 'model'; memberId: string })
   | { action: 'stop' | 'remove'; memberId: string }
-  | { action: 'group'; groupId?: string; name: string }
+  | SwarmGroupInput
   | SwarmTaskInput
   | { action: 'finishTask'; taskId: string; report?: string }
   | { action: 'close' }
@@ -261,9 +269,12 @@ export type SwarmBoardPage = {
   hasMore: boolean
 }
 export type SwarmWaitInput = { afterSeq?: number; mentionsOnly?: boolean; timeoutMs?: number }
-export type SwarmWaitResult = SwarmBoardPage & {
-  reason: 'message' | 'stopped' | 'timeout' | 'user_steering'
-}
+export type SwarmWaitResult = SwarmBoardPage &
+  (
+    | { reason: 'message' | 'stopped' | 'timeout' | 'user_steering' }
+    | { reason: 'task_queued'; taskId: string }
+    | { reason: 'stalled'; taskIds: string[] }
+  )
 
 export type SwarmRequests = {
   swarm: SwarmToolAction
