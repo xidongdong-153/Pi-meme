@@ -4,7 +4,6 @@ import type { SessionRef } from '@pi-meme/contracts/app-host'
 import {
   activeAgentStatuses,
   agentAvatarScenes,
-  collaborationLimits,
   type AgentMailboxMessage,
   type AgentRunRef,
   type AgentSummary,
@@ -90,7 +89,6 @@ type Launch = {
   task?: SwarmTask
 }
 
-const identityLimit = collaborationLimits.identities
 const depthLimit = 3
 function scopeFields({ rootTaskId, epoch, mode, accessMode, accessRevision }: SwarmScope) {
   return { rootTaskId, epoch, mode, accessMode, accessRevision }
@@ -677,8 +675,6 @@ export class SwarmDispatch {
       board.groups.some((group) => group.name.toLowerCase() === name)
     )
       throw new Error('Swarm 名称已被占用')
-    if (board.members.filter(liveMember).length - 1 >= identityLimit)
-      throw new Error(`团队最多可保留 ${identityLimit} 名在列成员`)
     let depth = 0
     for (let current = actor.parentMemberId; current; current = memberOf(board, current).parentMemberId) depth += 1
     if (depth >= depthLimit) throw new Error(`Swarm 成员嵌套不能超过 ${depthLimit} 层`)
@@ -1162,15 +1158,6 @@ export class SwarmDispatch {
     return Boolean(agent && !agent.settled && activeAgentStatuses.has(agent.summary.status))
   }
 
-  private capacity(rootId: string, agents: AgentState[]) {
-    const active = new Set(this.launching.get(rootId)?.keys())
-    for (const agent of agents) {
-      if ((this.active(agent) && !agent.parked) || agent.cleanupPending) active.add(agent.summary.agentId)
-    }
-    active.delete(rootId)
-    return active.size < collaborationLimits.activeChildren
-  }
-
   private async drain(rootId: string) {
     const changed = this.changedAgents.get(rootId)
     this.changedAgents.delete(rootId)
@@ -1203,7 +1190,6 @@ export class SwarmDispatch {
     )
       return
     const agents = this.runtime.agents(rootId)
-    const slot = this.capacity(rootId, agents)
     const waiters = this.waiters.get(rootId)
     const pending = tx.dispatches.filter((entry) => entry.status === 'pending').sort((a, b) => a.order - b.order)
     for (const entry of pending) {
@@ -1213,12 +1199,7 @@ export class SwarmDispatch {
         this.blockEntries(tx, (value) => value.runId === entry.runId, '所属根轮次或权限已变化，等待重新派发')
         continue
       }
-      if (
-        this.stoppingMembers.has(agentId) ||
-        this.launching.get(rootId)?.has(agentId) ||
-        (agentId !== rootId && !slot)
-      )
-        continue
+      if (this.stoppingMembers.has(agentId) || this.launching.get(rootId)?.has(agentId)) continue
       const parent = member.parentMemberId ? memberOf(board, member.parentMemberId) : undefined
       if (
         parent &&
@@ -1264,7 +1245,6 @@ export class SwarmDispatch {
     }
     if (!waiters) return
     for (const [agentId, wait] of [...waiters].sort((a, b) => a[1].sequence - b[1].sequence)) {
-      if (agentId !== rootId && !slot) continue
       if (!wait.mentionsOnly && latestPost(board) > wait.afterSeq) {
         const result = this.takeWaitPosts(rootId, tx, board, wait, pending)
         if (result) return { waiter: agentId, sequence: wait.sequence, result }
