@@ -32,6 +32,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
             ...(context.isSwarmMember() ? [] : coordinatorGuidance),
             'Give each assignment a self-contained public brief with its deliverable, ownership boundaries, shared interfaces or dependencies, and observable review criteria. Delegate within the effective mode, permissions and working directory reported by the Host. Plan work stays read-only and user approvals still apply.',
             'Use post_message in the task thread for checkpoints, blockers and handoffs. State what is ready or needed, cite original posts by #number, and @mention the person who can act next. Keep sensitive material out of public briefs and posts.',
+            'Call swarm, read_board and swarm_wait directly, never inside codemode. For batch dispatch or multiple swarm operations, emit multiple direct swarm tool calls in the same turn.',
           ].join('\n')
         })
 
@@ -82,6 +83,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
             'add starts a member with its first task. Pass group_id for a grouped assignment. Use task with member_id and group_id to assign new work to an existing member. stop halts a member and remove retires it.',
             'For add, inherit uses the parent working directory. share and branch use managed copies of the root Git HEAD and require workspace write access. fork set to all copies the safe parent history. Use configured model and thinking defaults unless the user requests an override. Check models for available choices and use model on an idle member.',
             'Members end a run with a separate finish call and report. Include task_id when the task meets its completion and review criteria. Omit it to submit the result for review. Use finishTask to confirm a reviewed task.',
+            'Call directly, never inside codemode. To dispatch multiple members or run multiple operations at once, emit multiple direct swarm calls in the same turn.',
             'Pass null for unused fields if your provider requires every field.',
           ].join(' '),
           parameters: swarmParameters,
@@ -117,7 +119,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
           label: '阅读消息板',
           promptSnippet: 'Read Swarm posts by number or continue from an observed post.',
           description:
-            'Use seqs to read cited posts or after_seq to catch up in board order. While hasMore is true, continue from the last post number returned on the page. latestSeq is the board head.',
+            'Use seqs to read cited posts or after_seq to catch up in board order. While hasMore is true, continue from the last post number returned on the page. latestSeq is the board head. Call directly, never inside codemode.',
           parameters: readParameters,
           // 已读回执使用 Pi 保存的顶层工具结果。
           exposure: 'model-only',
@@ -140,7 +142,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
           label: '等待蜂群消息',
           promptSnippet: 'Park until a message or another Swarm event wakes this session.',
           description:
-            'Park after other tool work and any handoff. Set after_seq to the last post read in board order. Addressed posts wake you by default. Use mentions_only false for any new post and omit timeout_ms for event-driven waiting. On task_queued, report and settle your current run so the Host can dispatch the returned taskId. On stalled, the coordinator checks the unfinished taskIds and unblocks the next owner.',
+            'Park after other tool work and any handoff. Set after_seq to the last post read in board order. Addressed posts wake you by default. Use mentions_only false for any new post and omit timeout_ms for event-driven waiting. On task_queued, report and settle your current run so the Host can dispatch the returned taskId. On stalled, the coordinator checks the unfinished taskIds and unblocks the next owner. Call directly, never inside codemode.',
           parameters: waitParameters,
           exposure: 'model-only',
           executionMode: 'sequential',
