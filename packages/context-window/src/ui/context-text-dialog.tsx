@@ -417,6 +417,7 @@ export default function ContextTextDialog({
         <span className="grow" />
         {!reply ? (
           <span className="ctx-view-total">
+            估算{' '}
             {formatTokenCount(
               all ? (request.prompt?.parts.find((part) => part.kind === kind)?.tokens ?? 0) : (pick?.tokens ?? 0),
             )}{' '}

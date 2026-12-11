@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { types } from 'node:util'
 import type { AgentSession } from '@earendil-works/pi-coding-agent'
+import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import type {
   Api,
   AssistantMessage,
@@ -37,6 +38,7 @@ export type ContextObserverState = {
   nativeSessionId: string
   inputLeafId?: string
   compactionId?: string
+  previousAssistantTimestamp?: number
   onPayload: SimpleStreamOptions['onPayload']
   defaultStreamFunction: AgentSession['agent']['streamFunction']
   currentStreamFunction: AgentSession['agent']['streamFunction']
@@ -88,6 +90,26 @@ function plainJson(value: unknown) {
     }
   }
   return true
+}
+
+function estimateInputFromHistory(context: Context, model: Model<Api>, previousAssistantTimestamp?: number) {
+  if (previousAssistantTimestamp === undefined) return undefined
+  try {
+    const estimate = estimateContextTokens(context.messages)
+    const previous = estimate.lastUsageIndex === null ? undefined : context.messages[estimate.lastUsageIndex]
+    if (
+      previous?.role === 'assistant' &&
+      previous.timestamp === previousAssistantTimestamp &&
+      previous.provider === model.provider &&
+      previous.model === model.id &&
+      previous.api === model.api &&
+      previous.usage.input + previous.usage.cacheRead + previous.usage.cacheWrite > 0
+    )
+      return estimate.tokens
+  } catch {
+    // Custom transcript messages may still yield a parseable provider payload.
+  }
+  return undefined
 }
 
 function bodyText(value: unknown): Pick<ContextRuntimeCapture, 'body' | 'bodyState'> {
@@ -403,6 +425,10 @@ export function observeModelRuntime(runtime: ModelRuntime, options: ContextObser
               model: `${payloadModel.provider}/${payloadModel.id}`,
               window: payloadModel.contextWindow > 0 ? payloadModel.contextWindow : undefined,
               payloadRevision: invocation.event.payloadRevision + 1,
+              estimatedInputTokens:
+                purpose === 'main' && originalBody === payload
+                  ? estimateInputFromHistory(context, payloadModel, state.previousAssistantTimestamp)
+                  : undefined,
               serviceTier:
                 purpose === 'main' &&
                 state.turnServiceTier?.provider === payloadModel.provider &&

@@ -27,12 +27,12 @@ import {
   health,
   itemName,
   partNames,
-  pct,
   tilesOf,
   type ContextTile,
 } from './layout'
 import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { RevealContent } from '@pi-meme/ui/components/reveal-content'
+import { describeCapacityUsage, formatPercent } from '@pi-meme/ui/lib/utils'
 import { ModelIcon } from './model-icon'
 import './context-window.css'
 
@@ -51,7 +51,7 @@ type Focus = {
   itemId?: string
   chart?: { mode: 'map'; key: string } | { mode: 'grid'; index: number }
 }
-type Point = { id: string; tokens: number; sequence: number }
+type Point = { id: string; tokens: number; sequence: number; counted: boolean }
 const requestTimeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' })
 function LookIcon({ mode }: { mode: 'map' | 'grid' }) {
   return (
@@ -109,10 +109,6 @@ function useMeasure(ref: RefObject<HTMLDivElement | null>, initial: { width: num
   }, [ref])
   return size
 }
-function cacheHitPercent(read: number, total: number) {
-  const percent = Math.round((read / total) * 100)
-  return percent === 100 && read < total ? '>99%' : `${percent}%`
-}
 function Count({ value, quiet, format = fmtK }: { value: number; quiet: boolean; format?: (value: number) => string }) {
   const node = useRef<HTMLSpanElement>(null)
   const previous = useRef(value)
@@ -148,14 +144,16 @@ function Label({ item, kind }: { item: ContextPromptItem; kind: ContextPartKind 
     </span>
   )
 }
-function tileLabels(tile: ContextTile, windowSize: number) {
+function tileLabels(tile: ContextTile, windowSize: number, counted: boolean) {
   const kind = tile.kind || 'free'
   if (kind === 'free' && !windowSize) {
     return { shortTitle: '窗口大小未知', sub: '', reading: '模型的窗口大小未知' }
   }
   const title =
     kind === 'free'
-      ? '剩余空间'
+      ? counted
+        ? '剩余空间'
+        : '预计剩余空间'
       : tile.it
         ? itemName(tile.it) +
           ((tile.it.n ?? 0) > 1 && !['turns', 'more'].includes(tile.it.tag ?? '') ? ` ×${tile.it.n}` : '')
@@ -173,7 +171,7 @@ function tileLabels(tile: ContextTile, windowSize: number) {
   const breakdown = groupedDirectory
     ? `${tile.its.length} 个文件`
     : kind === 'free'
-      ? pct(tile.tokens / windowSize)
+      ? formatPercent(tile.tokens / windowSize)
       : tile.it
         ? partNames[kind]
         : ''
@@ -181,7 +179,7 @@ function tileLabels(tile: ContextTile, windowSize: number) {
   return {
     shortTitle,
     sub: `${fmtK(tile.tokens)}${suffix}`,
-    reading: `${groupedDirectory ? dir : title} · ${formatTokenCount(tile.tokens)} Token${suffix}`,
+    reading: `${groupedDirectory ? dir : title} · ${kind === 'free' ? '' : '估算 '}${formatTokenCount(tile.tokens)} Token${suffix}`,
   }
 }
 
@@ -231,7 +229,7 @@ function Spark({
               className={`hit${point.id === at ? ' on' : ''}`}
               tabIndex={0}
               role="button"
-              aria-label={`请求 ${point.sequence}，${formatTokenCount(point.tokens)} Token`}
+              aria-label={`请求 ${point.sequence}，${point.counted ? '' : '估算 '}${formatTokenCount(point.tokens)} Token`}
               aria-pressed={point.id === at}
               onClick={() => onPoint(point.id)}
               onKeyDown={(event) => {
@@ -274,9 +272,9 @@ const Card = memo(
     onLive: () => void
   }) => {
     const p = request.prompt!
-    const windowSize = p.window ?? 0
-    const fill = windowSize ? p.tokens / windowSize : 0
-    const [tone, healthName] = health(fill)
+    const { capacity, fill, estimateAtLimit, label: usageLabel } = describeCapacityUsage(p.tokens, p.window, !p.counted)
+    const windowSize = capacity ?? 0
+    const [tone, healthName] = health(fill ?? 0)
     const [fold, setFold] = useState(() => readPreference('pi-meme:context:fold') === '1')
     const [look, setLook] = useState(() => (readPreference('pi-meme:context:look') === 'grid' ? 'grid' : 'map'))
     const [tab, setTab] = useState<ContextPartKind | 'all'>('all')
@@ -293,22 +291,24 @@ const Card = memo(
       () =>
         tilesOf(p, windowSize, mapSize.width, mapSize.height).map((tile) => ({
           ...tile,
-          ...tileLabels(tile, windowSize),
+          ...tileLabels(tile, windowSize, p.counted),
         })),
       [p, windowSize, mapSize.width, mapSize.height],
     )
     const cellReadings = useMemo(() => {
       const partTokens = new Map(p.parts.map((part) => [part.kind, part.tokens]))
-      const free = windowSize
-        ? `剩余空间 · ${formatTokenCount(Math.max(0, windowSize - p.tokens))} Token`
-        : '模型的窗口大小未知'
+      const free = !windowSize
+        ? '模型的窗口大小未知'
+        : estimateAtLimit
+          ? '剩余空间待计量'
+          : `${p.counted ? '剩余空间' : '预计剩余空间'} · ${formatTokenCount(Math.max(0, windowSize - p.tokens))} Token`
       return cells.map((cell) => {
         if (!cell) return free
         const name = cell.item ? `${partNames[cell.kind]} · ${itemName(cell.item)}` : partNames[cell.kind]
         const tokens = cell.item?.tokens ?? partTokens.get(cell.kind) ?? 0
-        return `${name} · ${formatTokenCount(tokens)} Token`
+        return `${name} · 估算 ${formatTokenCount(tokens)} Token`
       })
-    }, [cells, p.parts, p.tokens, windowSize])
+    }, [cells, p.parts, p.tokens, p.counted, windowSize, estimateAtLimit])
     const chartFocus = focus?.chart
     const chartReading =
       chartFocus?.mode === 'map'
@@ -357,8 +357,15 @@ const Card = memo(
           ? cacheRef.current
           : undefined
     const cacheSeen = !!shownCache || cacheRef.current?.session === cacheSession
-    const turns = headroom(series, Math.max(0, windowSize - p.tokens))
-    const state = !request.done ? 'live' : p.counted ? 'counted' : 'est'
+    const remaining = Math.max(0, windowSize - p.tokens)
+    const turns = windowSize && !estimateAtLimit ? headroom(series, remaining) : null
+    const roomLabel =
+      turns !== null && turns > 0
+        ? turns >= 999
+          ? '余量充足'
+          : `约还能容纳 ${turns} 个请求`
+        : `${p.counted ? '剩余' : '预计剩余'} ${fmtK(remaining)}`
+    const state = p.counted ? 'counted' : request.done ? 'est' : 'live'
     const requestTime = new Date(request.time)
     const serviceTier = request.serviceTier
     return (
@@ -382,8 +389,9 @@ const Card = memo(
             <span className="ctx-title">上下文窗口</span>
           </button>
           <span className="ctx-short">
-            {fmtK(p.tokens)}
-            {windowSize ? ` / ${fmtK(windowSize)} · ${pct(fill)}` : ''}
+            {windowSize ? `${usageLabel} · ` : p.counted ? '' : '估算 '}
+            {formatTokenCount(p.tokens)}
+            {windowSize ? ` / ${formatTokenCount(windowSize)}` : ''}
           </span>
           <span className="ctx-stack">
             {contextPartKinds.map((kind) => (
@@ -420,7 +428,7 @@ const Card = memo(
               <i />
               <span className="ctx-state-w">
                 {[
-                  ['live', '实时'],
+                  ['live', '实时估算'],
                   ['counted', '已计数'],
                   ['est', '估算'],
                 ].map(([key, text]) => (
@@ -436,25 +444,28 @@ const Card = memo(
           <div className="ctx-top">
             <div className="ctx-stat">
               <div className="ctx-k">
-                已用上下文{windowSize ? <span className={`ctx-health ${tone}`}>{healthName}</span> : null}
+                {p.counted ? '已用上下文' : '上下文用量估算'}
+                {windowSize && !estimateAtLimit ? <span className={`ctx-health ${tone}`}>{healthName}</span> : null}
               </div>
               <div className="ctx-big">
                 <b>
-                  <Count value={p.tokens} quiet={quiet} format={formatTokenCount} />
+                  <Count key={`${request.id}:${p.counted}`} value={p.tokens} quiet={quiet} format={formatTokenCount} />
                 </b>
                 <span>{windowSize ? `/ ${formatTokenCount(windowSize)} Token` : 'Token'}</span>
               </div>
               <div className="ctx-sub">
-                {windowSize
-                  ? `已用 ${pct(fill)} · ${turns !== null ? (turns >= 999 ? '余量充足' : `约还能容纳 ${turns} 个请求`) : `剩余 ${fmtK(Math.max(0, windowSize - p.tokens))}`}`
-                  : '模型的窗口大小未知'}
+                {!windowSize
+                  ? '模型的窗口大小未知'
+                  : estimateAtLimit
+                    ? usageLabel
+                    : `${p.counted ? '已用 ' : ''}${usageLabel} · ${roomLabel}`}
               </div>
             </div>
             {cacheSeen || request.done ? (
               <div className={`ctx-stat ctx-cache${shownCache && !cache ? ' was' : !shownCache ? ' none' : ''}`}>
                 <div className="ctx-k">提示词缓存</div>
                 <div className="ctx-big">
-                  <b>{shownCache ? cacheHitPercent(shownCache.read, shownCache.total) : '—'}</b>
+                  <b>{shownCache ? formatPercent(shownCache.read / shownCache.total) : '—'}</b>
                   <span>命中</span>
                 </div>
                 <div className="ctx-bar">
@@ -573,7 +584,7 @@ const Card = memo(
             {windowSize > p.tokens ? (
               <span className="ctx-leg" onPointerEnter={() => setFocus({ kind: 'free' })} onPointerLeave={clear}>
                 <i className="dot free" />
-                <span className="n">剩余空间</span>
+                <span className="n">{p.counted ? '剩余空间' : '预计剩余空间'}</span>
                 <span className="v">{formatTokenCount(windowSize - p.tokens)}</span>
               </span>
             ) : null}
@@ -597,7 +608,7 @@ const Card = memo(
           </div>
           <div className="ctx-contents">
             <div className="ctx-contents-head">
-              <span className="ctx-k">内容</span>
+              <span className="ctx-k">分项估算</span>
               <span className="grow" />
               <div className="segs" role="group" aria-label="内容分类">
                 {(['all', ...availableParts] as const).map((kind) => (
@@ -676,11 +687,12 @@ const Card = memo(
                 </dd>
                 <dt>计量方式</dt>
                 <dd>
-                  {!request.done
-                    ? '请求正在进行，按 agent 发送的内容估算。'
-                    : p.counted
-                      ? '总量以服务商计量为准，分项根据请求内容估算后按总量缩放。'
-                      : '服务商没有告知输入用量，按发送的内容估算。'}
+                  {p.counted
+                    ? '总量以服务商计量为准，分项根据请求内容估算后按总量缩放。'
+                    : p.payloadTokens !== undefined
+                      ? '根据当前分支上次服务商计量和新增消息估算。'
+                      : '根据本次发送的请求内容估算。'}
+                  {!p.counted && request.done ? '服务商未报告本次输入用量。' : null}
                 </dd>
                 {serviceTier ? (
                   <>
@@ -846,7 +858,12 @@ function SessionPanel({
         .reverse()
         .filter((request) => request.prompt)
         .slice(-160)
-        .map((request) => ({ id: request.id, tokens: request.prompt!.tokens, sequence: request.sequence })),
+        .map((request) => ({
+          id: request.id,
+          tokens: request.prompt!.tokens,
+          sequence: request.sequence,
+          counted: request.prompt!.counted,
+        })),
     [requests],
   )
   const open = useCallback((value: TextPick) => setPick(value), [])

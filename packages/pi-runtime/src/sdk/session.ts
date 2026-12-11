@@ -219,13 +219,27 @@ export class SdkSession {
     if (!binding || binding.session.modelRuntime !== modelRuntime || this.runtime?.session !== binding.session)
       return undefined
     const { session } = binding
+    const branch = session.sessionManager.getBranch()
+    const previous = branch.findLast(
+      (entry) =>
+        entry.type === 'compaction' ||
+        entry.type === 'context_edit' ||
+        (entry.type === 'message' &&
+          entry.message.role === 'assistant' &&
+          entry.message.stopReason !== 'aborted' &&
+          entry.message.stopReason !== 'error' &&
+          entry.message.usage &&
+          entry.message.usage.input + entry.message.usage.cacheRead + entry.message.usage.cacheWrite > 0),
+    )
     return {
       enabled: Boolean(this.policy.onContextCapture),
       turnServiceTier: this.turnServiceTier,
       generation: this.generation,
       nativeSessionId: session.sessionId,
       inputLeafId: session.sessionManager.getLeafId() ?? undefined,
-      compactionId: session.sessionManager.getBranch().findLast((entry) => entry.type === 'compaction')?.id,
+      compactionId: branch.findLast((entry) => entry.type === 'compaction')?.id,
+      previousAssistantTimestamp:
+        previous?.type === 'message' && previous.message.role === 'assistant' ? previous.message.timestamp : undefined,
       onPayload: session.agent.onPayload === binding.onPayload ? binding.onPayload : undefined,
       defaultStreamFunction: binding.streamFunction,
       currentStreamFunction: session.agent.streamFunction,

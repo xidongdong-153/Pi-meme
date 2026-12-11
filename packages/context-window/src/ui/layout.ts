@@ -42,8 +42,10 @@ export function fmtK(value: number) {
   return String(n)
 }
 export const formatTokenCount = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 }).format
-export const pct = (n: number) => `${Math.round(n * 100)}%`
 export function health(fill: number): [string, string] {
+  if (fill >= 1) {
+    return ['bad', fill > 1 ? '超出窗口' : '已满']
+  }
   return fill < 0.75 ? ['ok', '健康'] : fill < 0.9 ? ['warn', '渐满'] : ['bad', '将满']
 }
 export function headroom(series: { tokens: number }[], free: number) {
@@ -58,7 +60,7 @@ export function headroom(series: { tokens: number }[], free: number) {
 }
 export function cellsOf(p: ContextPrompt, window: number) {
   const scale = Math.max(window, p.tokens, 1)
-  const used = Math.min(400, Math.round((p.tokens / scale) * 400))
+  const used = Math.min(p.tokens < window ? 399 : 400, Math.round((p.tokens / scale) * 400))
   const parts = contextPartKinds
     .map((k) => p.parts.find((x) => x.kind === k))
     .filter((x): x is ContextPromptPart => x !== undefined && x.tokens > 0)

@@ -91,7 +91,7 @@ import { LiveTurnChanges } from '@pi-meme/chat/ui/conversation/turn-changes'
 import { useTurnChanges } from './session/use-turn-changes'
 import { useGitAvailability } from './session/use-git-availability'
 import type { PanelDataFacts } from './layout/panel-availability'
-import { ContextUsageRing } from '@pi-meme/models/ui/context-usage-ring'
+import { ContextUsageRing, getContextUsageDisplay } from '@pi-meme/models/ui/context-usage-ring'
 import { ContextWindowTool, useContextWindowApi, useSessionContextRequest } from './panels/context-window-tool'
 import { useSettings } from '@pi-meme/settings/ui/use-settings'
 import { AppearanceProvider, useAppearance, useOptionalAppearance } from '@pi-meme/settings/ui/appearance-provider'
@@ -1289,19 +1289,7 @@ function AppContent({
       onChange={(mode) => void chat.setAccessMode(mode)}
     />
   ) : null
-  const mobileContextUsagePercent = (() => {
-    const usage = chat.sessionStats?.contextUsage
-    const request =
-      !usage?.compactionId || contextRequest?.compactionId === usage.compactionId ? contextRequest : undefined
-    const tokens =
-      request?.prompt?.tokens ??
-      (request?.usage ? request.usage.input + request.usage.cacheRead + request.usage.cacheWrite : usage?.tokens)
-    const capacity = request?.prompt?.window ?? (request ? undefined : usage?.contextWindow)
-    if (typeof tokens === 'number' && typeof capacity === 'number' && capacity > 0) {
-      return Math.min(100, Math.max(0, Math.round((tokens / capacity) * 100)))
-    }
-    return undefined
-  })()
+  const mobileContextUsage = mobileWeb ? getContextUsageDisplay(chat.sessionStats, contextRequest) : undefined
   const mobileSkillCommands = useMemo(
     () => chat.commands.filter((command) => command.source === 'skill' || command.name).slice(0, 12),
     [chat.commands],
@@ -1442,7 +1430,7 @@ function AppContent({
                 >
                   <PieChart className="size-4 shrink-0 text-muted-foreground" />
                   <span className="truncate">
-                    上下文用量{mobileContextUsagePercent !== undefined ? ` · ${mobileContextUsagePercent}%` : ''}
+                    上下文用量{mobileContextUsage ? ` · ${mobileContextUsage.label}` : ''}
                   </span>
                 </button>
                 {!chat.inputDisabled && (

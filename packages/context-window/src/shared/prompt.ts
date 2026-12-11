@@ -791,24 +791,26 @@ export function scalePromptItems(
   return result
 }
 
-/** Copy-on-write calibration to vendor input, including cache read/write. */
-export function calibratePrompt(prompt: ContextPrompt, counted: number, window?: number): ContextPrompt {
+/** Scale the payload breakdown to the best available input total. */
+export function calibratePrompt(prompt: ContextPrompt, tokens: number, window?: number, counted = true): ContextPrompt {
   const result: ContextPrompt = {
     ...prompt,
     parts: prompt.parts.map((part) => ({ ...part, items: part.items.map((item) => ({ ...item })) })),
   }
   if (window && Number.isFinite(window) && window > 0) result.window = window
-  if (!Number.isFinite(counted) || counted <= 0 || prompt.counted || prompt.tokens <= 0 || !result.parts.length)
-    return result
-  counted = Math.round(counted)
-  const scale = counted / prompt.tokens
-  for (const part of result.parts) {
-    part.tokens = Math.round(part.tokens * scale)
-    for (const item of part.items) item.tokens = Math.round(item.tokens * scale)
+  if (!Number.isFinite(tokens) || tokens <= 0 || prompt.counted) return result
+  const total = Math.round(tokens)
+  if (prompt.tokens > 0) {
+    const scale = total / prompt.tokens
+    for (const part of result.parts) {
+      part.tokens = Math.round(part.tokens * scale)
+      for (const item of part.items) item.tokens = Math.round(item.tokens * scale)
+    }
+    alignTokens(result.parts, total)
+    for (const part of result.parts) alignTokens(part.items, part.tokens)
   }
-  alignTokens(result.parts, counted)
-  for (const part of result.parts) alignTokens(part.items, part.tokens)
-  result.tokens = counted
-  result.counted = true
+  result.payloadTokens = prompt.tokens
+  result.tokens = total
+  result.counted = counted
   return result
 }

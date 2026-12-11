@@ -16,6 +16,8 @@ export type ContextPromptItem = { id: string; name: string; tag?: string; n?: nu
 export type ContextPromptPart = { kind: ContextPartKind; tokens: number; items: ContextPromptItem[] }
 export type ContextPrompt = {
   tokens: number
+  /** Original payload estimate before scaling the category and item counts. */
+  payloadTokens?: number
   window?: number
   counted: boolean
   held?: boolean
@@ -39,6 +41,8 @@ export type ContextRuntimeCapture = {
   nativeSessionId: string
   time: string
   phase: 'payload' | 'complete' | 'failed' | 'aborted'
+  /** Estimate anchored to a previous model response on this request's branch. */
+  estimatedInputTokens?: number
   payloadRevision: number
   purpose: ContextPurpose
   api: string

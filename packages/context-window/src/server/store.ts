@@ -27,7 +27,8 @@ const decompress = promisify(gunzip)
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const missing = (cause: unknown) => (cause as NodeJS.ErrnoException).code === 'ENOENT'
 type Body = { body?: string; reply?: ContextPiece[]; revision: number; bytes: number; fingerprint?: string }
-type Session = { directory: string; temporary: boolean; records: Map<string, ContextRequest>; loaded?: Promise<void> }
+type StoredRequest = ContextRequest & { estimatedInputTokens?: number }
+type Session = { directory: string; temporary: boolean; records: Map<string, StoredRequest>; loaded?: Promise<void> }
 type StoredBody = { version: 1; body?: string; reply?: ContextPiece[]; revision: number }
 
 /** Host-owned observational data. Full bodies never enter the conversation or the control journal. */
@@ -84,11 +85,11 @@ export class ContextWindowStore {
       const cutoff = Date.now() - limits.days * 86400_000
       for (const file of files) {
         if (!/^[a-f0-9]{64}\.json$/.test(file)) continue
-        let value: ContextRequest
+        let value: StoredRequest
         try {
           const metadata = path.join(session.directory, file)
           if ((await stat(metadata)).size > 1024 * 1024) continue
-          value = JSON.parse(await readFile(metadata, 'utf8')) as ContextRequest
+          value = JSON.parse(await readFile(metadata, 'utf8')) as StoredRequest
           if (
             !value ||
             typeof value.id !== 'string' ||
@@ -206,7 +207,7 @@ export class ContextWindowStore {
     const prompt =
       event.phase === 'payload' ? event.prompt : (event.prompt ?? (samePayload ? previous?.prompt : undefined))
     const counted = event.usage ? event.usage.input + event.usage.cacheRead + event.usage.cacheWrite : 0
-    const record: ContextRequest = {
+    const record: StoredRequest = {
       id: event.id,
       agent,
       revision: (previous?.revision ?? 0) + 1,
@@ -232,6 +233,10 @@ export class ContextWindowStore {
       phase: event.phase,
       done: event.phase !== 'payload',
       prompt: prompt ? calibratePrompt(prompt, counted, event.window) : undefined,
+      estimatedInputTokens:
+        counted > 0
+          ? undefined
+          : (event.estimatedInputTokens ?? (samePayload ? previous?.estimatedInputTokens : undefined)),
       usage: event.usage ?? (samePayload ? previous?.usage : undefined),
       cacheKnowledge: event.cacheKnowledge,
       bodyState: body?.body
@@ -295,7 +300,7 @@ export class ContextWindowStore {
 
   async list({ sessionId, agentId }: ContextWindowTarget, query: ContextListQuery = {}): Promise<ContextRequestPage> {
     const session = await this.session(sessionId)
-    const records: ContextRequest[] = []
+    const records: StoredRequest[] = []
     const subagents = agentId === undefined ? new Map<string, ContextWindowAgent>() : undefined
     for (const record of session.records.values()) {
       if (record.agent && record.purpose === 'main') subagents?.set(record.agent.agentId, record.agent)
@@ -326,10 +331,15 @@ export class ContextWindowStore {
     return this.visibleState(sessionId, this.request(session, id, agentId))
   }
 
-  private visibleState(sessionId: string, record: ContextRequest): ContextRequest {
+  private visibleState(sessionId: string, { estimatedInputTokens, ...record }: StoredRequest): ContextRequest {
     const cached = this.bodies.get(this.key(sessionId, record.id))
+    const prompt = record.prompt
     return {
       ...record,
+      prompt:
+        prompt && !prompt.counted && estimatedInputTokens
+          ? calibratePrompt(prompt, estimatedInputTokens, prompt.window, false)
+          : prompt,
       bodyState: cached?.body ? 'memory' : record.bodyState === 'memory' ? 'off' : record.bodyState,
       replyState: cached?.reply ? record.replyState : record.replyState === 'memory' ? 'off' : record.replyState,
     }
@@ -381,14 +391,11 @@ export class ContextWindowStore {
     if (!contextPartKinds.includes(query.kind)) throw new Error('上下文分类无效')
     const resolved = await this.readBody(target, query.requestId, query.payloadRevision)
     let items = resolved.body?.body ? promptItems(resolved.record.api, resolved.body.body, query.kind) : []
-    if (resolved.record.prompt?.counted && resolved.body?.body && items.length) {
-      const estimated = inspectPrompt(resolved.record.api, resolved.body.body)?.tokens ?? 0
-      items = scalePromptItems(
-        items,
-        resolved.record.prompt.tokens,
-        estimated,
-        resolved.record.prompt.parts.find((part) => part.kind === query.kind)?.tokens,
-      )
+    const prompt = resolved.record.prompt
+    if (prompt && (prompt.counted || prompt.payloadTokens !== undefined) && resolved.body?.body && items.length) {
+      const estimated = prompt.payloadTokens ?? inspectPrompt(resolved.record.api, resolved.body.body)?.tokens ?? 0
+      const partTokens = prompt.parts.find((part) => part.kind === query.kind)?.tokens
+      items = scalePromptItems(items, prompt.tokens, estimated, partTokens)
     }
     return { ...resolved, items }
   }
@@ -564,6 +571,7 @@ function validPrompt(prompt: NonNullable<ContextRequest['prompt']>) {
     typeof prompt === 'object' &&
     Number.isFinite(prompt.tokens) &&
     prompt.tokens >= 0 &&
+    (prompt.payloadTokens === undefined || (Number.isFinite(prompt.payloadTokens) && prompt.payloadTokens >= 0)) &&
     (prompt.window === undefined || (Number.isFinite(prompt.window) && prompt.window > 0)) &&
     Array.isArray(prompt.parts) &&
     prompt.parts.length <= contextPartKinds.length &&
