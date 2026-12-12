@@ -81,105 +81,6 @@ async function atomicWrite(file: string, content: string) {
   }
 }
 
-/** 纯数据迁移：将旧 collaboration.json 结构严格校验并转换为根分片和计划索引 */
-export function migrateLegacyCollaborationJson(legacy: { records?: unknown[]; plans?: unknown[] }): {
-  roots: Map<string, CollaborationRootPartition>
-  plans: PlanDocument[]
-} {
-  if (!legacy || typeof legacy !== 'object') {
-    throw new Error('旧协作数据格式损坏：必须为非空对象')
-  }
-
-  const rawRecords = legacy.records
-  if (rawRecords !== undefined && !Array.isArray(rawRecords)) {
-    throw new Error('旧协作数据损坏：records 必须为数组')
-  }
-
-  const rawPlans = legacy.plans
-  if (rawPlans !== undefined && !Array.isArray(rawPlans)) {
-    throw new Error('旧协作数据损坏：plans 必须为数组')
-  }
-
-  const plans: PlanDocument[] = []
-  for (const rawPlan of rawPlans ?? []) {
-    if (
-      !rawPlan ||
-      typeof rawPlan !== 'object' ||
-      typeof (rawPlan as PlanDocument).id !== 'string' ||
-      typeof (rawPlan as PlanDocument).sessionId !== 'string' ||
-      typeof (rawPlan as PlanDocument).title !== 'string' ||
-      typeof (rawPlan as PlanDocument).markdown !== 'string'
-    ) {
-      throw new Error('旧计划数据损坏：计划条目字段无效')
-    }
-    plans.push(rawPlan as PlanDocument)
-  }
-
-  const roots = new Map<string, CollaborationRootPartition>()
-
-  for (let index = 0; index < (rawRecords ?? []).length; index++) {
-    const raw = (rawRecords as unknown[])[index]
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new Error(`旧协作记录索引 [${index}] 损坏：条目必须为对象`)
-    }
-    const recordObj = raw as Record<string, unknown>
-    const summary = recordObj.summary as Record<string, unknown> | undefined
-    if (!summary || typeof summary !== 'object') {
-      throw new Error(`旧协作记录索引 [${index}] 损坏：缺少有效 summary 字段`)
-    }
-
-    const agentId = summary.agentId
-    if (typeof agentId !== 'string' || !agentId.trim()) {
-      throw new Error(`旧协作记录索引 [${index}] 损坏：缺少必需的 summary.agentId`)
-    }
-    const rootAgentId =
-      typeof summary.rootAgentId === 'string' && summary.rootAgentId.trim() ? summary.rootAgentId : agentId
-    assertSafeId(rootAgentId, 'rootAgentId')
-
-    const rootSessionKey = typeof summary.rootSessionKey === 'string' ? summary.rootSessionKey : ''
-
-    const sanitizedRecord: PersistedAgentRecord = {
-      summary: {
-        ...(summary as unknown as AgentSummary),
-        agentId,
-        rootAgentId,
-        isPaused: undefined,
-      },
-      mailbox: Array.isArray(recordObj.mailbox)
-        ? (recordObj.mailbox as AgentMailboxMessage[]).map((message) => ({ ...message, historyOnly: true }))
-        : [],
-      consumed: Array.isArray(recordObj.consumed) ? (recordObj.consumed as string[]) : [],
-      queued: Array.isArray(recordObj.queued) ? (recordObj.queued as PersistedAgentRecord['queued']) : [],
-      interactions: [],
-      sequence: typeof recordObj.sequence === 'number' ? recordObj.sequence : 0,
-      settled: typeof recordObj.settled === 'boolean' ? recordObj.settled : undefined,
-      completion: recordObj.completion as PersistedAgentRecord['completion'],
-      feedbackSent: typeof recordObj.feedbackSent === 'boolean' ? recordObj.feedbackSent : undefined,
-      nextMode: recordObj.nextMode as TaskMode | undefined,
-      replies: Array.isArray(recordObj.replies) ? (recordObj.replies as PersistedAgentRecord['replies']) : undefined,
-    }
-
-    let partition = roots.get(rootAgentId)
-    if (!partition) {
-      partition = {
-        version: 2,
-        rootAgentId,
-        rootSessionKey,
-        records: [],
-        updatedAt: typeof summary.updatedAt === 'string' ? summary.updatedAt : new Date().toISOString(),
-      }
-      roots.set(rootAgentId, partition)
-    }
-    if (sanitizedRecord.summary.depth === 0 && sanitizedRecord.summary.rootSessionKey) {
-      partition.rootSessionKey = sanitizedRecord.summary.rootSessionKey
-    }
-    partition.records.push(sanitizedRecord)
-  }
-
-  return { roots, plans }
-}
-
-/** 从分片目录读取所有根分片及计划索引（严格 fail-closed） */
 export function validateCollaborationPlansIndex(data: unknown): asserts data is CollaborationPlansIndex {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('协作计划索引必须是对象')
   const index = data as Partial<CollaborationPlansIndex>
@@ -210,6 +111,7 @@ export function validateCollaborationRootPartition(
   }
 }
 
+/** 索引或根分片结构损坏时中止加载，避免后续保存用空状态覆盖原数据。 */
 export async function loadCollaborationPartitions(
   rootsDirectory: string,
   plansFile: string,
@@ -218,7 +120,6 @@ export async function loadCollaborationPartitions(
   let plans: PlanDocument[] = []
   let states: PlanState[] = []
 
-  // 1. 读取 plans.json
   try {
     const plansContent = await readFile(plansFile, 'utf8')
     const parsed = JSON.parse(plansContent) as unknown
@@ -239,7 +140,6 @@ export async function loadCollaborationPartitions(
     if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
   }
 
-  // 2. 读取 roots/*.json
   try {
     const entries = await readdir(rootsDirectory, { withFileTypes: true })
     for (const entry of entries) {
@@ -287,14 +187,12 @@ export async function saveCollaborationRoot(
   await atomicWrite(file, content)
 }
 
-/** 单个根分片删除 */
 export async function deleteCollaborationRoot(rootsDirectory: string, rootAgentId: string): Promise<void> {
   assertSafeId(rootAgentId, 'rootAgentId')
   const file = path.join(rootsDirectory, `${rootAgentId}.json`)
   await rm(file, { force: true })
 }
 
-/** 计划索引原子持久化 */
 export async function saveCollaborationPlans(
   plansFile: string,
   plans: PlanDocument[],

@@ -62,6 +62,11 @@ export type ControlStorePaths = {
   controlOperationsFile: string
 }
 
+function sessionIdOf(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || !('sessionId' in value)) return
+  return typeof value.sessionId === 'string' ? value.sessionId : undefined
+}
+
 function resultWithReceipt(result: unknown, receipt: SubmissionReceipt) {
   return result && typeof result === 'object' && 'receipt' in result ? { ...result, receipt } : receipt
 }
@@ -163,95 +168,6 @@ export function matchesControlEvent(event: HostControlEvent, input: EventSubscri
   )
 }
 
-/** 一次性将旧版单个 control.json 状态导入至规范目录（仅供升级迁移显式调用） */
-export async function importLegacyControlState(
-  paths: ControlStorePaths,
-  legacyState: {
-    version: 2
-    journalEpoch: string
-    seq: number
-    projects: AppProject[]
-    sessions: AppSession[]
-    operations: Record<string, Operation>
-    receipts: SubmissionReceipt[]
-    events: HostControlEvent[]
-  },
-): Promise<void> {
-  await mkdir(paths.controlDirectory, { recursive: true })
-  await syncDirectory(paths.controlDirectory)
-
-  // 1. 写入 snapshot.json
-  const snapshot: ControlSnapshot = {
-    version: 2,
-    journalEpoch: legacyState.journalEpoch,
-    appliedCommitSeq: legacyState.events.length,
-    seq: legacyState.seq,
-    projects: legacyState.projects,
-    sessions: legacyState.sessions,
-    receipts: legacyState.receipts,
-  }
-  const snapTmp = `${paths.controlSnapshotFile}.tmp`
-  const snapHandle = await open(snapTmp, 'w', 0o600)
-  try {
-    await writeFull(snapHandle, JSON.stringify(snapshot, null, 2))
-  } finally {
-    await snapHandle.close()
-  }
-  await rename(snapTmp, paths.controlSnapshotFile)
-  await syncDirectory(paths.controlDirectory)
-
-  // 2. 写入 events.jsonl
-  let commitSeq = 0
-  const eventLines: string[] = []
-  for (const event of legacyState.events) {
-    commitSeq++
-    const entry: ControlJournalEntry = {
-      commitSeq,
-      journalEpoch: legacyState.journalEpoch,
-      timestamp: event.timestamp || new Date().toISOString(),
-      event,
-    }
-    eventLines.push(JSON.stringify(entry))
-  }
-  const eventsTmp = `${paths.controlEventsFile}.tmp`
-  const eventsHandle = await open(eventsTmp, 'w', 0o600)
-  try {
-    if (eventLines.length) {
-      await writeFull(eventsHandle, `${eventLines.join('\n')}\n`)
-    }
-  } finally {
-    await eventsHandle.close()
-  }
-  await rename(eventsTmp, paths.controlEventsFile)
-  await syncDirectory(paths.controlDirectory)
-
-  // 3. 写入 operations.jsonl
-  const opLines: string[] = []
-  for (const [id, op] of Object.entries(legacyState.operations)) {
-    const entry: OperationEntry = {
-      id,
-      operationId: op.operationId,
-      input: op.input,
-      status: op.status,
-      result: op.result,
-      error: op.error,
-      timestamp: new Date().toISOString(),
-    }
-    opLines.push(JSON.stringify(entry))
-  }
-  const opTmp = `${paths.controlOperationsFile}.tmp`
-  const opHandle = await open(opTmp, 'w', 0o600)
-  try {
-    if (opLines.length) {
-      await writeFull(opHandle, `${opLines.join('\n')}\n`)
-    }
-  } finally {
-    await opHandle.close()
-  }
-  await rename(opTmp, paths.controlOperationsFile)
-  await syncDirectory(paths.controlDirectory)
-}
-
 export class ControlStore {
   // 私有已提交实体视图，只由成功提交的 journal mutation 驱动更新，快照仅从此捕获
   private readonly committedProjects = new Map<string, AppProject>()
@@ -325,7 +241,6 @@ export class ControlStore {
     await mkdir(this.paths.controlDirectory, { recursive: true })
     await syncDirectory(this.paths.controlDirectory)
 
-    // 1. 读取 snapshot.json（纯规范新路径，拒绝未知结构或版本）
     try {
       const snapContent = await readFile(this.paths.controlSnapshotFile, 'utf8')
       const snap: ControlSnapshot = JSON.parse(snapContent)
@@ -357,14 +272,10 @@ export class ControlStore {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     }
 
-    // 2. 读取 operations.jsonl
     try {
       const rawContent = await readFile(this.paths.controlOperationsFile)
-      const text = rawContent.toString('utf8')
-      const hasTrailingNewline = text.endsWith('\n')
-      const lines = text.split('\n')
-      const completeLines = hasTrailingNewline ? lines.slice(0, -1) : lines.slice(0, -1)
-      const incompleteTail = hasTrailingNewline ? '' : (lines[lines.length - 1] ?? '')
+      const completeLines = rawContent.toString('utf8').split('\n')
+      const incompleteTail = completeLines.pop() ?? ''
 
       for (let i = 0; i < completeLines.length; i++) {
         const line = completeLines[i]?.trim()
@@ -398,14 +309,10 @@ export class ControlStore {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     }
 
-    // 3. 读取 events.jsonl
     try {
       const rawContent = await readFile(this.paths.controlEventsFile)
-      const text = rawContent.toString('utf8')
-      const hasTrailingNewline = text.endsWith('\n')
-      const lines = text.split('\n')
-      const completeLines = hasTrailingNewline ? lines.slice(0, -1) : lines.slice(0, -1)
-      const incompleteTail = hasTrailingNewline ? '' : (lines[lines.length - 1] ?? '')
+      const completeLines = rawContent.toString('utf8').split('\n')
+      const incompleteTail = completeLines.pop() ?? ''
 
       let expectedSeq = -1
       for (let i = 0; i < completeLines.length; i++) {
@@ -476,7 +383,6 @@ export class ControlStore {
 
     this.syncAllPublicState()
 
-    // 4. 重启恢复处理中断
     for (const [id, operation] of Object.entries(this.state.operations)) {
       if (operation.status === 'pending') {
         operation.status = 'interrupted'
@@ -530,7 +436,6 @@ export class ControlStore {
     await this.checkpoint()
   }
 
-  /** 启动初始化时执行一次全量同步 */
   private syncAllPublicState() {
     this.state.projects = [...this.committedProjects.values()].map((p) => structuredClone(p))
     this.state.sessions = [...this.committedSessions.values()].map((s) => structuredClone(s))
@@ -699,7 +604,6 @@ export class ControlStore {
 
     await mkdir(this.paths.controlDirectory, { recursive: true })
 
-    // 1. 写入 snapshot.json 并 sync 目录
     const snapTmp = `${this.paths.controlSnapshotFile}.tmp`
     const snapHandle = await open(snapTmp, 'w', 0o600)
     try {
@@ -711,7 +615,6 @@ export class ControlStore {
     await syncDirectory(this.paths.controlDirectory)
     this.state.appliedCommitSeq = snapshot.appliedCommitSeq
 
-    // 2. 压缩 / 同步 operations.jsonl 并 sync 目录，排除临时操作
     const opLines: string[] = []
     for (const [id, op] of Object.entries(this.state.operations)) {
       if (this.ephemeralOperations.has(id)) continue
@@ -923,13 +826,9 @@ export class ControlStore {
         operation.result = result
         operation.status = 'completed'
         if (isEphemeral && !this.ephemeralOperationSessions.has(id)) {
-          if (result && typeof result === 'object') {
-            if ('session' in result && (result as any).session?.sessionId) {
-              this.ephemeralOperationSessions.set(id, (result as any).session.sessionId)
-            } else if ('sessionId' in result && typeof (result as any).sessionId === 'string') {
-              this.ephemeralOperationSessions.set(id, (result as any).sessionId)
-            }
-          }
+          const session = result && typeof result === 'object' && 'session' in result ? result.session : undefined
+          const sessionId = sessionIdOf(session) || sessionIdOf(result)
+          if (sessionId !== undefined) this.ephemeralOperationSessions.set(id, sessionId)
         }
         if (!isEphemeral) {
           await this.appendOperation({
