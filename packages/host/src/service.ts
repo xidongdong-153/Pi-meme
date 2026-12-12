@@ -2,6 +2,7 @@ import { createSystemOperations } from './system-operations'
 import { SystemReadResults } from './system-read-results'
 import { createSettingsReads, systemSettingsReadDefinitions } from './system-settings-reads'
 import { createResourceReads, systemResourceReadDefinitions } from './system-resource-reads'
+import { projectAuditOperation } from './project-audit'
 import { systemSessionReadDefinitions } from './session-read-operations'
 import { readInteger, readRecord, readString, SystemReadError } from '@pi-meme/contracts/system-read'
 import type {
@@ -1368,6 +1369,13 @@ export async function createHost(options: HostOptions = {}) {
                   return settingsReads.read(operation, args)
                 if (systemResourceReadDefinitions.some((definition) => definition.name === operation))
                   return resourceReads.read(operation, args)
+                if (operation === projectAuditOperation.name)
+                  return appControl!.auditProject(ref, args[0], {
+                    instructions: workerReadSnapshots.get(actor.rootSessionKey)?.instructions,
+                    resources: workerSnapshots.get(actor.rootSessionKey),
+                    catalog: () => resources.peekCatalog(ref.cwd),
+                    assertActive,
+                  })
                 if (operation === 'files.listPage') {
                   const query = readRecord(args[0], ['relativePath', 'cursor', 'offset', 'limit', 'revision'])
                   const selected = (args[1] ?? ref) as import('@pi-meme/contracts/app-host').WorkspaceRef

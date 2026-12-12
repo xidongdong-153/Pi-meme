@@ -74,7 +74,13 @@ export function TaskDialog({
   onSave,
 }: {
   task?: ScheduledTask
-  template?: { name: string; prompt: string; weekly?: boolean }
+  template?: {
+    name: string
+    prompt: string
+    weekly?: boolean
+    requiresProject?: boolean
+    accessMode?: ScheduleConfiguration['accessMode']
+  }
   projects: AppProject[]
   defaults: ScheduleConfiguration
   locationLabel: string
@@ -125,7 +131,11 @@ export function TaskDialog({
   const advancedId = useId()
   const [advanced, setAdvanced] = useState(false)
   const [newSessionEachRun, setNewSessionEachRun] = useState(task?.newSessionEachRun ?? true)
-  const [configuration, setConfiguration] = useState(task?.configuration ?? defaults)
+  const [configuration, setConfiguration] = useState<ScheduleConfiguration>(
+    () =>
+      task?.configuration ??
+      (template?.accessMode ? { ...defaults, accessMode: template.accessMode, agentPlugins: [] } : defaults),
+  )
   const [notification, setNotification] = useState(task?.notification ?? 'all')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -155,15 +165,41 @@ export function TaskDialog({
   } catch (cause) {
     previewError = cause instanceof Error ? cause.message : String(cause)
   }
+  const availableProjects = projects.filter((project) => !project.unavailable)
+  const project = availableProjects.find((item) => item.projectId === projectId)
+  const projectField = (
+    <Row label="项目">
+      {task ? (
+        <span className="truncate px-2 text-sm text-muted-foreground">
+          {projects.find((item) => item.projectId === task.project?.projectId)?.name ??
+            (task.project ? '项目不可用' : '独立工作目录')}
+        </span>
+      ) : (
+        <Choice
+          label="执行项目"
+          value={projectId}
+          onChange={setProjectId}
+          choices={[
+            { value: 'none', label: template?.requiresProject ? '选择项目' : '独立工作目录' },
+            ...availableProjects.map((item) => ({ value: item.projectId, label: item.name })),
+          ]}
+        />
+      )}
+    </Row>
+  )
   const valid = Boolean(
-    name.trim() && prompt.trim() && configuration.model.id && (next || unchangedRule) && !previewError,
+    (task || project || (projectId === 'none' && !template?.requiresProject)) &&
+    name.trim() &&
+    prompt.trim() &&
+    configuration.model.id &&
+    (next || unchangedRule) &&
+    !previewError,
   )
   async function save() {
     if (!valid || saving) return
     setSaving(true)
     setError('')
     try {
-      const project = projects.find((item) => item.projectId === projectId)
       await onSave({
         name: name.trim(),
         prompt: prompt.trim(),
@@ -226,6 +262,17 @@ export function TaskDialog({
               className="min-h-32 w-full resize-y rounded-[20px] border border-border/70 bg-transparent px-5 py-4 text-sm leading-7 outline-none placeholder:text-muted-foreground/65 focus-visible:ring-1 focus-visible:ring-ring"
             />
             <div className="overflow-hidden rounded-[20px] border border-border/70">
+              {template?.requiresProject && (
+                <>
+                  {projectField}
+                  {!availableProjects.length && (
+                    <p role="alert" className="px-5 pb-3 text-sm text-destructive">
+                      请先添加可用项目。
+                    </p>
+                  )}
+                  <div className="mx-4 border-t border-border/60" />
+                </>
+              )}
               <Row label="重复">
                 <Choice
                   label="运行频率"
@@ -347,27 +394,12 @@ export function TaskDialog({
                         {locationLabel}
                       </span>
                     </Row>
-                    <div className="mx-4 border-t border-border/60" />
-                    <Row label="项目">
-                      {task ? (
-                        <span className="truncate px-2 text-sm text-muted-foreground">
-                          {projects.find((item) => item.projectId === task.project?.projectId)?.name ??
-                            (task.project ? '项目不可用' : '独立工作目录')}
-                        </span>
-                      ) : (
-                        <Choice
-                          label="执行项目"
-                          value={projectId}
-                          onChange={setProjectId}
-                          choices={[
-                            { value: 'none', label: '独立工作目录' },
-                            ...projects
-                              .filter((project) => !project.unavailable)
-                              .map((project) => ({ value: project.projectId, label: project.name })),
-                          ]}
-                        />
-                      )}
-                    </Row>
+                    {!template?.requiresProject && (
+                      <>
+                        <div className="mx-4 border-t border-border/60" />
+                        {projectField}
+                      </>
+                    )}
                   </div>
                   <div className="rounded-[20px] border border-border/70">
                     <Row label="时区">

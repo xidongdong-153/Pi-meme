@@ -2,6 +2,7 @@ import { browserInteractionFeature } from '@pi-meme/contracts/browser-agent'
 import { validateVisualizationState } from '@pi-meme/contracts/visualize'
 import type { ContextWindowApi, ContextWindowTarget } from '@pi-meme/contracts/context-window'
 import { readSessionOperation } from './session-read-operations'
+import { auditHistoryBytes, readProjectAudit, type ProjectAuditInput } from './project-audit'
 import { readPage, readString, SystemReadError, type ReadQuery } from '@pi-meme/contracts/system-read'
 import { parseSwarmCommand, type SwarmChange, type SwarmCreateInput } from '@pi-meme/contracts/swarm'
 import type { GoalService } from '@pi-meme/goals/server/service'
@@ -26,7 +27,7 @@ import {
 } from '@pi-meme/contracts/pi'
 import { randomUUID, createHash } from 'node:crypto'
 import path from 'node:path'
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { projectUiMessage } from '@pi-meme/contracts/plugin-ui-message'
 import {
   hostControlMutations,
@@ -616,6 +617,7 @@ export async function createAppControl(options: Options) {
       created: session.createdAt,
       messages: existing?.messages ?? [],
       sessionEntries: existing?.sessionEntries,
+      skillUsages: existing?.state.skillUsages,
       branchAttachments: existing?.branchAttachments,
       stats: existing?.stats,
       model: existing?.state.model,
@@ -2659,6 +2661,49 @@ export async function createAppControl(options: Options) {
     api,
     peekSessionForRuntime,
     refreshCatalog: refresh,
+    async auditProject(reader: SessionRef, query: unknown, input: ProjectAuditInput) {
+      const caller = `system-api:${reader.sessionId}`
+      const scoped = apiFor(caller, reader)
+      const current = await scoped.sessions.get(reader)
+      const project = current.temporary ? undefined : current.project
+      const checkedSession = (ref: SessionRef) => {
+        const session = getSession(ref, caller, reader)
+        const permitted = project
+          ? !session.temporary &&
+            session.project?.hostId === project.hostId &&
+            session.project.projectId === project.projectId
+          : session.sessionId === reader.sessionId
+        if (!permitted) throw new SystemReadError('permission-denied', '会话不在本次审计范围内')
+        return session
+      }
+      const owners = new Map<SessionRef, string>()
+      let remainingBytes = auditHistoryBytes
+      const report = await readProjectAudit(query, input, {
+        reader: current,
+        sessions: project ? await scoped.sessions.list({ project }) : [current],
+        scheduled: await options.schedules?.sessionTasks(),
+        history: async (ref) => {
+          const session = checkedSession(ref)
+          const owner = sessionHistoryOwner(session)
+          owners.set(ref, owner.key)
+          try {
+            if (owner.file && owner.historySaved !== false) {
+              const { size } = await stat(owner.file)
+              if (size > remainingBytes) return 'over-budget'
+              remainingBytes -= size
+            }
+            return await readHistoryFor(session)
+          } catch {
+            return 'history-unavailable'
+          }
+        },
+      })
+      checkedSession(reader)
+      for (const [ref, key] of owners)
+        if (sessionHistoryOwner(checkedSession(ref)).key !== key)
+          throw new SystemReadError('stale-cursor', '会话历史已切换，请重新审计')
+      return report
+    },
     async systemRead(operation: string, args: unknown[], reader: SessionRef): Promise<unknown> {
       getSession(reader, undefined)
       const caller = `system-api:${reader.sessionId}`

@@ -43,26 +43,27 @@ system_read({ operation: 'capabilities.describe', args: ['sessions.history'] })
 
 ## 业务覆盖
 
-| 用户入口或对象        | 主要读取操作                                                                                              | 来源与边界                                                                               |
-| --------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 项目列表与详情        | `projects.list/get/deletePreview`                                                                         | Host 项目登记、置顶、删除范围；不登记新项目或切换界面                                    |
-| 会话列表与查询        | `sessions.list/get/query/search`                                                                          | 已登记会话；查询先过滤归属再分页，搜索逐页扫描可见正文                                   |
-| 当前会话与历史        | `sessions.snapshot/history/messages/message`                                                              | 已有运行态或保存历史；不恢复 Worker、不修改查看状态                                      |
-| 会话树与条目          | `sessions.tree/entry`                                                                                     | 原生 entry ID、分支结构和公共正文投影；未知内部条目标记 `protected`                      |
-| 会话输入与附件        | `sessions.queue/interactions/sources/image`                                                               | 已保存或排队输入、待答交互、附件元信息；图片显式读，不取出队列或确认交互                 |
-| 会话统计与查看        | `sessions.stats/attention`                                                                                | 已有统计、估算和提醒；未观察到的统计明确不可用，不标记已读                               |
-| 提交与事件            | `sessions.receipt/submissions`、`events.read`、`sessions.events`                                          | 回执与原生队列分别读取；保留事件游标，不新建订阅                                         |
-| Swarm 团队与成员运行  | `swarm.status/readBoard`、`agents.list/get/messages/events/mailbox`                                       | 限所属根会话，读取公开板、成员执行或旧邮件，保持原有运行和投递状态                       |
-| 保存计划与目标        | `plans.list/history/get`、`goals.get`                                                                     | 当前分支计划版本与持久目标；正文可按版本分片                                             |
-| 文件与目录            | `files.list/listPage/read/readPiece/preview/search`                                                       | 会话或项目 WorkspaceRef；工作区授权、路径校验、修订和有界读取                            |
-| Git                   | `git.availability/snapshot/environment/diff/review/reviewFile/reviewOptions/turnChangeSummaries/turnFile` | 本地仓库与保存轮次，不 fetch；读取关闭可选索引锁及 fsmonitor，差异关闭外部 diff/textconv |
-| 终端与后台服务        | `terminal.list/read`、`activities.list/logs`                                                              | 有权访问的现存终端与服务；屏幕和保留输出，不创建进程或发送输入                           |
-| 定时任务              | `schedules.list/get/runs/schema`                                                                          | 配置和保存运行记录；不运行、重置或确认任务                                               |
-| 图像素材与可视化      | `images.list/get/read`、`visualizations.list/read`                                                        | Host 已保存产物与版本；图片保留真实 MIME，不生成或导入；当前预览状态另走客户端读取       |
-| 上下文窗口            | `contextWindow.list/get/item/reply/piece/image`                                                           | 已捕获请求与归档；摘要、正文、图片分别显式查询，保留原有范围和保留策略                   |
-| 资源与技能包          | `resources.list/catalog/detail/readSkill/files/file`、`commands.list`                                     | 配置资源与本轮已有命令；读取不生成执行资源快照，不加载插件                               |
-| 指令与记忆            | `instructions.get/configured/captured/effective`、`memory.status/list/search/get/sources`                 | 区分保存与本轮捕获；记忆限当前项目和通用范围，关闭时不读正文                             |
-| 模型、插件、Host 配置 | 见下表                                                                                                    | 配置读取与已有运行状态分别报告；不认证、不连接、不探测                                   |
+| 用户入口或对象        | 主要读取操作                                                                                              | 来源与边界                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 项目列表与详情        | `projects.list/get/deletePreview`                                                                         | Host 项目登记、置顶、删除范围；不登记新项目或切换界面                                                 |
+| 会话列表与查询        | `sessions.list/get/query/search`                                                                          | 已登记会话；查询先过滤归属再分页，搜索逐页扫描可见正文                                                |
+| 当前会话与历史        | `sessions.snapshot/history/messages/message`                                                              | 已有运行态或保存历史；不恢复 Worker、不修改查看状态                                                   |
+| 会话树与条目          | `sessions.tree/entry`                                                                                     | 原生 entry ID、分支结构和公共正文投影；未知内部条目标记 `protected`                                   |
+| 会话输入与附件        | `sessions.queue/interactions/sources/image`                                                               | 已保存或排队输入、待答交互、附件元信息；图片显式读，不取出队列或确认交互                              |
+| 会话统计与查看        | `sessions.stats/attention`                                                                                | 已有统计、估算和提醒；未观察到的统计明确不可用，不标记已读                                            |
+| 提交与事件            | `sessions.receipt/submissions`、`events.read`、`sessions.events`                                          | 回执与原生队列分别读取；保留事件游标，不新建订阅                                                      |
+| Swarm 团队与成员运行  | `swarm.status/readBoard`、`agents.list/get/messages/events/mailbox`                                       | 限所属根会话，读取公开板、成员执行或旧邮件，保持原有运行和投递状态                                    |
+| 保存计划与目标        | `plans.list/history/get`、`goals.get`                                                                     | 当前分支计划版本与持久目标；正文可按版本分片                                                          |
+| 文件与目录            | `files.list/listPage/read/readPiece/preview/search`                                                       | 会话或项目 WorkspaceRef；工作区授权、路径校验、修订和有界读取                                         |
+| Git                   | `git.availability/snapshot/environment/diff/review/reviewFile/reviewOptions/turnChangeSummaries/turnFile` | 本地仓库与保存轮次，不 fetch；读取关闭可选索引锁及 fsmonitor，差异关闭外部 diff/textconv              |
+| 终端与后台服务        | `terminal.list/read`、`activities.list/logs`                                                              | 有权访问的现存终端与服务；屏幕和保留输出，不创建进程或发送输入                                        |
+| 定时任务              | `schedules.list/get/runs/schema`                                                                          | 配置和保存运行记录；不运行、重置或确认任务                                                            |
+| 图像素材与可视化      | `images.list/get/read`、`visualizations.list/read`                                                        | Host 已保存产物与版本；图片保留真实 MIME，不生成或导入；当前预览状态另走客户端读取                    |
+| 上下文窗口            | `contextWindow.list/get/item/reply/piece/image`                                                           | 已捕获请求与归档；摘要、正文、图片分别显式查询，保留原有范围和保留策略                                |
+| 资源与技能包          | `resources.list/catalog/detail/readSkill/files/file`、`commands.list`                                     | 配置资源与本轮已有命令；读取不生成执行资源快照，不加载插件                                            |
+| 项目审计              | `audit.project`                                                                                           | [执行项目的规则和技能证据](host-system-tools.md#项目审计)，按项目授权抽样当前分支，不改文件或已读状态 |
+| 指令与记忆            | `instructions.get/configured/captured/effective`、`memory.status/list/search/get/sources`                 | 区分保存与本轮捕获；记忆限当前项目和通用范围，关闭时不读正文                                          |
+| 模型、插件、Host 配置 | 见下表                                                                                                    | 配置读取与已有运行状态分别报告；不认证、不连接、不探测                                                |
 
 `sessions.entry`、会话和成员运行事件只返回公共白名单投影；隐藏思考、sealed、原始 Pi/provider 对象和原始错误正文不返回。内部 custom/context_edit 等条目保留稳定身份与允许的元信息，受保护的内部正文不伪装成空正文。
 

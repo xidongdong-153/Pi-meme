@@ -7,6 +7,7 @@
     "./server/service": "./src/server/service.ts",
     "./server/entry": "./src/server/entry.ts",
     "./shared/validation": "./src/shared/validation.ts",
+    "./shared/redact": "./src/shared/redact.ts",
     "./agent/entry": "./src/agent/entry.ts",
     "./ui/memory-settings": "./src/ui/memory-settings.tsx",
     "./ui/use-memory-settings": "./src/ui/use-memory-settings.ts"

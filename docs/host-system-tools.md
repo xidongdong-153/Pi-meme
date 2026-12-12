@@ -3,6 +3,7 @@ description: 'Agent 操作 Host 内置工具的入口、权限、客户端路由
 status: implemented
 paths:
   - packages/host/src/system-operations.ts
+  - packages/host/src/project-audit.ts
   - packages/host/src/system-client-bridge.ts
   - packages/pi-adapter/src/system-tools.ts
   - packages/app-ui/src/session/use-system-client.ts
@@ -84,6 +85,12 @@ PNG 需要该版本已挂载、就绪且可见的预览，否则返回 `not-load
 与同队成员合作时使用 `swarm`、`post_message`、`read_board`、`swarm_wait`。Host 根据当前 Worker 与执行批次绑定身份。同队操作仍按协调会话与成员的有效权限和任务模式执行。[协作工具](sessions.md#swarm-蜂群协作)
 
 工作台公开 `swarm.status`、`swarm.readBoard` 读取当前执行团队和公开帖，也登记 `swarm.create`、`swarm.post`、`swarm.manage`。操作范围为 `session`，目标根据执行绑定确定。写操作需普通模式和完全权限。调用前用 `capabilities.describe` 读取入参、可用性及结果范围。界面与已认证客户端通过显式 `SessionRef` 调用 [HostApi](host-api.md#swarm-蜂群协作)。
+
+### 项目审计
+
+使用 `system_read({operation:"audit.project",args:[]})`，或传 `args:[{sessionLimit:12}]` 调整样本数（1 到 30）。范围绑定执行项目，当前会话优先，其余按创建时间倒序；临时会话和无项目会话只取本会话。排除仍关联定时任务的会话，已保存历史共用 64 MiB 读取预算，未读取的原因见 `sample.unavailable`。
+
+[审计报告](../packages/host/src/project-audit.ts)依据执行时的指令和技能快照列出规则字节数、重复行位置及技能修订，结合当前资源目录检查同名覆盖。使用证据只统计抽样主会话的当前分支。重复纠错仅匹配不同原生消息中相同的提示性短句，提供会话和条目 ID 供人工核对。缺少记录表示未知。操作本身只读，不调用模型、不修改规则。周期运行可选[规则与技能周审](schedules.md#创建与管理)。
 
 ### 上下文窗口
 

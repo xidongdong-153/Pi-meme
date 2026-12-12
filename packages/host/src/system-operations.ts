@@ -38,6 +38,7 @@ import {
 import { systemSessionReadDefinitions } from './session-read-operations'
 import { systemSettingsReadDefinitions } from './system-settings-reads'
 import { systemResourceReadDefinitions } from './system-resource-reads'
+import { projectAuditOperation } from './project-audit'
 import type { SystemReadResults } from './system-read-results'
 import { systemReadInputSchema } from './system-read-schemas'
 import type { TerminalService } from './terminal-service'
@@ -973,6 +974,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     ...systemSessionReadDefinitions,
     ...systemSettingsReadDefinitions,
     ...systemResourceReadDefinitions,
+    projectAuditOperation,
     ...systemClientReadDefinitions,
   ]) {
     const existing = operations.get(definition.name)
