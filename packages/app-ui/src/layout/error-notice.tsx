@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { DesktopError } from '@pi-meme/contracts/desktop'
 import { classifySystemError, SystemErrorCard } from '@pi-meme/ui/components/system-error-card'
 
 const toastCard =
@@ -16,16 +17,23 @@ export function ErrorNotice({
   message,
   onOpenSettings,
   onDismiss,
-  extension = false,
+  extension,
   toast = true,
 }: {
   message: string
   onOpenSettings: () => void
   onDismiss: () => void
-  extension?: boolean
+  extension?: DesktopError['extension']
   toast?: boolean
 }) {
-  const copy = classifySystemError(message, extension)
+  const copy = classifySystemError(message, Boolean(extension))
+  if (extension?.code === 'memory-changed') {
+    copy.title = '记忆已变更'
+    copy.body = '请重新发送上一条消息。'
+  } else if (extension?.code === 'memory-snapshot-invalid') {
+    copy.title = '记忆快照已失效'
+    copy.body = '请检查消息中的记忆块，修改后重发。'
+  }
   if (!copy.text) return null
   const card = (
     <SystemErrorCard
@@ -48,7 +56,7 @@ export function SystemErrorStack({
   items: Array<{
     id: string
     message: string
-    extension?: boolean
+    extension?: DesktopError['extension']
     onOpenSettings: () => void
     onDismiss: () => void
   }>

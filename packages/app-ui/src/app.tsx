@@ -1936,7 +1936,7 @@ function AppContent({
           {
             id: 'extension-error',
             message: chat.extensionError.message,
-            extension: true,
+            extension: chat.extensionError.extension,
             onOpenSettings: () => openSettings('general'),
             onDismiss: chat.dismissExtensionError,
           },

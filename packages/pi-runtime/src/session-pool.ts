@@ -1135,6 +1135,9 @@ export class PiSessionPool implements PiRuntime {
     if (event.type === 'agent_end') {
       const response = event.messages.findLast((message) => message.role === 'assistant')
       record.modelFailure = response?.stopReason === 'error' ? response.errorMessage || '模型请求失败' : undefined
+      const code = record.extensionError?.extension?.code
+      if (response?.stopReason === 'stop' && (code === 'memory-changed' || code === 'memory-snapshot-invalid'))
+        record.extensionError = undefined
     }
     if (event.type === 'service_tier_update')
       record.state = { ...record.state, modelServiceTiers: event.modelServiceTiers }

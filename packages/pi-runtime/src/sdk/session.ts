@@ -8,6 +8,7 @@ import type { SessionWindow } from '@pi-meme/contracts/sessions'
 import { isTaskContinuation, readTaskProgress } from '@pi-meme/contracts/task-progress'
 import { mcpReferences, mcpSettingsHint, type McpReference } from '@pi-meme/contracts/mcp'
 import type { ContextRuntimeCapture } from '@pi-meme/contracts/context-window'
+import { memoryAdmissionErrors } from '@pi-meme/contracts/memory'
 import { projectSessionWindow, projectSessionDetails } from '@pi-meme/contracts/session-window'
 import {
   goalEntryUsage,
@@ -1063,12 +1064,15 @@ export class SdkSession {
             await session.reload()
           },
         },
-        onError: (error) => {
+        onError: ({ extensionPath, event, error }) => {
           if (!current()) return
+          const rejection = Object.values(memoryAdmissionErrors).find(
+            (entry) => entry.path === extensionPath && entry.event === event && entry.code === error,
+          )
           this.notify.error({
             generation: this.generation,
-            message: `Pi 扩展异常：${error.extensionPath}\n事件：${error.event}\n${error.error}`,
-            extension: { path: error.extensionPath, event: error.event },
+            message: `Pi 扩展异常：${extensionPath}\n事件：${event}\n${rejection?.reason ?? error}`,
+            extension: rejection ?? { path: extensionPath, event },
           })
         },
       })

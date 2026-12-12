@@ -3,6 +3,7 @@ import type { AppSession } from './app-host'
 import type { ChatBranchAttachment, ChatFileUpload, ChatUploadedFile } from './chat-attachments'
 import type { DesktopStorageAdapter, HostStorageInfo } from './storage'
 import type { McpBridge } from './mcp'
+import type { MemoryAdmissionError } from './memory'
 import type {
   AgentMailboxMessage,
   AgentSummary,
@@ -166,7 +167,7 @@ export type DesktopError = {
   generation: number
   sessionKey?: string
   message: string
-  extension?: { path: string; event: string }
+  extension?: { path: string; event: string; code?: never } | MemoryAdmissionError
 }
 export type SessionPluginDescriptor = {
   id: string

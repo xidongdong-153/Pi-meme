@@ -112,6 +112,18 @@ export type MemorySnapshot = {
   entries: MemorySnapshotEntry[]
   content: string
 }
+
+export const memoryExtensionName = 'pi-meme-memory'
+export const memoryAdmissionHook = {
+  path: `<inline:${memoryExtensionName}>`,
+  event: 'before_provider_request',
+} as const
+export const memoryAdmissionErrors = {
+  changed: { ...memoryAdmissionHook, code: 'memory-changed', reason: '记忆已变更，请继续对话' },
+  invalid: { ...memoryAdmissionHook, code: 'memory-snapshot-invalid', reason: '记忆请求快照已失效' },
+} as const
+export type MemoryAdmissionError = (typeof memoryAdmissionErrors)[keyof typeof memoryAdmissionErrors]
+
 export type MemoryRuntimeRequest =
   { kind: 'snapshot' } | { kind: 'admit'; epoch: number; entries: MemorySnapshotEntry[]; hasMemory: boolean }
 export type MemoryRuntimeResult = MemorySnapshot | { allowed: boolean }

@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto'
 import type { ContextWithSystemEvent, ExtensionContext, InlineExtension } from '@earendil-works/pi-coding-agent'
-import type {
-  MemoryRuntimeBridge,
-  MemoryRuntimeResult,
-  MemorySnapshot,
-  MemorySnapshotEntry,
+import {
+  memoryAdmissionErrors,
+  memoryAdmissionHook,
+  memoryExtensionName,
+  type MemoryRuntimeBridge,
+  type MemoryRuntimeResult,
+  type MemorySnapshot,
+  type MemorySnapshotEntry,
 } from '@pi-meme/contracts/memory'
 
 type Context = { requestMemory: MemoryRuntimeBridge }
 type Admission = { epoch: number; entries: MemorySnapshotEntry[]; hasMemory: boolean }
 type LockedSnapshot = { anchor: string; admission: Admission; body?: string }
-const customType = 'pi-meme-memory'
 const maxAdmissionHistory = 64
 const memoryBlockPrefix = '<app_memory>\n'
 const memoryBlockSuffix = '\n</app_memory>'
@@ -67,7 +69,7 @@ function requestSignal(signal?: AbortSignal) {
 export function create({ requestMemory }: Context): InlineExtension[] {
   return [
     {
-      name: 'pi-meme-memory',
+      name: memoryExtensionName,
       factory: (pi) => {
         // Lock one compact snapshot per session/compaction window and track admission by body hash.
         const admissions = new Map<string, Admission>()
@@ -82,7 +84,7 @@ export function create({ requestMemory }: Context): InlineExtension[] {
         pi.on('session_compact', reset)
         pi.on('context_with_system', async (event, ctx) => {
           const messages = event.messages.filter(
-            (message) => message.role !== 'custom' || message.customType !== customType,
+            (message) => message.role !== 'custom' || message.customType !== memoryExtensionName,
           )
           current = undefined
           try {
@@ -112,7 +114,7 @@ export function create({ requestMemory }: Context): InlineExtension[] {
               summaryIndex >= 0 ? summaryIndex + 1 : messages.findIndex((message) => message.role !== 'system')
             messages.splice(memoryIndex < 0 ? messages.length : memoryIndex, 0, {
               role: 'custom',
-              customType,
+              customType: memoryExtensionName,
               display: false,
               content: locked.body,
               details: { epoch: locked.admission.epoch, entries: locked.admission.entries },
@@ -124,7 +126,7 @@ export function create({ requestMemory }: Context): InlineExtension[] {
           }
           return { messages }
         })
-        pi.on('before_provider_request', async (event, ctx) => {
+        pi.on(memoryAdmissionHook.event, async (event, ctx) => {
           try {
             const sessionId = ctx.sessionManager.getSessionId()
             const keys = new Set<string>()
@@ -146,7 +148,7 @@ export function create({ requestMemory }: Context): InlineExtension[] {
                 const admission = admissions.get(key)
                 if (!admission) {
                   reset()
-                  throw new Error('记忆请求快照已失效')
+                  throw new Error(memoryAdmissionErrors.invalid.code)
                 }
                 checks.push(admission)
               }
@@ -164,10 +166,10 @@ export function create({ requestMemory }: Context): InlineExtension[] {
                 if (runSignal?.aborted && admissionSignal.reason === runSignal.reason) return
                 throw cause
               }
-              if (!('allowed' in result) || result.allowed !== true) {
-                reset()
-                throw new Error('记忆已变更，请继续对话')
-              }
+              const allowed = 'allowed' in result ? result.allowed : undefined
+              if (allowed === true) continue
+              reset()
+              throw new Error(allowed === false ? memoryAdmissionErrors.changed.code : '记忆准入结果无效')
             }
           } catch (cause) {
             // Throw alone would be swallowed by ExtensionRunner, allowing a stale payload through.
