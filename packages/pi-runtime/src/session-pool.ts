@@ -157,9 +157,11 @@ type RuntimeSession = {
   restored: boolean
   dormant: boolean
   starting?: Promise<void>
+  admission?: Promise<PromptReceipt | void>
+  queueing?: Promise<void>
   retiring?: Promise<void>
   workerStopping?: Promise<void>
-  cancelledPrompt: boolean
+  inputRevision: number
   error?: string
   modelFailure?: string
   extensionError?: DesktopError
@@ -700,7 +702,7 @@ export class PiSessionPool implements PiRuntime {
       await Promise.allSettled([...titleKeys].map((key) => this.titles.writes.get(key)))
       await Promise.all(
         records.map(async (record) => {
-          record.cancelledPrompt = true
+          record.inputRevision++
           await this.aborts.get(record.key)
           await this.collaboration?.stop(record.key)
           await record.session.stopAndWait()
@@ -974,7 +976,7 @@ export class PiSessionPool implements PiRuntime {
       restored: Boolean(sessionFile),
       awaitingTitleInput: !sessionFile && !options?.temporary,
       dormant: true,
-      cancelledPrompt: false,
+      inputRevision: 0,
       state: {
         mode: 'default',
         model: options?.model ?? history?.model,
@@ -2215,9 +2217,29 @@ export class PiSessionPool implements PiRuntime {
       this.changing = false
     }
   }
-  private assertSubmission(record: RuntimeSession, run: number) {
-    if (record.cancelledPrompt || record.run !== run || this.sessions.get(record.key) !== record)
+  private assertSubmission(record: RuntimeSession, revision: number) {
+    if (
+      record.inputRevision !== revision ||
+      record.stopping ||
+      this.aborts.has(record.key) ||
+      this.target(record.key) !== record
+    )
       throw new Error('消息发送已取消')
+  }
+  private async admitPrompt<T extends PromptReceipt | void>(
+    record: RuntimeSession,
+    send: (revision: number) => Promise<T>,
+  ) {
+    if (record.admission || record.running || record.stopping || this.aborts.has(record.key))
+      throw new Error('当前会话正在运行或修改配置，请稍后发送')
+    // Worker 就绪时首条消息仍可能在预检。只等接纳回执，模型后续执行由事件驱动。
+    const admission = send(++record.inputRevision)
+    record.admission = admission
+    try {
+      return await admission
+    } finally {
+      record.admission = undefined
+    }
   }
   async prompt(
     sessionKey: string,
@@ -2242,11 +2264,26 @@ export class PiSessionPool implements PiRuntime {
       await this.setSessionMode(sessionKey, normalized.mode, expectedRevision)
       return
     }
-    message = normalized.text
-    if (this.changing || record.running || record.stopping) throw new Error('当前会话正在运行或修改配置，请稍后发送')
+    return this.admitPrompt(record, (revision) =>
+      this.sendPrompt(record, revision, normalized, images, skills, options, goalControl, editEntryId, recoveryEntryId),
+    )
+  }
+  private async sendPrompt(
+    record: RuntimeSession,
+    inputRevision: number,
+    normalized: ReturnType<typeof normalizePlanMessage>,
+    images?: PiImage[],
+    skills?: SkillReference[],
+    options?: EditMessageOptions,
+    goalControl?: GoalControl,
+    editEntryId?: string,
+    recoveryEntryId?: string,
+  ) {
+    const sessionKey = record.key
+    const message = normalized.text
     await record.retiring
-    this.target(sessionKey)
-    if (this.changing || record.running || record.stopping) throw new Error('当前会话正在运行或修改配置，请稍后发送')
+    this.assertSubmission(record, inputRevision)
+    if (record.running) throw new Error('当前会话正在运行或修改配置，请稍后发送')
     if (recoveryEntryId && (!this.isSessionIdle(sessionKey) || record.state.recovery?.entryId !== recoveryEntryId))
       throw new Error('当前失败已失效或会话正在运行，请重新读取状态')
     if (recoveryEntryId) {
@@ -2255,27 +2292,25 @@ export class PiSessionPool implements PiRuntime {
     }
     const { accessRevision: executionRevision, accessMode: executionAccess } = recoveryEntryId
       ? this.executionPolicy(record)
-      : await this.setExecutionPolicy(sessionKey, { mode: normalized.mode }, expectedRevision, editEntryId)
+      : await this.setExecutionPolicy(sessionKey, { mode: normalized.mode }, options?.accessRevision, editEntryId)
     await this.collaboration?.beforeExecution?.(sessionKey, executionAccess, normalized.mode)
-    this.target(sessionKey)
+    this.assertSubmission(record, inputRevision)
     if (
       normalized.mode !== record.state.mode ||
       executionAccess !== record.accessMode ||
       executionRevision !== (record.modeRevision ?? 0)
     )
       throw new Error('发送期间会话权限或模式已变化，请重新读取状态后发送')
-    if (record.running || record.pendingPrompt || record.stopping)
-      throw new Error('当前会话正在运行或修改配置，请稍后发送')
+    if (record.running) throw new Error('当前会话正在运行或修改配置，请稍后发送')
     const run = ++record.run
-    record.cancelledPrompt = false
     record.error = undefined
     record.touched = Date.now()
     this.setExecutionPhase(record, 'submitting')
     try {
       await this.ensureRuntime(record, normalized.mode)
-      this.assertSubmission(record, run)
+      this.assertSubmission(record, inputRevision)
       await this.collaboration?.beforePrompt(sessionKey, { mode: normalized.mode, message })
-      this.assertSubmission(record, run)
+      this.assertSubmission(record, inputRevision)
       record.state.activeMode = normalized.mode
       let receipt: PromptReceipt | undefined
       if (recoveryEntryId) await record.session.recover(recoveryEntryId, run)
@@ -2357,30 +2392,14 @@ export class PiSessionPool implements PiRuntime {
   async continueGoalTask(key: string, message: string, control: GoalControl, configuration?: MessageConfiguration) {
     await this.prompt(key, message, undefined, [], { mode: 'default', ...configuration }, control)
   }
-  async steer(
-    sessionKey: string,
-    message: string,
-    images?: PiImage[],
-    skills?: SkillReference[],
-    options?: MessageOptions,
-  ) {
-    this.assertNotEditing(sessionKey)
-    const record = this.target(sessionKey)
-    this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
-    if (!this.isSessionIdle(sessionKey) && record.session.connection().status !== 'ready')
-      await this.ensureRuntime(record, options?.accessRevision === undefined ? options?.mode : record.state.mode)
-    if (this.isSessionIdle(sessionKey)) {
-      await this.prompt(sessionKey, message, images, skills, options)
-      return
-    }
-    this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
-    return record.session.steer(message, images, skills, {
-      ...options,
-      mode: options?.accessRevision === undefined ? options?.mode : record.state.mode,
-      sourceClientId: this.viewContext.getStore()?.clientId,
-    })
+  steer(...args: Parameters<PiRuntime['steer']>) {
+    return this.enqueue('steer', ...args)
   }
-  async followUp(
+  followUp(...args: Parameters<PiRuntime['followUp']>) {
+    return this.enqueue('followUp', ...args)
+  }
+  private async enqueue(
+    method: 'steer' | 'followUp',
     sessionKey: string,
     message: string,
     images?: PiImage[],
@@ -2390,18 +2409,33 @@ export class PiSessionPool implements PiRuntime {
     this.assertNotEditing(sessionKey)
     const record = this.target(sessionKey)
     this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
-    if (!this.isSessionIdle(sessionKey) && record.session.connection().status !== 'ready')
-      await this.ensureRuntime(record, options?.accessRevision === undefined ? options?.mode : record.state.mode)
-    if (this.isSessionIdle(sessionKey)) {
-      await this.prompt(sessionKey, message, images, skills, options)
-      return
+    const { admission, inputRevision, queueing } = record
+    const waiting = Boolean(admission || queueing)
+    if (record.stopping || this.aborts.has(sessionKey)) throw new Error('消息发送已取消')
+    const { promise, resolve } = Promise.withResolvers<void>()
+    record.queueing = promise
+    try {
+      if (admission) await admission
+      if (queueing) await queueing
+      if (!waiting && !this.isSessionIdle(sessionKey) && record.session.connection().status !== 'ready')
+        await this.ensureRuntime(record, options?.accessRevision === undefined ? options?.mode : record.state.mode)
+      this.assertSubmission(record, inputRevision)
+      this.assertNotEditing(sessionKey)
+      this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
+      if (!waiting && this.isSessionIdle(sessionKey)) {
+        await this.prompt(sessionKey, message, images, skills, options)
+        return
+      }
+      if (record.session.connection().status !== 'ready') throw new Error('消息发送已取消')
+      await record.session[method](message, images, skills, {
+        ...options,
+        mode: options?.accessRevision === undefined ? options?.mode : record.state.mode,
+        sourceClientId: this.viewContext.getStore()?.clientId,
+      })
+    } finally {
+      resolve()
+      if (record.queueing === promise) record.queueing = undefined
     }
-    this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
-    return record.session.followUp(message, images, skills, {
-      ...options,
-      mode: options?.accessRevision === undefined ? options?.mode : record.state.mode,
-      sourceClientId: this.viewContext.getStore()?.clientId,
-    })
   }
   peekModels(): PiModel[] {
     return structuredClone(this.localAvailableModels ?? [])
@@ -2499,7 +2533,7 @@ export class PiSessionPool implements PiRuntime {
   }
   private async abortSession(sessionKey: string) {
     const record = this.target(sessionKey)
-    if (record.pendingPrompt) record.cancelledPrompt = true
+    record.inputRevision++
     record.stopping = true
     this.notify.connection(this.withSession(record.key, () => this.connection()))
     try {
@@ -2526,7 +2560,7 @@ export class PiSessionPool implements PiRuntime {
   }
   async stopTask(sessionKey: string) {
     const record = this.target(sessionKey)
-    if (record.pendingPrompt) record.cancelledPrompt = true
+    record.inputRevision++
     record.stopping = true
     this.notify.connection(this.withSession(record.key, () => this.connection()))
     try {
@@ -2541,21 +2575,21 @@ export class PiSessionPool implements PiRuntime {
   async continueStopped(sessionKey: string, configuration?: import('@pi-meme/contracts/plan').MessageConfiguration) {
     this.assertNotEditing(sessionKey)
     const record = this.target(sessionKey)
-    if (record.running || record.pendingPrompt || record.stopping) throw new Error('当前会话正在执行，请稍后重试')
-    const run = ++record.run
-    record.cancelledPrompt = false
-    this.setExecutionPhase(record, 'submitting')
-    try {
-      await this.ensureRuntime(record, record.state.mode)
-      this.assertSubmission(record, run)
-      await record.session.continueStopped(configuration, run)
-    } catch (cause) {
-      if (record.run === run) this.setExecutionPhase(record, 'idle')
-      throw cause
-    } finally {
-      this.notify.sessionsChanged()
-      this.signalSettled()
-    }
+    return this.admitPrompt(record, async (revision) => {
+      const run = ++record.run
+      this.setExecutionPhase(record, 'submitting')
+      try {
+        await this.ensureRuntime(record, record.state.mode)
+        this.assertSubmission(record, revision)
+        await record.session.continueStopped(configuration, run)
+      } catch (cause) {
+        if (record.run === run) this.setExecutionPhase(record, 'idle')
+        throw cause
+      } finally {
+        this.notify.sessionsChanged()
+        this.signalSettled()
+      }
+    })
   }
   async resume(sessionKey: string) {
     this.assertNotEditing(sessionKey)
