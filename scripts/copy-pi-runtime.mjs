@@ -3,7 +3,7 @@
  *
  * 复制内容：
  * - @earendil-works/pi-coding-agent：入口使用其自带的全量 bundle（dist/bundle/index.js），
- *   bundle 已内联绝大多数依赖，只需要再带上 jiti、quickjs-wasi 与 photon-node 三个外部资源。
+ *   SDK 文档目录只放应用提供的模型调用指南。
  * - jiti：加载用户 TS 扩展。
  * - quickjs-wasi：codemode 的 wasm。
  * - @silvia-odwyer/photon-node：附件图片缩放。
@@ -19,6 +19,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { prepareNodePty } from './prepare-node-pty.mjs'
 import { chordPackagePaths } from '../packages/plugin-devkit/src/chord-package-paths.mjs'
+import { modelGuide } from '../packages/pi-runtime/src/sdk/model-guide.mjs'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -83,10 +84,9 @@ export async function copyPiRuntime(targetDir) {
     await fs.cp(source, target, { recursive: true, dereference: true, filter: entry.filter })
     copied.push(entry.name)
   }
-  // 模型在运行时按需查阅这份参考。单独复制，让 SDK 移除文件时打包直接报错。
-  const guide = path.join(piPackage, 'docs', 'codemode.md')
-  await fs.mkdir(path.dirname(path.join(targetDir, guide)), { recursive: true })
-  await fs.copyFile(path.join(sourceRoot, guide), path.join(targetDir, guide))
+  const guide = path.join(targetDir, piPackage, modelGuide.relativePath)
+  await fs.mkdir(path.dirname(guide), { recursive: true })
+  await fs.writeFile(guide, modelGuide.content)
 
   const hostRequire = createRequire(path.join(repoRoot, 'packages/host/package.json'))
   const ptyRoot = path.dirname(hostRequire.resolve('node-pty/package.json'))

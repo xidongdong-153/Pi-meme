@@ -41,8 +41,7 @@ export function configureAgentGuidance(
   if (tools.length !== active.length || tools.some((tool, index) => tool !== active[index])) pi.setActiveTools(tools)
   options.selectedTools = tools
 
-  if (!options.customPrompt)
-    sections.docs = 'Pi SDK reference, when installed: @earendil-works/pi-coding-agent/docs and examples.'
+  if (!options.customPrompt) sections.docs = 'Runtime API guidance is provided by the active tools.'
   if (run.shell) sections.app_shell = run.shell
   if (!run.restricted)
     sections.app_mcp_references = '@[MCP:name#revision] selects that MCP server for this message only.'
