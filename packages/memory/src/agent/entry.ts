@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
 import type { ContextWithSystemEvent, ExtensionContext, InlineExtension } from '@earendil-works/pi-coding-agent'
-import type { MemoryRuntimeBridge, MemorySnapshot, MemorySnapshotEntry } from '@pi-meme/contracts/memory'
+import type {
+  MemoryRuntimeBridge,
+  MemoryRuntimeResult,
+  MemorySnapshot,
+  MemorySnapshotEntry,
+} from '@pi-meme/contracts/memory'
 
 type Context = { requestMemory: MemoryRuntimeBridge }
 type Admission = { epoch: number; entries: MemorySnapshotEntry[]; hasMemory: boolean }
@@ -150,7 +155,15 @@ export function create({ requestMemory }: Context): InlineExtension[] {
               checks.push({ epoch: current.epoch, entries: [], hasMemory: false })
             }
             for (const admission of checks) {
-              const result = await requestMemory({ kind: 'admit', ...admission }, requestSignal(ctx.signal))
+              const runSignal = ctx.signal
+              const admissionSignal = requestSignal(runSignal)
+              let result: MemoryRuntimeResult
+              try {
+                result = await requestMemory({ kind: 'admit', ...admission }, admissionSignal)
+              } catch (cause) {
+                if (runSignal?.aborted && admissionSignal.reason === runSignal.reason) return
+                throw cause
+              }
               if (!('allowed' in result) || result.allowed !== true) {
                 reset()
                 throw new Error('记忆已变更，请继续对话')
