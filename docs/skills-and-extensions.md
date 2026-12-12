@@ -10,6 +10,7 @@ paths:
   - 'packages/pi-runtime/src/skill-prompt.ts'
   - 'packages/pi-runtime/src/extensions/skill-usage.ts'
   - 'packages/app-ui/src/settings/skill-page.tsx'
+  - 'packages/app-ui/src/settings/invoke-skill.ts'
   - 'pi/skills/**'
 ---
 
@@ -19,7 +20,7 @@ paths:
 
 设置的 Agent 分组分别提供模型、指令、技能、插件与 MCP 等入口。技能页和插件页各自用“个人 / 系统”分类，不在同一页混合类型。个人技能来自当前设备、当前项目或已安装插件；系统技能随应用提供。个人插件是用户安装的 App 插件；系统插件是应用自带工具。AI 模型配置位于 Agent 区的模型页。目录查询不需要启动模型；用于当前聊天时，技能必须进入当前会话的有效清单。
 
-“添加 → 创建技能”和“添加 → 创建插件”关闭设置，把系统技能 Skill Creator、Plugin Creator 插入当前对话。创建插件时草稿为“帮我创建一个插件”。技能尚未进入当前会话命令列表时留在设置页并提示，不发送消息。
+「插件与技能」下的「技能 → 添加 → 创建技能」和「插件 → 添加 → 创建插件」分别把系统技能 Skill Creator、Plugin Creator 放入[新聊天草稿](../packages/app-ui/src/settings/invoke-skill.ts)。插件向导还填入「帮我创建一个插件」。向导未进入新会话的命令列表时，页面提示错误。两者都不会自动发送消息。
 
 Desktop 和 Web 都通过 Host RPC 管理资源。连接远程 Host 时，所有导入、保存和策略修改写入远程 Host 数据根；从 Host 目录导入时填写远程路径，上传文件则读取当前电脑上的文件。
 
@@ -54,7 +55,9 @@ Desktop 和 Web 都通过 Host RPC 管理资源。连接远程 Host 时，所有
 
 ## 导入与编辑
 
-技能页接受单个 Markdown 技能、带 `SKILL.md` 的目录或自包含 ZIP；App 插件必须从插件页安装构建目录或 `.pim`。ZIP 支持普通存储和 Deflate，不支持加密、软链接、分卷或 ZIP64。导入校验目录与相对路径，不安装依赖、执行脚本或构建。单份技能内容合计最多 32 MiB、10000 个文件，扫描深度最多 64 层。见[导入](../packages/resources/src/server/skill-import.ts)和[资源文件处理](../packages/resources/src/server/resource-files.ts)。
+Web 从「插件与技能 → 技能 → 技能设置（齿轮）→ 添加 → 导入技能文件」上传本机的 `.md` 或自包含 `.zip`。从当前 Host 导入时，在[技能设置](../packages/app-ui/src/settings/skill-page.tsx)点「从设备目录导入」，填写技能文件或含 `SKILL.md` 目录的绝对路径。目录页的「添加」只提供创建向导。
+
+App 插件必须从插件页安装构建目录或 `.pim`。ZIP 支持普通存储和 Deflate，不支持加密、软链接、分卷或 ZIP64。导入校验目录与相对路径，不安装依赖、执行脚本或构建。单份技能内容合计最多 32 MiB、10000 个文件，扫描深度最多 64 层。见[导入](../packages/resources/src/server/skill-import.ts)和[资源文件处理](../packages/resources/src/server/resource-files.ts)。
 
 一个技能的可移植形式是：
 
@@ -74,11 +77,11 @@ description: 检查代码修改，列出可复现的问题和对应位置。
 读取 references/checks.md，再检查当前修改。运行脚本时，以本技能目录为相对路径起点。
 ```
 
-用户技能名称使用 1 至 64 位小写字母、数字和连字符，`description` 不能为空。可添加 `display-name` 和 `short-description`，分别用于列表名称和简短说明。需要脚本、引用或素材时上传整个技能目录，单个 `SKILL.md` 不会补齐缺失的文件。
+用户技能名称使用 1 至 64 位小写字母、数字和连字符，`description` 不能为空。可添加 `display-name` 和 `short-description`，分别用于列表名称和简短说明。有脚本、引用或素材时，导入整个目录或将它打包成 ZIP，单个 `SKILL.md` 不会补齐缺失的文件。
 
-导入保留技能的完整目录和相对引用。更新同一个导入来源会发布新修订。相同安装名称来自另一个来源时，导入被拒绝，避免覆盖现有资源。Web 可在详情中上传新文件或文件夹，携带原修订校验后替换完整资源；更新技能目录时，辅助文件也必须包含在更新内容中。
+导入保留技能的完整目录和相对引用。从已登记的 Host 路径重新导入时，只能更新可编辑的“我的”实体技能，内容变化时生成新修订。其他来源的同名导入会被拒绝。Web 详情没有整包替换入口，完整更新见 [Host 接口](#host-接口)。
 
-管理页只编辑“我的”实体技能的入口 Markdown，不写项目、原生 Pi、用户通用或插件的源文件。保存、替换和复制都校验读取时的 `revision`；修订变了先刷新。要改只读来源，用“复制为我的技能”创建独立副本，Host 按来源 `id` 与修订拷贝入口、脚本和引用，而不是把入口文字粘贴成一个孤立文件。App 附带技能、主题和素材随 App 整体卸载。
+详情中的「编辑 SKILL.md」只修改“我的”实体技能的入口 Markdown，保留辅助文件，不写项目、原生 Pi、用户通用或插件的源文件。保存、替换和复制都校验读取时的 `revision`，修订变化后先重新扫描技能。要改只读来源，用“复制为我的技能”创建独立副本，Host 按来源 `id` 与修订拷贝入口、脚本和引用，而不是把入口文字粘贴成一个孤立文件。App 附带技能、主题和素材随 App 整体卸载。
 
 ### 分类目录与软链接
 
@@ -123,7 +126,7 @@ flowchart TD
 
 Pi JSONL 记录本轮资源快照 ID、技能修订。显式展开的技能保存 `explicit` 使用记录，成功读取有效 `SKILL.md` 保存 `implicit-read` 记录；部分读取会标记 `partial`。历史或压缩之后仍能查询已使用资源，必要时模型重新读取正文，不把“曾使用”当成“正文一直在上下文中”。
 
-目录、详情、“刷新”和休眠会话的命令查询都是只读，不创建 `runtime/snapshots/`、不改变策略或资源代次。休眠会话打开 `$` 或 `/` 会重新核对来源修订，因此能看到外部新增、改名或改动的技能。只有创建执行快照时，Host 才把实际启用、无冲突且未被覆盖的技能内容固定到 `runtime/snapshots/<revision>/`。
+目录、详情、「重新扫描技能」和休眠会话的命令查询都是只读，不创建 `runtime/snapshots/`、不改变策略或资源代次。休眠会话打开 `$` 或 `/` 会重新核对来源修订，因此能看到外部新增、改名或改动的技能。只有创建执行快照时，Host 才把实际启用、无冲突且未被覆盖的技能内容固定到 `runtime/snapshots/<revision>/`。
 
 活跃 Worker 和继承它的 Swarm 成员继续使用原来的资源修订和插件代次，不因浏览设置、补全或外部修改而中途换版本。资源变更在后续新执行中生效。见[资源存储](../packages/resources/src/server/resource-store.ts)和[Worker 命令读取](../packages/pi-runtime/src/session-pool.ts)。
 
@@ -142,9 +145,9 @@ Pi JSONL 记录本轮资源快照 ID、技能修订。显式展开的技能保�
 | `resources:save-skill` | `ResourceSkillSaveInput`、可选 `cwd`            | 保存后的目录                                  |
 | `resources:set-policy` | `ResourcePolicyInput`                           | 更新策略后的目录                              |
 
-`ResourceImportInput` 必须恰好提供一种输入：Host `path`、单文件 `content`、ZIP `archiveBase64`、`files` 列表或 `from: { id, revision }`。`from` 配合新 `name` 从受控来源复制，不能同时 `replace`；不接受客户端自行指定修订文件路径。`files` 每项含包内 `path`、`content` 和可选 `encoding: 'utf8' | 'base64'`；`kind` 只接受 `skill`。App 构建目录与 `.pim` 均走插件安装入口，不由技能导入猜测或转发。
+`ResourceImportInput` 必须恰好提供一种来源，支持 Host 绝对路径 `path`、单文件 `content`、ZIP `archiveBase64`、`files` 列表或 `from: { id, revision }`。`from` 从受控来源复制，可用 `name` 指定新名称，不能同时传 `replace`，也不接受客户端自行指定修订文件路径。`kind` 可省略，传入时只接受 `skill`。Host 拒绝导入参数、`from` 或 `replace` 引用及 `files` 各项中的未知字段。App 构建目录与 `.pim` 均走插件安装入口，不由技能导入猜测或转发。
 
-显式更新额外传 `replace: { id, revision }`。它只接受可编辑的“我的”实体技能，校验名称、入口和修订，保持原安装身份。校验或发布失败保留原版本。
+显式更新额外传 `replace: { id, revision }`，仅限可编辑的“我的”实体技能。用 `files + replace` 替换完整目录时，须包含入口及所有辅助文件。每项含包内 `path`、`content` 和可选 `encoding: 'utf8' | 'base64'`。Host 校验名称、入口和修订，保留原安装 ID。校验或发布失败保留原版本，修订过期时重新读取目录。
 
 新建技能传 `name`、`content`；修改现有技能传 `id`、读取时的 `revision`、`content`。策略传 `id`、`scope: 'host' | 'project'` 与可选 `enabled`、`invocation: 'automatic' | 'manual'`，项目策略需要 `cwd`。内置资源身份和文件受保护；内置技能允许 Host/项目启停和自动/手动调用策略。项目策略传 `reset: true` 清除覆盖，恢复 Host 默认。
 

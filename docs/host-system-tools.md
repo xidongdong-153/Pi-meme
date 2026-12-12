@@ -20,32 +20,29 @@ Agent 使用 `system_read` 和 `system_write` 操作工作台。先调用 `syste
 
 ## 操作目录
 
-以运行时 `capabilities` 为准。它支持 `domain/scope/write/query` 筛选和有修订的分页，默认 50 项、最多 100 项。`args` 是按顺序排列的数组，省略的会话目标默认为当前执行根会话。显式 `SessionRef` 使用 `{hostId, sessionId}`，项目工作区可使用 `{hostId,projectId}`；不能传界面选择或路径冒充身份。下表保留读写入口概览，新增读取的完整分组见覆盖表。
+以运行时 `capabilities` 为准，目录按修订分页，默认 50 项、最多 100 项。`args` 按参数顺序传数组，省略的会话目标默认为当前执行根会话。显式 `SessionRef` 使用 `{hostId, sessionId}`，项目工作区可使用 `{hostId, projectId}`。不能传界面选择或路径冒充身份。
 
-| 能力         | 读取                                                                                     | 修改                                                                                                                                                                                                                                                                     |
-| ------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 终端         | `terminal.list`、`terminal.read`                                                         | `terminal.open`、`terminal.input`、`terminal.resize`、`terminal.close`                                                                                                                                                                                                   |
-| 定时任务     | `schedules.list`、`get`、`runs`、`schema`                                                | `create`、`update`、`pause`、`resume`、`delete`、`runNow`、`stopRun`、`markRead`、`resetSession`                                                                                                                                                                         |
-| 图像素材     | `images.list`、`images.get`、`images.read`                                               | `images.import`、`images.rename`、`images.remove`；生成沿用 `image_gen`                                                                                                                                                                                                  |
-| 可视化       | `visualizations.list`、`visualizations.read`、`visualizations.previewState`              | `visualizations.export`；创建与保存版本沿用 `save_visualization`                                                                                                                                                                                                         |
-| 上下文窗口   | `contextWindow.list`、`get`、`item`、`reply`、`piece`、`image`                           | 只读；默认摘要，正文和图片显式分页读取                                                                                                                                                                                                                                   |
-| 文件         | `files.list`、`read`、`preview`、`search`                                                | `files.write`，需文件修订                                                                                                                                                                                                                                                |
-| Git 与计划   | `git.availability`、`git.snapshot`、`git.diff`、`plans.list`                             | Git 现有专用入口保持原权限                                                                                                                                                                                                                                               |
-| 任务进度     | `taskProgress.list` 分页读取当前分支的任务与步骤                                         | 内置 `update_plan` 向当前执行会话提交完整清单，普通和 Plan 模式均可使用                                                                                                                                                                                                  |
-| 后台活动     | `activities.list`、`activities.logs`                                                     | `activities.stop`                                                                                                                                                                                                                                                        |
-| 个人资料     | `profile.get`、`profile.avatar`                                                          | `profile.save`，需修订                                                                                                                                                                                                                                                   |
-| 外观         | `appearance.get`                                                                         | `appearance.save`，需修订，仅发起客户端                                                                                                                                                                                                                                  |
-| MCP          | `mcp.get`                                                                                | `mcp.save`、`mcp.delete`，需配置修订                                                                                                                                                                                                                                     |
-| 指令与资源   | `instructions.get`、`resources.list`、`commands.list`                                    | `instructions.save`，需指令修订                                                                                                                                                                                                                                          |
-| 插件默认选择 | `plugins.defaults`                                                                       | `plugins.setDefaults`，仍走插件校验                                                                                                                                                                                                                                      |
-| 记忆         | `memory.status`、`memory.list`、`memory.search`、`memory.get`                            | `memory.remember`、`memory.update`、`memory.forget`；响应用户明确请求，不提供主开关或全 Host 清空                                                                                                                                                                        |
-| 用量与模型   | `usage.get`、`models.list`                                                               | 模型凭据不通过此目录返回                                                                                                                                                                                                                                                 |
-| 项目与会话   | `projects.list/get/deletePreview`、`sessions.list/get/messages/attention`                | `projects.create/rename/setPinned/delete`、`sessions.create/rename/configure/setPinned/delete/markRead`                                                                                                                                                                  |
-| Swarm        | `swarm.status`、`swarm.readBoard`                                                        | `swarm.create`、`swarm.post`、`swarm.manage`。协作执行中也可使用专用 Swarm 工具                                                                                                                                                                                          |
-| Agent 与目标 | `agents.list`、`goals.get`                                                               | 沿用已登记的执行读取和目标工具                                                                                                                                                                                                                                           |
-| Desktop 网页 | `browser.list`、`read`、`query`、`waitFor`、`screenshot`、`console.list`、`network.list` | `browser.open`、`navigate`、`back`、`forward`、`reload`、`activate`、`keepAlive`、`click`、`dblclick`、`hover`、`drag`、`input`、`paste`、`press`、`select`、`scroll`、`dialog`、`upload`、`downloads.saveToWorkspace`、`batch`、`evaluate`、`fetch`、`handOff`、`close` |
+按主题查阅[终端](#终端)、[定时任务](#定时任务)、[后台活动的生命周期](host-api.md#agent-项目服务)、[项目与会话](#项目与会话管理)和 [Desktop 网页](#desktop-网页)。例如用 `system_read({operation: "capabilities", args: [{domain: "terminal"}]})` 查终端操作，再用 `system_read({operation: "capabilities.describe", args: ["terminal.read"]})` 查参数。下表列出其他能力的读写条件。
 
-短名称沿用该行前缀，例如定时任务的 `get` 完整名称为 `schedules.get`。
+| 能力         | 读取                                                                        | 修改                                                                                              |
+| ------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 图像素材     | `images.list`、`images.get`、`images.read`                                  | `images.import`、`images.rename`、`images.remove`；生成沿用 `image_gen`                           |
+| 可视化       | `visualizations.list`、`visualizations.read`、`visualizations.previewState` | `visualizations.export`；创建与保存版本沿用 `save_visualization`                                  |
+| 上下文窗口   | `contextWindow.list`、`get`、`item`、`reply`、`piece`、`image`              | 只读；默认摘要，正文和图片显式分页读取                                                            |
+| 文件         | `files.list`、`read`、`preview`、`search`                                   | `files.write`，需文件修订                                                                         |
+| Git 与计划   | `git.availability`、`git.snapshot`、`git.diff`、`plans.list`                | Git 现有专用入口保持原权限                                                                        |
+| 任务进度     | `taskProgress.list` 分页读取当前分支的任务与步骤                            | 内置 `update_plan` 向当前执行会话提交完整清单，普通和 Plan 模式均可使用                           |
+| 个人资料     | `profile.get`、`profile.avatar`                                             | `profile.save`，需修订                                                                            |
+| 外观         | `appearance.get`                                                            | `appearance.save`，需修订，仅发起客户端                                                           |
+| MCP          | `mcp.get`                                                                   | `mcp.save`、`mcp.delete`，需配置修订                                                              |
+| 指令与资源   | `instructions.get`、`resources.list`、`commands.list`                       | `instructions.save`，需指令修订                                                                   |
+| 插件默认选择 | `plugins.defaults`                                                          | `plugins.setDefaults`，仍走插件校验                                                               |
+| 记忆         | `memory.status`、`memory.list`、`memory.search`、`memory.get`               | `memory.remember`、`memory.update`、`memory.forget`；响应用户明确请求，不提供主开关或全 Host 清空 |
+| 用量与模型   | `usage.get`、`models.list`                                                  | 模型凭据不通过此目录返回                                                                          |
+| Swarm        | `swarm.status`、`swarm.readBoard`                                           | `swarm.create`、`swarm.post`、`swarm.manage`。协作执行中也可使用专用 Swarm 工具                   |
+| Agent 与目标 | `agents.list`、`goals.get`                                                  | 沿用已登记的执行读取和目标工具                                                                    |
+
+短名称沿用该行前缀，例如文件的 `read` 完整名称为 `files.read`。
 
 ### 终端
 
@@ -120,7 +117,7 @@ Agent 不能删除当前执行根会话或其所属项目，避免工具执行�
 
 ### 会话查看
 
-`sessions.attention([SessionRef?])` 读取 Host 共享的查看状态，不清除提醒。`sessions.markRead([{completionToken?,inputRequestIds?}, SessionRef?])` 确认明确版本或请求，省略目标时使用当前执行根会话；不读取界面选择、不回答交互。此操作属于会话范围写入，仅在普通模式与完全权限下开放。过期回复 token 会被拒绝，不能用旧确认清除新回复。
+`sessions.attention([SessionRef?])` 读取 Host 共享的查看状态，不清除提醒。`sessions.markRead([{completionToken?,inputRequestIds?}, SessionRef?])` 确认明确版本或请求。过期回复 token 会被拒绝，不能用旧确认清除新回复。`sessions.markUnread([SessionRef?])` 标记未读。两项均为会话范围写入，仅在普通模式与完全权限下开放，省略目标时使用当前执行根会话，不读取界面选择、不回答交互。
 
 ### 完整读取与配置状态
 

@@ -4,6 +4,8 @@ status: implemented
 paths:
   - packages/app-ui/src/layout/use-navigation-motion.ts
   - packages/app-ui/src/layout/app-rail.tsx
+  - packages/app-ui/src/layout/page-header.tsx
+  - packages/ui/src/components/ui/popover.tsx
   - packages/ui/src/components/fade-content.tsx
   - packages/ui/src/tokens.css
 ---
@@ -21,7 +23,7 @@ Pi-meme 面向长时间使用聊天、项目和工具面板完成开发任务的
 - 顶栏、导航轨、内容外框与背景保持稳定，只让发生变化的内容过渡。不要在父子层同时叠加入场动画。
 - 同一目标重复点击、聊天流式输出、后台刷新不重复播放页面入场。快速连续切换直接响应最后一次选择，取消未完成动画，不排队、不锁住菜单。
 - 草稿、输入框、滚动位置和已保留页面不能为了重播动画而重新挂载。需要保留实例时，监听目标变化触发动效，不给整个业务树换 `key`。
-- 加载期间保留已有列表。首次没有数据时保留标题、工具栏和内容区域尺寸；等待图标和文字可延迟 160ms 出现，快速响应时不闪出转圈。已有数据、错误和操作反馈不能被这个延迟隐藏。
+- 加载和刷新期间保留已有列表结构，加载提示和禁用只作用在触发操作上。首次没有数据时保留标题、工具栏和内容区域尺寸；等待图标和文字可延迟 160ms 出现，快速响应时不闪出转圈。已有数据、错误和操作反馈不能被这个延迟隐藏。
 - 目标改变时不能把旧内容当成新内容继续操作。旧内容如需短暂保留，应设置 `inert` 和 `aria-hidden`；等待区域提供 `aria-busy`，等待文字使用 `role="status"`。
 - 空状态仅在加载完成且确实没有数据时出现。加载失败显示具体原因和重试入口，不在失败后留下永久骨架屏。
 
@@ -86,6 +88,7 @@ Host 在切换前校验分支、工作区改动、任务与活动服务；同一
 
 ## 实现入口与接入范围
 
+- 页面顶栏复用 [PageHeader 和 PageHeaderNavigation](../packages/app-ui/src/layout/page-header.tsx)。顶栏高度、交通灯留白和导航按钮样式只在该文件维护。页面操作通过子组件组合，交互区域标记 `no-drag`。
 - 一级导航：[use-navigation-motion.ts](../packages/app-ui/src/layout/use-navigation-motion.ts) 在首页、资料空间、项目、定时任务、插件与技能及不同插件之间切换时，对可见 `.content-frame` 的直接子内容做淡入；不改变导航状态和页面生命周期。
 - 导航选中底色：[AppRail](../packages/app-ui/src/layout/app-rail.tsx) 使用 `.app-rail-entry`；样式在 [global.css](../packages/app-ui/src/global.css)。
 - 局部内容入场：[FadeContent](../packages/ui/src/components/fade-content.tsx) 使用 `.ui-content-enter`，用于右侧栏 Tab 和启动画面。仅在原本就需要挂载的新内容上使用；不要包裹已有页面后再通过更换 `key` 重播动画。
@@ -95,7 +98,7 @@ Host 在切换前校验分支、工作区改动、任务与活动服务；同一
 - 首次等待提示：`.ui-loading-delayed` 在 [tokens.css](../packages/ui/src/tokens.css) 中维护，目前用于项目空列表读取提示和定时任务的懒加载提示。它只延迟视觉提示，不延迟请求和数据提交。
 - 会话切换：[WorkspaceContent](../packages/app-ui/src/layout/workspace-content.tsx) 继续独立处理旧内容隔离、等待和会话入场，不改为一级导航动效。
 
-后续页面优先复用这些入口和参数。需要不同效果时，在对应需求中说明是哪种空间关系或状态变化，不仅因为“想加动画”另建一套实现。
+新增或修改导航、Tab、面板及加载状态时，复用现有过渡入口和参数，保持页面状态。需要不同效果时，在对应需求中说明是哪种空间关系或状态变化，不仅因为“想加动画”另建一套实现。
 
 ## 资料空间
 
@@ -109,7 +112,7 @@ Host 在切换前校验分支、工作区改动、任务与活动服务；同一
 
 - 操作通过可见文字或图标表达，图标按钮保留明确的 `aria-label`。禁用原因、输入限制和操作失败放在相关状态、控件旁或能够打开的原菜单中。
 - 列表可以省略长标题。完整名称、路径、来源和准确时间可从详情、菜单或可见内容读取。会话和项目通过[会话栏菜单](../packages/workspace/src/ui/sidebar/sidebar-menus.tsx)查看详情，图表的精确读数通过点击、键盘或相邻内容读取。
-- 可操作的预览复用 [Popover](../packages/ui/src/components/ui/popover.tsx) 的面板样式和焦点行为。页面与分组用标题表明层级，iframe 用 `title` 提供内容的无障碍名称。
+- 可操作的预览复用 [Popover](../packages/ui/src/components/ui/popover.tsx) 的面板样式和焦点行为。所有 Popover 显式指定展开方向，关闭动画结束前保留虚拟 Anchor。页面与分组用标题表明层级，iframe 用 `title` 提供内容的无障碍名称。
 
 ## 链接与图像预览
 

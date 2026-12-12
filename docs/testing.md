@@ -2,6 +2,7 @@
 description: '日常静态检查、真实路径与换手验收、保留的测试框架、空清单行为及 CI'
 status: implemented
 paths:
+  - '.agents/skills/pi-meme-real-paths/**'
   - 'tests/**'
   - 'scripts/test.mts'
   - 'vitest.config.mts'
@@ -34,6 +35,8 @@ pnpm exec prettier --check <本任务变更且仍存在的适用文件...>
 类型检查保留各包的独立范围，启用 TypeScript `incremental`。首次运行生成 `.tsbuildinfo`，后续按文件变化重新检查；缓存不提交，删除后会完整重建。[check-code action](../.github/actions/check-code/action.yml) 按平台、架构、锁文件和 tsconfig 缓存检查信息，每次仍执行完整命令。
 
 ## 真实路径与验收结论
+
+在本仓库项目的「插件与技能 → 技能」点「重新扫描技能」，确认[真路径手册](../.agents/skills/pi-meme-real-paths/SKILL.md)来源为「项目 (.agents)」。空闲聊天中输入 `$`，选择 `pi-meme-real-paths`，写明要查阅的步骤或已授权的验收范围后发送。手册修订后重新扫描并选择。
 
 静态检查只能提供类型、格式和依赖边界信息。功能结论必须来自用户实际使用的界面、对话、终端、输出或账单；测试全绿、空清单跳过和构建成功都不能代替这些证据。
 

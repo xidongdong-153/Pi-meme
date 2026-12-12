@@ -1,11 +1,18 @@
 ---
-description: '功能修改位置、UI 原语、内置图片与代码展示的开发入口'
+description: '功能修改位置、代码约定、护栏与反证、UI 原语、静态资源和 Git 提交规范'
 status: implemented
 paths:
   - 'package.json'
   - 'tsconfig.json'
   - 'eslint.config.mjs'
   - 'prettier.config.js'
+  - 'scripts/check-package-boundaries.mjs'
+  - 'packages/contracts/src/app-host.ts'
+  - 'packages/contracts/src/resources.ts'
+  - 'packages/client/src/app-host-client.ts'
+  - 'packages/resources/src/server/skill-import.ts'
+  - 'packages/host/src/service.ts'
+  - 'packages/workspace/src/server/handlers.ts'
   - 'scripts/sync-file-icons.mts'
   - 'scripts/copy-pi-runtime.mjs'
   - 'scripts/prepare-node-pty.mjs'
@@ -30,7 +37,7 @@ paths:
 <type>[可选 scope][可选 !]: <描述>
 ```
 
-`type` 使用小写英文，冒号使用英文半角字符，冒号后留一个空格。`scope` 可省略；填写时使用实际包或模块名称，例如 `chat`、`host`、`desktop`、`git`，发布版本使用 `release`。描述默认使用中文，写清具体变化，不写 emoji 或“更新代码”等空泛描述。
+`type` 使用小写英文，冒号使用英文半角字符，冒号后留一个空格。`scope` 可省略；填写时使用实际包或模块名称，例如 `chat`、`host`、`desktop`、`git`，发布版本使用 `release`。描述和正文默认使用中文，写清具体变化，不写 emoji 或“更新代码”等空泛描述。
 
 本项目使用以下类型；除 `feat` 和 `fix` 外，其余类型是项目约定：
 
@@ -90,7 +97,7 @@ chore(release): 发布 0.1.0
 
 ## 代码约定与验证入口
 
-命名、依赖方向、组件 Props、顶栏与交互规则统一见 [AGENTS.md](../AGENTS.md)。共享聊天类型在 [model/types.ts](../packages/chat/src/ui/model/types.ts)，基础交互使用 [UI 原语](../packages/ui/src/components/ui/)，类名通过 [cn](../packages/ui/src/lib/utils.ts) 组合。文件图标使用 `FileIcon`，其他图标使用 `lucide-react`。
+文件名用 kebab-case，组件和类型用 PascalCase，函数与变量用 camelCase，Hook 以 `use` 开头。组件 Props 留在组件文件。共享聊天类型在 [model/types.ts](../packages/chat/src/ui/model/types.ts)，基础交互使用 [UI 原语](../packages/ui/src/components/ui/)，类名通过 [cn](../packages/ui/src/lib/utils.ts) 组合。文件图标使用 `FileIcon`，其他图标使用 `lucide-react`。
 
 [Prettier](../prettier.config.js)、[ESLint](../eslint.config.mjs) 与 [tsconfig](../tsconfig.json) 保存格式、Lint 和类型配置。
 
@@ -100,3 +107,15 @@ chore(release): 发布 0.1.0
 源码 Desktop 由 Forge 启动。换根或清理缓存时，[开发启动器](../apps/desktop/dev/launch-electron.mjs)保留正在提供界面的 Vite 服务，使用原参数重新打开 Electron。正常退出桌面也会结束这次开发启动。安装版不经过开发启动器。
 
 Desktop 与 Server 直接构建内置模块和[静态 Worker](../packages/host/src/session-worker.ts)。Desktop 的 Pi SDK 与原生运行时复制见 [copy-pi-runtime.mjs](../scripts/copy-pi-runtime.mjs)，PTY 准备见 [prepare-node-pty.mjs](../scripts/prepare-node-pty.mjs)。构建目录 `dist/`、`.vite/`、`out/` 不提交。
+
+## 护栏与反证
+
+检查列的包名对应 `pnpm --filter @pi-meme/<包名> type-check`，ESLint 用 `pnpm exec eslint <文件>`。
+
+| 规则                                               | 执行机制                                                                                                                                                  | 检查                            | 违例与诊断                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------- |
+| [包依赖方向](architecture.md#包职责与依赖方向)     | CLI 和 ESLint 共用[边界检查器](../scripts/check-package-boundaries.mjs)                                                                                   | `pnpm check-boundaries`、ESLint | UI 在类型中引入 `node:fs`、memory 导入 git 实现均报越界，提示改用浏览器 API 或契约 |
+| [JSON 控制幂等键](host-api.md#幂等操作)            | [HostControlMutationMethod](../packages/contracts/src/app-host.ts) 约束 `hostControlMutations` 和客户端 [call](../packages/client/src/app-host-client.ts) | client、contracts               | `sessions.markUnread` 漏键 TS2345，漏登记 TS1360                                   |
+| [技能来源互斥](skills-and-extensions.md#host-接口) | [ResourceImportInput](../packages/contracts/src/resources.ts) 与 [parseSkillImport](../packages/resources/src/server/skill-import.ts)                     | client、`resources:import`      | 无来源、双来源、`from + replace` 均报 TS2345，RPC 拒绝，`files + replace` 可用     |
+| Host 持有删除上下文                                | [Host](../packages/host/src/service.ts) 的 `prepareDelete` 返回[当次收尾函数](../packages/workspace/src/server/handlers.ts)                               | host、workspace                 | 返回旧对象报 TS2322，读取 Workspace 的 `afterDelete` 报 TS2339                     |
+| 生产源码禁显式 `any`                               | [pi-meme/no-explicit-any](../eslint.config.mjs)                                                                                                           | ESLint                          | `any` 参数和 `as any` 均提示用契约、类型推导或收窄 `unknown`                       |

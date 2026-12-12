@@ -97,7 +97,7 @@ Server 入口发现兼容 Host 后输出地址并退出，不转移所有权。�
 
 Host 与 app-ui 是组合根。基础包和契约不得反向依赖业务实现；业务包和插件不互导私有实现，通过契约、显式 Props 或声明的服务协作。UI 不导入 Server、Agent、Node 或 Electron；Electron main 不实现聊天、配置、会话或插件生命周期。
 
-[check-package-boundaries.mjs](../scripts/check-package-boundaries.mjs) 检查静态导入、动态 `import()`、re-export、包依赖声明和 UI 边界。修改方式与命令见 [开发指南](development.md)。
+[check-package-boundaries.mjs](../scripts/check-package-boundaries.mjs) 与 ESLint 共用包边界规则。检查覆盖静态导入、再导出、内联导入类型以及带字面量的 `import()` 和 `require()`，核对依赖声明与 UI 边界。动态拼接的模块路径需人工核对，见[护栏与反证](development.md#护栏与反证)。
 
 ## 状态转移与唯一写入点
 
@@ -166,7 +166,7 @@ Agent 项目服务由 [activities](../packages/activities/src/server/service.ts)
 
 ## 界面组合
 
-[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组；具体配置含义见[配置与安全](configuration.md)。技能与插件是独立页面，创建操作将对应系统技能插入当前草稿。
+[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组；具体配置含义见[配置与安全](configuration.md)。技能与插件各有独立页面，[创建向导](skills-and-extensions.md)将对应系统技能放入新聊天草稿。
 
 首页聊天保留置顶、项目、最近列表。插件可新增自己的活动栏入口、分组菜单与中央业务页；返回首页恢复原聊天，切页不终止任务、PTY 或项目服务。页面路由捕获同 Host 目标，不修改后台聊天选择；仅当前插件页挂载。工具面板位置仍只允许 `right`，分栏模式在当前聊天右侧打开可关闭标签页；完整视图由应用将当前会话与工具合并为顶栏标签，工具独占内容区，聊天保持挂载；标签和宽度按 Host、会话保存。活动工具仅在当前会话存在受管服务时出现在工具目录；停止最后一个服务后，已经打开的标签保留结果，关闭、切换或刷新后不恢复空标签。关闭标签不会停止服务。六类 render 槽为 `composer`、`composer-actions`、`tool-card`、`message`、`status`、`settings`；四类消息统一动作使用 `messageActions.register`。输入框 API 复用唯一草稿与提交守卫，发送前处理逐项授权；响应式投影直接订阅 ChatStream，元数据与正文分开订阅。
 

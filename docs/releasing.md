@@ -38,7 +38,7 @@ paths:
 | `SHA256SUMS`                                    | 六个产品包与更新清单的 SHA-256               |
 | `latest.json`                                   | 本版说明与六个产品包的下载信息               |
 
-Web 随 Host 提供，不单独发布。当前不提供 Intel Mac、Linux ARM64 独立归档、Alpine/musl、Windows arm64、Windows 独立 Host、MSI/Setup、DMG、Homebrew 或 npm 分发，系统服务由用户配置。用户可以在「设置 → 关于」检查稳定版，按部署方式手动安装。其他 macOS 版本与 Linux 发行版未作为产物验收基线。Windows 发布构建使用 `windows-2025` runner；构建和文件校验通过不表示 Windows 桌面功能已完成人工验收。
+Web 随 Host 提供，不单独发布。当前不提供 Intel Mac、Linux ARM64 独立归档、Alpine/musl、Windows arm64、Windows 独立 Host、MSI/Setup、DMG、Homebrew 或 npm 分发，系统服务由用户配置。从 0.1.9 起，用户可在「设置 → 关于」检查稳定版，下载并校验安装包后按部署方式[手动升级](getting-started.md#升级)。其他 macOS 版本与 Linux 发行版未作为产物验收基线。Windows 发布构建使用 `windows-2025` runner；构建和文件校验通过不表示 Windows 桌面功能已完成人工验收。
 
 macOS Desktop 默认使用 ad-hoc 签名，可通过 `PI_DESKTOP_SIGNING_IDENTITY` 指定证书，见 [Forge 配置](../apps/desktop/forge.config.ts)；当前未配置公证。`codesign --verify` 检查签名完整性，不代表 Gatekeeper 会接受网络下载的应用。不要把 `spctl` 拒绝未公证应用当作已实现公证，也不要让用户关闭系统 Gatekeeper。Windows 包未配置代码签名。
 
@@ -108,7 +108,7 @@ Linux x64 与 ARM64 job 分别在 `ubuntu-24.04` 和 `ubuntu-24.04-arm` 上运�
 
 ## 本机产物验收
 
-以下是发布构建与文件校验命令，不是普通代码任务的默认检查。当前已删除测试用例，保留的测试框架见[测试](testing.md)。功能流程需使用隔离的临时数据人工验收，不读取真实模型凭据或会话。
+以下是发布构建与文件校验命令，不是普通代码任务的默认检查。保留的测试框架见[测试](testing.md)。功能流程需使用隔离的临时数据人工验收，不读取真实模型凭据或会话。
 
 ### Host
 
