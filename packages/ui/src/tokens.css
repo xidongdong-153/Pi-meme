@@ -234,61 +234,55 @@ textarea {
   animation: none !important;
 }
 
-/* 任务进度分段轨扫光与进行中节点呼吸，减少动态效果时自动静默。 */
-@keyframes task-progress-bar-sweep {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(220%);
-  }
-}
-
-@keyframes task-progress-dot-pulse {
+/* 任务进度进行中四点脉冲动效，减少动态效果时自动静默。 */
+@keyframes task-progress-four-dot-pulse {
   0%,
   100% {
-    opacity: 0.35;
+    opacity: 0.28;
     transform: scale(0.85);
   }
-  50% {
-    opacity: 0.9;
-    transform: scale(1.25);
+  35% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  70% {
+    opacity: 0.35;
+    transform: scale(0.9);
   }
 }
 
-.task-progress-segment-shimmer {
-  position: relative;
-  overflow: hidden;
+.task-progress-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: task-progress-four-dot-pulse 1.2s ease-in-out infinite;
 }
 
-.task-progress-segment-shimmer::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 55%;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, #ffffff 48%, transparent), transparent);
-  animation: task-progress-bar-sweep 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+.task-progress-dot-1 {
+  animation-delay: 0ms;
 }
 
-.task-progress-dot-pulse {
-  animation: task-progress-dot-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+.task-progress-dot-2 {
+  animation-delay: 300ms;
+}
+
+.task-progress-dot-3 {
+  animation-delay: 600ms;
+}
+
+.task-progress-dot-4 {
+  animation-delay: 900ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-reduced-motion]) .task-progress-segment-shimmer::after {
-    display: none;
-  }
-  :root:not([data-reduced-motion]) .task-progress-dot-pulse {
+  :root:not([data-reduced-motion]) .task-progress-dot {
     animation: none;
+    opacity: 0.75;
   }
 }
 
-:root[data-reduced-motion='true'] .task-progress-segment-shimmer::after {
-  display: none;
-}
-
-:root[data-reduced-motion='true'] .task-progress-dot-pulse {
+:root[data-reduced-motion='true'] .task-progress-dot {
   animation: none;
+  opacity: 0.75;
 }
 
 @media (prefers-reduced-motion: reduce) {

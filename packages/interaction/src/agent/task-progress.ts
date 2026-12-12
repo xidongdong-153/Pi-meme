@@ -4,6 +4,7 @@ import { loadPiSdk, type PiSdk } from '@pi-meme/pi-runtime/sdk/load'
 import { Type } from 'typebox'
 import {
   completedTaskSteps,
+  effectiveTaskSteps,
   taskProgressUpdates,
   taskStepStatuses,
   validateTaskSteps,
@@ -16,11 +17,17 @@ function branchUpdates(branch: readonly SessionEntry[]) {
 
 function receipt(progress: TaskProgress) {
   const completed = completedTaskSteps(progress.steps)
+  const effectiveTotal = effectiveTaskSteps(progress.steps)
   return {
     content: [
       {
         type: 'text' as const,
-        text: JSON.stringify({ taskId: progress.taskId, completed, total: progress.steps.length }),
+        text: JSON.stringify({
+          taskId: progress.taskId,
+          completed,
+          effectiveTotal,
+          total: progress.steps.length,
+        }),
       },
     ],
     details: progress,
@@ -125,7 +132,7 @@ export function taskProgressExtension(enabled: () => boolean): InlineExtension {
         defaultActive: false,
         executionMode: 'sequential',
         description:
-          'Display or update a checklist in this conversation. For substantial multi-step work, submit the complete list before acting and update it when a step starts, finishes, becomes blocked, or changes. Keep stable step ids when renaming or reordering. Only mark work completed after doing it. Skip simple questions and single actions. When continuing a task from an earlier user message, pass its returned taskId on the first update. Omit taskId or pass null for a new task and subsequent updates in the same turn.',
+          'Display or update a checklist in this conversation. For substantial multi-step work, submit the complete list before acting and update it when a step starts, finishes, is skipped, fails, becomes blocked, or changes. Keep stable step ids when renaming or reordering. Only mark work completed after doing it. Skip simple questions and single actions. When continuing a task from an earlier user message, pass its returned taskId on the first update. Omit taskId or pass null for a new task and subsequent updates in the same turn.',
         promptSnippet: 'Show a multi-step task’s progress in the conversation.',
         parameters: Type.Object(
           {
@@ -142,7 +149,7 @@ export function taskProgressExtension(enabled: () => boolean): InlineExtension {
                   status: Type.Union(taskStepStatuses.map((status) => Type.Literal(status))),
                   reason: Type.Optional(
                     Type.Union([Type.String({ minLength: 1 }), Type.Null()], {
-                      description: 'Short reason for a blocked step. Otherwise omit or pass null.',
+                      description: 'Short reason for a failed or blocked step. Otherwise omit or pass null.',
                     }),
                   ),
                 },

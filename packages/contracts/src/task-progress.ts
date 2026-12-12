@@ -1,6 +1,6 @@
 import { sessionExecutionPhase, type PiMessage, type PiState } from './pi'
 
-export const taskStepStatuses = ['pending', 'in_progress', 'completed', 'blocked'] as const
+export const taskStepStatuses = ['pending', 'in_progress', 'completed', 'skipped', 'failed', 'blocked'] as const
 export type TaskStepStatus = (typeof taskStepStatuses)[number]
 export type TaskStep = { id: string; title: string; status: TaskStepStatus; reason?: string }
 export type TaskProgress = { taskId: string; userEntryId: string; steps: TaskStep[] }
@@ -22,8 +22,11 @@ export function validateTaskSteps(value: unknown): asserts value is TaskStep[] {
       if (active) throw new Error('最多只能有一个进行中的步骤')
       active = true
     }
-    if (step.reason !== undefined && (step.status !== 'blocked' || !nonblank(step.reason)))
-      throw new Error('只有受阻步骤可以填写原因，原因必须是非空文字')
+    if (
+      step.reason !== undefined &&
+      ((step.status !== 'blocked' && step.status !== 'failed') || !nonblank(step.reason))
+    )
+      throw new Error('只有失败或受阻步骤可以填写原因，原因必须是非空文字')
   }
 }
 
@@ -86,10 +89,18 @@ export function completedTaskSteps(steps: readonly TaskStep[]) {
   return steps.filter((step) => step.status === 'completed').length
 }
 
+export function effectiveTaskSteps(steps: readonly TaskStep[]) {
+  return steps.filter((step) => step.status !== 'skipped').length
+}
+
 export type TaskProgressPhase = 'historical' | 'running' | 'paused' | 'interrupted' | 'completed' | 'blocked'
 export type TaskProgressView = TaskProgress & {
   phase: TaskProgressPhase
   completed: number
+  effectiveTotal: number
+  failed: number
+  skipped: number
+  blocked: number
   focusStepId?: string
 }
 
@@ -146,19 +157,33 @@ export function projectTaskProgress(messages: readonly PiMessage[], execution: E
 
   return [...tasks.values()].map((progress) => {
     const completed = completedTaskSteps(progress.steps)
+    const skipped = progress.steps.filter((step) => step.status === 'skipped').length
+    const failed = progress.steps.filter((step) => step.status === 'failed').length
+    const blocked = progress.steps.filter((step) => step.status === 'blocked').length
+    const effectiveTotal = progress.steps.length - skipped
     const active = progress.steps.find((step) => step.status === 'in_progress')
-    const blocked = progress.steps.find((step) => step.status === 'blocked')
-    const focus = active ?? blocked ?? progress.steps.find((step) => step.status === 'pending')
+    const blockedStep = progress.steps.find((step) => step.status === 'blocked')
+    const failedStep = progress.steps.find((step) => step.status === 'failed')
+    const focus = active ?? blockedStep ?? failedStep ?? progress.steps.find((step) => step.status === 'pending')
     const latestInTurn = lastTaskByUser.get(progress.userEntryId) === progress.taskId
     const current = latestInTurn && progress.userEntryId === owner
     const running = current && progress.userEntryId === activeOwner
     let phase: TaskProgressPhase = 'historical'
-    if (completed === progress.steps.length) phase = 'completed'
+    if (completed === effectiveTotal) phase = 'completed'
     else if (current && execution.stopped) phase = 'interrupted'
     else if (running && execution.isPaused) phase = 'paused'
     else if (latestInTurn && interrupted.has(progress.userEntryId) && !running) phase = 'interrupted'
-    else if (!active && blocked) phase = 'blocked'
+    else if (!active && blockedStep) phase = 'blocked'
     else if (running) phase = 'running'
-    return { ...progress, phase, completed, ...(focus ? { focusStepId: focus.id } : {}) }
+    return {
+      ...progress,
+      phase,
+      completed,
+      effectiveTotal,
+      failed,
+      skipped,
+      blocked,
+      ...(focus ? { focusStepId: focus.id } : {}),
+    }
   })
 }
