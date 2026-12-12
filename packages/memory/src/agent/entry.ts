@@ -5,7 +5,6 @@ import {
   memoryAdmissionHook,
   memoryExtensionName,
   type MemoryRuntimeBridge,
-  type MemoryRuntimeResult,
   type MemorySnapshot,
   type MemorySnapshotEntry,
 } from '@pi-meme/contracts/memory'
@@ -67,6 +66,11 @@ function requestSignal(signal?: AbortSignal) {
 
 /** Request-only context; neither the transcript nor the SDK session manager is mutated. */
 export function create({ requestMemory }: Context): InlineExtension[] {
+  const admit = async (admission: Admission, signal: AbortSignal) => {
+    const result = await requestMemory({ kind: 'admit', ...admission }, signal)
+    if (!('allowed' in result) || typeof result.allowed !== 'boolean') throw new Error('记忆准入结果无效')
+    return result.allowed
+  }
   return [
     {
       name: memoryExtensionName,
@@ -82,6 +86,16 @@ export function create({ requestMemory }: Context): InlineExtension[] {
         }
         pi.on('session_start', reset)
         pi.on('session_compact', reset)
+        pi.on('cache_warming_decision', async (event, ctx) => {
+          // Warming replays the previous context without rebuilding its memory block.
+          if (event.action !== 'warm' || !locked?.admission.hasMemory) return
+          try {
+            if (await admit(locked.admission, requestSignal(ctx.signal))) return
+          } catch {
+            // An optional replay must not proceed when we cannot validate its snapshot.
+          }
+          return { action: 'stop' as const }
+        })
         pi.on('context_with_system', async (event, ctx) => {
           const messages = event.messages.filter(
             (message) => message.role !== 'custom' || message.customType !== memoryExtensionName,
@@ -89,6 +103,10 @@ export function create({ requestMemory }: Context): InlineExtension[] {
           current = undefined
           try {
             const anchor = windowAnchor(messages, ctx)
+            // Refresh stale memory while the context can still be rebuilt, before provider serialization.
+            if (locked?.anchor === anchor && locked.admission.hasMemory) {
+              if (!(await admit(locked.admission, requestSignal(ctx.signal)))) reset()
+            }
             if (!locked || locked.anchor !== anchor) {
               const value = await requestMemory({ kind: 'snapshot' }, requestSignal(ctx.signal))
               if (!snapshot(value)) throw new Error('记忆快照格式无效')
@@ -159,17 +177,16 @@ export function create({ requestMemory }: Context): InlineExtension[] {
             for (const admission of checks) {
               const runSignal = ctx.signal
               const admissionSignal = requestSignal(runSignal)
-              let result: MemoryRuntimeResult
               try {
-                result = await requestMemory({ kind: 'admit', ...admission }, admissionSignal)
+                // Recheck the actual payload even if the snapshot was valid during context assembly.
+                if (await admit(admission, admissionSignal)) continue
               } catch (cause) {
                 if (runSignal?.aborted && admissionSignal.reason === runSignal.reason) return
+                reset()
                 throw cause
               }
-              const allowed = 'allowed' in result ? result.allowed : undefined
-              if (allowed === true) continue
               reset()
-              throw new Error(allowed === false ? memoryAdmissionErrors.changed.code : '记忆准入结果无效')
+              throw new Error(memoryAdmissionErrors.changed.code)
             }
           } catch (cause) {
             // Throw alone would be swallowed by ExtensionRunner, allowing a stale payload through.
