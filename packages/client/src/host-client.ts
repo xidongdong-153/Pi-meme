@@ -314,13 +314,28 @@ export class HostClient {
     }
   }
 
+  private readonly onPageHide = (event: PageTransitionEvent) => {
+    this.suspendTransport()
+    if (event.persisted) window.addEventListener('pageshow', this.onPageShow, { once: true })
+  }
+
+  private readonly onPageShow = () => {
+    if (this.selected) this.publishConnection({ ...this.selected, status: 'connecting' })
+    void this.resumeTransport(() => this.reconnectSocket()).catch((cause: unknown) => this.reportError(String(cause)))
+  }
+
   suspend(reason = '服务连接已暂停，请恢复连接后继续') {
     if (this.closed || this.suspended) return
+    this.suspendTransport(new Error(reason))
+    if (this.selected) this.publishConnection({ ...this.selected, status: 'disconnected', error: reason })
+  }
+
+  private suspendTransport(reason?: Error) {
     this.suspended = true
     this.resetSystemIdentity()
     this.networkEpoch++
     this.selectionEpoch++
-    this.lifetime.abort(new Error(reason))
+    this.lifetime.abort(reason)
     this.authenticated = undefined
     this.renewing = undefined
     this.resynchronizing = undefined
@@ -332,10 +347,13 @@ export class HostClient {
     socket?.close()
     for (const subscription of this.controlSubscriptions) subscription.suspend()
     this.buffered = []
-    if (this.selected) this.publishConnection({ ...this.selected, status: 'disconnected', error: reason })
   }
 
-  async resume() {
+  resume() {
+    return this.resumeTransport(() => this.connect())
+  }
+
+  private async resumeTransport(connect: () => Promise<void>) {
     if (this.closed) throw new Error('服务客户端已关闭')
     const wasSuspended = this.suspended
     if (wasSuspended) {
@@ -343,7 +361,7 @@ export class HostClient {
       this.lifetime = new AbortController()
       this.reconnectAttempts = 0
     }
-    await this.connect()
+    await connect()
     if (wasSuspended) await Promise.all([...this.controlSubscriptions].map((subscription) => subscription.resume()))
   }
 
@@ -1051,6 +1069,8 @@ export class HostClient {
     url.searchParams.set('connectionId', this.connectionId)
     const socket = (this.options.createSocket ?? ((address) => new WebSocket(address)))(url.href)
     this.socket = socket
+    if (typeof window !== 'undefined')
+      window.addEventListener('pagehide', this.onPageHide, { signal: this.lifetime.signal })
     this.publishTransportConnection()
     const isCurrent = () => !this.closed && !this.suspended && this.socket === socket && epoch === this.networkEpoch
     socket.addEventListener('open', () => {
@@ -1371,6 +1391,7 @@ export class HostClient {
   }
 
   close() {
+    if (typeof window !== 'undefined') window.removeEventListener('pageshow', this.onPageShow)
     this.suspend()
     this.closed = true
     this.publishTransportConnection()
