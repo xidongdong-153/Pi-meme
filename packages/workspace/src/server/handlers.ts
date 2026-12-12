@@ -4,11 +4,14 @@ import type { PiSessionPool } from '@pi-meme/pi-runtime/session-pool'
 import { deleteSessionFiles, normalizeCwd, scanProjectSessions, validateSessionFile } from './session-files'
 import type { ProjectStore } from './project-store'
 import type { PiRuntime } from '@pi-meme/pi-runtime/runtime'
+import type { WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
 import { text } from '@pi-meme/contracts/ipc'
 import type { SessionService } from './session-service'
 import type { PiProjectGroup, PiSessionSummary } from '@pi-meme/contracts/sessions'
 import { mergeRuntimeSessions } from './session-groups'
 import type { SessionHistoryData } from './session-reader'
+
+type CompleteDeletion = (result: WorkspaceDeletionResult) => Promise<void>
 
 export type WorkspaceHandlerContext = {
   mutations?: Pick<
@@ -17,12 +20,7 @@ export type WorkspaceHandlerContext = {
   >
   removePins?: (paths: string[]) => Promise<unknown>
   beforeDelete?: (paths: string[]) => Promise<void>
-  afterDelete?: (
-    result: import('@pi-meme/contracts/desktop').WorkspaceDeletionResult,
-    prepared: any,
-    cwd?: string,
-  ) => Promise<void>
-  prepareDelete?: (paths: string[], cwd?: string) => Promise<any>
+  prepareDelete: (paths: string[], cwd?: string) => Promise<CompleteDeletion>
   projects?: ProjectStore
   pi: PiRuntime
   sessions: SessionService
@@ -37,7 +35,6 @@ export function createWorkspaceHandlers({
   mutations,
   removePins,
   beforeDelete,
-  afterDelete,
   prepareDelete,
   projects,
   sessions,
@@ -88,7 +85,7 @@ export function createWorkspaceHandlers({
       ].sort(),
     }
   }
-  const finishDeletion = async (result: import('@pi-meme/contracts/desktop').WorkspaceDeletionResult, cwd?: string) => {
+  const finishDeletion = async (result: WorkspaceDeletionResult, complete: CompleteDeletion, cwd?: string) => {
     for (const file of result.deletedPaths) sessions.invalidate(file)
     try {
       await removePins?.([
@@ -99,6 +96,11 @@ export function createWorkspaceHandlers({
       if (cwd && !result.errors.length) await projects!.remove(cwd)
     } catch (cause) {
       result.errors.push(`会话已删除，清理项目或置顶失败：${String(cause)}`)
+    }
+    try {
+      await complete(result)
+    } catch (cause) {
+      result.errors.push(`会话已删除，后置清理失败：${String(cause)}`)
     }
     return result
   }
@@ -115,7 +117,7 @@ export function createWorkspaceHandlers({
         throw new Error('会话删除清单无效')
       const paths = expected as string[]
       const root = await sessions.getSessionsDirectory()
-      const prepared = await prepareDelete?.(paths, cwd)
+      const complete = await prepareDelete(paths, cwd)
       return mutations!.deleteSessions(
         paths,
         cwd,
@@ -127,15 +129,7 @@ export function createWorkspaceHandlers({
           const deleted = await deleteSessionFiles(root, current.paths)
           return { ...deleted, warnings: current.warnings }
         },
-        async (result) => {
-          await finishDeletion(result, cwd)
-          try {
-            await afterDelete?.(result, prepared, cwd)
-          } catch (cause) {
-            result.errors.push(`会话已删除，后置清理失败：${String(cause)}`)
-          }
-          return result
-        },
+        (result) => finishDeletion(result, complete, cwd),
       )
     },
     'session:suggest-name': async (value: unknown) => {
@@ -160,7 +154,7 @@ export function createWorkspaceHandlers({
       if (!value.startsWith('runtime:')) await validateSessionFile(root, value)
       else if (!(getRuntimeSessions?.() ?? []).some((session) => session.path === value || session.id === value))
         throw new Error('目标会话不存在')
-      const prepared = await prepareDelete?.([value])
+      const complete = await prepareDelete([value])
       return mutations!.deleteSessions(
         [value],
         undefined,
@@ -168,15 +162,7 @@ export function createWorkspaceHandlers({
           await beforeDelete?.([value])
           return deleteSessionFiles(root, [value])
         },
-        async (result) => {
-          await finishDeletion(result)
-          try {
-            await afterDelete?.(result, prepared)
-          } catch (cause) {
-            result.errors.push(`会话已删除，后置清理失败：${String(cause)}`)
-          }
-          return result
-        },
+        (result) => finishDeletion(result, complete),
       )
     },
     'workspace:projects': getProjects,

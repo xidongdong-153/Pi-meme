@@ -100,6 +100,7 @@ import { InstructionsStore, parseSaveInstruction } from '@pi-meme/settings/serve
 import { parseTheme } from '@pi-meme/settings/shared/themes'
 import { loadPluginThemes } from '@pi-meme/settings/server/plugin-themes'
 import { getGitEnvironment, resolveGitBase, runGit, switchGitBranch } from '@pi-meme/git/server/git-service'
+import type { WorkspaceHandlerContext } from '@pi-meme/workspace/server/handlers'
 import { ProjectStore } from '@pi-meme/workspace/server/project-store'
 import { SessionService } from '@pi-meme/workspace/server/session-service'
 import { SessionAttentionStore } from '@pi-meme/workspace/server/session-attention-store'
@@ -2098,22 +2099,18 @@ export async function createHost(options: HostOptions = {}) {
         projects,
         sessions,
         mutations: pi,
-        prepareDelete: (targets: string[], cwd?: string) => sessionCleanup.prepare(targets, cwd),
-        afterDelete: (
-          res: WorkspaceDeletionResult,
-          prepared: import('./session-cleanup').PreparedDeletionContext,
-          cwd?: string,
-        ) => {
-          return (async () => {
-            await sessionCleanup.afterDelete(res, prepared, cwd)
-            if (cwd && !res.errors.length) {
+        prepareDelete: async (targets, cwd) => {
+          const prepared = await sessionCleanup.prepare(targets, cwd)
+          return async (result) => {
+            await sessionCleanup.afterDelete(result, prepared, cwd)
+            if (cwd && !result.errors.length) {
               const project = appControl!.store.state.projects.find((item) => item.cwd === cwd)
               if (project) await memory!.removeProject(project.projectId)
               await appControl!.forgetProject(cwd)
             }
-          })()
+          }
         },
-        beforeDelete: async (targets: string[]) => {
+        beforeDelete: async (targets) => {
           const refs = await appControl!.api.sessions.list()
           for (const ref of refs) {
             const key = appControl!.goalRuntimeKey(ref)
@@ -2127,7 +2124,7 @@ export async function createHost(options: HostOptions = {}) {
               if (isLiveServiceActivity(activity)) await activities.stop(ref, activity.serviceId, '删除会话')
           }
         },
-        removePins: (value: string[]) => settings.removePins(value),
+        removePins: (value) => settings.removePins(value),
         getPinnedPaths: () => settings.settings.pinnedPaths ?? [],
         getRuntimeSessions: () => pi.getRuntimeSessions(),
         getSessionTasks: async () => {
@@ -2144,10 +2141,13 @@ export async function createHost(options: HostOptions = {}) {
           }
           return sources
         },
-        getRuntimeHistory: (value: string) => pi.getRuntimeHistory(value),
-        readRuntimeHistory: (value: string, window?: import('@pi-meme/contracts/sessions').SessionWindow) =>
-          pi.readHistory(value, window),
+        getRuntimeHistory: (value) => pi.getRuntimeHistory(value),
+        readRuntimeHistory: (value, window) => pi.readHistory(value, window),
         handlers: workspaceHandlers,
+      } satisfies WorkspaceHandlerContext & {
+        sessionHistoryCacheDirectory: string
+        readRuntimeHistory: PiSessionPool['readHistory']
+        handlers: Record<string, Action>
       },
       'host.git': {
         getCwd: () => pi.cwd,
