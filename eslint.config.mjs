@@ -1,5 +1,32 @@
 import antfu from '@antfu/eslint-config'
 import prettier from 'eslint-config-prettier'
+import { createPackageBoundaryChecker } from './scripts/check-package-boundaries.mjs'
+
+const checkBoundaries = createPackageBoundaryChecker()
+const projectRules = {
+  'package-boundaries': {
+    create(context) {
+      return {
+        Program(node) {
+          for (const { line, column, message } of checkBoundaries(context.filename, context.sourceCode.text))
+            context.report({ node, loc: { line, column }, message })
+        },
+      }
+    },
+  },
+  'no-explicit-any': {
+    create(context) {
+      return {
+        TSAnyKeyword(node) {
+          context.report({
+            node,
+            message: '请使用契约类型或类型推导。外部数据先接为 unknown，在入口检查字段并收窄类型。',
+          })
+        },
+      }
+    },
+  },
+}
 
 export default antfu(
   {
@@ -67,7 +94,7 @@ export default antfu(
     files: [
       'apps/desktop/src/renderer/**/*.{ts,tsx}',
       'packages/*/src/renderer/**/*.{ts,tsx}',
-      'packages/{client,app-ui}/src/**/*.{ts,tsx}',
+      'packages/{client,app-ui,ui}/src/**/*.{ts,tsx}',
       'apps/web/src/**/*.{ts,tsx}',
       'packages/*/tests/**/*.component.test.tsx',
       'tests/fixtures/component-setup.ts',
@@ -78,62 +105,14 @@ export default antfu(
   },
   { files: ['apps/desktop/src/preload/**/*.ts'], languageOptions: { globals: { Electron: 'readonly' } } },
   {
-    files: [
-      'packages/{browser,chat,workspace,history,models,settings,resources,interaction,subagents,mcp,codemode,permissions,sandbox-macos,sandbox-linux,usage,git,file-directory,terminal}/src/**/*.{ts,tsx}',
-    ],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: [
-                '@pi-meme/{browser,chat,workspace,history,models,settings,resources,pi-extensions,subagents,mcp,codemode,permissions,sandbox-macos,sandbox-linux,usage,git,file-directory,terminal}',
-                '@pi-meme/{browser,chat,workspace,history,models,settings,resources,pi-extensions,subagents,mcp,codemode,permissions,sandbox-macos,sandbox-linux,usage,git,file-directory,terminal}/**',
-              ],
-              message: '业务包之间通过契约、Props 或服务通信，由 Host 和 app-ui 装配。',
-            },
-          ],
-        },
-      ],
-    },
+    files: ['{apps,packages,plugins}/**/*.{ts,tsx,mts,cts,mjs}'],
+    ignores: ['**/.vitest/**'],
+    plugins: { 'pi-meme': { rules: projectRules } },
+    rules: { 'pi-meme/package-boundaries': 'error' },
   },
   {
-    files: [
-      'packages/*/src/renderer/**/*.{ts,tsx}',
-      'packages/{client,app-ui}/src/**/*.{ts,tsx}',
-      'apps/web/src/**/*.{ts,tsx}',
-      'packages/*/src/ui/**/*.{ts,tsx}',
-      'plugins/*/src/ui/**/*.{ts,tsx}',
-      'apps/desktop/src/renderer/**/*.{ts,tsx}',
-    ],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            { group: ['node:*', 'electron', 'electron/*'], message: 'UI 不导入 Node.js 或 Electron 模块。' },
-            {
-              group: ['@pi-meme/*/server/**', '@pi-meme/*/agent/**', '../server/**', '../agent/**'],
-              message: 'UI 不导入 Server 或 Agent 实现。',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: ['packages/contracts/src/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            { group: ['electron', 'react', 'react-dom', '@pi-meme/*'], message: 'contracts 只放纯类型契约。' },
-          ],
-        },
-      ],
-    },
+    files: ['{apps,packages,plugins}/*/src/**/*.{ts,tsx,mts,cts}'],
+    rules: { 'pi-meme/no-explicit-any': 'error' },
   },
   prettier,
 )
