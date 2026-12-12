@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import type { ResourceImportInput } from '@pi-meme/contracts/resources'
+import { readRecord, readString } from '@pi-meme/contracts/system-read'
 import { assertPublicHostPath } from '@pi-meme/pi-runtime/sdk/private-host-files'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
 import { resourceSizeLimit, safeRelative, unzipResource, type ResourceFile } from './resource-files'
@@ -47,25 +48,64 @@ async function importRoot(source: string, roots: SkillScanRoot[]): Promise<Skill
   return { origin: 'meme-user', directory: source }
 }
 
+function parseSkillReference(value: unknown) {
+  const { id, revision } = readRecord(value, ['id', 'revision'], '技能引用')
+  return { id: readString(id, '资源 ID', 256), revision: readString(revision, '资源修订', 256) }
+}
+
+const sourceKeys = ['path', 'content', 'archiveBase64', 'files', 'from'] as const
+
+export function parseSkillImport(value: unknown): ResourceImportInput {
+  const input = readRecord(value, [...sourceKeys, 'kind', 'name', 'replace'], '技能导入参数')
+  if (sourceKeys.filter((key) => input[key] !== undefined).length !== 1)
+    throw new Error(
+      '请只选一种技能来源，设备路径（path）、正文（content）、ZIP（archiveBase64）、文件列表（files）或目录条目（from）',
+    )
+  if (input.from !== undefined && input.replace !== undefined)
+    throw new Error('from 用于复制技能，可用 name 指定副本名称。replace 用于替换已有技能，不能与 from 同时使用')
+  const { kind, name } = input
+  if (kind !== undefined && kind !== 'skill') throw new Error('资源导入类型无效')
+  if (name !== undefined && typeof name !== 'string') throw new Error('技能名称必须是文本')
+  if (input.from !== undefined) return { kind, name, from: parseSkillReference(input.from) }
+  const replace = input.replace === undefined ? undefined : parseSkillReference(input.replace)
+  if (input.path !== undefined) {
+    if (typeof input.path !== 'string' || !path.isAbsolute(input.path)) throw new Error('设备路径必须是绝对路径')
+    return { kind, name, replace, path: input.path }
+  }
+  if (input.archiveBase64 !== undefined) {
+    if (typeof input.archiveBase64 !== 'string' || input.archiveBase64.length > Math.ceil(resourceSizeLimit / 3) * 4)
+      throw new Error('上传压缩包超过 32 MiB 或编码无效')
+    return { kind, name, replace, archiveBase64: input.archiveBase64 }
+  }
+  if (input.files !== undefined) {
+    if (!Array.isArray(input.files) || input.files.length > 10000) throw new Error('技能文件列表无效')
+    const files: ResourceImportInput['files'] = input.files.map((item: unknown) => {
+      const { path, content, encoding } = readRecord(item, ['path', 'content', 'encoding'], '技能文件')
+      if (
+        typeof path !== 'string' ||
+        typeof content !== 'string' ||
+        (encoding !== undefined && encoding !== 'utf8' && encoding !== 'base64')
+      )
+        throw new Error('技能文件路径、内容或编码无效')
+      return { path, content, encoding }
+    })
+    return { kind, name, replace, files }
+  }
+  if (typeof input.content !== 'string' || Buffer.byteLength(input.content) > resourceSizeLimit)
+    throw new Error('技能正文无效或超过 32 MiB')
+  return { kind, name, replace, content: input.content }
+}
+
 type SkillPayload = { files: ResourceFile[]; sourcePath: string; builtinTemplate?: 'plugin-creator' }
 
-export async function importInput(
+export async function loadSkillSource(
   input: ResourceImportInput,
   dataRoot: string,
   cwd: string | undefined,
   copy: (id: string, revision: string) => Promise<SkillPayload>,
 ): Promise<SkillPayload> {
-  const count = [input.from, input.path, input.content, input.archiveBase64, input.files].filter(
-    (item) => item !== undefined,
-  ).length
-  if (count !== 1) throw new Error('必须提供且只提供一种技能来源：目录条目、设备路径、正文、ZIP 或文件列表')
-  if (input.from !== undefined) {
-    if (!input.from || typeof input.from.id !== 'string' || typeof input.from.revision !== 'string' || input.replace)
-      throw new Error('复制技能参数无效')
-    return copy(input.from.id, input.from.revision)
-  }
+  if (input.from !== undefined) return copy(input.from.id, input.from.revision)
   if (input.path !== undefined) {
-    if (typeof input.path !== 'string' || !path.isAbsolute(input.path)) throw new Error('设备路径必须是绝对路径')
     const source = path.resolve(input.path)
     const [actual, canonicalRoot, roots] = await Promise.all([
       realpath(source),
@@ -86,29 +126,17 @@ export async function importInput(
     if (entry.loadError) throw new Error(entry.loadError)
     return { files: await entry.readFiles(), sourcePath: source }
   }
-  if (input.archiveBase64 !== undefined) {
-    if (typeof input.archiveBase64 !== 'string' || input.archiveBase64.length > Math.ceil(resourceSizeLimit / 3) * 4)
-      throw new Error('上传压缩包超过 32 MiB 或编码无效')
+  if (input.archiveBase64 !== undefined)
     return { files: unzipResource(Buffer.from(input.archiveBase64, 'base64')), sourcePath: 'upload:zip' }
-  }
   if (input.files !== undefined) {
-    if (!Array.isArray(input.files) || input.files.length > 10000) throw new Error('技能文件列表无效')
     let size = 0
     const files = input.files.map((file) => {
-      if (
-        !file ||
-        typeof file.content !== 'string' ||
-        (file.encoding !== undefined && file.encoding !== 'utf8' && file.encoding !== 'base64')
-      )
-        throw new Error('技能文件内容或编码无效')
       size += Buffer.byteLength(file.content, file.encoding)
       if (size > resourceSizeLimit) throw new Error('技能超过 32 MiB')
       return { path: safeRelative(file.path), content: Buffer.from(file.content, file.encoding) }
     })
     return { files, sourcePath: 'upload:files' }
   }
-  if (typeof input.content !== 'string' || Buffer.byteLength(input.content) > resourceSizeLimit)
-    throw new Error('技能正文无效或超过 32 MiB')
   return { files: [{ path: 'SKILL.md', content: Buffer.from(input.content) }], sourcePath: 'upload:text' }
 }
 

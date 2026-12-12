@@ -63,16 +63,22 @@ export type ResourceCatalog = {
   items: ResourceItem[]
   diagnostics: string[]
 }
-export type ResourceImportInput = {
-  from?: { id: string; revision: string }
-  replace?: { id: string; revision: string }
-  kind?: 'skill'
-  path?: string
-  name?: string
-  content?: string
-  archiveBase64?: string
-  files?: Array<{ path: string; content: string; encoding?: 'utf8' | 'base64' }>
+type ResourceRevision = { id: string; revision: string }
+type SkillSources = {
+  path: string
+  content: string
+  archiveBase64: string
+  files: Array<{ path: string; content: string; encoding?: 'utf8' | 'base64' }>
+  from: ResourceRevision
 }
+export type ResourceImportInput = {
+  [Source in keyof SkillSources]: Pick<SkillSources, Source> &
+    Partial<Record<Exclude<keyof SkillSources, Source>, never>> & {
+      kind?: 'skill'
+      name?: string
+      replace?: Source extends 'from' ? never : ResourceRevision
+    }
+}[keyof SkillSources]
 export type ResourceSkillSaveInput = { id?: string; name?: string; content: string; revision?: string }
 export type ResourcePolicyInput = {
   id: string

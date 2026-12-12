@@ -3,11 +3,11 @@ import type {
   BuiltinModuleContext as ServerPluginContext,
 } from '@pi-meme/contracts/builtin-module'
 import type {
-  ResourceImportInput,
   ResourcePolicyInput,
   ResourceRemoveConfirmation,
   ResourceSkillSaveInput,
 } from '@pi-meme/contracts/resources'
+import { parseSkillImport } from './skill-import'
 import type { ResourceStore } from './resource-store'
 
 export const manifest: PluginManifest = {
@@ -31,7 +31,7 @@ export function create(context: ServerPluginContext) {
     'resources:catalog': (directory) => store.catalog(cwd(directory)),
     'resources:detail': (id, directory) => store.detail(String(id), cwd(directory)),
     'resources:refresh': (directory) => store.refresh(cwd(directory)),
-    'resources:import': (input, directory) => store.import(object(input) as ResourceImportInput, cwd(directory)),
+    'resources:import': (input, directory) => store.import(parseSkillImport(input), cwd(directory)),
     'resources:remove': (id, directory, expected) =>
       store.remove(String(id), cwd(directory), object(expected) as ResourceRemoveConfirmation),
     'resources:read-skill': (id, directory) => store.readSkill(String(id), cwd(directory)),

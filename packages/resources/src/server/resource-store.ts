@@ -31,7 +31,7 @@ import {
   type ResourceFile,
 } from './resource-files'
 import { appEnabled, SkillCatalog, type CatalogLocation, type ImportRecord, type StoreState } from './skill-catalog'
-import { importInput, prepareSkill } from './skill-import'
+import { loadSkillSource, prepareSkill } from './skill-import'
 import { optionalStat, ownedSkillPath, relativePath } from './owned-skills'
 
 export type ResourceStoreOptions = {
@@ -378,13 +378,11 @@ export class ResourceStore {
   }
   import(input: ResourceImportInput, cwd?: string) {
     return this.serialize(async () => {
-      if (input.kind !== undefined && input.kind !== 'skill') throw new Error('资源导入类型无效')
       const scan = await this.scan(cwd)
       const state = await this.initialize()
-      const replaced =
-        input.replace && sourceIn(scan, input.replace.id, readString(input.replace.revision, '资源修订', 256))
+      const replaced = input.replace && sourceIn(scan, input.replace.id, input.replace.revision)
       if (replaced && !replaced.item.editable) throw new Error('只有我的实体技能可替换；链接或外部来源请复制为本地副本')
-      const payload = await importInput(input, this.dataRoot, cwd, async (id, revision) => {
+      const payload = await loadSkillSource(input, this.dataRoot, cwd, async (id, revision) => {
         const source = sourceIn(scan, id, revision)
         return {
           files: await capture(source),
