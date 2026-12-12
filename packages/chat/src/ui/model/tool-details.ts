@@ -569,6 +569,7 @@ export function parseToolMeta(item: ActivityItem): {
   const args = item.args as Record<string, unknown> | undefined
 
   if (name === 'request_user_input') return { kind: 'generic', summary: '已向用户提问' }
+  if (name === 'read_model_guide') return { kind: 'read', summary: '已读取模型调用指南' }
   const computer = parseComputerTool(item)
   if (computer) {
     return {

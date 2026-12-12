@@ -83,6 +83,11 @@ export async function copyPiRuntime(targetDir) {
     await fs.cp(source, target, { recursive: true, dereference: true, filter: entry.filter })
     copied.push(entry.name)
   }
+  // 模型在运行时按需查阅这份参考。单独复制，让 SDK 移除文件时打包直接报错。
+  const guide = path.join(piPackage, 'docs', 'codemode.md')
+  await fs.mkdir(path.dirname(path.join(targetDir, guide)), { recursive: true })
+  await fs.copyFile(path.join(sourceRoot, guide), path.join(targetDir, guide))
+
   const hostRequire = createRequire(path.join(repoRoot, 'packages/host/package.json'))
   const ptyRoot = path.dirname(hostRequire.resolve('node-pty/package.json'))
   const ptyTarget = path.join(targetDir, 'node-pty')

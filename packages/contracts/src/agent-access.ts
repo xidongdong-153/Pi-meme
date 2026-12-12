@@ -45,6 +45,7 @@ export const builtinAgentToolRequirements: Readonly<Record<string, AgentAccessMo
   tool_search: 'read-only',
   read_tool_output: 'read-only',
   read_skill: 'read-only',
+  read_model_guide: 'read-only',
   enable_swarm: 'read-only',
   system_read: 'read-only',
   system_write: 'full-access',

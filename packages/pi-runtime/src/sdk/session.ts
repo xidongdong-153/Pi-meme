@@ -86,6 +86,7 @@ import { projectAgentConversation } from '../agent-conversation'
 import { projectBranchEntries } from '../session-tree-entries'
 import { projectBranchAttachments } from '../session-attachments'
 import { createAgentAccessExtension } from '../extensions/agent-access'
+import { createRuntimeCodemode } from '../extensions/codemode'
 import { windowsShellDescription } from './command-shell'
 import { createTurnChangesExtension } from '../extensions/turn-changes'
 import { createNestedInteractionsExtension } from '../extensions/nested-interactions'
@@ -714,7 +715,7 @@ export class SdkSession {
             ]
           : []),
         ...(!this.inlineExtensions.some((extension) => extension.name === 'pi-meme-codemode')
-          ? [sdk.createCodemodeExtension({ models: executionAccess !== 'read-only' })]
+          ? [createRuntimeCodemode(sdk, executionAccess !== 'read-only')]
           : []),
         sdk.createToolSearchExtension(),
         ...(!restricted && this.capabilities.mcpEnabled ? [this.desktopMcpExtension(sdk, cwd)] : []),
