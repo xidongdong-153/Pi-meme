@@ -3542,7 +3542,7 @@ export class HostCollaborationBridge {
       const sessionIdsToPurge = new Set<string>()
       if (rootSessionId) sessionIdsToPurge.add(rootSessionId)
       try {
-        const nativeSessionId = root.session ? (root.session as any).getActiveSession?.()?.sessionId : undefined
+        const nativeSessionId = root.session?.getActiveSession().sessionId
         if (nativeSessionId) sessionIdsToPurge.add(nativeSessionId)
       } catch {}
       for (const entry of tree) {
@@ -3550,7 +3550,7 @@ export class HostCollaborationBridge {
         this.temporarySessions.delete(entry.summary.rootSessionKey)
         if (entry.summary.sessionId) sessionIdsToPurge.add(entry.summary.sessionId)
         try {
-          const entryNative = entry.session ? (entry.session as any).getActiveSession?.()?.sessionId : undefined
+          const entryNative = entry.session?.getActiveSession().sessionId
           if (entryNative) sessionIdsToPurge.add(entryNative)
         } catch {}
       }
@@ -3613,7 +3613,6 @@ export class HostCollaborationBridge {
         return false
       })
 
-      // 检查该根会话是否有计划文档
       const hasPlans = this.plans.some((p) => p.sessionId === rootSessionId)
 
       if (hasRetainedHistory || hasPlans) {
@@ -3622,7 +3621,6 @@ export class HostCollaborationBridge {
         continue
       }
 
-      // 无保留引用的整根：停止运行、清理内存记录、删除分片文件
       await this.stopRoot(root.summary.rootSessionKey)
       await this.swarm.remove(root.summary.agentId)
       for (const entry of tree) {

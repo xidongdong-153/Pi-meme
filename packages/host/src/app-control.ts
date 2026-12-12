@@ -103,7 +103,13 @@ type Options = {
   collaboration: CollaborationBridge &
     Pick<
       HostCollaborationBridge,
-      'ensureSwarm' | 'swarmSnapshot' | 'swarmEvents' | 'postSwarm' | 'manageSwarm' | 'swarmMemberHistory'
+      | 'rootSessionKey'
+      | 'ensureSwarm'
+      | 'swarmSnapshot'
+      | 'swarmEvents'
+      | 'postSwarm'
+      | 'manageSwarm'
+      | 'swarmMemberHistory'
     > & {
       runningRootSessionKeys: () => Set<string>
       peekCollaboration?: (
@@ -219,7 +225,6 @@ export async function createAppControl(options: Options) {
   }
   const runtime = new Map<string, ClientView>()
   const runtimeBindings = new Map<string, Promise<AppSession>>()
-  const rootAgents = new Map<string, string>()
   const restores = new Map<string, Promise<ClientView>>()
   const queues = new Map<string, Pending[]>()
   const active = new Map<string, Active>()
@@ -868,6 +873,7 @@ export async function createAppControl(options: Options) {
     for (const session of store.state.sessions) {
       const view = runtime.get(session.sessionId)
       if (!view || restores.has(session.sessionId)) continue
+      if (session.temporary && options.isSessionClosing?.(session)) continue
       try {
         await sync(session, view, true)
       } catch {
@@ -2213,7 +2219,7 @@ export async function createAppControl(options: Options) {
           contextReader,
         ),
       get: async (id) => {
-        const rootKey = collaboration.rootSessionKey?.(id)
+        const rootKey = collaboration.rootSessionKey(id)
         if (rootKey) {
           const rootSession = store.state.sessions.find((s) => runtime.get(s.sessionId)?.sessionKey === rootKey)
           if (rootSession) {
@@ -2226,7 +2232,7 @@ export async function createAppControl(options: Options) {
         return collaboration.peekAgentSnapshot(id)
       },
       stop: async (id, opts) => {
-        const rootKey = collaboration.rootSessionKey?.(id)
+        const rootKey = collaboration.rootSessionKey(id)
         let rootSession: AppSession | undefined
         if (rootKey) {
           rootSession = store.state.sessions.find((s) => runtime.get(s.sessionId)?.sessionKey === rootKey)
@@ -2465,6 +2471,13 @@ export async function createAppControl(options: Options) {
     }, 0)
     goalTimers.set(session.sessionId, timer)
   }
+  function eventBinding(key: string | undefined) {
+    if (!key || !pi.hasSession(key)) return
+    for (const session of store.state.sessions) {
+      const view = runtime.get(session.sessionId)
+      if (view?.sessionKey === key) return { session, view, key }
+    }
+  }
   let catalogRefresh: Promise<void> | undefined
   const observe = (event: HostEvent) => {
     if (closing) return
@@ -2483,15 +2496,12 @@ export async function createAppControl(options: Options) {
     if (!event.value || !('sessionKey' in event.value)) return
     const eventKey = event.value.sessionKey
     if (!eventKey) return
-    const rootId = event.type === 'event' ? event.value.rootAgentId : undefined
-    const session = store.state.sessions.find(
-      (item) =>
-        runtime.get(item.sessionId)?.sessionKey === eventKey || (rootId && rootAgents.get(rootId) === item.sessionId),
-    )
-    if (!session) return
-    const view = runtime.get(session.sessionId)!
-    const isRoot = view.sessionKey === eventKey
-    if (rootId && isRoot) rootAgents.set(rootId, session.sessionId)
+    const memberRootId =
+      event.type === 'event' && event.value.agentId !== event.value.rootAgentId ? event.value.rootAgentId : undefined
+    const binding = eventBinding(memberRootId ? collaboration.rootSessionKey(memberRootId) : eventKey)
+    if (!binding) return
+    const { session, view, key } = binding
+    const isRoot = key === eventKey
     const observedRun = isRoot ? active.get(session.sessionId) : undefined
     const value = event.value
     const piEvent = event.type === 'event' ? event.value.event : undefined
@@ -2507,8 +2517,12 @@ export async function createAppControl(options: Options) {
       })
       return
     }
+    const isDetached = () =>
+      (session.temporary || !isRoot) &&
+      (runtime.get(session.sessionId) !== view || view.sessionKey !== key || !pi.hasSession(key))
     track(
       serial(session.sessionId, async () => {
+        if (isDetached()) return
         if (isRoot && piEvent?.type === 'agent_settled' && options.memorySettled) {
           try {
             await sync(session, view)
@@ -2588,13 +2602,15 @@ export async function createAppControl(options: Options) {
           const run = goals.currentRun(session)
           if (run && piEvent?.type === 'tool_execution_end' && !['get_goal', 'update_goal'].includes(piEvent.toolName))
             goals.activity(run)
-          const agents = await collaboration.getAgents(view.sessionKey!)
+          const agents = await collaboration.getAgents(key)
+          if (isDetached()) return
           goals.setRunning(
             session,
             agents.some((agent) => ['running', 'starting'].includes(agent.status) && !agent.isPaused),
           )
           scheduleGoal(session)
         }
+        if (isDetached()) return
         // 消息正文由 Pi JSONL 保存；控制日志只保留状态及关联信息。
         const fullStateEvents = new Set([
           'execution_phase',
