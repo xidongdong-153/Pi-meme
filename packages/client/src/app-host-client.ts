@@ -1,16 +1,33 @@
-import type { HostApi, EventSubscription, HostControlEvent } from '@pi-meme/contracts/app-host'
+import type {
+  HostApi,
+  EventSubscription,
+  HostControlEvent,
+  HostControlMethodWithoutKey,
+  HostControlMutationMethod,
+} from '@pi-meme/contracts/app-host'
+
+type HostControlCall =
+  | [method: HostControlMethodWithoutKey, args: unknown[]]
+  | [method: HostControlMutationMethod, args: unknown[], idempotencyKey: string]
 
 export type AppHostTransport = {
-  call: <T>(method: string, args: unknown[], idempotencyKey?: string) => Promise<T>
+  call: {
+    <T>(method: HostControlMethodWithoutKey, args: unknown[]): Promise<T>
+    <T>(method: HostControlMutationMethod, args: unknown[], idempotencyKey: string): Promise<T>
+  }
   subscribe: (input: EventSubscription, listener: (event: HostControlEvent) => void) => Promise<() => void>
   uploadImage?: NonNullable<NonNullable<HostApi['imageLibrary']>['upload']>
 }
 export function createAppHostClient(transport: AppHostTransport): HostApi {
-  function call<T>(method: string, args: unknown[], idempotencyKey?: string): Promise<T> {
+  function call<T>(...request: HostControlCall): Promise<T> {
     // JSON 数组中的 undefined 会变成 null；省略末尾可选参数以保留服务端默认值。
+    const args = request[1]
     let length = args.length
     while (length && args[length - 1] === undefined) length--
-    return transport.call<T>(method, args.slice(0, length), idempotencyKey)
+    const params = args.slice(0, length)
+    return request.length === 2
+      ? transport.call<T>(request[0], params)
+      : transport.call<T>(request[0], params, request[2])
   }
   return {
     models: { list: () => call('models.list', []) },

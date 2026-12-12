@@ -307,12 +307,88 @@ export type HostApi = {
   }
   plans: { list: (ref: SessionRef) => Promise<PlanDocument[]> }
 }
+
+type ApiMethod<Name extends string, Fn> = Fn extends (...args: infer Params) => unknown
+  ? { method: Name; params: Params }
+  : never
+type ApiDomain<Group extends string, Domain> =
+  | ApiMethod<Group, Domain>
+  | {
+      [Name in keyof Domain & string]: ApiMethod<`${Group}.${Name}`, Domain[Name]>
+    }[keyof Domain & string]
+type JsonMethod = Exclude<
+  { [Group in keyof HostApi]-?: ApiDomain<Group, NonNullable<HostApi[Group]>> }[keyof HostApi],
+  { method: 'imageLibrary.upload' | 'events.subscribe' }
+>
+export type HostControlMutationMethod = Extract<JsonMethod, { params: [...unknown[], MutationOptions] }>['method']
+export type HostControlMethodWithoutKey = Exclude<JsonMethod['method'], HostControlMutationMethod>
+
+export const hostControlMutations = {
+  'memory.configure': true,
+  'memory.create': true,
+  'memory.update': true,
+  'memory.remove': true,
+  'memory.clear': true,
+  'memory.stop': true,
+  'memory.retry': true,
+  'imageLibrary.import': true,
+  'imageLibrary.rename': true,
+  'imageLibrary.remove': true,
+  'schedules.create': true,
+  'schedules.update': true,
+  'schedules.pause': true,
+  'schedules.resume': true,
+  'schedules.delete': true,
+  'schedules.runNow': true,
+  'schedules.stopRun': true,
+  'schedules.markRead': true,
+  'schedules.resetSession': true,
+  'files.write': true,
+  'plugins.setDefaultAgentPlugins': true,
+  'projects.register': true,
+  'projects.create': true,
+  'projects.rename': true,
+  'projects.setPinned': true,
+  'projects.delete': true,
+  'sessions.create': true,
+  'sessions.rename': true,
+  'sessions.setPinned': true,
+  'sessions.delete': true,
+  'sessions.markRead': true,
+  'sessions.markUnread': true,
+  'sessions.configure': true,
+  'sessions.submit': true,
+  'sessions.stop': true,
+  'sessions.stopTask': true,
+  'sessions.continueTask': true,
+  'sessions.pause': true,
+  'sessions.resume': true,
+  'sessions.cancelSubmission': true,
+  'swarm.create': true,
+  'swarm.post': true,
+  'swarm.manage': true,
+  'terminal.open': true,
+  'terminal.input': true,
+  'terminal.resize': true,
+  'terminal.close': true,
+  'interaction.respond': true,
+  'agents.stop': true,
+  'activities.stop': true,
+  'goals.start': true,
+  'goals.edit': true,
+  'goals.pause': true,
+  'goals.resume': true,
+  'goals.clear': true,
+  'git.undoTurn': true,
+} satisfies Record<HostControlMutationMethod, true>
+
 export type HostControlRequest = {
   hostId?: string
   clientId: string
   connectionId?: string
-  method: string
   args: unknown[]
-  idempotencyKey?: string
-}
+} & (
+  | { method: HostControlMethodWithoutKey; idempotencyKey?: never }
+  | ({ method: HostControlMutationMethod } & MutationOptions)
+)
 export type HostControlResponse = { hostId: string; result?: unknown; error?: { code: string; message: string } }

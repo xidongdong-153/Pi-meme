@@ -29,6 +29,7 @@ import path from 'node:path'
 import { realpath } from 'node:fs/promises'
 import { projectUiMessage } from '@pi-meme/contracts/plugin-ui-message'
 import {
+  hostControlMutations,
   projectSessionConfiguration,
   sessionConfigurationKeys,
   type AppProject,
@@ -1246,15 +1247,20 @@ export async function createAppControl(options: Options) {
     if (method.startsWith('swarm.')) getSession(args[0] as SessionRef, clientId)
     let targetSessionId = options?.sessionId
     if (!targetSessionId) {
+      const ref = args[0]
       if (sessionTargetMethods.has(method)) {
-        const ref = args[0]
-        if (ref && typeof ref === 'object' && 'sessionId' in ref && typeof (ref as any).sessionId === 'string') {
-          targetSessionId = (ref as SessionRef).sessionId
-        }
-      } else if (method === 'sessions.cancelSubmission' && typeof args[0] === 'string') {
-        targetSessionId = store.state.receipts.find((r) => r.operationId === args[0])?.session.sessionId
-      } else if (method.startsWith('terminal.') && args[0] && typeof args[0] === 'object' && 'terminalId' in args[0]) {
-        const root = terminalRoots.get((args[0] as any).terminalId)
+        if (ref && typeof ref === 'object' && 'sessionId' in ref && typeof ref.sessionId === 'string')
+          targetSessionId = ref.sessionId
+      } else if (method === 'sessions.cancelSubmission' && typeof ref === 'string') {
+        targetSessionId = store.state.receipts.find((r) => r.operationId === ref)?.session.sessionId
+      } else if (
+        method.startsWith('terminal.') &&
+        ref &&
+        typeof ref === 'object' &&
+        'terminalId' in ref &&
+        typeof ref.terminalId === 'string'
+      ) {
+        const root = terminalRoots.get(ref.terminalId)
         if (root && 'sessionId' in root) targetSessionId = root.sessionId
       }
     }
@@ -2365,64 +2371,6 @@ export async function createAppControl(options: Options) {
     },
   })
   const api = apiFor('host-internal')
-  const writes = new Set([
-    'memory.configure',
-    'memory.create',
-    'memory.update',
-    'memory.remove',
-    'memory.clear',
-    'memory.stop',
-    'memory.retry',
-    'imageLibrary.import',
-    'imageLibrary.rename',
-    'imageLibrary.remove',
-    'schedules.create',
-    'schedules.update',
-    'schedules.pause',
-    'schedules.resume',
-    'schedules.delete',
-    'schedules.runNow',
-    'schedules.stopRun',
-    'schedules.markRead',
-    'schedules.resetSession',
-    'files.write',
-    'plugins.setDefaultAgentPlugins',
-    'projects.register',
-    'projects.create',
-    'projects.rename',
-    'projects.setPinned',
-    'projects.delete',
-    'sessions.create',
-    'sessions.rename',
-    'sessions.setPinned',
-    'sessions.delete',
-    'sessions.markRead',
-    'sessions.markUnread',
-    'sessions.configure',
-    'sessions.submit',
-    'sessions.stop',
-    'sessions.stopTask',
-    'sessions.continueTask',
-    'sessions.pause',
-    'sessions.resume',
-    'sessions.cancelSubmission',
-    'swarm.create',
-    'swarm.post',
-    'swarm.manage',
-    'terminal.open',
-    'terminal.input',
-    'terminal.resize',
-    'terminal.close',
-    'interaction.respond',
-    'agents.stop',
-    'activities.stop',
-    'goals.start',
-    'goals.edit',
-    'goals.pause',
-    'goals.resume',
-    'goals.clear',
-    'git.undoTurn',
-  ])
   const dispatch = async (request: HostControlRequest): Promise<HostControlResponse> => {
     try {
       if (closing) throw new Error('服务正在退出')
@@ -2446,14 +2394,15 @@ export async function createAppControl(options: Options) {
         if (domain && typeof domain === 'object' && Object.hasOwn(domain, name))
           action = (domain as Record<string, unknown>)[name]
       }
-      if (typeof action !== 'function' || request.method === 'events.subscribe') throw new Error('控制接口不存在')
+      if (typeof action !== 'function' || (group === 'events' && name === 'subscribe'))
+        throw new Error('控制接口不存在')
       const args = [...request.args]
       if (
         (['sessions.submit', 'swarm.create'].includes(request.method) && args.length !== 2) ||
         (['swarm.post', 'swarm.manage'].includes(request.method) && args.length !== 3)
       )
         throw new Error('控制请求参数数量无效')
-      if (writes.has(request.method)) args.push({ idempotencyKey: request.idempotencyKey })
+      if (Object.hasOwn(hostControlMutations, request.method)) args.push({ idempotencyKey: request.idempotencyKey })
       return { hostId, result: await (action as (...args: unknown[]) => Promise<unknown>)(...args) }
     } catch (cause) {
       return {
