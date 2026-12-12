@@ -6,7 +6,7 @@ import { branchSkillUsages } from './extensions/skill-usage'
 import { projectBranchEntries } from './session-tree-entries'
 import { loadPiSdk } from './sdk/load'
 import { projectMessageSources } from './sdk/ui-source'
-import { stableMessageRevision } from './sdk/message-projection'
+import { conversationEdits, stableMessageRevision } from './sdk/message-projection'
 import { withModelRetryFailures } from './sdk/model-retry-history'
 
 export function projectAgentConversation(
@@ -27,9 +27,7 @@ export function projectAgentConversation(
     entry = entry.parentId ? byId.get(entry.parentId) : undefined
   }
   branch.reverse()
-  const edits = new Map(
-    branch.flatMap((current) => (current.type === 'context_edit' ? [[current.targetId, current] as const] : [])),
-  )
+  const edits = conversationEdits(branch)
   const messages: PiMessage[] = branch.flatMap((current): PiMessage[] => {
     if (current.type === 'message') {
       if (current.message.role === 'system') return []

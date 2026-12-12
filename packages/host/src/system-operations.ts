@@ -9,7 +9,15 @@ import {
 } from '@pi-meme/contracts/browser-agent'
 import { computerOperations } from '@pi-meme/contracts/computer-use'
 import type { HostApi, ProjectRef, SessionRef, WorkspaceRef, MutationOptions } from '@pi-meme/contracts/app-host'
-import type { SystemOperation, SystemToolRequest, SystemOperationAvailability } from '@pi-meme/contracts/system-tools'
+import {
+  systemCapabilitiesParameters,
+  systemCapabilityFields,
+  systemDescribeLimit,
+  systemToolResultSchema,
+  type SystemOperation,
+  type SystemToolRequest,
+  type SystemOperationAvailability,
+} from '@pi-meme/contracts/system-tools'
 import type { SwarmBoardInput, SwarmManageInput, SwarmPostInput, SwarmWorkerInvocation } from '@pi-meme/contracts/swarm'
 import {
   readInteger,
@@ -17,6 +25,8 @@ import {
   readRecord,
   readString,
   SystemReadError,
+  systemReadPageLimit,
+  systemReadTextByteLimit,
   validateReadArguments,
 } from '@pi-meme/contracts/system-read'
 import { systemClientReadDefinitions } from '@pi-meme/contracts/system-client-reads'
@@ -221,6 +231,31 @@ const operationUsage = new Map<string, object>([
   ['computer.verify', computerVerifyUsage],
   ['computer.batch', computerBatchUsage],
 ])
+
+function capabilityGuidance(definitions: readonly Pick<SystemOperation, 'name' | 'domain' | 'group'>[]) {
+  const domain = definitions[0]?.domain
+  if (!domain || !definitions.every((entry) => entry.domain === domain)) return
+  let guidance: string[]
+  if (domain === 'browser' && definitions.some((entry) => entry.group === 'page')) {
+    guidance = [
+      '用 browser.list 定位 tabId。browser.read 交互时传 {format:"tree"}，阅读文章传 {mode:"article",maxChars:6000}，保持选项用 cursor 续读。',
+      '用当前文档的 elementId、{role}、{css} 或 {text} 定位，歧义时加 within。非交互节点用 browser.query 传 {interactiveOnly:false}，批量提取用 browser.extract。',
+      '遇遮挡先看 error.details.blocker，用 browser.scrollIntoView 居中目标，或用 browser.closeOverlay 关闭 overlays 中的指定弹层并核对状态。',
+      'readAfter 默认短暂等待页面稳定。异步结果用 waitFor 等待，换页后须确认新文档，等待条件和批处理步骤见速查。',
+    ]
+  } else if (domain === 'computer') {
+    guidance = [
+      '先用 computer.apps 和 computer.windows 定位应用与窗口 ID。优先用 computer.snapshot 的 element_token 点击或设值。可对 snapshot 或 verify 传 includeScreenshot:true。',
+      computerSnapshotUsage.tokenLifecycle,
+      'windowFrame 使用 windows.bounds 的桌面逻辑坐标。click、drag、scroll 的像素坐标取自最近一次窗口截图的 meta.width × meta.height。窗口缩放后重拍，勿直接套用 elements[].frame。',
+      '应用菜单优先用 computer.menu，多个已知步骤用 computer.batch。默认 background，仅在 background_unavailable 且任务允许激活窗口时显式传 delivery:"foreground"。',
+      'effect:"unverifiable" 仅表示已投递。遇 delivery_uncertain、retry:unsafe 或关键写入时，根据 hint 和 nextCall 用 snapshot({since:"latest"})、verify 或 screenshot 核实，勿盲目重放。',
+    ]
+  } else return
+  const names = definitions.filter(({ name }) => operationUsage.has(name)).map(({ name }) => name)
+  if (names.length) guidance.push(`用 capabilities.describe 的 {format:"summary"} 速查 ${names.join('、')}。`)
+  return guidance
+}
 
 export type SystemOperationContext = {
   api: HostApi
@@ -1135,18 +1170,11 @@ export function createSystemOperations(context: SystemOperationContext) {
             inputSchema: inputSchema ?? { type: 'array', maxItems: 8, description: definition.parameters },
             outputSchema: outputSchema ?? {
               description: '保留原业务公共投影。超长结果使用 results.read 返回的 JSON 分片。',
-              oneOf: [
-                { type: 'object' },
-                { type: 'array' },
-                { type: 'string' },
-                { type: 'number' },
-                { type: 'boolean' },
-                { type: 'null' },
-              ],
+              ...systemToolResultSchema,
             },
           }),
       ...availability(entry.definition),
-      limits: { textBytes: 48 * 1024, maxPageSize: 100, ...entry.definition.limits },
+      limits: { textBytes: systemReadTextByteLimit, maxPageSize: systemReadPageLimit, ...entry.definition.limits },
       continuation: {
         operation: 'results.read',
         parameters: '[{id,revision,offset?,limit?}]',
@@ -1156,7 +1184,7 @@ export function createSystemOperations(context: SystemOperationContext) {
   }
   register(
     'capabilities.describe',
-    '按完整操作名或最多 10 个名称查询能力详情。summary 返回调用速查，默认 schema 返回完整输入与输出定义。',
+    `按完整操作名或最多 ${systemDescribeLimit} 个名称查询能力详情。summary 返回调用速查，默认 schema 返回完整输入与输出定义。`,
     '[operationName | operationNames, {format:"summary"|"schema"}?]',
     false,
     'host',
@@ -1173,12 +1201,12 @@ export function createSystemOperations(context: SystemOperationContext) {
   )
   register(
     'capabilities',
-    '分页读取操作与可用原因。支持 domain、group（如 browser 的 page/profile）、scope、write 与 query 筛选，翻页将 nextCursor 传给 cursor 并保留原筛选',
-    '[{domain?,group?,scope?,write?,query?,cursor?,offset?,limit?}?]',
+    '按域、分组、范围、读写或关键词筛选操作与可用原因。网页交互和电脑目录首页附用法指引。翻页将 nextCursor 传给 cursor 并保留原筛选。',
+    systemCapabilitiesParameters,
     false,
     'host',
     ([input]) => {
-      const query = readRecord(input, ['domain', 'group', 'scope', 'write', 'query', 'cursor', 'offset', 'limit'])
+      const query = readRecord(input, systemCapabilityFields)
       if (query.write !== undefined && typeof query.write !== 'boolean')
         throw new SystemReadError('invalid-input', 'write 筛选必须是布尔值')
       if (query.scope !== undefined && !['host', 'session', 'client'].includes(query.scope as string))
@@ -1211,11 +1239,13 @@ export function createSystemOperations(context: SystemOperationContext) {
         )
       const page = readPage(
         definitions,
-        { ...query, limit: readInteger(query.limit, 50, 100, 1) },
+        { ...query, limit: readInteger(query.limit, 50, systemReadPageLimit, 1) },
         JSON.stringify([session, domain, group, query.scope, query.write, search]),
       )
+      const guidance = query.cursor || query.offset ? undefined : capabilityGuidance(definitions)
       return {
         session,
+        ...(guidance ? { guidance } : {}),
         operations: page.items,
         total: page.total,
         revision: page.revision,

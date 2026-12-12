@@ -39,6 +39,7 @@ export const swarmParameters = Type.Object(
       ),
     ),
     team_id: optional(text('status: the team ID within this session.')),
+    full: optional(Type.Boolean({ description: 'status: include all team, member, thread and task details.' })),
     name: optional(
       text(
         'Member handle for add. Start with a lowercase letter and use lowercase letters, digits, hyphens or underscores.',
@@ -67,7 +68,7 @@ export const swarmParameters = Type.Object(
         'Target group ID for add, group, or task. For add, the default comes from the assigned task, then the delegating member’s current task, then the member’s group.',
       ),
     ),
-    task_id: optional(text('A task ID from swarm status for add, task, retry, finish, or finishTask.')),
+    task_id: optional(text('Task ID for status (one full task), add, task, retry, finish, or finishTask.')),
     task_ids: optional(
       Type.Array(text('Task ID from swarm status.'), {
         description: 'Tasks to move into this group, including tasks in progress. Each task keeps its owner and run.',

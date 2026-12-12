@@ -41,7 +41,6 @@ export function appendSessionThinkingSelection(
 }
 
 const legacyCollaborationHints: Readonly<Record<string, string>> = {
-  app_collaboration: 'Use send_message for progress, review requests',
   app_delegation: 'Submit completed work through finish_agent',
   [ultraPromptSection]: 'inspect list_agents and respect its current capacity',
 }
@@ -62,6 +61,7 @@ export function projectCollaborationSystemMessage<T extends { role: string }>(me
   const sections = system.sections
   if (!sections) return projected
   const retained = Object.entries(sections).filter(([section, text]) => {
+    if (section === 'app_collaboration') return false
     const legacyHint = legacyCollaborationHints[section]
     return !legacyHint || !text?.includes(legacyHint)
   })
@@ -73,9 +73,5 @@ export function projectCollaborationSystemMessage<T extends { role: string }>(me
   return { ...projected, sections: retainedSections }
 }
 
-export const ultraDelegationPrompt = [
-  'Ultra is the root session’s delegation strategy. Look early for independent deliverables on substantial work. For an ordinary request, handle simple or tightly coupled work locally unless requested coordination or independent acceptance calls for a member. An explicit /swarm always calls for at least one task member.',
-  'Use the Swarm tools available on this run. Group delegated work and its review by outcome. Check status for a suitable idle member before adding another, and start the work that unblocks other slices first.',
-  'Follow the effective mode, permissions and workspace of each assignment. Honor explicit model and thinking-level requests and otherwise keep the configured defaults.',
-  'Integrate usable checkpoints while other work proceeds. Verify the combined result against the user’s goal and resolve outstanding review findings before reporting completion.',
-].join('\n')
+export const ultraDelegationPrompt =
+  'Ultra: delegate independent outcomes early. Handle simple or tightly coupled work locally unless explicit coordination or independent acceptance is required. Review and integrate the combined result.'

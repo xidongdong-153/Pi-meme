@@ -21,6 +21,5 @@ export function create(context: {
       context.registerMcpReferences,
       context.acquireMcpRefreshLock,
     ),
-    { name: 'pi-meme-tool-search', factory: context.sdk.createToolSearchExtension() },
   ]
 }

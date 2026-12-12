@@ -20,6 +20,8 @@ Agent 使用 `system_read` 和 `system_write` 操作工作台。先调用 `syste
 
 ## 操作目录
 
+按域查询 `browser` 的 `page` 组或 `computer` 时，第一页的 `guidance` 提供操作指引，翻页不重复。Codemode 中 `await tools.system_read({operation,args})` 直接得到公开 JSON 值或图片块，可先筛选、汇总再返回。原先对成功结果调用 `JSON.parse` 的脚本应移除这一步。图片用 `image()` 展示，超长结果按 `continuation` 续读，返回的 JSON 文本片段仍需拼合解析。失败抛出带错误信息的异常。`system_write` 保留原返回方式。
+
 以运行时 `capabilities` 为准，目录按修订分页，默认 50 项、最多 100 项。`args` 按参数顺序传数组，省略的会话目标默认为当前执行根会话。显式 `SessionRef` 使用 `{hostId, sessionId}`，项目工作区可使用 `{hostId, projectId}`。不能传界面选择或路径冒充身份。
 
 按主题查阅[终端](#终端)、[定时任务](#定时任务)、[后台活动的生命周期](host-api.md#agent-项目服务)、[项目与会话](#项目与会话管理)和 [Desktop 网页](#desktop-网页)。例如用 `system_read({operation: "capabilities", args: [{domain: "terminal"}]})` 查终端操作，再用 `system_read({operation: "capabilities.describe", args: ["terminal.read"]})` 查参数。下表列出其他能力的读写条件。

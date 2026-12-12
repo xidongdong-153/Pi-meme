@@ -42,6 +42,10 @@ export const builtinAgentToolRequirements: Readonly<Record<string, AgentAccessMo
   find: 'read-only',
   ls: 'read-only',
   codemode: 'read-only',
+  tool_search: 'read-only',
+  read_tool_output: 'read-only',
+  read_skill: 'read-only',
+  enable_swarm: 'read-only',
   system_read: 'read-only',
   system_write: 'full-access',
   write: 'workspace-write',
@@ -60,6 +64,21 @@ export const builtinAgentToolRequirements: Readonly<Record<string, AgentAccessMo
   update_plan: 'read-only',
   get_goal: 'read-only',
   update_goal: 'read-only',
+}
+
+const legacyAgentNames = new Set([
+  'spawn_agent',
+  'followup_task',
+  'send_message',
+  'wait_agent',
+  'finish_agent',
+  'list_agents',
+  'list_agent_models',
+  'interrupt_agent',
+])
+
+export function isReservedAgentName(name: string) {
+  return Object.hasOwn(builtinAgentToolRequirements, name) || legacyAgentNames.has(name)
 }
 
 export function isBuiltinAgentToolAllowed(name: string, effectiveAccess: AgentAccessMode): boolean {

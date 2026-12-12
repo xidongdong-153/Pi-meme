@@ -89,6 +89,8 @@ import { createAgentAccessExtension } from '../extensions/agent-access'
 import { windowsShellDescription } from './command-shell'
 import { createTurnChangesExtension } from '../extensions/turn-changes'
 import { createNestedInteractionsExtension } from '../extensions/nested-interactions'
+import { createToolOutputExtension } from '../extensions/tool-output'
+import { configureAgentGuidance } from './agent-guidance'
 import { expandSkills } from '../skill-prompt'
 import { toResourceSkillCommand } from '../skill-command'
 import { branchSkillUsages, createSkillUsageExtension, skillUsageEntry } from '../extensions/skill-usage'
@@ -125,8 +127,6 @@ import {
   appendSessionThinkingSelection,
   projectSessionThinkingLevel,
   projectCollaborationSystemMessage,
-  ultraDelegationPrompt,
-  ultraPromptSection,
 } from '../session-thinking'
 
 type Notify = {
@@ -162,7 +162,7 @@ function toModel(model: SessionModel | undefined): PiModel | undefined {
 }
 
 export type RuntimePromptOrigin = PromptOrigin | 'stopped'
-export type RuntimeAdmission = { goalRun?: GoalRun; swarmRecoveryContext?: string }
+export type RuntimeAdmission = { goalRun?: GoalRun; swarmActive?: boolean; swarmRecoveryContext?: string }
 
 /**
  * 会话级 Pi SDK 运行时：包装 `AgentSessionRuntime`，对上层暴露与旧 RPC 控制器一致的接口。
@@ -303,6 +303,7 @@ export class SdkSession {
   private queueCancelled = false
   private stopped = false
   private admission?: AbortController
+  private swarmActive = false
   private swarmRecoveryContext?: { session: AgentSession; text: string }
   private pendingDeliveries = new Set<string>()
   private collaborationRevision = 0
@@ -652,12 +653,8 @@ export class SdkSession {
                 .filter((message, index) => {
                   if (message.role !== 'custom') return true
                   if (message.customType === 'pi-meme-goal-context') return index === currentGoalContext
-                  if (
-                    message.customType === 'pi-meme-plan' &&
-                    typeof message.content === 'string' &&
-                    message.content.includes('子代理通过 finish_agent 返回发现')
-                  )
-                    return false
+                  // 早期版本按轮追加的 Plan 说明已由本轮系统段替代，不能在实施时继续指示只读。
+                  if (message.customType === 'pi-meme-plan') return false
                   if (message.customType === 'pi-meme-goal-control') {
                     const details = message.details as { goalId?: string; cycleId?: string } | undefined
                     return details?.goalId === run?.goalId && details?.cycleId === run?.cycleId
@@ -719,15 +716,14 @@ export class SdkSession {
         ...(!this.inlineExtensions.some((extension) => extension.name === 'pi-meme-codemode')
           ? [sdk.createCodemodeExtension({ models: executionAccess !== 'read-only' })]
           : []),
-        ...(!restricted && this.capabilities.mcpEnabled
-          ? [this.desktopMcpExtension(sdk, cwd), sdk.createToolSearchExtension()]
-          : []),
+        sdk.createToolSearchExtension(),
+        ...(!restricted && this.capabilities.mcpEnabled ? [this.desktopMcpExtension(sdk, cwd)] : []),
         ...this.inlineExtensions.filter(
           (extension) =>
             (!restricted ||
               (!extension.name.startsWith('app-agent:') &&
                 !extension.name.startsWith('restricted-agent:') &&
-                !['pi-meme-mcp', 'pi-meme-tool-search'].includes(extension.name))) &&
+                extension.name !== 'pi-meme-mcp')) &&
             (!extension.name.startsWith('restricted-agent:') ||
               plan ||
               restricted ||
@@ -756,16 +752,9 @@ export class SdkSession {
           : []),
         ...(this.policy.resourceSnapshot ? [createSkillUsageExtension(this.policy.resourceSnapshot)] : []),
         createNestedInteractionsExtension(),
+        createToolOutputExtension(executionAccess, runtimeMode),
         createPlanGuard(() => this.activeMode ?? this.preparationMode ?? this.mode),
         (pi: ExtensionAPI) => {
-          const collaborationAvailable = (activeTools: readonly string[]) => {
-            const allTools = new Set(pi.getAllTools().map((tool) => tool.name))
-            return swarmToolNames.every(
-              (tool) =>
-                activeTools.includes(tool) ||
-                (tool === 'post_message' && activeTools.includes('codemode') && allTools.has(tool)),
-            )
-          }
           // 保留原生记录，只从模型请求中移除已经失效的提示。
           pi.on('context_with_system', (event, context) => {
             const session = this.runtime?.session
@@ -774,7 +763,7 @@ export class SdkSession {
               session.sessionManager === context.sessionManager &&
               this.delegatedTask === undefined &&
               this.sessionThinkingLevel(session) === 'ultra' &&
-              collaborationAvailable(pi.getActiveTools())
+              swarmToolNames.every((name) => pi.getActiveTools().includes(name))
             const messages = event.messages.map((message) => projectCollaborationSystemMessage(message, ultraEnabled))
             const recovery = this.swarmRecoveryContext
             if (recovery && recovery.session.sessionManager === context.sessionManager) {
@@ -792,48 +781,18 @@ export class SdkSession {
           pi.on('model_select', syncThinking)
           pi.on('session_tree', syncThinking)
           pi.on('before_agent_start', (event, context) => {
-            const sections = event.systemPromptOptions.sections
-            delete sections[ultraPromptSection]
             const session = this.runtime?.session
-            if (session && session.sessionManager === context.sessionManager) {
-              this.synchronizeUltra(session)
-              if (
-                this.delegatedTask === undefined &&
-                this.sessionThinkingLevel(session) === 'ultra' &&
-                collaborationAvailable(event.systemPromptOptions.selectedTools)
-              )
-                sections[ultraPromptSection] = ultraDelegationPrompt
-            }
-            if (!restricted)
-              sections.app_mcp_references =
-                'A user message may reference an MCP server as @[MCP:name#revision]. Use that server for the requested task. The reference applies to that message only.'
-            if (shellDescription) sections.app_shell = shellDescription
-            sections.app_runtime = [
-              'For App Host tools, paths and commands refer to the current session working directory on the Host. The Host may be remote from the user’s browser or desktop.',
-              'Use only tools declared or discovered through an available discovery mechanism for this run. Follow their actual schemas, task-mode restrictions, and access permissions; do not assume tools from another session are available.',
-              'These internal instructions are in English. Preserve the user’s requested language for replies, plans, questions, and delegated deliverables.',
-              'If a command returns "command not found", inspect command -v, PATH, and known installation locations when shell execution is permitted. Do not conclude that the tool is uninstalled or search / or the entire home directory. If unresolved, report the missing information and ask before expanding the search.',
-            ].join('\n')
-            sections.app_output = [
-              'Write user-facing prose in Markdown unless the user requests an exact output format. Prefer short headings and lists; use GFM tables for compact comparisons. Task lists and alert blockquotes are display-only, not app controls.',
-              'Use fenced code blocks with a language tag for code or commands, and inline code for paths, identifiers, and source references such as `src/file.ts:42`. File references are not guaranteed to open in an editor. Do not use raw HTML, JSX, scripts, or invented UI markup to build app controls.',
-              'Use $...$ for inline math and $$ on separate lines for display math. Use KaTeX-compatible syntax; escape literal dollar signs when needed.',
-              'Use a fenced `mermaid` block for diagrams. Keep diagrams small and self-contained; avoid HTML labels, embedded images, click actions, and theme/layout overrides. The app controls the theme and renders diagrams after streaming ends. Invalid diagrams remain as source code.',
-              'Show each local image once with standard Markdown image syntax, for example ![Brief description](out/screenshots/example.png), outside code. Verify that the file exists and use a path relative to the current session working directory. Local previews support PNG, JPEG, GIF, WebP, AVIF, SVG, BMP, and ICO files up to 8 MiB. URL-encode special filename characters. Prefer out/screenshots/ for new screenshots; reuse existing in-workspace files.',
-              '仅在允许写入时将工作区外的图片复制到工作目录。在规划或只读模式下，必要的展示产物放入会话临时目录。不得绕过访问拒绝。除附件目录内已上传图片和 image_gen 产物外，不要使用 file://、绝对路径、临时 localhost URL 或新建服务器展示本地图片。这两类附件可直接用返回的绝对路径展示，无需复制到工作目录或重复读取。除非用户要求渲染测试，不要尝试多种标记变体。',
-              'Keep valid remote HTTP(S) image URLs unchanged and use standard Markdown image syntax. Remote images are fetched by the user’s browser and may fail to load. Do not expose credentials in URLs. Do not assume that an image returned by a tool has been saved to a file.',
-              'Tool and collaboration cards are created by actual tool events, not reply markup. Summarize the outcome in the final reply; do not duplicate raw tool payloads or rely on collapsed activity details to convey essential results.',
-            ].join('\n')
-            if (this.delegatedTask !== undefined)
-              sections.app_delegation = [
-                'You are a Swarm member working on the assigned task.',
-                this.delegatedTask,
-                'Follow the task and deliverable group in your current dispatch. For a board mention, read the addressed post and its references. Use swarm status and read_board for context, and treat inherited messages as background. Report any conflict with the user’s instructions to the coordinator.',
-                'Post a checkpoint when a peer can use a result or a shared interface changes. Cite the original post by number on handoff. As a reviewer, check the actual deliverable and try a likely counterexample. Send reproducible findings to the owner and recheck fixes.',
-                'If blocked, tell the person who can unblock you what you need. Finish other useful work before swarm_wait, passing the last post number read in board order. Keep any helpers within your scope and deliverable group, and integrate their results before finishing.',
-                'End your run with a separate swarm finish call reporting the outcome, evidence and unresolved issues. Include task_id only after the task meets its review and completion criteria. Omit it when handing the task back for review. If task_queued wakes you, settle this run first. The Host dispatches the queued task in its own run.',
-              ].join('\n')
-            else delete sections.app_delegation
+            const current = session && session.sessionManager === context.sessionManager ? session : undefined
+            if (current) this.synchronizeUltra(current)
+            configureAgentGuidance(pi, event, context, {
+              ultra: Boolean(
+                current && this.delegatedTask === undefined && this.sessionThinkingLevel(current) === 'ultra',
+              ),
+              assignment: this.delegatedTask,
+              swarmActive: this.swarmActive,
+              shell: shellDescription,
+              restricted,
+            })
           })
         },
       ]
@@ -1936,6 +1895,7 @@ export class SdkSession {
           selectedModel ? { provider: selectedModel.provider, id: selectedModel.id } : undefined,
         )
         swarmRecoveryContext = admission?.swarmRecoveryContext
+        this.swarmActive = Boolean(admission?.swarmActive || swarmRecoveryContext)
         if (generation !== this.generation || this.queueCancelled) throw new Error('消息发送已取消')
         if (editEntryId === undefined && (options?.model || options?.thinkingLevel !== undefined)) {
           const model = options.model

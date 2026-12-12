@@ -11,36 +11,7 @@ import type {
 import { PluginScope } from '@pi-meme/plugin-sdk/scope'
 import type { PluginServerClient } from '@pi-meme/plugin-sdk/rpc'
 import type { UserInputQuestion, UserInputResult } from '@pi-meme/contracts/user-input'
-import { swarmToolNames } from '@pi-meme/contracts/swarm'
-
-const reservedTools = new Set([
-  'read',
-  'bash',
-  'edit',
-  'write',
-  'grep',
-  'find',
-  'ls',
-  'codemode',
-  'tool_search',
-  ...swarmToolNames,
-  'spawn_agent',
-  'followup_task',
-  'send_message',
-  'wait_agent',
-  'finish_agent',
-  'list_agents',
-  'list_agent_models',
-  'interrupt_agent',
-  'save_visualization',
-  'read_visualization',
-  'save_plan',
-  'update_plan',
-  'get_goal',
-  'update_goal',
-  'request_user_input',
-  'manage_service',
-])
+import { isReservedAgentName } from '@pi-meme/contracts/agent-access'
 
 export function createAppAgent(
   entry: AgentPluginEntry,
@@ -76,7 +47,7 @@ export function createAppAgent(
       const validateName = (name: string) => {
         if (
           !/^[a-zA-Z][\w-]*$/.test(name) ||
-          reservedTools.has(name) ||
+          isReservedAgentName(name) ||
           reservedNames?.has(name) ||
           names.has(name) ||
           sourceRegistry?.has(name)

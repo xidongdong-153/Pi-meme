@@ -1,5 +1,5 @@
 import { resolveAgentTarget, type AgentSummary } from '@pi-meme/contracts/collaboration'
-import type { SwarmToolAction } from '@pi-meme/contracts/swarm'
+import { swarmEntryToolName, swarmToolNames, type SwarmToolAction } from '@pi-meme/contracts/swarm'
 import { formatAgentName } from '@pi-meme/ui/lib/agent-name'
 import { formatDetailValue } from './tool-details'
 import type { ActivityItem } from './types'
@@ -9,11 +9,13 @@ export type AgentOperationItem = Exclude<ActivityItem, { type: 'thinking' | 'nar
 }
 export type AgentOperationTarget = Pick<AgentSummary, 'name' | 'avatar'> & { agentId?: string }
 
+const swarmOperations = new Set<string>([swarmEntryToolName, ...swarmToolNames])
 const operationLabels = {
   spawn_agent: { action: '创建成员', running: '正在创建成员…', complete: '已创建 1 个成员' },
   send_message: { action: '发送消息', running: '正在向成员发送消息…', complete: '已向 1 个成员发送消息' },
   followup_task: { action: '继续成员任务', running: '正在恢复成员…', complete: '已恢复 1 个成员' },
   interrupt_agent: { action: '关闭成员', running: '正在关闭成员…', complete: '已关闭 1 个成员' },
+  [swarmEntryToolName]: { action: '启用 Swarm 工具', running: '正在启用 Swarm 工具…', complete: '已启用 Swarm 工具' },
   swarm: { action: '更新 Swarm', running: '正在更新 Swarm…', complete: '已更新 Swarm' },
   post_message: { action: '发布消息', running: '正在发布消息…', complete: '已发布消息' },
   read_board: { action: '读取消息板', running: '正在读取消息板…', complete: '已读取消息板' },
@@ -88,8 +90,7 @@ export function agentOperation(
             ? args.task_name
             : '成员',
       )
-  const newSwarmTool =
-    item.name === 'swarm' || item.name === 'post_message' || item.name === 'read_board' || item.name === 'swarm_wait'
+  const newSwarmTool = swarmOperations.has(item.name)
   const recipient: AgentOperationTarget | undefined =
     !newSwarmTool || target || swarmMember
       ? {

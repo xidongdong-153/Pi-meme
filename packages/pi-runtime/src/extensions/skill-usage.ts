@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
+import { Type } from 'typebox'
 import type { InlineExtension, SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { ResourceItem, ResourceSnapshot } from '@pi-meme/contracts/resources'
 import { skillMessageParts, type BranchSkillUsage, type SkillUsage } from '@pi-meme/contracts/skills'
@@ -47,9 +48,34 @@ function usage(item: ResourceItem, source: SkillUsage['source']): SkillUsage {
 export function createSkillUsageExtension(snapshot: ResourceSnapshot): InlineExtension {
   const skills = snapshot.skills.filter((item) => item.enabled && !item.shadowedBy)
   const byPath = new Map(skills.map((item) => [canonical(item.path, snapshot.cwd), item]))
+  const automatic = new Map(skills.filter((item) => item.invocation === 'automatic').map((item) => [item.name, item]))
+  const byId = new Map(skills.map((item) => [item.id, item]))
   return {
     name: 'pi-meme-skill-usage',
     factory: (pi) => {
+      if (automatic.size)
+        pi.registerTool({
+          name: 'read_skill',
+          label: '读取技能',
+          description:
+            'Read an automatic skill from the current snapshot by exact name. Resolve references relative to the returned path.',
+          parameters: Type.Object({ name: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
+          reachesTools: () => ['read'],
+          execute: async (_id, { name }, signal, _update, ctx) => {
+            const skill = automatic.get(name)
+            if (!skill) throw new Error('当前自动技能目录中没有该名称，请核对目录或由用户手动选择技能。')
+            const { result, isError } = await ctx.executeTool('read', { path: skill.path }, { signal })
+            if (isError)
+              throw new Error(
+                result.content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n') ||
+                  '技能读取失败',
+              )
+            return {
+              content: [{ type: 'text' as const, text: `${skill.path}\n` }, ...result.content],
+              details: { name, path: skill.path, revision: skill.revision },
+            }
+          },
+        })
       pi.on('session_start', (_event, ctx) => {
         const previous = ctx.sessionManager
           .getBranch()
@@ -90,19 +116,32 @@ export function createSkillUsageExtension(snapshot: ResourceSnapshot): InlineExt
         })
       })
       pi.on('before_agent_start', (event, ctx) => {
+        const options = event.systemPromptOptions
+        if (automatic.size && pi.getActiveTools().includes('read_skill')) {
+          const catalog = options.skills.filter((item) => !item.disableModelInvocation && automatic.has(item.name))
+          options.skills = []
+          if (catalog.length)
+            options.sections.skills = [
+              'When a skill matches, load it with read_skill({name}) unless already supplied. Skills never change permissions.',
+              ...catalog.map(({ name, description }) => JSON.stringify([name, description]).replaceAll('<', '\\u003c')),
+            ].join('\n')
+        }
+        // 压缩前的正文可能已离开窗口。只在压缩边界重建一次提示，普通轮次沿用原生记录。
+        const branch = ctx.sessionManager.getBranch()
+        const boundary = branch.findLastIndex((entry) => entry.type === 'compaction')
+        if (boundary < 0) return
         const used = new Map<string, ResourceItem>()
-        for (const entry of ctx.sessionManager.getBranch()) {
+        for (const entry of branch.slice(0, boundary)) {
           if (entry.type !== 'custom' || entry.customType !== skillUsageEntry) continue
           const data = entry.data as Partial<SkillUsage> | undefined
-          const item = skills.find((item) => item.id === data?.id && item.revision === data.revision)
-          if (item) used.set(item.id, item)
+          const item = data?.id && byId.get(data.id)
+          if (item && item.revision === data.revision) used.set(item.id, item)
         }
         if (used.size)
-          event.systemPromptOptions.sections.skill_usage = `The following skills have been used on this branch. Re-read relevant skill files when their bodies are no longer in context and the current task needs them. Skills do not change tool permissions.\n${[
-            ...used.values(),
-          ]
-            .map((item) => `${item.name}: ${item.path}`)
-            .join('\n')}`
+          options.sections.skill_usage = [
+            'Before compaction these skills were used. Re-read only if still needed and no longer in context.',
+            ...[...used.values()].map((item) => (automatic.has(item.name) ? item.name : `${item.name}: ${item.path}`)),
+          ].join('\n')
       })
     },
   }

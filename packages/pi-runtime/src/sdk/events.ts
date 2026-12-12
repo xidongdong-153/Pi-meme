@@ -23,12 +23,13 @@ const desktopEventTypes = new Set<PiEvent['type']>([
   'summarization_retry_finished',
 ])
 
-/**
- * 把 SDK 会话事件转成桌面端使用的 JSON 形状，等价于 pi 包内部的 `toJsonEvent`：
- * 只有 `message_update` 需要改写，其余事件原样传递。
- */
+/** Codemode 的结构化返回留在执行端，客户端只消费可见内容与 details。 */
 export function toDesktopEvent(event: AgentSessionEvent): PiEvent | null {
   if (!desktopEventTypes.has(event.type as PiEvent['type'])) return null
+  if (event.type === 'tool_execution_end' && event.result.structuredContent !== undefined) {
+    const { structuredContent: _structured, ...result } = event.result
+    return { ...event, result }
+  }
   if (event.type !== 'message_update') return event as PiEvent
   if (event.message.role !== 'assistant') throw new Error('message_update 事件不是助手消息')
   return {

@@ -1,4 +1,5 @@
-import type { SystemOperation } from '@pi-meme/contracts/system-tools'
+import { type systemCapabilityFields, systemDescribeLimit, type SystemOperation } from '@pi-meme/contracts/system-tools'
+import { systemReadPageLimit } from '@pi-meme/contracts/system-read'
 import { contextPartKinds } from '@pi-meme/contracts/context-window'
 import { visualizationClientOperationDefinitions, visualizationRefSchema } from '@pi-meme/contracts/visualize'
 
@@ -141,14 +142,20 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
         query: text(500),
         cursor: text(4096),
         offset: integer(),
-        limit: integer(100, 1),
-      }),
+        limit: integer(systemReadPageLimit, 1),
+      } satisfies Record<(typeof systemCapabilityFields)[number], Schema>),
     ])
   if (name === 'capabilities.describe') {
     const operationName = { ...text(128), pattern: '\\S' }
     return tuple(
       [
-        { ...operationName, type: ['string', 'array'], items: operationName, minItems: 1, maxItems: 10 },
+        {
+          ...operationName,
+          type: ['string', 'array'],
+          items: operationName,
+          minItems: 1,
+          maxItems: systemDescribeLimit,
+        },
         record({ format: { enum: ['summary', 'schema'] } }, ['format']),
       ],
       1,

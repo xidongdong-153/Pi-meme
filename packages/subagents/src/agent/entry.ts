@@ -1,23 +1,29 @@
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import type { PlanDocument, SavePlanInput } from '@pi-meme/contracts/plan'
-import type { SwarmResults, SwarmWorkerInvocation } from '@pi-meme/contracts/swarm'
+import type { DesktopSettings } from '@pi-meme/contracts/settings'
+import {
+  selectSwarmTools,
+  swarmEntryToolName,
+  swarmToolNames,
+  type SwarmResults,
+  type SwarmWorkerInvocation,
+} from '@pi-meme/contracts/swarm'
+import { swarmStatus, type SwarmStatusOptions } from './swarm-status'
 import { postParameters, readParameters, swarmAction, swarmParameters, waitParameters } from './swarm-tools'
 
 export type SwarmExtensionContext = {
+  settings: Pick<DesktopSettings, 'subagentsEnabled'>
   isSwarmMember: () => boolean
   requestSwarm: (request: SwarmWorkerInvocation, signal?: AbortSignal) => Promise<SwarmResults[keyof SwarmResults]>
   savePlan: (input: SavePlanInput, signal?: AbortSignal) => Promise<PlanDocument>
 }
 
 const coordinatorGuidance = [
-  'When the user invokes /swarm, inspect the Host-created team with swarm status and assign at least one task member. Give a single or tightly coupled deliverable to one owner. Parallelize independent deliverables. Honor the user’s requested roles, groups and team size.',
-  'For /swarm or a multi-outcome team, identify what the user will receive and establish one group per distinct deliverable before dispatch, usually 1 to 6. Use group with title set to a short deliverable label in the user’s language. Reuse matching groups from status. An ordinary one-off delegation can start with add. For a new multi-outcome team outside /swarm, call create before group.',
-  'Roles and phases belong in member duties and tasks. Give a reviewer the group_id of the deliverable being checked. For a single check spanning two deliverables, place the review task in one of those existing groups and cite the other. Open a separate review group only when the user requested a standalone review deliverable such as an audit report.',
-  'Prefer a suitable idle member whose previous run has settled. Assign new work with task using title, description, group_id and member_id. When adding an owner to a group, pass its group_id to add along with a role name, a short task title in duty and a brief. Unblock a member waiting on its current assignment with a directed post.',
-  'Integrate usable checkpoints as they arrive. Before waiting, check who can advance the goal. On a stalled wake, inspect the listed taskIds in status and read the relevant posts. Resolve the dependency, assign unowned work or ask the user for a decision only they can make.',
-  'Honor user and project requirements for independent acceptance. With several parallel implementations, especially three or more slices, identify shared contracts or user paths that span owners. Assign those integration checks early to someone who did not build the result, in the group that delivers it.',
-  'Confirm reviewed tasks with finishTask and give the user the integrated outcome, evidence and remaining limitations in chat.',
+  'For explicit /swarm, inspect the Host-created team with status and dispatch at least one member. Honor requested roles, groups and team size. Keep coupled work with one owner and parallelize independent outcomes.',
+  'For /swarm or multiple outcomes, create or reuse one group per deliverable before dispatch, usually 1 to 6. Name each in the user’s language. Put roles and phases in duties and tasks. A standalone delegation can start with add. Use create before group for a new team.',
+  'Reuse suitable idle members with task. Give reviewers the group of the deliverable they check. For cross-group checks use one existing group and cite the others. Give a standalone review its own group only if requested as a deliverable.',
+  'Honor independent acceptance requirements. Assign shared interface and end-to-end checks early to someone who did not implement them. Integrate checkpoints as they arrive, unblock pending work before waiting, then confirm reviewed tasks with finishTask. Report the integrated result, evidence and limitations in chat.',
 ]
 
 export function create(context: SwarmExtensionContext): InlineExtension[] {
@@ -25,18 +31,61 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
     {
       name: 'pi-meme-swarm',
       factory: (pi) => {
-        let waiting = 0
-        pi.on('cache_warming_decision', () => (waiting ? { action: 'stop' as const } : undefined))
-        pi.on('before_agent_start', (event) => {
-          event.systemPromptOptions.sections.app_collaboration = [
-            ...(context.isSwarmMember() ? [] : coordinatorGuidance),
-            'Give each assignment a self-contained public brief with its deliverable, ownership boundaries, shared interfaces or dependencies, and observable review criteria. Delegate within the effective mode, permissions and working directory reported by the Host. Plan work stays read-only and user approvals still apply.',
-            'Use post_message in the task thread for checkpoints, blockers and handoffs. State what is ready or needed, cite original posts by #number, and @mention the person who can act next. Keep sensitive material out of public briefs and posts.',
-            'Call swarm, read_board and swarm_wait directly, never inside codemode. For batch dispatch or multiple swarm operations, emit multiple direct swarm tool calls in the same turn.',
-          ].join('\n')
+        pi.registerTool({
+          name: 'save_plan',
+          label: '保存计划',
+          // 同批顶层保存必须逐个落盘，后一版会等待前一版的原生结果。
+          executionMode: 'sequential',
+          description:
+            'Plan-mode coordinator only. Save a Markdown plan. The Host requires all member work and queues to be settled, and any unread results to be reviewed. Account for failures, interruptions, and unresolved limitations. All planning turns update the current session’s Host-managed document. The Host confirms the saved revision from the session record.',
+          parameters: Type.Object(
+            {
+              title: Type.String({ minLength: 1, description: 'Nonblank plan title.' }),
+              markdown: Type.String({
+                minLength: 1,
+                description: 'Complete Markdown plan body with intended changes, constraints, and verification steps.',
+              }),
+            },
+            { additionalProperties: false },
+          ),
+          execute: async (_id, input, signal) => {
+            const document = await context.savePlan(input, signal)
+            return {
+              content: [{ type: 'text', text: `计划已提交：${document.title}` }],
+              details: document,
+            }
+          },
         })
 
-        async function run(request: SwarmWorkerInvocation, signal?: AbortSignal) {
+        const member = context.isSwarmMember()
+        if (context.settings.subagentsEnabled === false && !member) return
+
+        let waiting = 0
+        pi.on('cache_warming_decision', () => (waiting ? { action: 'stop' as const } : undefined))
+        pi.registerTool({
+          name: swarmEntryToolName,
+          label: '启用 Swarm 工具',
+          description:
+            'Call directly to load Swarm tools for delegation, independent review or resuming a team. Creates no tasks.',
+          parameters: Type.Object({}, { additionalProperties: false }),
+          exposure: 'model-only',
+          executionMode: 'sequential',
+          execute: async () => {
+            const previous = pi.getActiveTools()
+            pi.setActiveTools(selectSwarmTools(previous, true))
+            const active = pi.getActiveTools()
+            if (!swarmToolNames.every((name) => active.includes(name))) {
+              pi.setActiveTools(previous)
+              throw new Error('当前会话无法启用完整的 Swarm 工具')
+            }
+            return {
+              content: [{ type: 'text', text: 'Swarm tools ready. Use status to inspect a team or add to delegate.' }],
+              details: undefined,
+            }
+          },
+        })
+
+        async function run(request: SwarmWorkerInvocation, signal?: AbortSignal, status?: SwarmStatusOptions) {
           const result = await context.requestSwarm(request, signal)
           if (result === undefined) {
             return {
@@ -45,22 +94,11 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
             }
           }
           const completed = request.method === 'swarm' && request.params.action === 'finish' && 'accepted' in result
-          const memberCompleted = completed && context.isSwarmMember()
+          const memberCompleted = completed && member
           const terminate =
             memberCompleted || (request.method === 'swarm_wait' && 'reason' in result && result.reason === 'stopped')
-          // Keep the roster and work status in the model context. Board posts have their own paged tools.
-          const value =
-            'team' in result
-              ? {
-                  team: result.team,
-                  members: result.members,
-                  groups: result.groups,
-                  threads: result.threads,
-                  tasks: result.tasks,
-                  latestPostSeq: result.posts.at(-1)?.seq ?? 0,
-                }
-              : result
-          const text = JSON.stringify(value)
+          const { text, details } =
+            'team' in result ? swarmStatus(result, status) : { text: JSON.stringify(result), details: result }
           return {
             content: [
               {
@@ -68,7 +106,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
                 text: completed && !memberCompleted ? `${text}\nGive the user the final result in a chat reply.` : text,
               },
             ],
-            details: value,
+            details,
             ...(terminate ? { terminate: true } : {}),
           }
         }
@@ -77,24 +115,33 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
           name: 'swarm',
           label: 'Swarm',
           promptSnippet: 'Group work by deliverable, assign members, and settle reviewed tasks.',
+          defaultActive: false,
           description: [
-            'Use status for team state and stable IDs. Coordinators can create a team with a goal, set its title and close it.',
-            'Coordinators create a deliverable group with title, the label shown in Hive. Use group_id to update an existing group. Assign reviewers to an existing deliverable group. Supply member_ids to move task members for future group mentions and task_ids to move existing tasks, even in flight. The two lists are independent.',
-            'add starts a member with its first task. Pass group_id for a grouped assignment. Use task with member_id and group_id to assign new work to an existing member. stop halts a member and remove retires it.',
-            'Use retry with task_id to dispatch one interrupted task to its original owner in the current root scope. It reuses the member’s existing conversation and workspace. Pass description to update the assignment after checking the work already done.',
-            'For add, inherit uses the parent working directory. share and branch use managed copies of the root Git HEAD and require workspace write access. fork set to all copies the safe parent history. Use configured model and thinking defaults unless the user requests an override. Check models for available choices and use model on an idle member.',
-            'Members end a run with a separate finish call and report. Include task_id when the task meets its completion and review criteria. Omit it to submit the result for review. Use finishTask to confirm a reviewed task.',
-            'Call directly, never inside codemode. To dispatch multiple members or run multiple operations at once, emit multiple direct swarm calls in the same turn.',
-            'Pass null for unused fields if your provider requires every field.',
-          ].join(' '),
+            'Call swarm, read_board and swarm_wait directly, never inside codemode. For batch dispatch emit multiple direct swarm calls in one turn. Use null for unused fields when required.',
+            'Use status for stable IDs, task_id for a complete task and full=true for team details. Coordinators can create, title, group and close a team. Use group_id to update a group. member_ids moves members for future mentions and task_ids moves tasks independently, even in flight.',
+            'Use add with a name, duty and public brief for a new member or task with member_id, title and description for existing members. Pass group_id to assign the deliverable. Specify ownership, dependencies and observable review criteria. Keep sensitive material out of assignments and posts.',
+            'Delegate within Host permissions and the assigned workspace. Plan remains read-only and approvals apply. inherit uses the parent directory. share and branch copy root Git HEAD and need workspace write access. fork=all copies safe parent history.',
+            'Keep configured model and thinking defaults unless requested. Check models for choices. Use model on an idle member, stop to halt or remove to retire. After checking progress, retry an interrupted task by task_id in the original member session and workspace, with an updated description if needed.',
+            'Use post_message for checkpoints, handoffs or blockers. Cite posts by #number and @mention the next owner in the task thread.',
+            ...(member
+              ? [
+                  'End your run with a separate finish call and report. Include task_id to complete the task only when all review criteria are met. Omit it to submit for review.',
+                ]
+              : coordinatorGuidance),
+          ].join('\n'),
           parameters: swarmParameters,
           exposure: 'model-only',
           executionMode: 'sequential',
           execute: (toolCallId, params, signal) =>
-            run({ method: 'swarm', params: swarmAction(params), toolCallId }, signal),
+            run(
+              { method: 'swarm', params: swarmAction(params), toolCallId },
+              signal,
+              params.action === 'status' ? params : undefined,
+            ),
         })
         pi.registerTool({
           name: 'post_message',
+          defaultActive: false,
           label: '发到消息板',
           promptSnippet: 'Post a team message and mention members who should act.',
           description:
@@ -117,6 +164,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         })
         pi.registerTool({
           name: 'read_board',
+          defaultActive: false,
           label: '阅读消息板',
           promptSnippet: 'Read Swarm posts by number or continue from an observed post.',
           description:
@@ -140,6 +188,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         })
         pi.registerTool({
           name: 'swarm_wait',
+          defaultActive: false,
           label: '等待蜂群消息',
           promptSnippet: 'Park until a message or another Swarm event wakes this session.',
           description:
@@ -164,31 +213,6 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
               )
             } finally {
               waiting -= 1
-            }
-          },
-        })
-        pi.registerTool({
-          name: 'save_plan',
-          label: '保存计划',
-          // 同批顶层保存必须逐个落盘，后一版会等待前一版的原生结果。
-          executionMode: 'sequential',
-          description:
-            'Plan-mode coordinator only. Save a Markdown plan. The Host requires all member work and queues to be settled, and any unread results to be reviewed. Account for failures, interruptions, and unresolved limitations. All planning turns update the current session’s Host-managed document. The Host confirms the saved revision from the session record.',
-          parameters: Type.Object(
-            {
-              title: Type.String({ minLength: 1, description: 'Nonblank plan title.' }),
-              markdown: Type.String({
-                minLength: 1,
-                description: 'Complete Markdown plan body with intended changes, constraints, and verification steps.',
-              }),
-            },
-            { additionalProperties: false },
-          ),
-          execute: async (_id, input, signal) => {
-            const document = await context.savePlan(input, signal)
-            return {
-              content: [{ type: 'text', text: `计划已提交：${document.title}` }],
-              details: document,
             }
           },
         })

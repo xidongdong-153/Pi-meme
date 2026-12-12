@@ -933,17 +933,19 @@ export async function createHost(options: HostOptions = {}) {
                 emit('error', { generation: 0, message: `记忆来源登记失败：${String(cause)}` })
               }
             }
-            const swarmRecoveryContext =
-              origin === 'recovery' || origin === 'stopped'
-                ? await collaboration.swarmRecoveryContext(session).catch((cause: unknown) => {
-                    console.error('读取 Swarm 恢复摘要失败', cause)
-                    return undefined
-                  })
+            const swarm =
+              actor.depth === 0 && settings.settings.subagentsEnabled !== false
+                ? await collaboration
+                    .swarmAdmission(session, origin === 'recovery' || origin === 'stopped')
+                    .catch((cause: unknown) => {
+                      console.error('读取 Swarm 任务状态失败', cause)
+                      return undefined
+                    })
                 : undefined
             return {
               goalRun: run,
               taskProgressEnabled: settings.settings.taskProgressEnabled !== false,
-              swarmRecoveryContext,
+              ...swarm,
             }
           },
           goal: async (request, run, signal) => {
@@ -1542,7 +1544,16 @@ export async function createHost(options: HostOptions = {}) {
           },
           recordTurnChange: (change) => collaboration.recordTurnChange(session, change),
           activity: (request, signal) => activityBridge.dispatch(session, request, signal),
-          swarm: (request, signal) => collaboration.dispatchSwarm(session, request, signal),
+          swarm: async (request, signal) => {
+            if (settings.settings.subagentsEnabled === false) {
+              const settling =
+                request.method === 'read_board' ||
+                (request.method === 'swarm' &&
+                  (request.params.action === 'finish' || request.params.action === 'status'))
+              if (!settling || collaboration.goalCaller(session).depth === 0) throw new Error('Swarm 已停用')
+            }
+            return collaboration.dispatchSwarm(session, request, signal)
+          },
           savePlan: (input, signal) => collaboration.savePlan(session, input, signal),
           syncPlan: (force) => collaboration.syncPlan(session, force),
           historyEdited: async () => {

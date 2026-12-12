@@ -60,7 +60,13 @@ export function createDesktopSettingsManager(
     delete settings.extensions
     return settings
   }
-  manager.getSettings = () => ({ ...getSettings(), packages: [], skills: [], extensions: [] })
+  manager.getSettings = () => {
+    const settings = getSettings()
+    // 直接工具已有声明，脚本专用工具按命名空间发现。only 模式保留 SDK 的内联目录。
+    if (settings.codemode?.mode !== 'only' && settings.codemode?.inlineBudget === undefined)
+      settings.codemode = { ...settings.codemode, inlineBudget: 0 }
+    return { ...settings, packages: [], skills: [], extensions: [] }
+  }
 
   const projectPi = path.join(cwd, '.pi')
   const allow = (value: string) => {

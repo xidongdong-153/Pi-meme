@@ -1,9 +1,10 @@
 import type { PiMessage } from '@pi-meme/contracts/pi'
-import { swarmToolNames } from '@pi-meme/contracts/swarm'
+import { swarmEntryToolName, swarmToolNames } from '@pi-meme/contracts/swarm'
 import type { AgentMailboxMessage, AgentSummary, CollaborationResults } from '@pi-meme/contracts/collaboration'
 import type { ChatState, TurnChunk } from './types'
 
 const collaborationTools = new Set([
+  swarmEntryToolName,
   ...swarmToolNames,
   'spawn_agent',
   'send_message',

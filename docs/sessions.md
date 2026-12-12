@@ -4,6 +4,9 @@ status: implemented
 paths:
   - 'packages/pi-runtime/src/session-pool.ts'
   - 'packages/pi-runtime/src/sdk/session.ts'
+  - 'packages/pi-runtime/src/sdk/agent-guidance.ts'
+  - 'packages/pi-runtime/src/extensions/tool-output.ts'
+  - 'packages/subagents/src/agent/swarm-status.ts'
   - 'packages/pi-runtime/src/agent-conversation.ts'
   - 'packages/pi-runtime/src/safe-session-fork.ts'
   - 'packages/pi-runtime/src/session-thinking.ts'
@@ -83,6 +86,14 @@ stateDiagram-v2
 Worker 创建时固定技能资源快照与外部插件代次。资源变更发布新修订后，相关任务和未答交互结束才退役旧 Worker；新一轮读取新修订。纯 Agent 插件版本可共存，共享 Server 组切换需等待所属调用和租约释放，详见 [插件生命周期](plugins.md#释放与更新)。
 
 模型配置修改保留空闲检查、恢复状态捕获、写文件、重连和恢复顺序。失败保留会话身份、正文和已保存配置。打开历史会话、分叉或重连时，原模型不可用则按新会话的默认顺序选择替代模型。输入框上方会显示原模型和当前替代项。原生思考强度回退使用该模型的设置或全局默认值，并按模型能力调整；已选择的 Ultra 在回退模型支持推理时保留，否则降为关闭。没有可用模型时需要先配置模型。模型与命令缓存随重连失效。
+
+## 提示与工具按需加载
+
+[运行时](../packages/pi-runtime/src/sdk/agent-guidance.ts)保留项目指令和自定义系统提示。模型支持推理且本轮已开启时，项目服务和可视化工具通过 `tool_search` 按名称加载，也可在 Codemode 中用 `describeTool` 查询后调用。关闭思考或模型不支持推理时，这几项会直接声明，并提供简短操作指引。纯文本模型另有文本观察提示。权限、Plan 和插件准入不随推理能力放宽。
+
+Codemode 默认仅内联脚本工具的命名空间，参数通过 `searchTools`、`describeTool` 和 `describeNamespace` 查询。显式配置 `codemode.inlineBudget` 或 `mode: "only"` 时遵循 Pi 配置。脚本调用 `manage_service`、`read_visualization` 和 [`system_read`](host-system-tools.md#操作目录) 直接得到结构化结果，旧脚本应移除对这些返回值的 `JSON.parse`。
+
+[长输出处理](../packages/pi-runtime/src/extensions/tool-output.ts)在工具回合结束时保留原文，向当前分支追加一次模型可见的摘要。成功的命令、文件读取、搜索和 Codemode 纯文本结果超过 8192 个 UTF-16 单元时，模型收到首尾片段、缺口和续读引用。错误、图像、交互产物与已有分页的系统工具保留原处理。`read_tool_output({ref,offset,limit})` 默认每页 3072 单元，脚本取 `text` 并沿用 `nextOffset`。续读范围以 Pi 工具原先返回的内容为准。若工具自身已截断，按尾部的原始提示获取剩余部分。引用只在原会话对应分支、相同有效权限与任务模式下可读，后续替换或删除使引用失效。聊天仍显示原文，[上下文窗口](context-window.md)展示实际请求。
 
 ## 思考强度与 Ultra
 
@@ -205,6 +216,10 @@ Desktop 和 Web 将文字草稿、已选技能引用和队列模式保存到当�
 显式 `/swarm` 的协调者先按交付结果创建或复用工作组，通常为 1 至 6 个，再在派工时指定组。组名使用用户语言描述交付物，执行和复核写成组内任务。一次检查横跨两个交付时，复核任务挂在其中一组并引用另一组的结果。用户单独要求审计报告等产物时，可为这份交付另设工作组。紧耦合的交付由一人负责，能独立推进的交付可以并行。追加工作优先复用已经结束上一轮的合适成员。普通单项委派可直接添加一名成员。[协调者指引](../packages/subagents/src/agent/entry.ts)
 
 概览按各任务的状态统计进度。成员生成结束、任务完成和团队结束由各自的状态表达。协调者关闭团队后，可以在同一聊天的新一轮明确派工，沿用原团队并保留任务、帖子和成员历史。[协作契约](../packages/contracts/src/swarm.ts)
+
+普通聊天先提供 `enable_swarm`，调用后从下一次模型请求起展开协作工具，激活本身不会派工。显式 `/swarm`、Ultra、已派发成员和仍有待处理协作任务的会话自动展开。新一轮按当前任务重新选择。停用 Swarm 后普通会话不注册协作入口，Plan 的保存能力独立保留。
+
+[团队摘要](../packages/subagents/src/agent/swarm-status.ts)默认省略任务说明，对长标题、职责、结果等给出预览。`swarm({action:"status",task_id})` 读取单项任务，`full:true` 读取完整团队详情，帖子仍通过消息板分页。
 
 | 模型工具       | 用途                                                                                             |
 | -------------- | ------------------------------------------------------------------------------------------------ |

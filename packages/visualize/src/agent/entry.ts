@@ -30,6 +30,7 @@ export function create(context: {
       factory: (pi) => {
         pi.registerTool({
           name: 'save_visualization',
+          exposure: 'deferred',
           label: '保存可视化',
           description:
             '生成或修改对话中的可视化，包括图表、模拟、交互讲解和 UI 预览。先阅读 visualize 技能。提交完整 HTML 片段、状态和控件；layout 可为 regular 或 wide，libraries 仅支持 echarts 且不能重复，由预览运行时提供库。不执行真实业务操作。Plan 允许保存可视化。更新必须提供 reference。保存成功后可用返回的 visualize 代码块引用。',
@@ -90,9 +91,21 @@ export function create(context: {
         })
         pi.registerTool({
           name: 'read_visualization',
+          exposure: 'deferred',
           label: '读取可视化',
           description: '读取当前分支可访问的指定可视化版本、状态、布局、库声明及 HTML 源码。',
           parameters: Type.Object({ reference }, { additionalProperties: false }),
+          outputSchema: Type.Object({
+            id: Type.String(),
+            revision: Type.Integer(),
+            title: Type.String(),
+            html: Type.String(),
+            description: Type.String(),
+            initialState: Type.Record(Type.String(), Type.Unknown()),
+            controls: Type.Array(Type.Unknown()),
+            layout: Type.Optional(Type.String()),
+            libraries: Type.Optional(Type.Array(Type.String())),
+          }),
           execute: async (_id, input, signal, _update, ctx) => {
             validateVisualizationRef(input.reference)
             const references = projectBranchVisualizations(
@@ -103,7 +116,11 @@ export function create(context: {
               { action: 'read', reference: input.reference, references },
               signal,
             )
-            return { content: [{ type: 'text', text: JSON.stringify(document) }], details: {} }
+            return {
+              content: [{ type: 'text', text: JSON.stringify(document) }],
+              details: {},
+              structuredContent: document,
+            }
           },
         })
       },

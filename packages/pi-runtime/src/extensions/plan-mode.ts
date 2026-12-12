@@ -30,22 +30,12 @@ export function createPlanGuard(mode: () => TaskMode): InlineExtension {
       pi.on('user_bash', () => {
         assertPlanTool(mode(), 'bash')
       })
-      pi.on('before_agent_start', () => {
-        return mode() === 'plan'
-          ? {
-              message: {
-                customType: 'pi-meme-plan',
-                content: [
-                  '当前为规划模式，只进行检查和分析。可以读取文件、搜索，以及用 codemode 组合可用的内置工具。命令行在只读沙箱内运行，可以使用会话临时目录；委派任务也必须只读。外部插件 Agent 和 MCP 不加载。',
-                  '禁止实施变更、修改业务文件、安装依赖、提交、发布或向外部写入。联网不受这套文件权限隔离，不能通过网络绕过规划规则。仅在本次调研需要时运行测试或构建，产物放入会话临时目录。嵌套调用和 Swarm 成员遵守同样限制。',
-                  'Swarm 成员通过 post_message 在消息板回报发现，再用 swarm 的完成动作交付任务。由协调者审阅结果，确认各项任务结束或已取消且已处理未读反馈，然后调用 save_plan 保存最终 Markdown 计划。计划需要说明失败、中断和未解决的限制。',
-                  '通过 save_plan 提交计划，收到“计划已提交”后简述提交结果。Host 根据当前分支的保存记录确认并展示计划节选。提交失败时如实报告。',
-                  '保存计划不代表获准实施，不要在工作区另建计划文件或重复完整计划。用户可以在界面选择实施、调整或跳过。',
-                ].join('\n'),
-                display: false,
-              },
-            }
-          : undefined
+      pi.on('before_agent_start', ({ systemPromptOptions }) => {
+        if (mode() !== 'plan') return
+        systemPromptOptions.sections.app_plan = [
+          '当前为规划模式。只读调研，命令仅可写入会话临时目录。禁止实施、安装、提交、发布或通过网络向外写入。嵌套调用和成员遵守同样限制。',
+          '协调者在处理成员结果和未决限制后用 save_plan 保存完整计划。确认保存成功后简述结果，失败如实报告。保存不授权实施。',
+        ].join('\n')
       })
     },
   }

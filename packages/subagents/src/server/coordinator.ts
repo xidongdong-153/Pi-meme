@@ -1287,20 +1287,19 @@ export class HostCollaborationBridge {
     return this.swarm.read(sessionId, teamId)
   }
 
-  async swarmRecoveryContext(session: RuntimeSdkSession) {
+  async swarmAdmission(session: RuntimeSdkSession, recovering: boolean) {
     await this.ready
     const root = this.callers.get(session)
     if (!root || root.session !== session || root.summary.depth !== 0 || !root.swarmRef) return
     const ref = root.swarmRef
-    const board = await this.swarm.read(root.summary.agentId)
-    if (board?.team.status !== 'active' || !this.sameSwarmRoot(board.team.root, ref)) return
+    const work = await this.swarm.readWorkState(root.summary.agentId, recovering)
+    if (!work || !this.sameSwarmRoot(work.root, ref)) return
+    const { hasOpenTasks: swarmActive, interruptedTasks } = work
+    if (!recovering) return { swarmActive }
 
-    const members = new Map(
-      board.members.filter((member) => member.role === 'member').map((member) => [member.memberId, member]),
-    )
-    const interruptedTasks = board.tasks.filter((task) => task.status === 'interrupted')
-    const interruptedMembers = [...members.values()].filter((member) => member.status === 'interrupted')
-    if (!interruptedTasks.length && !interruptedMembers.length) return
+    const members = new Map(work.members.map((member) => [member.memberId, member]))
+    const interruptedMembers = work.members.filter((member) => member.status === 'interrupted')
+    if (!interruptedTasks.length && !interruptedMembers.length) return { swarmActive }
 
     const summaryLimit = 12
     const taskSummary = interruptedTasks.slice(0, summaryLimit).map(({ taskId, memberId, title }) => {
@@ -1311,7 +1310,7 @@ export class HostCollaborationBridge {
       .slice(0, summaryLimit)
       .map(({ memberId, name }) => ({ member_id: memberId, member_name: name }))
     const hasMore = interruptedTasks.length > taskSummary.length || interruptedMembers.length > memberSummary.length
-    return [
+    const swarmRecoveryContext = [
       'Swarm recovery context. The coordinator has resumed. Review the current work and verify the outcome of any interrupted operations before deciding how to proceed.',
       ...(interruptedTasks.length
         ? [
@@ -1329,6 +1328,7 @@ export class HostCollaborationBridge {
         interrupted_members: memberSummary,
       }),
     ].join('\n')
+    return { swarmActive: true, swarmRecoveryContext }
   }
 
   async swarmEvents(sessionId: string, input: SwarmEventInput) {

@@ -1,6 +1,6 @@
 import type { PiBranchEntry, PiSessionEntries } from '@pi-meme/contracts/pi'
 import { activePathIds } from '@pi-meme/contracts/session-tree'
-import { swarmToolNames } from '@pi-meme/contracts/swarm'
+import { swarmEntryToolName, swarmToolNames } from '@pi-meme/contracts/swarm'
 
 export type FilterMode = 'default' | 'all' | 'user' | 'no-tools'
 
@@ -32,6 +32,7 @@ export function isUserEntry(entry: PiBranchEntry): boolean {
 }
 
 const COLLABORATION_TOOLS = new Set<string>([
+  swarmEntryToolName,
   ...swarmToolNames,
   'spawn_agent',
   'send_message',

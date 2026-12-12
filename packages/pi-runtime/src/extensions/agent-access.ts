@@ -40,18 +40,16 @@ export function createAgentAccessExtension(options: {
       pi.on('session_start', () => {
         pi.setActiveTools(pi.getActiveTools().filter(isAllowed))
       })
-      pi.on('before_agent_start', () => ({
-        message: {
-          customType: 'pi-desktop-access',
-          content:
-            process.platform === 'win32'
-              ? `当前 Windows 权限：${mode === 'read-only' ? '只读，项目文件禁止修改' : `工作区写入，仅 ${sandbox.workspace} 与会话临时目录可写`}。命令只能读取项目、系统和运行时目录，联网受 Windows 沙箱策略约束。工具授权和规划模式规则继续生效。`
-              : mode === 'read-only'
-                ? 'Access mode: read-only. Reading files and network access are allowed; modifying local project files is not. Tool availability and Plan-mode restrictions still apply.'
-                : `Access mode: workspace-write. Writes are limited to ${sandbox.workspace} and the session temporary directory. Reading and network access are not restricted by this access mode. Other tool and task-mode restrictions still apply.`,
-          display: false,
-        },
-      }))
+      pi.on('before_agent_start', ({ systemPromptOptions }) => {
+        const access =
+          mode === 'read-only'
+            ? 'read-only, no project writes'
+            : 'write only in the workspace and session temp directory'
+        systemPromptOptions.sections.app_access =
+          process.platform === 'win32'
+            ? `Windows sandbox: ${access}. Read access is limited to the project, system and runtime directories. Network access depends on sandbox policy.`
+            : `Host sandbox: ${access}. This file policy does not restrict network access.`
+      })
       pi.on('tool_call', (event) => {
         if (!isAllowed(event.toolName)) throw new Error(`受限权限不允许执行工具：${event.toolName}`)
         if (

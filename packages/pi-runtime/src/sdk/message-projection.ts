@@ -6,6 +6,7 @@ import {
   type PiMessage,
   type PiModel,
 } from '@pi-meme/contracts/pi'
+import { toolOutputReceipt } from '../extensions/tool-output'
 import { readServiceTierEntry } from '../session-service-tier'
 import { createHash } from 'node:crypto'
 import { projectMessageSources } from './ui-source'
@@ -53,12 +54,21 @@ export function stableMessageRevision(entry: SessionEntry, message: PiMessage, e
   return revision
 }
 
+/** UI 保留工具原文，其他上下文编辑仍按当前分支最后一次生效。 */
+export function conversationEdits(branch: readonly SessionEntry[]) {
+  const edits = new Map<string, Extract<SessionEntry, { type: 'context_edit' }>>()
+  for (const [index, entry] of branch.entries()) {
+    if (entry.type === 'context_edit' && !toolOutputReceipt(branch[index - 1], entry)) edits.set(entry.targetId, entry)
+  }
+  return edits
+}
+
 /** 界面历史沿完整分支展示；压缩只缩短模型上下文，不删除此前的对话。 */
 export function projectConversationEntries(
   entries: readonly SessionEntry[],
   sdk: Pick<PiSdk, 'sessionEntryToContextMessages'>,
   leafId?: string | null,
-): Pick<SessionProjection, 'entries'> {
+): Pick<SessionProjection, 'entries'> & { edits: ReturnType<typeof conversationEdits> } {
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   const branch: SessionEntry[] = []
   const seen = new Set<string>()
@@ -69,9 +79,9 @@ export function projectConversationEntries(
     current = current.parentId ? byId.get(current.parentId) : undefined
   }
   branch.reverse()
-  const edits = new Map<string, Extract<SessionEntry, { type: 'context_edit' }>>()
-  for (const entry of branch) if (entry.type === 'context_edit') edits.set(entry.targetId, entry)
+  const edits = conversationEdits(branch)
   return {
+    edits,
     entries: branch.map((sourceEntry) => {
       const replacement = edits.get(sourceEntry.id)?.replacement
       const messages = replacement === null ? [] : sdk.sessionEntryToContextMessages(sourceEntry)
@@ -97,17 +107,15 @@ export function projectConversationEntries(
 /** 使用原生投影的来源条目，不以时间戳或展示顺序猜测消息身份。 */
 export function projectStableMessageMetadata(
   entries: readonly SessionEntry[],
-  projection: Pick<SessionProjection, 'entries'>,
+  projection: Pick<SessionProjection, 'entries'> & { edits?: ReturnType<typeof conversationEdits> },
   leafId: string | null = entries.at(-1)?.id ?? null,
   initialModel?: Pick<PiModel, 'provider' | 'id'>,
 ): PiMessage[] {
-  const edits = new Map<string, string>()
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   let cursor = leafId ? byId.get(leafId) : undefined
   const seen = new Set<string>()
   while (cursor && !seen.has(cursor.id)) {
     seen.add(cursor.id)
-    if (cursor.type === 'context_edit' && !edits.has(cursor.targetId)) edits.set(cursor.targetId, cursor.id)
     cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined
   }
   // Resolve the original user input on its native branch, including model switches and explicit resets.
@@ -116,6 +124,7 @@ export function projectStableMessageMetadata(
   let model = initialModel
   let selections: ModelServiceTiers | undefined
   const branch = [...seen].reverse().map((id) => byId.get(id)!)
+  const edits = projection.edits ?? conversationEdits(branch)
   for (const entry of branch) {
     const id = entry.id
     if (entry.type === 'model_change') model = { provider: entry.provider, id: entry.modelId }
@@ -128,19 +137,21 @@ export function projectStableMessageMetadata(
       speeds.set(id, { ...model, tier: modelServiceTier(model, selections) })
   }
   const messages: PiMessage[] = projection.entries.flatMap(({ sourceEntry, messages }) => {
+    const edit = edits.get(sourceEntry.id)
+    const original = !edit && sourceEntry.type === 'message' && sourceEntry.message.role === 'toolResult'
     const stable =
       sourceEntry.type === 'custom_message' ||
       (sourceEntry.type === 'message' && ['user', 'assistant', 'toolResult'].includes(sourceEntry.message.role))
     return messages.map((message) =>
       stable
         ? {
-            ...message,
+            ...(original ? sourceEntry.message : message),
             sourceEntry: {
               id: sourceEntry.id,
               type: sourceEntry.type as 'message' | 'custom_message',
               ...(speeds.has(sourceEntry.id) ? { speed: speeds.get(sourceEntry.id) } : {}),
               ...(promptRequests.has(sourceEntry.id) ? { promptRequestId: promptRequests.get(sourceEntry.id) } : {}),
-              revision: stableMessageRevision(sourceEntry, message, edits.get(sourceEntry.id)),
+              revision: stableMessageRevision(sourceEntry, message, edit?.id),
             },
           }
         : message,

@@ -2,7 +2,7 @@ import type { ExtensionContext, InlineExtension, ToolDefinition } from '@earendi
 import type { AgentPluginEntry } from '@pi-meme/plugin-sdk/agent'
 import type { PluginRuntimeRequest, PluginUiRequest, RestrictedRegistration } from '@pi-meme/contracts/plugin-call'
 import type { UserInputQuestion, UserInputResult } from '@pi-meme/contracts/user-input'
-import { swarmToolNames } from '@pi-meme/contracts/swarm'
+import { isReservedAgentName } from '@pi-meme/contracts/agent-access'
 
 export type ExternalToolPolicy = Map<string, { pluginId: string; generation: number; effect: string }>
 export function createRestrictedAgent(options: {
@@ -62,36 +62,8 @@ export function createRestrictedAgent(options: {
       pi.on('session_start', (_event, context) => {
         current = context
       })
-      const reserved = new Set([
-        'read',
-        'bash',
-        'edit',
-        'write',
-        'grep',
-        'find',
-        'ls',
-        'codemode',
-        'tool_search',
-        ...swarmToolNames,
-        'request_user_input',
-        'save_visualization',
-        'read_visualization',
-        'save_plan',
-        'update_plan',
-        'spawn_agent',
-        'send_message',
-        'wait_agent',
-        'finish_agent',
-        'list_agents',
-        'list_agent_models',
-        'followup_task',
-        'interrupt_agent',
-        'get_goal',
-        'update_goal',
-        'manage_service',
-      ])
       for (const tool of registration.tools) {
-        if (reserved.has(tool.name) || options.reservedNames?.has(tool.name) || options.tools.has(tool.name))
+        if (isReservedAgentName(tool.name) || options.reservedNames?.has(tool.name) || options.tools.has(tool.name))
           throw new Error('invalid-input: 插件工具名称重复')
         options.tools.set(tool.name, { pluginId: entry.pluginId, generation: entry.generation, effect: tool.effect })
         pi.registerTool({
@@ -123,7 +95,11 @@ export function createRestrictedAgent(options: {
         })
       }
       for (const command of registration.commands) {
-        if (reserved.has(command.name) || options.reservedNames?.has(command.name) || options.tools.has(command.name))
+        if (
+          isReservedAgentName(command.name) ||
+          options.reservedNames?.has(command.name) ||
+          options.tools.has(command.name)
+        )
           throw new Error('invalid-input: 插件命令名称重复或保留')
         options.tools.set(command.name, {
           pluginId: entry.pluginId,

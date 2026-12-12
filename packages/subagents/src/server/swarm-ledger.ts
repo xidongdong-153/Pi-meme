@@ -321,6 +321,29 @@ export class SwarmLedger {
     })
   }
 
+  /** 普通回合只看待办。恢复时再取中断任务与成员，始终不复制消息板和投递记录。 */
+  readWorkState(rootKey: string, recovering: boolean) {
+    return this.serial(rootKey, async () => {
+      const { history } = await this.getRoot(rootKey)
+      if (history.team?.status !== 'active') return
+      let hasOpenTasks = false
+      const interruptedTasks: Array<{ taskId: string; memberId?: string; title: string }> = []
+      for (const { status, taskId, memberId, title } of history.tasks.values()) {
+        if (recovering && status === 'interrupted') interruptedTasks.push({ taskId, memberId, title })
+        if (['pending', 'queued', 'running', 'waiting', 'in_review'].includes(status)) {
+          hasOpenTasks = true
+          if (!recovering) break
+        }
+      }
+      const members = recovering
+        ? [...history.members.values()]
+            .filter((member) => member.role === 'member')
+            .map(({ memberId, name, status }) => ({ memberId, name, status }))
+        : []
+      return { root: { ...history.team.root }, hasOpenTasks, interruptedTasks, members }
+    })
+  }
+
   async readEvents(
     rootKey: string,
     options: { afterSeq?: number; limit?: number } = {},

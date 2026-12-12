@@ -1,6 +1,29 @@
 import type { SessionRef } from './app-host'
 import type { ReadErrorCode, SystemReadErrorDetails } from './system-read'
 
+export const systemCapabilityFields = [
+  'domain',
+  'group',
+  'scope',
+  'write',
+  'query',
+  'cursor',
+  'offset',
+  'limit',
+] as const
+export const systemCapabilitiesParameters = `[{${systemCapabilityFields.map((field) => `${field}?`).join(',')}}?]`
+export const systemDescribeLimit = 10
+export const systemToolResultSchema = {
+  oneOf: [
+    { type: 'object' },
+    { type: 'array' },
+    { type: 'string' },
+    { type: 'number' },
+    { type: 'boolean' },
+    { type: 'null' },
+  ],
+}
+
 export type SystemToolRequest = { operation: string; args: unknown[]; write: boolean; callId: string }
 export type SystemOperation = {
   name: string

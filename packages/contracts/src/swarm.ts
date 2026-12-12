@@ -251,7 +251,23 @@ export type SwarmApi = {
   memberHistory: (ref: SessionRef, teamId: string, memberId: string) => Promise<Snapshot>
 }
 
+export const swarmEntryToolName = 'enable_swarm'
 export const swarmToolNames = ['swarm', 'post_message', 'read_board', 'swarm_wait'] as const
+
+/** 仅在已装配 Swarm 的会话中切换入口和协作工具，保留其余工具的位置。 */
+export function selectSwarmTools(active: readonly string[], enabled: boolean): string[] {
+  const selected = new Set(active)
+  if (!selected.has(swarmEntryToolName) && !swarmToolNames.every((name) => selected.has(name))) return [...active]
+  if (enabled) {
+    selected.delete(swarmEntryToolName)
+    for (const name of swarmToolNames) selected.add(name)
+  } else {
+    for (const name of swarmToolNames) selected.delete(name)
+    selected.add(swarmEntryToolName)
+  }
+  return [...selected]
+}
+
 export type SwarmToolAction =
   | ({ action: 'create' } & SwarmCreateInput)
   | { action: 'status'; teamId?: string }

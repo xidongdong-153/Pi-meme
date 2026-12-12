@@ -279,6 +279,10 @@ export class SwarmDispatch {
     })
   }
 
+  readWorkState(rootId: string, recovering: boolean) {
+    return this.ledger.readWorkState(this.key(rootId), recovering)
+  }
+
   async events(rootId: string, input: SwarmEventInput) {
     const result = await this.ledger.readEvents(this.key(rootId), input)
     if (!result || result.teamId !== input.teamId) throw new Error('Swarm 不存在')

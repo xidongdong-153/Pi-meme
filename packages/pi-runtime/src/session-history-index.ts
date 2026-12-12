@@ -136,20 +136,16 @@ async function build(file: string, expected: string, version: string): Promise<I
   const history = entries.filter((entry): entry is SessionEntry => entry.type !== 'session')
   const projection = projectConversationEntries(history, sdk)
   const messages = projectStableMessageMetadata(history, projection)
-  const edits = new Map(
-    projection.entries.flatMap(({ sourceEntry }) =>
-      sourceEntry.type === 'context_edit' ? [[sourceEntry.targetId, byId.get(sourceEntry.id)!] as const] : [],
-    ),
-  )
   let position = 0
   const rows: Row[] = projection.entries.flatMap(({ sourceEntry, messages: projected }) =>
     projected.map((_, part) => {
       const message = messages[position++]
+      const edit = projection.edits.get(sourceEntry.id)
       return {
         ...byId.get(sourceEntry.id)!,
         part,
         role: message.role,
-        edit: edits.get(sourceEntry.id),
+        edit: edit && byId.get(edit.id),
         metadata: {
           ...(message.sourceEntry ? { sourceEntry: message.sourceEntry } : {}),
           ...(message.source ? { source: message.source } : {}),

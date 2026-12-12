@@ -10,12 +10,24 @@ type Context = {
 }
 
 export function create(context: Context): InlineExtension[] {
+  const activity = Type.Object({
+    serviceId: Type.String(),
+    name: Type.String(),
+    status: Type.String(),
+    urls: Type.Array(Type.String()),
+  })
   return [
     {
       name: 'pi-meme-activities',
       factory: (pi) => {
         pi.registerTool({
           name: 'manage_service',
+          exposure: 'deferred',
+          outputSchema: Type.Union([
+            activity,
+            Type.Object({ activities: Type.Array(activity), revision: Type.Integer() }),
+            Type.Object({ output: Type.String(), sequence: Type.Integer(), truncated: Type.Boolean() }),
+          ]),
           label: '管理项目服务',
           description:
             '管理当前会话的长期项目服务。启动前先 list，避免重复启动。command 必须在前台运行，不能使用后台或 daemon 模式，也不能接管已有 PID。Windows command 使用 PowerShell 语法，macOS/Linux 使用 bash。有限构建和测试使用对应命令工具。服务在 Agent 回复后继续运行；用户主动停止的服务未经明确要求不能重启。进程运行或检测到 URL 不代表应用已就绪。logs 只返回有限尾部日志，可能截断。只读和 Plan 模式仅允许 list/logs；启动与停止需要工作区修改或完全权限。',
@@ -89,7 +101,11 @@ export function create(context: Context): InlineExtension[] {
               request = { action: input.action, serviceId: input.serviceId }
             } else throw new Error('服务操作无效')
             const result = await context.requestActivity(request, signal)
-            return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
+            return {
+              content: [{ type: 'text', text: JSON.stringify(result) }],
+              details: result,
+              structuredContent: result,
+            }
           },
         })
       },
