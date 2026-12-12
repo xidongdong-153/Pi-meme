@@ -1,11 +1,12 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, Clock, Loader2 } from 'lucide-react'
 import type { AppProject } from '@pi-meme/contracts/app-host'
-import type {
-  ScheduleConfiguration,
-  ScheduledTask,
-  ScheduledTaskInput,
-  ScheduleRule,
+import {
+  projectScheduleConfiguration,
+  type ScheduleConfiguration,
+  type ScheduledTask,
+  type ScheduledTaskInput,
+  type ScheduleRule,
 } from '@pi-meme/contracts/schedules'
 import { agentAccessChoices } from '@pi-meme/ui/lib/agent-access-choices'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -169,7 +170,7 @@ export function TaskDialog({
         project: task?.project ?? (project ? { hostId: project.hostId, projectId: project.projectId } : undefined),
         rule: rule(),
         newSessionEachRun,
-        configuration,
+        configuration: projectScheduleConfiguration(configuration),
         notification,
       })
       onClose()

@@ -1,4 +1,11 @@
-import type { MutationOptions, ProjectRef, SessionConfiguration, SessionRef } from './app-host'
+import {
+  projectConfigurationModel,
+  projectSessionConfiguration,
+  type MutationOptions,
+  type ProjectRef,
+  type SessionConfiguration,
+  type SessionRef,
+} from './app-host'
 import type { ThinkingLevel } from './pi'
 
 export type ScheduleRule =
@@ -12,6 +19,11 @@ export type ScheduleConfiguration = SessionConfiguration & {
   accessMode: NonNullable<SessionConfiguration['accessMode']>
   agentPlugins: string[]
 }
+
+export function projectScheduleConfiguration(configuration: ScheduleConfiguration): ScheduleConfiguration {
+  return { ...projectSessionConfiguration(configuration), model: projectConfigurationModel(configuration.model) }
+}
+
 export type ScheduledTaskInput = {
   name: string
   prompt: string

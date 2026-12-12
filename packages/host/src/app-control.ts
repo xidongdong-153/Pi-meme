@@ -30,6 +30,7 @@ import { realpath } from 'node:fs/promises'
 import { projectUiMessage } from '@pi-meme/contracts/plugin-ui-message'
 import {
   hostControlMutations,
+  projectConfigurationModel,
   projectSessionConfiguration,
   sessionConfigurationKeys,
   type AppProject,
@@ -179,12 +180,6 @@ type Active = { receipts: SubmissionReceipt[]; error?: string; cancelled?: boole
 
 const configurationModelKeys = ['provider', 'id', 'name', 'reasoning']
 
-function configurationModel(model: SessionConfiguration['model']): SessionConfiguration['model'] {
-  if (model === undefined) return undefined
-  const { provider, id, name, reasoning } = model
-  return { provider, id, name, reasoning }
-}
-
 function memoryMutation(clientId: string, options: MutationOptions): MutationOptions {
   const key = options?.idempotencyKey
   if (typeof key !== 'string' || !key || key.length > 256) throw new Error('记忆操作需要有效的幂等键')
@@ -310,7 +305,7 @@ export async function createAppControl(options: Options) {
       '已存储模型',
     )
     if (Object.keys(model).every((key) => configurationModelKeys.includes(key))) continue
-    session.configuration = validateConfiguration({ ...session.configuration, model: configurationModel(model) })
+    session.configuration = validateConfiguration({ ...session.configuration, model: projectConfigurationModel(model) })
     await store.saveSession(session)
   }
   const validateRef = (ref: unknown, kind: 'projectId' | 'sessionId') => {
@@ -441,7 +436,7 @@ export async function createAppControl(options: Options) {
     const tier = modelServiceTier(context.state.model, context.state.modelServiceTiers)
     const nextConfig = {
       ...session.configuration,
-      model: configurationModel(context.state.model),
+      model: context.state.model && projectConfigurationModel(context.state.model),
       thinkingLevel: context.state.thinkingLevel,
       serviceTier: context.state.model?.supportsFastMode || tier !== 'inherit' ? tier : undefined,
       accessMode: context.accessMode,

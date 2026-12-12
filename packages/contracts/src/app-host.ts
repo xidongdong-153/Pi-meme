@@ -21,6 +21,12 @@ export type WorkspaceRef = ProjectRef | SessionRef
 export type AppProject = ProjectRef & { cwd: string; name: string; unavailable?: boolean; pinned?: boolean }
 export type ProjectDeletionPreview = { revision: string; sessionCount: number; warnings: string[] }
 export type AppModel = { provider: string; id: string; name?: string; reasoning?: boolean }
+
+/** 模型目录的能力字段只供选择和展示，会话配置只传模型标识和显示信息。 */
+export function projectConfigurationModel({ provider, id, name, reasoning }: AppModel): AppModel {
+  return { provider, id, name, reasoning }
+}
+
 export type AppImage = { type: 'image'; data: string; mimeType: string }
 export type InteractionAnswer =
   | { value: string }
