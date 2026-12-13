@@ -5,6 +5,18 @@ export const editorInlineTokenIconClassName = 'size-4 shrink-0 object-contain'
 
 export const editorInlineTokenLabelClassName = 'min-w-0 [overflow-wrap:anywhere]'
 
+export function editorResourceIcon(kind: 'skill' | 'plugin' | 'mcp', name: string) {
+  return {
+    ariaLabel: kind === 'mcp' ? `MCP 服务 ${name}` : kind === 'skill' ? `已选择技能：${name}` : `插件：${name}`,
+    viewBox: '0 0 24 24',
+    strokeWidth: '1.8',
+    path:
+      kind === 'mcp'
+        ? 'M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4'
+        : 'M12 3 3 8v10l9 5 9-5V8L12 3Zm0 10 9-5M12 13 3 8m9 5v10M7.5 5.5l9 5',
+  }
+}
+
 export function createEditorInlineToken(options: {
   ariaLabel: string
   icon: HTMLElement | SVGSVGElement

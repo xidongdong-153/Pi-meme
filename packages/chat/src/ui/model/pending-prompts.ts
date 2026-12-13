@@ -5,7 +5,10 @@ export type PendingPrompt = {
   sessionKey: string
   sessionId?: string
   requestId: string
-  message: Extract<PiMessage, { role: 'user' }>
+  message: Extract<PiMessage, { role: 'user' }> & {
+    /** 气泡按原始占位显示技能，大纲仍用 content 中的 $名称。 */
+    pendingSkills?: { text: string; names: string[] }
+  }
   entryId?: string
 }
 
@@ -33,10 +36,11 @@ export class PendingPrompts {
     return this.prompts.find((prompt) => prompt.sessionKey === key)
   }
   start(sessionKey: string, sessionId: string | undefined, text: string, images: PiImage[], skills: SkillReference[]) {
+    const names = skills.map(({ name }) => name.replace(/^skill:/, ''))
     let index = 0
     const preview = text.replaceAll(skillMarker, () => {
-      const skill = skills[index++]
-      return skill ? `$${skill.name.replace(/^skill:/, '')}` : ''
+      const name = names[index++]
+      return name ? `$${name}` : ''
     })
     const prompt: PendingPrompt = {
       sessionKey,
@@ -46,6 +50,7 @@ export class PendingPrompts {
         role: 'user',
         timestamp: Date.now(),
         content: images.length ? [{ type: 'text', text: preview }, ...images] : preview,
+        ...(names.length ? { pendingSkills: { text, names } } : {}),
       },
     }
     this.publish([...this.prompts, prompt])

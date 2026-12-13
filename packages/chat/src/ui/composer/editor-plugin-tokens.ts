@@ -1,5 +1,10 @@
 import { readEditorText } from './rich-draft'
-import { createEditorInlineToken, createEditorTokenImageIcon, createEditorTokenSvgIcon } from './editor-token-style'
+import {
+  createEditorInlineToken,
+  createEditorTokenImageIcon,
+  createEditorTokenSvgIcon,
+  editorResourceIcon,
+} from './editor-token-style'
 
 /** 插件位置只用于编辑器排版，不写入消息正文或持久化草稿。 */
 export function movePluginPositions(positions: Map<string, number>, before: string, after: string) {
@@ -68,26 +73,18 @@ export function adjacentPluginToken(editor: HTMLElement, backward: boolean): HTM
 }
 
 export function createEditorToken(kind: 'skill' | 'plugin' | 'mcp', id: string, name: string, iconUrl?: string) {
+  const resource = editorResourceIcon(kind, name)
   let icon: HTMLElement | SVGSVGElement
   if (iconUrl) {
     icon = createEditorTokenImageIcon(iconUrl)
   } else {
-    const svg = createEditorTokenSvgIcon({ viewBox: '0 0 24 24', strokeWidth: '1.8' })
+    const svg = createEditorTokenSvgIcon(resource)
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-    path.setAttribute(
-      'd',
-      kind === 'mcp'
-        ? 'M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4'
-        : 'M12 3 3 8v10l9 5 9-5V8L12 3Zm0 10 9-5M12 13 3 8m9 5v10M7.5 5.5l9 5',
-    )
+    path.setAttribute('d', resource.path)
     svg.append(path)
     icon = svg
   }
-  const token = createEditorInlineToken({
-    ariaLabel: kind === 'mcp' ? `MCP 服务 ${name}` : kind === 'skill' ? `已选择技能：${name}` : `插件：${name}`,
-    icon,
-    label: name,
-  })
+  const token = createEditorInlineToken({ ariaLabel: resource.ariaLabel, icon, label: name })
   token.dataset[kind === 'mcp' ? 'fileToken' : kind === 'skill' ? 'skillToken' : 'pluginToken'] = id
   return token
 }

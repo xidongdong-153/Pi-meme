@@ -14,6 +14,7 @@ import { ErrorLine } from '@pi-meme/ui/components/error-line'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { MessageSquare } from 'lucide-react'
 import type { PiImage, PiMessage } from '@pi-meme/contracts/pi'
+import type { PendingPrompt } from '../model/pending-prompts'
 import type { ChatState } from '../model/types'
 import { groupMessageParts } from '../model/message-parts'
 import { MarkdownContent } from '../content/markdown-content'
@@ -25,10 +26,13 @@ import { MessageTime } from './message-time'
 import { messageText } from '../model/message-text'
 import { PluginMessageActions } from '@pi-meme/ui/components/plugin-message-actions'
 
-export function ChatMessage({
+const emptyTools: ChatState['tools'] = {}
+export const ChatMessage = React.memo(ChatMessageContent)
+
+function ChatMessageContent({
   mobile = false,
   message,
-  tools,
+  tools = emptyTools,
   live = false,
   pending = false,
   className,
@@ -38,8 +42,8 @@ export function ChatMessage({
   onCopyError,
 }: {
   mobile?: boolean
-  message: PiMessage
-  tools: ChatState['tools']
+  message: PiMessage | PendingPrompt['message']
+  tools?: ChatState['tools']
   live?: boolean
   pending?: boolean
   className?: string
@@ -79,11 +83,14 @@ export function ChatMessage({
   }
 
   const isUser = message.role === 'user'
+  const displayedText = isUser && !pending ? messageText(message) : ''
+  const pendingSkills = pending && 'pendingSkills' in message ? message.pendingSkills : undefined
   const userContent = isUser
     ? messageAttachmentParts(
-        typeof content === 'string'
-          ? content
-          : (segments?.flatMap((segment) => (segment.type === 'text' ? [segment.text] : [])).join('') ?? ''),
+        pendingSkills?.text ??
+          (typeof content === 'string'
+            ? content
+            : (segments?.flatMap((segment) => (segment.type === 'text' ? [segment.text] : [])).join('') ?? '')),
       )
     : null
 
@@ -129,7 +136,10 @@ export function ChatMessage({
             {!isUser && images.length > 0 && <AttachmentPreview images={images} />}
 
             {userContent ? (
-              <UserMessageContent text={browserContent?.text ?? userContent.text} />
+              <UserMessageContent
+                text={browserContent?.text ?? userContent.text}
+                pendingSkills={pendingSkills?.names}
+              />
             ) : typeof content === 'string' ? (
               <MarkdownContent isStreaming={live}>{content}</MarkdownContent>
             ) : segments ? (
@@ -169,9 +179,9 @@ export function ChatMessage({
           >
             <MessageActions
               mobile={mobile}
-              onCopy={() => navigator.clipboard.writeText(messageText(message))}
+              onCopy={() => navigator.clipboard.writeText(displayedText)}
               onCopyError={onCopyError}
-              canCopy={Boolean(messageText(message).trim())}
+              canCopy={Boolean(displayedText.trim())}
               onEdit={onEdit ? () => onEdit(message) : undefined}
               canEdit={Boolean(canEdit && message.sourceEntry)}
               unavailableReason={message.sourceEntry ? editUnavailable : '找不到此消息的历史记录，无法编辑'}
@@ -179,7 +189,7 @@ export function ChatMessage({
             <PluginMessageActions
               role="user"
               entries={message.sourceEntry ? [message.sourceEntry] : []}
-              displayedText={messageText(message)}
+              displayedText={displayedText}
               state={live ? 'streaming' : 'complete'}
               source={message.source}
             />

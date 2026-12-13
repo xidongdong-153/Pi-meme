@@ -1,10 +1,49 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { Box, ChevronDown } from 'lucide-react'
-import { skillMessageParts } from '@pi-meme/contracts/skills'
+import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { skillMarker, skillMessageParts } from '@pi-meme/contracts/skills'
 import { cn } from '@pi-meme/ui/lib/utils'
+import {
+  editorInlineTokenClassName,
+  editorInlineTokenIconClassName,
+  editorResourceIcon,
+} from '../composer/editor-token-style'
 import { FileReferences } from '../content/file-reference'
 
-export function UserMessageContent({ text }: { text: string }) {
+function SkillIcon({ name }: { name: string }) {
+  const icon = editorResourceIcon('skill', name)
+  return (
+    <span
+      role="img"
+      aria-label={icon.ariaLabel}
+      title={name}
+      className={cn(editorInlineTokenClassName, 'align-middle')}
+    >
+      <svg
+        aria-hidden="true"
+        className={editorInlineTokenIconClassName}
+        viewBox={icon.viewBox}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={icon.strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={icon.path} />
+      </svg>
+    </span>
+  )
+}
+
+function userMessageParts(text: string, pendingSkills?: string[]) {
+  if (!pendingSkills) return skillMessageParts(text)
+  return text.split(skillMarker).flatMap((segment, index) => {
+    const parts = skillMessageParts(segment)
+    const name = pendingSkills[index - 1]
+    return name ? [{ type: 'skill' as const, name }, ...parts] : parts
+  })
+}
+
+export const UserMessageContent = memo(({ text, pendingSkills }: { text: string; pendingSkills?: string[] }) => {
   const contentId = useId()
   const content = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(false)
@@ -26,17 +65,11 @@ export function UserMessageContent({ text }: { text: string }) {
   return (
     <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
       <div id={contentId} ref={content} className={cn('pi-content', !expanded && 'max-h-[12lh] overflow-hidden')}>
-        {skillMessageParts(text).map((part, index) =>
+        {userMessageParts(text, pendingSkills).map((part, index) =>
           part.type === 'text' ? (
             <FileReferences key={index} text={part.text} />
           ) : (
-            <span key={index} className="inline [overflow-wrap:anywhere]">
-              <span className="text-blue-400">
-                <span className="sr-only">技能：</span>
-                <Box aria-hidden="true" className="inline-block size-4 align-[-0.125em] mr-1" />${part.name}
-              </span>{' '}
-              <span className="whitespace-pre-wrap text-white/70">({part.path})</span>
-            </span>
+            <SkillIcon key={index} name={part.name} />
           ),
         )}
       </div>
@@ -59,4 +92,4 @@ export function UserMessageContent({ text }: { text: string }) {
       )}
     </div>
   )
-}
+})
