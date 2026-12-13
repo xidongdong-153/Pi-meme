@@ -15,8 +15,8 @@
     "@pi-meme/contracts": "workspace:*",
     "@pi-meme/pi-runtime": "workspace:*",
     "@pi-meme/plugin-sdk": "workspace:*",
-    "@earendil-works/pi-coding-agent": "1.8.0",
-    "@earendil-works/pi-agent-core": "1.8.0"
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-agent-core": "1.10.0"
   },
   "devDependencies": {
     "vitest": "5.0.5"
