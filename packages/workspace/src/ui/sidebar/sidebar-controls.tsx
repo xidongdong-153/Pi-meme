@@ -27,7 +27,7 @@ export function SidebarSection({
   const contentId = useId()
   return (
     <section data-sidebar-section={id} className="min-w-0">
-      <div className="group/section-header flex items-center gap-1 px-2 py-1.5">
+      <div className="group/section-header flex items-center gap-1 pl-2 pr-1 py-1.5">
         <button
           type="button"
           onClick={onToggle}

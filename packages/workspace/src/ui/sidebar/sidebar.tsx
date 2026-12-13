@@ -181,7 +181,7 @@ export function Sidebar({
         aria-label="侧边栏"
       >
         {/* 侧边栏顶部品牌与搜索 */}
-        <div className="flex h-10 items-center justify-between pl-5 pr-3 shrink-0">
+        <div className="flex h-10 items-center justify-between pl-5 pr-[calc(var(--scrollbar-size)+0.5rem)] shrink-0">
           <button
             type="button"
             onClick={onDirectory}
