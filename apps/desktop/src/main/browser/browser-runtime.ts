@@ -4294,11 +4294,15 @@ export function registerBrowserRuntime(options: {
           visible = tab
         }
         if (previousVisible) syncTabHosting(previousVisible)
+        // Convert the host panel's CSS pixels to Electron DIPs, rounding each edge once.
+        const rect = layoutRectInView(bounds, event.sender.getZoomFactor())
+        const x = Math.round(rect.x)
+        const y = Math.round(rect.y)
         tab.bounds = {
-          x: Math.round(bounds.x),
-          y: Math.round(bounds.y),
-          width: Math.round(bounds.width),
-          height: Math.round(bounds.height),
+          x,
+          y,
+          width: Math.max(1, Math.round(rect.x + rect.width) - x),
+          height: Math.max(1, Math.round(rect.y + rect.height) - y),
         }
         tab.lastViewport = {
           width: tab.bounds.width,

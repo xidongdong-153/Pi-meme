@@ -362,7 +362,9 @@ export function BrowserPanel({
             (computed ??= getComputedStyle(root)).getPropertyValue(`--color-${key}`),
         ]),
       ) as ThemeColors
-      const next = JSON.stringify([bounds, theme, colors, currentTab.current.error, currentTab.current.url])
+      // 主窗口缩放时 CSS 边界可能不变，像素比只用于触发重新定位。
+      const pixelRatio = visible ? window.devicePixelRatio : null
+      const next = JSON.stringify([bounds, pixelRatio, theme, colors, currentTab.current.error, currentTab.current.url])
       if (last !== next) {
         last = next
         // 不截图的显隐更新不能使正在生成的缩放预览失效。
