@@ -10,6 +10,7 @@ import {
 } from '@pi-meme/contracts/collaboration'
 import {
   parseSwarmCommand,
+  swarmGoalLimit,
   type SwarmActor,
   type SwarmAddInput,
   type SwarmBoardInput,
@@ -338,7 +339,7 @@ export class SwarmDispatch {
   }
 
   private ensureTeam(rootId: string, ref: SessionRef, input: SwarmCreateInput, operation: Operation) {
-    const goal = requiredText(input.goal, 'Swarm 目标', 32_000)
+    const goal = requiredText(input.goal, 'Swarm 目标', swarmGoalLimit)
     const title = input.title === undefined ? undefined : requiredText(input.title, 'Swarm 名称', 120)
     this.attach(rootId, ref)
     return this.mutate(rootId, operation, ['create', ref, goal, title], (tx) => {
@@ -564,7 +565,7 @@ export class SwarmDispatch {
           type: 'team_updated',
           team: {
             ...board.team,
-            goal: requiredText(delegationGoal(root.summary.task, input.brief), 'Swarm 目标', 32_000),
+            goal: requiredText(delegationGoal(root.summary.task, input.brief), 'Swarm 目标', swarmGoalLimit),
             status: 'active',
             updatedAt: time(),
             closedRootTaskId: undefined,

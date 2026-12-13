@@ -1,13 +1,12 @@
 import { useEffect, useRef } from 'react'
 import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
-import { Plus } from 'lucide-react'
+import { LoaderCircle, Plus, Send, X } from 'lucide-react'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { ComposerProps } from '../composer/composer'
 import type { ComposerAttachment } from '../composer/image-attachment'
 import { useComposerFiles } from '../composer/use-composer-files'
 import { ComposerEditor } from '../composer/composer-editor'
 import { ComposerAttachments } from '../composer/composer-attachments'
-import { cn } from '@pi-meme/ui/lib/utils'
 
 /** 原位置编辑用户历史消息所需的状态与操作，由 desktop 从 useChatSession 装配。 */
 export type MessageEditorState = Pick<
@@ -26,6 +25,7 @@ export type MessageEditorState = Pick<
   entryId: string
   model?: ReactNode
   submitting?: boolean
+  taskPending?: boolean
   submissionLabel?: string
   draft: string
   onDraft: (value: string) => void
@@ -57,7 +57,11 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
   })
   const files = editor.files ?? ownedFiles
   const canSubmit =
-    !editor.disabled && !files.uploading && (Boolean(editor.draft.trim()) || editor.attachments.length > 0)
+    !editor.disabled &&
+    !editor.taskPending &&
+    !editor.agentPlugins?.saving &&
+    !files.uploading &&
+    (Boolean(editor.draft.trim()) || editor.attachments.length > 0)
 
   useEffect(() => {
     containerRef.current?.querySelector<HTMLElement>('[contenteditable=true][aria-label="消息"]')?.focus()
@@ -150,17 +154,16 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
           editing={true}
         />
 
-        {editor.submitting && (
-          <p className="mt-2 text-xs text-muted-foreground" role="status">
-            {editor.submissionLabel}
-          </p>
-        )}
+        <p className="mt-2 text-xs text-muted-foreground" role="status">
+          {editor.submitting ? editor.submissionLabel : '重新发送会替换这条消息和后续对话。'}
+        </p>
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             disabled={editor.disabled}
             onClick={() => fileInputRef.current?.click()}
             aria-label="添加附件"
+            title="添加附件"
             className="mr-auto inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus className="size-4" />
@@ -172,21 +175,25 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
             data-testid="inline-edit-cancel"
             onClick={cancelEdit}
             aria-label="取消编辑用户消息"
-            className="rounded-lg bg-secondary/80 px-3 py-1 text-sm text-foreground/80 transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title="取消编辑"
+            className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
-            取消
+            <X className="size-4" aria-hidden="true" />
           </button>
           <button
             type="submit"
             data-testid="inline-edit-submit"
             disabled={!canSubmit}
-            aria-label="发送编辑后的消息"
-            className={cn(
-              'rounded-lg bg-foreground px-3.5 py-1 text-sm font-medium text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              !canSubmit && 'cursor-not-allowed opacity-40 hover:bg-foreground',
-            )}
+            aria-label="重新发送编辑后的消息"
+            title="重新发送编辑后的消息"
+            aria-keyshortcuts="Enter"
+            className="inline-flex size-8 items-center justify-center rounded-full bg-[#2f6bca] text-white transition-colors hover:bg-[#3675d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
           >
-            发送
+            {editor.submitting ? (
+              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Send className="size-4" aria-hidden="true" />
+            )}
           </button>
         </div>
       </form>

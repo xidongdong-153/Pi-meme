@@ -100,8 +100,10 @@ function mainAgentStatuses(chat: Pick<ChatState, 'messages' | 'agents' | 'agentM
     if (!agent.parentAgentId || !agent.runId || agent.status === 'idle' || agent.status === 'starting') return
     started(agent.agentId, agent.name, agent.runStartedAt, agent.avatar)
   }
-  for (const agent of agents.values())
-    if (!(agent.importedRunId && agent.runId === agent.importedRunId)) agentStarted(agent)
+  const visibleRuns = [...agents.values()].filter(
+    (agent) => agent.runId && agent.runId !== agent.importedRunId && agent.runId !== agent.detachedRunId,
+  )
+  for (const agent of visibleRuns) agentStarted(agent)
   for (const message of chat.messages) {
     if (message.role !== 'toolResult' || message.isError || !message.details || typeof message.details !== 'object')
       continue
@@ -119,8 +121,8 @@ function mainAgentStatuses(chat: Pick<ChatState, 'messages' | 'agents' | 'agentM
       ? [{ ...details, id: details.messageId, createdAt: new Date(message.timestamp).toISOString() }]
       : []
   })
-  const currentResults = [...agents.values()].flatMap((agent) =>
-    agent.parentAgentId && agent.runId && agent.runId !== agent.importedRunId && agent.status in terminalLabels
+  const currentResults = visibleRuns.flatMap((agent) =>
+    agent.parentAgentId && agent.runId && agent.status in terminalLabels
       ? [
           {
             id: agent.runId,
@@ -140,6 +142,7 @@ function mainAgentStatuses(chat: Pick<ChatState, 'messages' | 'agents' | 'agentM
   for (const message of [...(chat.agentMessages ?? []), ...nativeResults, ...currentResults]) {
     if (message.kind !== 'result' || !message.fromAgentId) continue
     const agent = agents.get(message.fromAgentId)
+    if (agent?.detachedRunId && message.runId === agent.detachedRunId) continue
     const currentRun = agent && (!message.runId || message.runId === agent.runId)
     const runStatus = message.status ?? (currentRun ? agent.status : undefined)
     const status = terminalLabels[runStatus as keyof typeof terminalLabels]

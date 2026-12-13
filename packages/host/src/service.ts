@@ -37,7 +37,7 @@ import { isLiveServiceActivity } from '@pi-meme/contracts/service-activity'
 import { parseGoalCommand, type GoalRun } from '@pi-meme/contracts/goal'
 import { messageOptions as parseMessageOptions } from '@pi-meme/contracts/ipc'
 import type { PromptReceipt } from '@pi-meme/contracts/plan'
-import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
+import { parseSwarmCommand, swarmGoalLimit } from '@pi-meme/contracts/swarm'
 import { PluginManager, type PluginDescriptor } from '@pi-meme/plugin-runtime/manager'
 import { fileURLToPath } from 'node:url'
 import { createHostCollaborationBridge } from './collaboration-bridge'
@@ -1723,8 +1723,16 @@ export async function createHost(options: HostOptions = {}) {
         await collaboration.setSessionMode(key, mode)
       },
       decorateEvent: (key, event) => collaboration.decorateRootEvent(key, event),
-      beforePrompt: async (key) => {
+      beforePrompt: async (key, { message, editEntryId }) => {
         await bindRoot(key)
+        // 普通 Swarm 由 sessions.submit 建队。历史重发必须等旧轮次清理、权限校验后再更新目标。
+        const swarm = editEntryId && parseSwarmCommand(message)
+        if (!swarm) return
+        if (settings.settings.subagentsEnabled === false) throw new Error('请先在设置中启用 Swarm 工具')
+        const clientId = pluginClient.getStore()
+        if (!clientId) throw new Error('缺少 Swarm 发起客户端')
+        const { hostId, sessionId } = await appControl!.sessionForRuntime(key)
+        await collaboration.ensureSwarm(key, { hostId, sessionId }, swarm, { clientId, idempotencyKey: randomUUID() })
       },
       beforeEdit: (key) => collaboration.prepareEdit(key),
       beforeFork: (key, agentIds) => collaboration.prepareFork(key, agentIds),
@@ -3283,6 +3291,14 @@ export async function createHost(options: HostOptions = {}) {
                     : undefined
                 if (key && (command || request.method === 'pi:edit-and-prompt'))
                   pi.assertExecutionPolicyRevision(key, accessRevision)
+                if (request.method === 'pi:edit-and-prompt' && typeof request.args[2] === 'string') {
+                  const edited = parseSwarmCommand(request.args[2])
+                  if (edited) {
+                    if (settings.settings.subagentsEnabled === false) throw new Error('请先在设置中启用 Swarm 工具')
+                    if (!edited.goal || edited.goal.length > swarmGoalLimit)
+                      throw new Error(`Swarm 目标必须为 1–${swarmGoalLimit} 字符`)
+                  }
+                }
                 let result: unknown
                 if (swarm) {
                   if (request.method !== 'pi:prompt' || !request.sessionId || key !== request.sessionId)

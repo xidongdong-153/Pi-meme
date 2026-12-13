@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowUp, Check, CornerDownLeft, LoaderCircle, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
+import { ArrowUp, Check, Lightbulb, ListEnd, LoaderCircle, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
 import type { TaskMode } from '@pi-meme/contracts/plan'
-import type { PiState } from '@pi-meme/contracts/pi'
+import type { TaskControl } from './task-control'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
 
@@ -12,33 +12,63 @@ export type ComposerToolbarProps = {
   compact?: boolean
   mode?: TaskMode
   onMode?: (mode: TaskMode) => void
-  paused?: boolean
-  stopped?: boolean
-  queuePaused?: boolean
-  stopping?: boolean
-  editingQueue?: boolean
-  resumeLabel?: string
-  onResume?: () => void
-  recovery?: PiState['recovery']
-  recovering?: boolean
-  onRecover?: () => void
-  running: boolean
+  taskControl?: TaskControl
+  submission: 'send' | 'queue' | 'save'
   disabled: boolean
-  sendDisabled?: boolean
-  draft: string
-  hasAttachments: boolean
-  queueMode: 'steering' | 'followUp'
-  onQueueMode: (mode: 'steering' | 'followUp') => void
-  steeringMode?: PiState['steeringMode']
-  followUpMode?: PiState['followUpMode']
-  onSteeringMode: (mode: PiState['steeringMode']) => void
-  onFollowUpMode: (mode: PiState['followUpMode']) => void
-  onStop: () => void
+  canSubmit: boolean
   onAddFiles?: () => void
   model: ReactNode
   access: ReactNode
   contextUsage: ReactNode
-  editing: boolean
+}
+
+const taskActions = {
+  stop: { label: '停止当前任务', pending: '正在停止当前任务', icon: Square },
+  resume: { label: '继续当前任务', pending: '正在继续当前任务', icon: Play },
+  continue: { label: '继续当前任务', pending: '正在继续当前任务', icon: Play },
+  resumeGoal: { label: '继续目标', pending: '正在继续目标', icon: Play },
+  recover: { label: '恢复当前任务', pending: '正在恢复当前任务', icon: RotateCcw },
+}
+const submissions = {
+  send: { label: '发送消息', icon: ArrowUp },
+  queue: { label: '排队发送消息', icon: ListEnd },
+  save: { label: '保存排队消息', icon: Check },
+}
+
+export function ComposerTaskButton({
+  taskControl,
+  disabled,
+  compact,
+  mobile,
+}: Pick<ComposerToolbarProps, 'taskControl' | 'disabled' | 'mobile' | 'compact'>) {
+  if (!taskControl) return null
+  const action = taskActions[taskControl.action]
+  const label = taskControl.pending ? action.pending : action.label
+  const Icon = taskControl.pending ? LoaderCircle : action.icon
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled || taskControl.pending}
+      onClick={taskControl.run}
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center rounded-full bg-secondary text-foreground transition-colors hover:bg-foreground/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45',
+        mobile ? 'size-9' : compact ? 'size-7' : 'size-8',
+      )}
+    >
+      <Icon
+        aria-hidden="true"
+        className={
+          taskControl.pending
+            ? 'size-4 animate-spin'
+            : taskControl.action === 'recover'
+              ? 'size-4'
+              : 'size-3.5 fill-current'
+        }
+      />
+    </button>
+  )
 }
 
 export function ComposerToolbar({
@@ -48,75 +78,29 @@ export function ComposerToolbar({
   compact,
   mode,
   onMode,
-  running,
-  paused,
-  stopped,
-  queuePaused,
-  stopping,
-  editingQueue,
-  onResume,
-  resumeLabel,
-  recovery,
-  recovering,
-  onRecover,
+  taskControl,
+  submission,
   disabled,
-  sendDisabled,
-  draft,
-  hasAttachments,
-  onStop,
+  canSubmit,
   onAddFiles,
   model,
   access,
   contextUsage,
-  editing,
 }: ComposerToolbarProps) {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const afterPlusMenuClose = useRef<(() => void) | undefined>(undefined)
-  const hasInput = Boolean(draft.trim()) || hasAttachments
-  const canSend = !disabled && hasInput
-  const canRecover = !hasInput && !editing && !editingQueue && !running && !paused && Boolean(recovery && onRecover)
-  const showRecovering = recovering && !hasInput && !editing && !editingQueue
-  const buttonDisabled =
-    disabled ||
-    sendDisabled ||
-    recovering ||
-    stopping ||
-    (editingQueue ? !canSend : !canSend && !running && !paused && !canRecover)
-  const submitsInput = canSend || editingQueue
-  const queuesInput = canSend && !editing && !stopped && (running || paused || queuePaused)
-  const action = stopping
-    ? { label: '正在停止当前任务', icon: <LoaderCircle className="size-4 animate-spin" /> }
-    : showRecovering
-      ? { label: '正在恢复当前任务', icon: <LoaderCircle className="size-4 animate-spin" /> }
-      : canRecover
-        ? { label: '恢复当前任务', text: '恢复', icon: <RotateCcw className="size-4" /> }
-        : editingQueue
-          ? { label: '保存排队消息', text: '保存', icon: <Check className="size-4" /> }
-          : queuesInput
-            ? { label: '排队发送消息', text: '排队', icon: <CornerDownLeft className="size-4" /> }
-            : !canSend && paused
-              ? {
-                  label: resumeLabel ?? '继续当前任务',
-                  text: resumeLabel ?? '继续',
-                  icon: <Play className="size-3.5 fill-current" />,
-                }
-              : !canSend && running
-                ? { label: '停止当前任务', icon: <Square className="size-3.5 fill-current" /> }
-                : {
-                    label: canSend && editing ? '重发消息' : '发送消息',
-                    text: canSend && editing ? '重发' : undefined,
-                    icon: <ArrowUp className="size-4 stroke-[2.5]" />,
-                  }
+  const { label, icon: SubmitIcon } = submissions[submission]
   const plan =
     mode === 'plan' && onMode ? (
       <button
         type="button"
         aria-label="关闭计划模式"
+        title="关闭计划模式"
         disabled={disabled}
         onClick={() => onMode('default')}
         className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-secondary px-2 text-xs text-foreground transition-colors hover:bg-secondary/70 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
       >
-        计划
+        <Lightbulb className="size-4" aria-hidden="true" />
         <X className="size-3 text-muted-foreground" aria-hidden="true" />
       </button>
     ) : null
@@ -173,6 +157,7 @@ export function ComposerToolbar({
             disabled={disabled}
             onClick={onAddFiles}
             aria-label="添加附件"
+            title="添加附件"
             className={cn(
               'inline-flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer select-none',
               mobile ? 'size-9 rounded-full text-foreground/90 active:bg-secondary' : 'size-7 rounded-lg',
@@ -206,35 +191,19 @@ export function ComposerToolbar({
         </div>
         {!mobile && compact && access}
         {!mobile && compact && plan}
-        {running && hasInput && !editingQueue && (
-          <button
-            type="button"
-            disabled={disabled || stopping}
-            onClick={onStop}
-            aria-label={stopping ? '正在停止当前任务' : '停止当前任务'}
-            className={cn(
-              'inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40',
-              mobile ? 'size-9' : 'size-8',
-            )}
-          >
-            {stopping ? <LoaderCircle className="size-4 animate-spin" /> : <Square className="size-3.5 fill-current" />}
-          </button>
-        )}
+        <ComposerTaskButton taskControl={taskControl} disabled={disabled} mobile={mobile} compact={compact} />
         <button
-          type={submitsInput ? 'submit' : 'button'}
-          disabled={buttonDisabled}
-          onClick={canRecover ? onRecover : submitsInput ? undefined : paused ? onResume : running ? onStop : undefined}
-          aria-label={action.label}
-          aria-keyshortcuts={!mobile && submitsInput && !buttonDisabled ? 'Enter' : undefined}
+          type="submit"
+          disabled={!canSubmit}
+          aria-label={label}
+          title={label}
+          aria-keyshortcuts={!mobile && canSubmit ? 'Enter' : undefined}
           className={cn(
-            'inline-flex shrink-0 items-center justify-center gap-1 rounded-full bg-[#2f6bca] text-white transition-all shadow-xs cursor-pointer hover:bg-[#3675d8] active:scale-95',
-            mobile ? 'h-9 min-w-9' : compact ? 'h-7 min-w-7' : 'h-8 min-w-8',
-            action.text && 'whitespace-nowrap px-2 text-xs font-medium',
-            buttonDisabled && 'opacity-40 cursor-not-allowed hover:bg-[#2f6bca] active:scale-100',
+            'inline-flex shrink-0 items-center justify-center rounded-full bg-[#2f6bca] text-white transition-all shadow-xs cursor-pointer hover:bg-[#3675d8] active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed',
+            mobile ? 'size-9' : compact ? 'size-7' : 'size-8',
           )}
         >
-          {action.icon}
-          {action.text}
+          <SubmitIcon aria-hidden="true" className="size-4 stroke-[2.5]" />
         </button>
       </div>
     </div>

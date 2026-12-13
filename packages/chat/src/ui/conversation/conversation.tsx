@@ -143,7 +143,13 @@ export const Conversation = React.memo(
       stream?.getViewSnapshot ?? (() => initialChat),
       stream?.getViewSnapshot ?? (() => initialChat),
     )
-    const messageActionUnavailable = editor ? '请先结束当前的消息编辑' : chat.running ? '当前会话正在运行' : undefined
+    const editUnavailable = editor
+      ? '请先结束当前的消息编辑'
+      : !canEditMessages &&
+          (chat.steering.some((input) => input.editing) || chat.followUp.some((input) => input.editing))
+        ? '请先保存或取消排队消息的编辑'
+        : undefined
+    const forkUnavailable = editor ? editUnavailable : chat.running ? '当前会话正在运行' : undefined
     const stableView = React.useMemo(
       () =>
         readOnly
@@ -549,7 +555,7 @@ export const Conversation = React.memo(
                             pending={turn.message === pendingPrompt?.message}
                             onEdit={readOnly || mobile ? undefined : onEditMessage}
                             canEdit={!mobile && canEditMessages}
-                            editUnavailable={canEditMessages ? undefined : messageActionUnavailable}
+                            editUnavailable={canEditMessages ? undefined : editUnavailable}
                             onCopyError={onCopyError}
                           />
                         )}
@@ -572,7 +578,7 @@ export const Conversation = React.memo(
                       isPaused={Boolean(chat.paused && turn.isLive)}
                       pauseIntervals={chat.pauseIntervals}
                       canFork={canForkReplies}
-                      forkUnavailable={canForkReplies ? undefined : messageActionUnavailable}
+                      forkUnavailable={canForkReplies ? undefined : forkUnavailable}
                       onFork={readOnly ? undefined : onForkReply}
                       onCopyError={onCopyError}
                       onOpenAgent={onOpenAgent}

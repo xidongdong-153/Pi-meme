@@ -1,38 +1,31 @@
-import { useId, useState } from 'react'
-import { ChevronDown, CornerDownRight, Ellipsis, ListEnd, Pencil, Play, Trash2 } from 'lucide-react'
+import { useId } from 'react'
+import { ChevronDown, CornerDownRight, ListEnd, Pencil, ListVideo, Trash2 } from 'lucide-react'
 import type { ComposerProps } from './composer'
 import type { MessageConfiguration, TaskMode } from '@pi-meme/contracts/plan'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@pi-meme/ui/components/ui/collapsible'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@pi-meme/ui/components/ui/dropdown-menu'
 
 export function ComposerQueues({
   queues,
-  paused,
+  queuePaused,
   running,
   mode,
   activeConfiguration,
   disabled,
-  onResume,
+  onResumeQueue,
   onSteerQueueInput,
   onDeleteQueueInput,
   onEditQueueInput,
 }: Pick<
   ComposerProps,
   | 'queues'
-  | 'paused'
+  | 'queuePaused'
   | 'running'
   | 'disabled'
-  | 'onResume'
+  | 'onResumeQueue'
   | 'onSteerQueueInput'
   | 'onDeleteQueueInput'
   | 'onEditQueueInput'
 > & { mode: TaskMode; activeConfiguration?: MessageConfiguration }) {
-  const [menuId, setMenuId] = useState<string | null>(null)
   const guideDescriptionId = useId()
   const inputs = [...queues.steering, ...queues.followUp].map((input) => {
     const differentMode = input.mode !== mode
@@ -60,18 +53,24 @@ export function ComposerQueues({
   if (!inputs.length) return null
   const showGuideDescription = inputs.some(({ input, guideDisabled }) => !input.submitted && !guideDisabled)
   const actionClass =
-    'inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40'
+    'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40'
   return (
     <div
       aria-label="待处理任务队列"
       style={{ backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 10%)' }}
       className="relative mx-3 -mb-2 rounded-t-2xl border border-b-0 border-border/80 pb-2 text-xs"
     >
-      {paused && (
+      {queuePaused && (
         <div className="flex min-h-9 min-w-0 items-center justify-end border-b border-border/70 px-3 text-muted-foreground">
-          <button type="button" aria-label="继续队列" className={actionClass} disabled={disabled} onClick={onResume}>
-            <Play className="size-3 fill-current" />
-            继续队列
+          <button
+            type="button"
+            aria-label="继续队列"
+            title="继续队列"
+            className={actionClass}
+            disabled={disabled}
+            onClick={onResumeQueue}
+          >
+            <ListVideo className="size-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -115,48 +114,35 @@ export function ComposerQueues({
                 <>
                   <button
                     type="button"
+                    aria-label="引导"
+                    title={guideReason ?? '引导'}
                     aria-describedby={guideReason ? reasonId : showGuideDescription ? guideDescriptionId : undefined}
                     disabled={guideDisabled}
                     className={actionClass}
                     onClick={() => onSteerQueueInput?.(input.id)}
                   >
                     <CornerDownRight className="size-3.5" aria-hidden="true" />
-                    引导
                   </button>
                   <button
                     type="button"
                     aria-label="删除排队消息"
+                    title="删除排队消息"
                     disabled={disabled || input.editing}
                     className={actionClass}
                     onClick={() => onDeleteQueueInput?.(input.id)}
                   >
                     <Trash2 className="size-3.5" />
                   </button>
-                  <DropdownMenu open={menuId === input.id} onOpenChange={(open) => setMenuId(open ? input.id : null)}>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label="排队消息更多操作"
-                        disabled={disabled || input.editing}
-                        className={actionClass}
-                      >
-                        <Ellipsis className="size-3.5" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    {menuId === input.id && (
-                      <DropdownMenuContent
-                        align="end"
-                        side="bottom"
-                        className="rounded-2xl"
-                        style={{ backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 10%)' }}
-                      >
-                        <DropdownMenuItem onSelect={() => onEditQueueInput?.(input.id)}>
-                          <Pencil />
-                          编辑消息
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    )}
-                  </DropdownMenu>
+                  <button
+                    type="button"
+                    aria-label="编辑排队消息"
+                    title="编辑排队消息"
+                    disabled={disabled || input.editing}
+                    className={actionClass}
+                    onClick={() => onEditQueueInput?.(input.id)}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" />
+                  </button>
                 </>
               )}
             </div>
@@ -183,7 +169,7 @@ export function ComposerQueues({
       {showGuideDescription && (
         <p id={guideDescriptionId} className="px-3 pb-1 text-muted-foreground">
           {running ? '引导会将此消息提交给当前任务。其他消息继续排队。' : '引导会将此消息移到队列最前面。'}
-          {paused && '引导后会继续队列。'}
+          {queuePaused && '引导后会继续队列。'}
         </p>
       )}
     </div>

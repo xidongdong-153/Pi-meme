@@ -58,6 +58,7 @@ export function GoalControl({
       <button
         type="button"
         aria-label="取消创建目标"
+        title="取消创建目标"
         onClick={() => {
           onDraft(undefined)
           onOpen(false)
@@ -68,7 +69,6 @@ export function GoalControl({
         <span className="hidden size-4 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
           <X className="size-3" />
         </span>
-        <span className="hidden @min-[500px]:inline">目标</span>
       </button>
     )
   if (!goal) return null

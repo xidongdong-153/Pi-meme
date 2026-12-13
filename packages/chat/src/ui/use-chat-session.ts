@@ -13,6 +13,7 @@ import type { ChatState } from './model/types'
 import { prepareComposerMessage } from './composer/plan-input'
 import { composerReferences } from './composer/completion-query'
 import { SessionMode } from './composer/session-mode'
+import { canStartSwarm, queuesMessage, taskAction, type TaskAction, type TaskControl } from './composer/task-control'
 import {
   normalizePlanMessage,
   type TaskMode,
@@ -31,6 +32,8 @@ import type { ChatBridge, DesktopEvent, Snapshot } from '@pi-meme/contracts/desk
 import { builtinCommand, freshSessionCommandError, type PiEvent, type PiSlashCommand } from '@pi-meme/contracts/pi'
 import { applyEvent as reduceEvent, emptyChat, restoreSnapshot } from './model/state'
 import { messageWithAttachments, type ComposerAttachment as Attachment } from './composer/image-attachment'
+
+type TaskRequest = { key: string; generation: number; action: TaskAction }
 
 const emptySkills: PiSlashCommand[] = []
 
@@ -213,6 +216,7 @@ export function useChatSession(options: ChatSessionOptions) {
   const [savingQueue, setSavingQueue] = useState(false)
   const latestComposer = useRef<ComposerSnapshot>({ draft, selectedSkills, attachments, queueMode })
   latestComposer.current = {
+    selection: composerStore.getSnapshot().selection,
     draft,
     planDraft,
     goalDraft,
@@ -224,10 +228,31 @@ export function useChatSession(options: ChatSessionOptions) {
   }
   const promptPending = useRef(false)
   const sendingPrompt = useRef<symbol | null>(null)
-  const recoveryPending = useRef<{ key: string; generation: number } | null>(null)
-  const [recoveryRequest, setRecoveryRequest] = useState<{ key: string; generation: number } | null>(null)
+  const taskPending = useRef<TaskRequest | null>(null)
+  const [taskRequest, setTaskRequest] = useState<TaskRequest | null>(null)
   const optionsRef = useRef(options)
   optionsRef.current = options
+  const taskConfiguration = useCallback(() => {
+    const saved = editRestore.current ?? queueEdit.current?.restore
+    return saved ? (saved.pendingConfiguration ?? optionsRef.current.configuration?.()) : configurationRef.current
+  }, [])
+  const restoreDraft = useCallback(
+    (saved: ComposerSnapshot) => {
+      composerStore.patch({
+        draft: saved.draft,
+        selectedSkills: saved.selectedSkills,
+        pluginMentions: saved.pluginMentions ?? [],
+        pluginAnchors: saved.pluginAnchors ?? {},
+        attachments: saved.attachments,
+        queueMode: saved.queueMode,
+      })
+      composerStore.setSelection(saved.selection ?? null)
+      setPendingConfiguration(saved.pendingConfiguration)
+      setPlanDraft(saved.planDraft ?? '')
+      setGoalDraft(saved.goalDraft)
+    },
+    [composerStore],
+  )
   const readMode = useCallback(() => optionsRef.current.currentExecutionPolicy()?.taskMode ?? legacyModeRef.current, [])
   composerHintRef.current = chat.composerHint
   const selectedConfiguration = editConfiguration ?? pendingConfiguration ?? options.configuration?.() ?? {}
@@ -444,10 +469,7 @@ export function useChatSession(options: ChatSessionOptions) {
       const method = action === 'edit' ? 'pauseGoal' : (`${action}Goal` as 'pauseGoal' | 'resumeGoal' | 'clearGoal')
       const operation = bridge[method]
       if (!operation) throw new Error('当前服务不支持目标')
-      const next = await operation(
-        key,
-        action === 'resume' ? { ...goal, configuration: configurationRef.current } : goal,
-      )
+      const next = await operation(key, action === 'resume' ? { ...goal, configuration: taskConfiguration() } : goal)
       if (action === 'clear' && !owns()) return
       if (owns()) {
         setChat((state) => ({ ...state, goal: next || undefined }))
@@ -462,7 +484,7 @@ export function useChatSession(options: ChatSessionOptions) {
         await optionsRef.current.refresh?.()
       }
     },
-    [chatStream, setChat],
+    [chatStream, setChat, taskConfiguration],
   )
 
   const saveGoal = useCallback(
@@ -646,7 +668,8 @@ export function useChatSession(options: ChatSessionOptions) {
       const source = composerStore.getSnapshot()
       const sourceRevision = source.revision
       const planAction = prepared?.plan
-      const startingSwarm = !feedback && !planAction && Boolean(parseSwarmCommand(source.draft)?.goal)
+      const swarm = !feedback && !planAction ? parseSwarmCommand(source.draft) : undefined
+      const editing = editingEntryId !== null || queueEdit.current !== null
       const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } = prepared ?? source
       const {
         bridge,
@@ -672,7 +695,9 @@ export function useChatSession(options: ChatSessionOptions) {
       let accessRevision = currentExecutionPolicy()?.accessRevision
       await awaitPendingSwitch()
       const goalCommand =
-        !startingSwarm && !planAction && chatStream.getSnapshot().goalsSupported ? parseGoalCommand(draft) : undefined
+        !editing && !swarm && !planAction && !feedback && chatStream.getSnapshot().goalsSupported
+          ? parseGoalCommand(draft)
+          : undefined
       const controlOnly = goalCommand && goalCommand.action !== 'start'
       if (
         isSwitching() ||
@@ -686,8 +711,7 @@ export function useChatSession(options: ChatSessionOptions) {
         composerFiles.isUploading() ||
         submissionIntegration.current?.blocked() ||
         selectedGeneration !== currentGeneration() ||
-        (recoveryPending.current?.key === optionsRef.current.currentSessionKey() &&
-          recoveryPending.current?.generation === selectedGeneration)
+        (taskPending.current?.key === selectedKey && taskPending.current?.generation === selectedGeneration)
       )
         return false
       if (controlOnly) {
@@ -704,14 +728,14 @@ export function useChatSession(options: ChatSessionOptions) {
         return false
       }
       const startingGoal =
-        !startingSwarm && !feedback && !planAction && (!!goalDraft || goalCommand?.action === 'start')
+        !editing && !swarm && !feedback && !planAction && (!!goalDraft || goalCommand?.action === 'start')
       const normalized = planAction
         ? {
             text: draft,
             mode: planAction.intent === 'execute' ? ('default' as const) : ('plan' as const),
             commandOnly: false,
           }
-        : startingSwarm
+        : swarm
           ? { text: draft, mode: selectedMode, commandOnly: false }
           : prepareComposerMessage(
               goalCommand?.action === 'start' ? goalCommand.objective : draft,
@@ -735,11 +759,11 @@ export function useChatSession(options: ChatSessionOptions) {
         setDraft(normalized.text)
         return false
       }
-      if (!startingSwarm && !planAction && !feedback && parseSwarmCommand(normalized.text)) {
+      if (!swarm && !planAction && !feedback && parseSwarmCommand(normalized.text)) {
         onError('请在输入框中确认 Swarm 目标后发送')
         return false
       }
-      const slashCommand = planAction || startingSwarm ? undefined : builtinCommand(normalized.text)
+      const slashCommand = planAction || swarm ? undefined : builtinCommand(normalized.text)
       if (slashCommand) {
         const currentChat = chatStream.getSnapshot()
         if (!currentChat.messages.length && !currentChat.live) {
@@ -764,7 +788,9 @@ export function useChatSession(options: ChatSessionOptions) {
         ...(records.length ? { clientProcessingAudit: records } : {}),
         ...(planAction ? { plan: planAction } : {}),
       }
-      const { message, images } = messageWithAttachments(normalized.text.trim(), attachments)
+      // 插件只处理目标正文。新发和历史重发均保留显式标签，未改写正文时保留标签原位置。
+      const text = swarm ? (draft === swarm.goal ? source.draft : `/swarm ${draft.trim()}`) : normalized.text
+      const { message, images } = messageWithAttachments(text.trim(), attachments)
       const skills = draft.includes(skillMarker)
         ? selectedSkills.map(({ name, resourceId, resourceRevision }) => ({
             name,
@@ -778,7 +804,7 @@ export function useChatSession(options: ChatSessionOptions) {
       }
       if ((!message && !images.length && !skills.length) || !canSend()) return false
       const currentChat = chatStream.getSnapshot()
-      if (startingSwarm) {
+      if (swarm) {
         if (!submitSwarm) {
           onError('当前服务不支持 Swarm')
           return false
@@ -787,18 +813,8 @@ export function useChatSession(options: ChatSessionOptions) {
           onError('请填写 Swarm 目标')
           return false
         }
-        if (
-          currentChat.running ||
-          currentChat.paused ||
-          currentChat.queuePaused ||
-          currentChat.compacting?.active ||
-          currentChat.goal?.status === 'active' ||
-          promptPending.current ||
-          sendingPrompt.current ||
-          editingEntryId !== null ||
-          queueEdit.current
-        ) {
-          onError('请等当前任务结束后再发起 Swarm')
+        if (queueEdit.current) {
+          onError('排队消息不能发起 Swarm，请移除 Swarm 标签')
           return false
         }
       }
@@ -845,11 +861,7 @@ export function useChatSession(options: ChatSessionOptions) {
           ) {
             queueEdit.current = null
             setEditingQueue(null)
-            setDraft(queuedEdit.restore.draft)
-            setSelectedSkills(queuedEdit.restore.selectedSkills)
-            setPluginMentions(queuedEdit.restore.pluginMentions ?? [])
-            setAttachments(queuedEdit.restore.attachments)
-            setPendingConfiguration(queuedEdit.restore.pendingConfiguration)
+            restoreDraft(queuedEdit.restore)
             changeMode(queuedEdit.mode)
           }
           return true
@@ -876,14 +888,9 @@ export function useChatSession(options: ChatSessionOptions) {
         const restore = editRestore.current
         const request = { key: sessionKey, generation: selectedGeneration }
         const configuration = { ...configurationRef.current }
+        // 后台重发失败时恢复用户编辑的原稿，保留 Swarm 标签与插件位置。
         const savedEditor: ComposerSnapshot = {
-          planDraft,
-          draft,
-          selectedSkills,
-          pluginMentions,
-          attachments,
-          queueMode,
-          pendingConfiguration,
+          ...latestComposer.current,
           editing: { entryId: target, configuration, restore: restore ?? latestComposer.current },
         }
         const previousRecovered = recoveredInputs
@@ -912,10 +919,7 @@ export function useChatSession(options: ChatSessionOptions) {
             setEditingEntryId(null)
             editRestore.current = null
             setEditConfiguration(undefined)
-            setPendingConfiguration(undefined)
-            if (sourceRevision === composerStore.getSnapshot().revision) {
-              composerStore.patch(restore ?? { draft: '', selectedSkills: [], pluginMentions: [], attachments: [] })
-            }
+            if (restore && sourceRevision === composerStore.getSnapshot().revision) restoreDraft(restore)
             await optionsRef.current.refresh?.()
           }
           return true
@@ -934,17 +938,17 @@ export function useChatSession(options: ChatSessionOptions) {
 
       const running =
         Boolean(outgoing.forSession(sessionKey)) ||
-        (!currentChat.stopped &&
-          (currentChat.running || currentChat.paused || currentChat.queuePaused || promptPending.current))
-      if (planAction && (running || editingEntryId !== null || queueEdit.current)) return false
-      if (startingSwarm && running) {
+        queuesMessage(currentChat) ||
+        (!currentChat.stopped && promptPending.current)
+      if (planAction && running) return false
+      if (swarm && (running || sendingPrompt.current || !canStartSwarm(currentChat))) {
         onError('请等当前任务结束后再发起 Swarm')
         return false
       }
       const sendMode = running ? 'followUp' : 'prompt'
       const generation = currentGeneration()
       setScrollRequest((previous) => ({ sessionKey, version: (previous?.version ?? 0) + 1 }))
-      const submittedDraft = startingSwarm
+      const submittedDraft = swarm
         ? {
             draft: source.draft,
             selectedSkills: source.selectedSkills,
@@ -965,7 +969,7 @@ export function useChatSession(options: ChatSessionOptions) {
         !planAction &&
         !feedback &&
         !startingGoal &&
-        !startingSwarm &&
+        !swarm &&
         !slashCommand &&
         !extensionCommand &&
         promptReceiptsSupported.current
@@ -1006,14 +1010,9 @@ export function useChatSession(options: ChatSessionOptions) {
           }
           await optionsRef.current.submitPlan(sessionKey, message, attempt.options, attempt.id)
           planSubmissions.current.delete(key)
-        } else if (startingSwarm && submitSwarm) {
-          const originalSwarm = parseSwarmCommand(source.draft)
-          const text =
-            originalSwarm && draft === originalSwarm.goal
-              ? messageWithAttachments(source.draft.trim(), attachments).message
-              : `/swarm ${message}`
+        } else if (swarm && submitSwarm) {
           const fingerprint = JSON.stringify([
-            text,
+            message,
             attachments.map(({ id }) => id),
             skills,
             messageMode,
@@ -1029,7 +1028,7 @@ export function useChatSession(options: ChatSessionOptions) {
             attempt = {
               fingerprint,
               id: crypto.randomUUID(),
-              input: { delivery: 'start', text, images, skills, ...messageOptions, ...submittedConfiguration },
+              input: { delivery: 'start', text: message, images, skills, ...messageOptions, ...submittedConfiguration },
             }
             attempts.delete(sessionKey)
             attempts.set(sessionKey, attempt)
@@ -1143,19 +1142,14 @@ export function useChatSession(options: ChatSessionOptions) {
       activateGoal,
       chatStream,
       outgoing,
-      draft,
-      planDraft,
-      selectedSkills,
-      pluginMentions,
-      attachments,
-      queueMode,
+      composerStore,
+      composerFiles.isUploading,
       editingEntryId,
-      pendingConfiguration,
       recoveredInputs,
       changeMode,
       dismissComposerHint,
-      loadSnapshot,
       readMode,
+      restoreDraft,
     ],
   )
 
@@ -1186,12 +1180,13 @@ export function useChatSession(options: ChatSessionOptions) {
         optionsRef.current.onError('当前服务不支持 Swarm')
         return false
       }
-      if (swarmCommand && (editingEntryId !== null || queueEdit.current)) {
-        optionsRef.current.onError('请先完成或取消当前编辑，再发起 Swarm')
+      if (swarmCommand && queueEdit.current) {
+        optionsRef.current.onError('排队消息不能发起 Swarm，请移除 Swarm 标签')
         return false
       }
       if (swarmCommand && !swarmCommand.goal) {
-        activateSwarm()
+        if (editingEntryId !== null) optionsRef.current.onError('请填写 Swarm 目标')
+        else activateSwarm()
         return false
       }
       const strippedSwarm = swarmCommand ? removeSwarmCommandTokens(source.draft) : undefined
@@ -1221,7 +1216,12 @@ export function useChatSession(options: ChatSessionOptions) {
       let ownsPreparation = true
       try {
         const goalCommand =
-          !swarmCommand && !plan && !feedback && chatStream.getSnapshot().goalsSupported
+          editingEntryId === null &&
+          !queueEdit.current &&
+          !swarmCommand &&
+          !plan &&
+          !feedback &&
+          chatStream.getSnapshot().goalsSupported
             ? parseGoalCommand(source.draft)
             : undefined
         const controlOnly = goalCommand && goalCommand.action !== 'start'
@@ -1291,7 +1291,8 @@ export function useChatSession(options: ChatSessionOptions) {
         !message.sourceEntry ||
         editingEntryId !== null ||
         editPending.current ||
-        queueEdit.current
+        queueEdit.current ||
+        queueEditPending.current
       )
         return
       const content = 'content' in message ? message.content : undefined
@@ -1331,29 +1332,27 @@ export function useChatSession(options: ChatSessionOptions) {
           return skillMarker
         })
         .join('')
-      editRestore.current = {
-        planDraft,
-        draft,
-        selectedSkills,
-        attachments,
-        queueMode,
-        ...(pluginMentions.length ? { pluginMentions } : {}),
-      }
+      editRestore.current = latestComposer.current
+      setGoalDraft(undefined)
       setEditingEntryId(message.sourceEntry.id)
       const configuration = configurationRef.current
       const speed = message.sourceEntry.speed
       const sameModel =
         speed && configuration?.model?.provider === speed.provider && configuration.model.id === speed.id
       setEditConfiguration({ ...configuration, ...(sameModel ? { serviceTier: speed.tier } : {}) })
-      setDraft(restoredDraft)
-      setSelectedSkills(restoredSkills)
-      setPluginMentions([])
-      setAttachments([
-        ...restoredAnnotations.attachments,
-        ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
-      ])
+      composerStore.setSelection(null)
+      composerStore.patch({
+        draft: restoredDraft,
+        selectedSkills: restoredSkills,
+        pluginMentions: [],
+        pluginAnchors: {},
+        attachments: [
+          ...restoredAnnotations.attachments,
+          ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
+        ],
+      })
     },
-    [editingEntryId, draft, planDraft, selectedSkills, pluginMentions, attachments, queueMode],
+    [composerStore, editingEntryId],
   )
 
   const cancelEdit = useCallback(async () => {
@@ -1373,11 +1372,7 @@ export function useChatSession(options: ChatSessionOptions) {
           return
         queueEdit.current = null
         setEditingQueue(null)
-        setDraft(queued.restore.draft)
-        setSelectedSkills(queued.restore.selectedSkills)
-        setPluginMentions(queued.restore.pluginMentions ?? [])
-        setAttachments(queued.restore.attachments)
-        setPendingConfiguration(queued.restore.pendingConfiguration)
+        restoreDraft(queued.restore)
         changeMode(queued.mode)
       } catch (cause) {
         if (queueEdit.current === queued && queued.key === currentSessionKey() && generation === currentGeneration()) {
@@ -1397,93 +1392,58 @@ export function useChatSession(options: ChatSessionOptions) {
     const restore = editRestore.current
     editRestore.current = null
     setEditingEntryId(null)
-    if (!restore) return
-    setDraft(restore.draft)
-    setSelectedSkills(restore.selectedSkills)
-    setPluginMentions(restore.pluginMentions ?? [])
-    setAttachments(restore.attachments)
-    setQueueMode(restore.queueMode)
-  }, [changeMode])
+    if (restore) restoreDraft(restore)
+  }, [changeMode, restoreDraft])
 
-  const stop = useCallback(async () => {
-    const { bridge, onError } = optionsRef.current
-    onError('')
-    const key = optionsRef.current.currentSessionKey()
-    const generation = optionsRef.current.currentGeneration()
-    try {
-      if (key) {
-        if (chatStream.getSnapshot().goal?.status === 'active' && bridge.pauseGoal) await goalAction('pause')
-        else await bridge.stopTask(key)
-      }
-    } catch (cause) {
-      onError(String(cause))
-    } finally {
+  const runTaskAction = useCallback(
+    async (action: TaskAction) => {
+      const { bridge, canSend, isSwitching, currentSessionKey, currentGeneration, onError } = optionsRef.current
+      const key = currentSessionKey()
+      const generation = currentGeneration()
+      const state = chatStream.getSnapshot()
       if (
-        key &&
-        key === optionsRef.current.currentSessionKey() &&
-        generation === optionsRef.current.currentGeneration()
-      ) {
-        try {
-          await optionsRef.current.refresh?.()
-        } catch (cause) {
-          onError(`无法同步停止后的会话：${String(cause)}`)
-        }
-      }
-    }
-  }, [chatStream, goalAction])
-
-  const recover = useCallback(async () => {
-    const { bridge, canSend, isSwitching, currentSessionKey, currentGeneration } = optionsRef.current
-    const key = currentSessionKey()
-    const generation = currentGeneration()
-    const state = chatStream.getSnapshot()
-    const composer = latestComposer.current
-    if (
-      !key ||
-      !state.recovery ||
-      (state.goal && state.goal.status !== 'complete') ||
-      !canSend() ||
-      isSwitching() ||
-      state.running ||
-      state.paused ||
-      state.queuePaused ||
-      promptPending.current ||
-      editingEntryId !== null ||
-      queueEdit.current ||
-      queueEditPending.current ||
-      composer.draft.trim() ||
-      composer.attachments.length ||
-      composer.selectedSkills.length ||
-      (recoveryPending.current?.key === key && recoveryPending.current.generation === generation)
-    )
-      return
-    const request = { key, generation }
-    recoveryPending.current = request
-    setRecoveryRequest(request)
-    const owns = () => {
-      const current = optionsRef.current
-      return key === current.currentSessionKey() && generation === current.currentGeneration()
-    }
-    let failed = false
-    optionsRef.current.onError('')
-    try {
-      await bridge.recover(key, state.recovery.entryId)
-    } catch (cause) {
-      failed = true
-      if (owns()) optionsRef.current.onError(String(cause))
-    } finally {
+        !key ||
+        isSwitching() ||
+        taskAction(state) !== action ||
+        editPending.current ||
+        (taskPending.current?.key === key && taskPending.current.generation === generation) ||
+        (action !== 'stop' && (sendingPrompt.current || preparingSubmission.current || queueEditPending.current)) ||
+        (action === 'recover' && (!canSend() || !state.recovery || promptPending.current))
+      )
+        return
+      const request = { key, generation, action }
+      taskPending.current = request
+      setTaskRequest(request)
+      const owns = () =>
+        key === optionsRef.current.currentSessionKey() && generation === optionsRef.current.currentGeneration()
+      onError('')
+      let failed = false
       try {
-        if (owns()) await optionsRef.current.refresh?.()
+        if (action === 'stop') {
+          if (state.goal?.status === 'active' && bridge.pauseGoal) await goalAction('pause')
+          else await bridge.stopTask(key)
+        } else if (action === 'resumeGoal') await goalAction('resume')
+        else if (action === 'continue') await bridge.continueStopped(key, taskConfiguration())
+        else if (action === 'resume') await bridge.resume(key)
+        else if (action === 'recover' && state.recovery) await bridge.recover(key, state.recovery.entryId)
       } catch (cause) {
-        if (owns() && !failed) optionsRef.current.onError(`无法同步恢复后的会话：${String(cause)}`)
+        failed = true
+        if (owns()) onError(String(cause))
       } finally {
-        if (recoveryPending.current === request) {
-          recoveryPending.current = null
-          setRecoveryRequest(null)
+        try {
+          if (owns() && (failed || action === 'stop' || action === 'recover')) await optionsRef.current.refresh?.()
+        } catch (cause) {
+          if (owns() && !failed) onError(`无法同步任务状态：${String(cause)}`)
+        } finally {
+          if (taskPending.current === request) {
+            taskPending.current = null
+            setTaskRequest(null)
+          }
         }
       }
-    }
-  }, [chatStream, editingEntryId])
+    },
+    [chatStream, goalAction, taskConfiguration],
+  )
 
   const queueAction = useCallback(
     async (action: 'resume' | 'steerQueueInput' | 'deleteQueueInput', id?: string) => {
@@ -1572,23 +1532,18 @@ export function useChatSession(options: ChatSessionOptions) {
     setRecoveredInputs((value) => value.filter((entry) => entry.id !== input.id))
   }
 
-  const resume = async () => {
-    if (chatStream.getSnapshot().goal?.status === 'paused') {
-      await goalAction('resume')
-      return
-    }
-    if (chatStream.getSnapshot().stopped) {
-      const key = optionsRef.current.currentSessionKey()
-      if (!key) return
-      try {
-        await optionsRef.current.bridge.continueStopped(key, configurationRef.current)
-      } catch (cause) {
-        optionsRef.current.onError(String(cause))
+  const pendingTask =
+    taskRequest?.key === options.currentSessionKey() && taskRequest?.generation === options.currentGeneration()
+      ? taskRequest
+      : null
+  const action = pendingTask?.action ?? taskAction(chat)
+  const taskControl: TaskControl | undefined = action
+    ? {
+        action,
+        pending: Boolean(pendingTask),
+        run: () => void runTaskAction(action),
       }
-      return
-    }
-    await queueAction('resume')
-  }
+    : undefined
 
   return {
     chat,
@@ -1602,6 +1557,7 @@ export function useChatSession(options: ChatSessionOptions) {
     composerStore,
     composerFiles,
     canSubmitComposer: () =>
+      !pendingTask &&
       optionsRef.current.canSend() &&
       !composerFiles.isUploading() &&
       !composerStore.getSnapshot().composing &&
@@ -1691,38 +1647,19 @@ export function useChatSession(options: ChatSessionOptions) {
     setPlanDraft,
     captureComposer: () =>
       queueEdit.current?.restore ?? {
-        selection: composerStore.getSnapshot().selection,
-        draft,
-        goalDraft,
-        planDraft,
-        selectedSkills,
-        ...(pluginMentions.length ? { pluginMentions, pluginAnchors } : {}),
-        attachments,
-        queueMode,
+        ...latestComposer.current,
         recoveredInputs,
-        pendingConfiguration,
         editing:
           editingEntryId !== null && editRestore.current
             ? { entryId: editingEntryId, configuration: editConfiguration, restore: editRestore.current }
             : undefined,
       },
     restoreComposer: (value: ComposerSnapshot) => {
-      composerStore.setSelection(value.selection ?? null)
       releaseQueueEdit()
-      setGoalDraft(value.goalDraft)
-      setPlanDraft(value.planDraft ?? '')
+      restoreDraft(value)
       setGoalOpen(false)
       setGoalEditing(false)
-      composerStore.patch({
-        draft: value.draft,
-        selectedSkills: value.selectedSkills,
-        pluginMentions: value.pluginMentions ?? [],
-        pluginAnchors: value.pluginAnchors ?? {},
-        attachments: value.attachments,
-        queueMode: value.queueMode,
-      })
       setRecoveredInputs(value.recoveredInputs ?? [])
-      setPendingConfiguration(value.pendingConfiguration)
       setEditConfiguration(value.editing?.configuration)
       setEditingEntryId(value.editing?.entryId ?? null)
       editRestore.current = value.editing?.restore ?? null
@@ -1733,8 +1670,9 @@ export function useChatSession(options: ChatSessionOptions) {
     submitVisualization: (text: string, context: VisualizationMessageContext) =>
       requestSubmit(undefined, text, true, structuredClone(context)),
     submitPlan: (plan: PlanAction, text?: string) => requestSubmit(plan, text),
-    stop,
-    resume,
+    taskControl,
+    canStartSwarm: canStartSwarm(chat) && !editingQueue && editingEntryId === null && !pendingTask,
+    queuesMessage: queuesMessage(chat),
     resumeQueue: () => queueAction('resume'),
     selectedConfiguration,
     clearSavedConfiguration: (saved: MessageConfiguration) =>
@@ -1744,11 +1682,6 @@ export function useChatSession(options: ChatSessionOptions) {
     updateConfiguration,
     configurationChanged,
     editSubmitting,
-    recover,
-    recovering:
-      recoveryRequest !== null &&
-      recoveryRequest.key === options.currentSessionKey() &&
-      recoveryRequest.generation === options.currentGeneration(),
     steerQueueInput: (id: string) => queueAction('steerQueueInput', id),
     deleteQueueInput: (id: string) => queueAction('deleteQueueInput', id),
     editQueueInput,

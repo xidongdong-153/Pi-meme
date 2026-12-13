@@ -63,7 +63,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react'
-import { Composer } from '@pi-meme/chat/ui/composer/composer'
+import { Composer, HistoryEditBar } from '@pi-meme/chat/ui/composer/composer'
 import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { Sidebar } from '@pi-meme/workspace/ui/sidebar/sidebar'
 import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
@@ -142,6 +142,7 @@ import {
   ListTree,
   NotebookPen,
   GitFork,
+  Undo2,
 } from 'lucide-react'
 import type { HostApi, AppSession, FilePreview, SessionRef } from '@pi-meme/contracts/app-host'
 import type { SystemClientRequest, SystemClientExecutionContext } from '@pi-meme/contracts/system-tools'
@@ -1259,9 +1260,11 @@ function AppContent({
             size="sm"
             variant="outline"
             disabled={cannotRestoreDraft}
+            aria-label="恢复草稿"
+            title="恢复草稿"
             onClick={() => chat.restoreFailedDraft(index)}
           >
-            恢复草稿
+            <Undo2 className="size-4" aria-hidden="true" />
           </Button>
         </div>
       ))}
@@ -1297,16 +1300,7 @@ function AppContent({
     chat.editing ||
     chat.editingQueue !== null ||
     chat.goal?.status === 'active'
-  const swarmStartDisabled =
-    !ready ||
-    remoteOffline ||
-    chat.busy ||
-    chat.editing ||
-    chat.editingQueue !== null ||
-    chat.chat.paused ||
-    chat.chat.queuePaused ||
-    chat.chat.compacting?.active ||
-    chat.goal?.status === 'active'
+  const swarmStartDisabled = !ready || remoteOffline || chat.inputDisabled || !chat.canStartSwarm
   function prepareSwarm() {
     if (swarmStartDisabled || !chat.activateSwarm()) return
     if (mobileWeb) {
@@ -1521,34 +1515,21 @@ function AppContent({
     onAddImages: (images) => chat.setAttachments((value) => [...value, ...images]),
     onRemoveImage: (id) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
     running: chat.chat.running,
-    paused: chat.chat.paused || chat.chat.stopped,
-    stopped: chat.chat.stopped,
+    taskControl: chat.taskControl,
+    queuesMessage: chat.queuesMessage,
     queuePaused: chat.chat.queuePaused,
     activeMode: chat.chat.activeMode,
     activeConfiguration: chat.activeConfiguration,
     editingQueue: chat.editingQueue !== null,
-    onResume: () => void chat.resume(),
     onResumeQueue: () => void chat.resumeQueue(),
-    resumeLabel: chat.goal?.status === 'paused' ? '继续目标' : undefined,
-    recovery: chat.chat.goal && chat.chat.goal.status !== 'complete' ? undefined : chat.chat.recovery,
-    recovering: chat.recovering,
-    onRecover: () => void chat.recover(),
     onSteerQueueInput: (id) => void chat.steerQueueInput(id),
     onDeleteQueueInput: (id) => void chat.deleteQueueInput(id),
     onEditQueueInput: (id) => void chat.editQueueInput(id),
     disabled: !ready || chat.inputDisabled || chat.savingQueue,
     editorDisabled: !chat.draftEditable || chat.savingQueue,
-    queueMode: chat.queueMode,
-    onQueueMode: chat.setQueueMode,
-    steeringMode: chat.state?.steeringMode,
-    followUpMode: chat.state?.followUpMode,
-    onSteeringMode: chat.setSteeringMode,
-    onFollowUpMode: chat.setFollowUpMode,
     queues: { steering: chat.chat.steering, followUp: chat.chat.followUp },
     onSend: () => void chat.send(),
-    onStop: chat.stop,
     onClearQueue: () => void chat.clearQueue(),
-    editing: chat.editing,
     onCancelEdit: chat.cancelEdit,
     commands: chat.commands,
     onOpenCommands: chat.refreshCommands,
@@ -1637,9 +1618,7 @@ function AppContent({
   const modelFallback = chat.state?.modelFallback
   // 原位置编辑期间，底部输入区只保留说明，避免两个含义不明的输入区。
   const composer = chat.editing ? (
-    <div data-testid="editing-hint" className="px-3 py-2 text-center text-xs text-muted-foreground/70">
-      正在编辑历史消息
-    </div>
+    <HistoryEditBar taskControl={chat.taskControl} disabled={composerProps.disabled} compact={composerProps.compact} />
   ) : (
     <div data-testid="composer-area">
       {chat.draft.includes(computerMention) &&
@@ -1840,6 +1819,7 @@ function AppContent({
           entryId: chat.editingEntryId,
           model: composerProps.model,
           submitting: chat.editSubmitting,
+          taskPending: chat.taskControl?.pending,
           submissionLabel: chat.connection.editPhase === 'sending' ? '正在重新发送' : '正在停止原任务',
           composerStore: chat.composerStore,
           files: chat.composerFiles,
@@ -1983,7 +1963,7 @@ function AppContent({
             onLoadOlder: chat.loadOlderMessages,
             historyLoading: chat.historyLoading,
             historyError: chat.historyError,
-            canEditMessages: !mobileWeb && !chat.inputDisabled && !chat.navigationBusy && !chat.editing,
+            canEditMessages: !mobileWeb && chat.canEditMessages,
             canForkReplies: !chat.busy && !chat.navigationBusy && !chat.editing,
             onEditMessage: chat.editMessage,
             onForkReply: (timestamp) => void chat.forkReply(timestamp),
@@ -2022,7 +2002,7 @@ function AppContent({
           }}
         />
       }
-      canEditMessages={!chat.inputDisabled && !chat.navigationBusy && !chat.editing}
+      canEditMessages={chat.canEditMessages}
       onEditMessage={chat.editMessage}
       onForkReply={(timestamp) => void chat.forkReply(timestamp)}
       onCopyError={chat.setError}
@@ -2563,13 +2543,8 @@ function AppContent({
           : undefined,
       searchSessions: chatShortcutsAvailable ? (serviceUI?.onSearch ?? (() => setSessionSearchOpen(true))) : undefined,
       pauseTask:
-        chatShortcutsAvailable &&
-        !sideChatFocused &&
-        chat.chat.running &&
-        !chat.chat.paused &&
-        !chat.chat.queuePaused &&
-        !chat.navigationBusy
-          ? () => chat.stop()
+        chatShortcutsAvailable && !sideChatFocused && !chat.navigationBusy && chat.taskControl?.action === 'stop'
+          ? chat.taskControl.run
           : undefined,
       togglePlanMode:
         chatShortcutsAvailable &&

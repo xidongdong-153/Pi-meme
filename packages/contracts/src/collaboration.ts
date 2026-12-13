@@ -105,6 +105,8 @@ export type AgentSummary = AgentExecution & {
   runCompletedAt?: string
   /** 分叉带入的那次运行。主对话里已有原记录，不再为它合成第二条状态。 */
   importedRunId?: string
+  /** 这次运行所属的用户消息已被覆盖。保留 Swarm 记录，主对话不再合成它的状态行。 */
+  detachedRunId?: string
 }
 export type AgentMailboxMessage = {
   id: string

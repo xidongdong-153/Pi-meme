@@ -1137,15 +1137,11 @@ export class HostCollaborationBridge {
     let record = this.records.get(request.agentId)
     if (record && (record.summary.rootAgentId !== rootId || record.summary.parentAgentId !== parent.summary.agentId))
       throw new Error('Swarm 成员工作区或归属已变化')
+    // 所有工作区都要记录本轮对应的原生用户消息，只有同一工作区才归集文件变更。
+    const source = await this.changeOwner(root)
+    request.assertCurrent()
     if (!record) {
-      const changeOwner =
-        workspace.mode === 'inherit' && path.resolve(workspace.cwd) === path.resolve(root.summary.cwd)
-          ? await this.changeOwner(root)
-          : undefined
-      request.assertCurrent()
       record = {
-        sourceEntryId: changeOwner?.entryId,
-        changeOwner,
         summary: {
           ...policy,
           agentId: request.agentId,
@@ -1186,9 +1182,9 @@ export class HostCollaborationBridge {
       path.resolve(record.summary.cwd) !== path.resolve(workspace.cwd)
     )
       throw new Error('Swarm 成员工作区与已建立的会话不符')
-    const owner =
-      path.resolve(workspace.cwd) === path.resolve(root.summary.cwd) ? await this.changeOwner(root) : undefined
+    const owner = path.resolve(workspace.cwd) === path.resolve(root.summary.cwd) ? source : undefined
     request.assertCurrent()
+    record.sourceEntryId = source?.entryId
     try {
       await this.start(
         record,
@@ -2910,6 +2906,9 @@ export class HostCollaborationBridge {
       this.records.delete(record.summary.agentId)
     }
     for (const record of this.tree(root)) {
+      if (record.swarmWorkspace && record.sourceEntryId && !retained.has(record.sourceEntryId)) {
+        record.summary.detachedRunId = record.summary.runId
+      }
       record.mailbox = record.mailbox.filter(
         (message) =>
           !removedIds.has(message.fromAgentId) &&

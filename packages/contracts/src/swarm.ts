@@ -138,6 +138,7 @@ export type SwarmEventPage = SwarmChange & {
 }
 export type SwarmEventInput = { teamId: string; afterSeq?: number; limit?: number }
 export type SwarmCreateInput = { goal: string; title?: string }
+export const swarmGoalLimit = 32_000
 
 export type SwarmCommandMatch = {
   text: string

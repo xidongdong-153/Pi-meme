@@ -224,7 +224,7 @@ export type CollaborationLifecycle = {
   beforePolicyChange?: (sessionKey: string, access: AgentAccessMode, mode: TaskMode) => Promise<void>
   beforeExecution?: (sessionKey: string, access: AgentAccessMode, mode: TaskMode) => Promise<void>
   decorateEvent?: (sessionKey: string, event: DesktopEvent) => DesktopEvent
-  beforePrompt: (sessionKey: string, input: { mode: TaskMode; message: string }) => Promise<void>
+  beforePrompt: (sessionKey: string, input: { mode: TaskMode; message: string; editEntryId?: string }) => Promise<void>
   beforeEdit?: (sessionKey: string) => Promise<void>
   beforeFork?: (sessionKey: string, agentIds: readonly string[]) => Promise<void>
   forked?: (sourceSessionKey: string, forkedSessionKey: string, agentIds: readonly string[]) => Promise<void>
@@ -2312,7 +2312,7 @@ export class PiSessionPool implements PiRuntime {
     try {
       await this.ensureRuntime(record, normalized.mode)
       this.assertSubmission(record, inputRevision)
-      await this.collaboration?.beforePrompt(sessionKey, { mode: normalized.mode, message })
+      await this.collaboration?.beforePrompt(sessionKey, { mode: normalized.mode, message, editEntryId })
       this.assertSubmission(record, inputRevision)
       record.state.activeMode = normalized.mode
       let receipt: PromptReceipt | undefined

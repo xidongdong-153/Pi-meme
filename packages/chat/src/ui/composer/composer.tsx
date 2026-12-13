@@ -1,16 +1,17 @@
 import type { TaskMode, QueuedInput } from '@pi-meme/contracts/plan'
 import * as React from 'react'
 import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
-import { Lightbulb, X } from 'lucide-react'
+import { Lightbulb, Undo2, X } from 'lucide-react'
 import type { ChatBridge } from '@pi-meme/contracts/desktop'
-import type { PiSlashCommand, PiState } from '@pi-meme/contracts/pi'
+import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { ChatState } from '../model/types'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { ComposerAttachment } from './image-attachment'
 import { useComposerFiles } from './use-composer-files'
 import { ComposerEditor } from './composer-editor'
 import type { ComposerDraftStore } from './composer-state'
-import { ComposerToolbar } from './composer-toolbar'
+import { ComposerTaskButton, ComposerToolbar } from './composer-toolbar'
+import type { TaskControl } from './task-control'
 import { ComposerAttachments } from './composer-attachments'
 import { ComposerQueues } from './composer-queues'
 
@@ -78,33 +79,21 @@ export type ComposerProps = {
   attachments: ComposerAttachment[]
   onAddImages: (images: ComposerAttachment[]) => void
   onRemoveImage: (id: string) => void
-  paused?: boolean
-  stopped?: boolean
+  taskControl?: TaskControl
+  queuesMessage: boolean
   queuePaused?: boolean
   activeConfiguration?: import('@pi-meme/contracts/plan').MessageConfiguration
   activeMode?: TaskMode
   editingQueue?: boolean
-  resumeLabel?: string
-  onResume?: () => void
   onResumeQueue?: () => void
-  recovery?: PiState['recovery']
-  recovering?: boolean
-  onRecover?: () => void
   onSteerQueueInput?: (id: string) => void
   onDeleteQueueInput?: (id: string) => void
   onEditQueueInput?: (id: string) => void
   running: boolean
   disabled: boolean
   editorDisabled?: boolean
-  queueMode: 'steering' | 'followUp'
-  onQueueMode: (mode: 'steering' | 'followUp') => void
-  steeringMode?: PiState['steeringMode']
-  followUpMode?: PiState['followUpMode']
-  onSteeringMode: (mode: PiState['steeringMode']) => void
-  onFollowUpMode: (mode: PiState['followUpMode']) => void
   queues: Pick<ChatState, 'steering' | 'followUp'>
   onSend: () => void
-  onStop: () => void | Promise<void>
   onClearQueue: () => void
   commands: PiSlashCommand[]
   onOpenCommands: () => void
@@ -117,8 +106,20 @@ export type ComposerProps = {
   model: ReactNode
   access: ReactNode
   contextUsage: ReactNode
-  editing: boolean
   onCancelEdit: () => void
+}
+
+export function HistoryEditBar({
+  taskControl,
+  disabled,
+  compact,
+}: Pick<ComposerProps, 'taskControl' | 'disabled' | 'compact'>) {
+  return (
+    <div data-testid="editing-hint" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+      <span className="flex-1 text-center">正在编辑历史消息</span>
+      <ComposerTaskButton taskControl={taskControl} disabled={disabled} compact={compact} />
+    </div>
+  )
 }
 
 export function Composer({
@@ -160,32 +161,20 @@ export function Composer({
   onAddImages,
   onRemoveImage,
   running,
-  paused,
-  stopped,
+  taskControl,
+  queuesMessage,
   queuePaused,
   activeConfiguration,
   activeMode,
   editingQueue,
-  onResume,
   onResumeQueue,
-  resumeLabel,
-  recovery,
-  recovering,
-  onRecover,
   onSteerQueueInput,
   onDeleteQueueInput,
   onEditQueueInput,
   disabled,
   editorDisabled = disabled,
-  queueMode,
-  onQueueMode,
-  steeringMode,
-  followUpMode,
-  onSteeringMode,
-  onFollowUpMode,
   queues,
   onSend,
-  onStop,
   onClearQueue,
   commands,
   onOpenCommands,
@@ -197,28 +186,11 @@ export function Composer({
   model,
   access,
   contextUsage,
-  editing,
   onCancelEdit,
 }: ComposerProps) {
   const [dragging, setDragging] = React.useState(false)
-  const [stoppingSession, setStoppingSession] = React.useState<string | null>(null)
-  const stoppingRequest = React.useRef<string | null>(null)
-  const stopping = Boolean(sessionKey && stoppingSession === sessionKey)
-  const stopNow = () => {
-    if (!sessionKey || stoppingRequest.current === sessionKey) return
-    const key = sessionKey
-    stoppingRequest.current = key
-    setStoppingSession(key)
-    void Promise.resolve()
-      .then(onStop)
-      .catch((cause) => onError(String(cause)))
-      .finally(() => {
-        if (stoppingRequest.current === key) stoppingRequest.current = null
-        setStoppingSession((current) => (current === key ? null : current))
-      })
-  }
   const ownedFiles = useComposerFiles({
-    contextKey: JSON.stringify([attachmentContextKey, editing, editingQueue]),
+    contextKey: JSON.stringify([attachmentContextKey, editingQueue]),
     sessionKey,
     disabled: disabled || Boolean(sharedFiles),
     uploadAttachment,
@@ -228,6 +200,12 @@ export function Composer({
   const files = sharedFiles ?? ownedFiles
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const hasQueue = queues.steering.length > 0 || queues.followUp.length > 0
+  const canSubmit =
+    !disabled &&
+    !taskControl?.pending &&
+    !files.uploading &&
+    !agentPlugins?.saving &&
+    Boolean(draft.trim() || selectedSkills.length || attachments.length)
 
   function cancelEdit() {
     files.cancel()
@@ -255,12 +233,12 @@ export function Composer({
       <ComposerQueues
         {...{
           queues,
-          paused: queuePaused,
+          queuePaused,
           running,
           mode: activeMode ?? mode ?? 'default',
           activeConfiguration,
-          disabled,
-          onResume: onResumeQueue,
+          disabled: disabled || Boolean(taskControl?.pending),
+          onResumeQueue,
           onSteerQueueInput,
           onDeleteQueueInput,
           onEditQueueInput,
@@ -280,15 +258,7 @@ export function Composer({
         }}
         onSubmit={(event) => {
           event.preventDefault()
-          if (
-            !disabled &&
-            !recovering &&
-            !stopping &&
-            !files.isUploading() &&
-            !agentPlugins?.saving &&
-            (draft.trim() || selectedSkills.length || attachments.length)
-          )
-            onSend()
+          if (canSubmit && !files.isUploading()) onSend()
         }}
         onDragEnter={(event) => {
           if (!disabled && event.dataTransfer.types.includes('Files')) setDragging(true)
@@ -319,33 +289,42 @@ export function Composer({
         {widgetsAbove}
         {!mobile && statusBadges}
 
-        {(editing || editingQueue) && (
-          <div className="mb-2 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-            <span className="text-foreground">{editingQueue ? '正在编辑排队消息' : '正在编辑历史消息'}</span>
+        {editingQueue && (
+          <div className="mb-2 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3 py-1 text-xs">
+            <span className="text-foreground">正在编辑排队消息</span>
             <button
               type="button"
               disabled={disabled}
               onClick={cancelEdit}
-              className="rounded px-2 py-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="取消编辑排队消息"
+              title="取消编辑排队消息"
+              className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
-              取消编辑
+              <X className="size-4" aria-hidden="true" />
             </button>
           </div>
         )}
 
         {recoveredInputs?.map((input) => (
-          <button
-            key={input.id}
-            type="button"
-            className="mb-1 rounded border border-border p-2 text-left text-xs"
-            onClick={() => {
-              files.cancel()
-              onRestoreQueuedInput?.(input)
-            }}
-          >
-            恢复{input.mode === 'plan' ? '计划' : ''}草稿：{input.text || '图片消息'}
-            {input.images?.length ? `（${input.images.length} 张图片）` : ''}
-          </button>
+          <div key={input.id} className="mb-1 flex items-center gap-2 rounded border border-border px-2 py-1 text-xs">
+            <span className="min-w-0 flex-1 truncate">
+              {input.mode === 'plan' ? '计划草稿' : '草稿'}：{input.text || '图片消息'}
+              {input.images?.length ? `（${input.images.length} 张图片）` : ''}
+            </span>
+            <button
+              type="button"
+              aria-label="恢复排队草稿"
+              title="恢复排队草稿"
+              disabled={disabled || editingQueue}
+              className="inline-flex size-7 items-center justify-center rounded-full hover:bg-secondary disabled:opacity-40"
+              onClick={() => {
+                files.cancel()
+                onRestoreQueuedInput?.(input)
+              }}
+            >
+              <Undo2 className="size-4" aria-hidden="true" />
+            </button>
+          </div>
         ))}
         {mobile && (mode === 'plan' || selectedSkills.length > 0) && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -355,11 +334,11 @@ export function Composer({
                 disabled={disabled}
                 onClick={() => onMode('default')}
                 aria-label="关闭计划模式"
+                title="关闭计划模式"
                 className="inline-flex h-7 items-center gap-1 rounded-full bg-primary/15 px-2.5 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45"
               >
-                <Lightbulb className="size-3.5 shrink-0" />
-                <span>计划模式</span>
-                <X className="size-3 shrink-0 opacity-80" />
+                <Lightbulb className="size-3.5 shrink-0" aria-hidden="true" />
+                <X className="size-3 shrink-0 opacity-80" aria-hidden="true" />
               </button>
             )}
             {selectedSkills.map((skill) => (
@@ -411,7 +390,7 @@ export function Composer({
             onGoalCommand={onGoalCommand}
             onCompact={onCompact}
             sessionStarted={sessionStarted}
-            sessionBusy={Boolean(running || paused)}
+            sessionBusy={queuesMessage}
             onError={onError}
             sessionName={sessionName}
             sessionNameSuggestion={sessionNameSuggestion}
@@ -433,7 +412,7 @@ export function Composer({
             onEscape={cancelEdit}
             paste={paste}
             dragging={dragging}
-            editing={Boolean(editing || editingQueue)}
+            editing={editingQueue}
           />
           <div className="composer-below">{!mobile && widgetsBelow}</div>
           <ComposerToolbar
@@ -443,33 +422,14 @@ export function Composer({
             goalControl={goalControl}
             mode={mode}
             onMode={onMode}
-            running={running}
-            paused={paused}
-            stopped={stopped}
-            queuePaused={queuePaused}
-            stopping={stopping}
-            resumeLabel={resumeLabel}
-            editingQueue={editingQueue}
-            onResume={onResume}
-            recovery={recovery}
-            recovering={recovering}
-            onRecover={onRecover}
+            taskControl={taskControl}
+            submission={editingQueue ? 'save' : queuesMessage ? 'queue' : 'send'}
             disabled={disabled}
-            sendDisabled={agentPlugins?.saving || (files.uploading && !running && !paused)}
-            draft={files.uploading ? '' : draft}
-            hasAttachments={!files.uploading && (attachments.length > 0 || selectedSkills.length > 0)}
-            queueMode={queueMode}
-            onQueueMode={onQueueMode}
-            steeringMode={steeringMode}
-            followUpMode={followUpMode}
-            onSteeringMode={onSteeringMode}
-            onFollowUpMode={onFollowUpMode}
-            onStop={stopNow}
+            canSubmit={canSubmit}
             onAddFiles={() => fileInputRef.current?.click()}
             model={model}
             access={access}
             contextUsage={contextUsage}
-            editing={editing}
           />
         </div>
       </form>

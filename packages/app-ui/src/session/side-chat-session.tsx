@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
+import { Undo2 } from 'lucide-react'
 import type { HostApi } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge } from '@pi-meme/contracts/desktop'
 import type { ResourceClient } from '@pi-meme/client/resource-client'
 import type { UiPluginDescriptor } from '@pi-meme/plugin-sdk/ui'
 import type { RegisteredBeforeSendHook } from '@pi-meme/plugin-sdk/composer'
-import { Composer } from '@pi-meme/chat/ui/composer/composer'
+import { Composer, HistoryEditBar } from '@pi-meme/chat/ui/composer/composer'
 import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
 import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { GoalControl } from '@pi-meme/goals/ui/goal-control'
@@ -104,17 +105,7 @@ export function SideChatSession({
   const currentPlan = chat.planDocuments[0]
   const ready = chat.connection.status === 'idle' || chat.connection.status === 'ready'
   const locked = closing || Boolean(closeError)
-  const canStartSwarm =
-    chat.swarmSupported &&
-    ready &&
-    !locked &&
-    !chat.busy &&
-    !chat.editing &&
-    chat.editingQueue === null &&
-    !chat.chat.paused &&
-    !chat.chat.queuePaused &&
-    !chat.chat.compacting?.active &&
-    chat.goal?.status !== 'active'
+  const canStartSwarm = chat.swarmSupported && ready && !locked && !chat.inputDisabled && chat.canStartSwarm
   function prepareSwarm() {
     if (canStartSwarm && chat.activateSwarm()) {
       setView('chat')
@@ -198,7 +189,7 @@ export function SideChatSession({
   useShortcutHandlers(
     {
       pauseTask: () => {
-        if (!locked && chat.chat.running && !chat.chat.paused && !chat.chat.queuePaused) void chat.stop()
+        if (!locked && chat.taskControl?.action === 'stop') chat.taskControl.run()
       },
       togglePlanMode: () => {
         if (
@@ -303,34 +294,21 @@ export function SideChatSession({
     onAddImages: (images) => chat.setAttachments((value) => [...value, ...images]),
     onRemoveImage: (id) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
     running: chat.chat.running,
-    paused: chat.chat.paused || chat.chat.stopped,
-    stopped: chat.chat.stopped,
+    taskControl: chat.taskControl,
+    queuesMessage: chat.queuesMessage,
     queuePaused: chat.chat.queuePaused,
     activeMode: chat.chat.activeMode,
     activeConfiguration: chat.activeConfiguration,
     editingQueue: chat.editingQueue !== null,
-    onResume: () => void chat.resume(),
     onResumeQueue: () => void chat.resumeQueue(),
-    resumeLabel: chat.goal?.status === 'paused' ? '继续目标' : undefined,
-    recovery: chat.chat.goal && chat.chat.goal.status !== 'complete' ? undefined : chat.chat.recovery,
-    recovering: chat.recovering,
-    onRecover: () => void chat.recover(),
     onSteerQueueInput: (id) => void chat.steerQueueInput(id),
     onDeleteQueueInput: (id) => void chat.deleteQueueInput(id),
     onEditQueueInput: (id) => void chat.editQueueInput(id),
     disabled: !ready || chat.inputDisabled || chat.savingQueue || locked,
     editorDisabled: !chat.draftEditable || chat.savingQueue || locked,
-    queueMode: chat.queueMode,
-    onQueueMode: chat.setQueueMode,
-    steeringMode: chat.state?.steeringMode,
-    followUpMode: chat.state?.followUpMode,
-    onSteeringMode: chat.setSteeringMode,
-    onFollowUpMode: chat.setFollowUpMode,
     queues: { steering: chat.chat.steering, followUp: chat.chat.followUp },
     onSend: () => void chat.send(),
-    onStop: chat.stop,
     onClearQueue: () => void chat.clearQueue(),
-    editing: chat.editing,
     onCancelEdit: chat.cancelEdit,
     commands: chat.commands,
     onOpenCommands: chat.refreshCommands,
@@ -365,6 +343,7 @@ export function SideChatSession({
           entryId: chat.editingEntryId,
           model,
           submitting: chat.editSubmitting,
+          taskPending: chat.taskControl?.pending,
           submissionLabel: chat.connection.editPhase === 'sending' ? '正在重新发送' : '正在停止原任务',
           composerStore: chat.composerStore,
           files: chat.composerFiles,
@@ -399,7 +378,7 @@ export function SideChatSession({
       onLoadOlder={chat.loadOlderMessages}
       historyLoading={chat.historyLoading}
       historyError={chat.historyError}
-      canEditMessages={!chat.inputDisabled && !chat.navigationBusy && !chat.editing && !locked}
+      canEditMessages={chat.canEditMessages && !locked}
       canForkReplies={false}
       onEditMessage={chat.editMessage}
       onForkReply={() => {}}
@@ -420,7 +399,7 @@ export function SideChatSession({
     />
   )
   const input = chat.editing ? (
-    <p className="px-3 py-2 text-center text-xs text-muted-foreground">正在编辑历史消息</p>
+    <HistoryEditBar taskControl={chat.taskControl} disabled={composerProps.disabled} compact={composerProps.compact} />
   ) : (
     <>
       {interaction?.method === 'questions' && (
@@ -530,9 +509,11 @@ export function SideChatSession({
             size="sm"
             variant="ghost"
             disabled={Boolean(chat.draft || chat.attachments.length)}
+            aria-label="恢复草稿"
+            title="恢复草稿"
             onClick={() => chat.restoreFailedDraft(index)}
           >
-            恢复草稿
+            <Undo2 className="size-4" aria-hidden="true" />
           </Button>
         </div>
       ))}
