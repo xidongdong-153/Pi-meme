@@ -157,9 +157,10 @@ export const Conversation = React.memo(
             }),
       [chat.messages, chat.tools, chat.agents, chat.agentMessages, readOnly],
     )
+    const memberView = agentOnly && Boolean(agent)
     const modelChanges = React.useMemo(
-      () => modelChangesForConversation(chat.sessionEntries, stableView.messages),
-      [chat.sessionEntries, stableView.messages],
+      () => (memberView ? undefined : modelChangesForConversation(chat.sessionEntries, stableView.messages)),
+      [memberView, chat.sessionEntries, stableView.messages],
     )
     const groupTurns = React.useMemo(() => createConversationTurnProjector(), [])
     // 按对话轮次（Turn）聚合消息流：将同一交互轮次内的思考、多次工具调用、Bash 与最终正文聚合成单一轮次卡片
@@ -180,7 +181,7 @@ export const Conversation = React.memo(
           : undefined
       const grouped =
         agentOnly && agent
-          ? projectAgentConversation(chat, agent)
+          ? projectAgentConversation(chat, agent, groupTurns)
           : groupTurns(
               view.messages,
               view.live,
@@ -546,7 +547,6 @@ export const Conversation = React.memo(
                             mobile={mobile}
                             message={turn.message}
                             pending={turn.message === pendingPrompt?.message}
-                            tools={chat.tools}
                             onEdit={readOnly || mobile ? undefined : onEditMessage}
                             canEdit={!mobile && canEditMessages}
                             editUnavailable={canEditMessages ? undefined : messageActionUnavailable}
@@ -579,7 +579,9 @@ export const Conversation = React.memo(
                       agents={chat.agents}
                       caller={agent}
                       onActivityToggle={handleActivityToggle}
-                      renderReply={!agentOnly && renderPlan ? planReply : undefined}
+                      renderReply={
+                        !agentOnly && renderPlan && (sourceToolId || plansByTool.size) ? planReply : undefined
+                      }
                       changes={
                         finalReplyKeys.has(turn.key) && turn.userEntryId !== undefined
                           ? changesByEntry.get(turn.userEntryId)

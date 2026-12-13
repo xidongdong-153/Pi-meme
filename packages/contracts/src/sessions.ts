@@ -126,7 +126,14 @@ export type PiSessionsSnapshot = {
 
 export type SessionSearchMatch = { path: string; excerpt: string }
 
-export type SessionWindow = { limit: number; before?: string; from?: string; details?: 'deferred' }
+export type SessionWindow = {
+  limit: number
+  before?: string
+  from?: string
+  details?: 'deferred'
+  /** 仅在发往聊天界面的窗口中以引用代替可按需读取的图片。 */
+  images?: 'deferred'
+}
 export type SessionMessagePage = { before: string }
 
 export type SessionHistoryData = {

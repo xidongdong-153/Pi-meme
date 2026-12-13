@@ -5,6 +5,7 @@ import path from 'node:path'
 import { maxImagePreviewBytes } from '@pi-meme/contracts/app-host'
 import { readInteger, readPage, readText, SystemReadError, type ReadQuery } from '@pi-meme/contracts/system-read'
 import { assertPublicHostPath } from '@pi-meme/pi-runtime/sdk/private-host-files'
+import { imageThumbnail } from './image-thumbnail'
 import type {
   FileContent,
   FileEntry,
@@ -62,17 +63,19 @@ export async function previewLinkedFile(cwd: string, input: string, hostRoot: st
   return readPreview(filename, input)
 }
 
-async function readPreview(filename: string, relativePath: string): Promise<FilePreview> {
+async function readPreview(filename: string, relativePath: string, thumbnailRoot?: WorkspaceRef): Promise<FilePreview> {
   const mime = imageTypes[path.extname(filename).toLowerCase()]
   const { bytes } = await readBytes(filename, mime ? maxImagePreviewBytes : maxFilePreviewBytes)
   if (!bytes) return { kind: 'unsupported', relativePath, reason: 'too-large' }
-  if (mime)
+  if (mime) {
+    const thumbnail = thumbnailRoot && (await imageThumbnail(thumbnailRoot, bytes, mime))
     return {
       kind: 'image',
       relativePath,
-      dataUrl: `data:${mime};base64,${bytes.toString('base64')}`,
-      size: bytes.length,
+      dataUrl: `data:${thumbnail?.mimeType ?? mime};base64,${thumbnail?.data ?? bytes.toString('base64')}`,
+      size: thumbnail ? Buffer.byteLength(thumbnail.data, 'base64') : bytes.length,
     }
+  }
   if (bytes.includes(0)) return { kind: 'unsupported', relativePath, reason: 'binary' }
   try {
     return { kind: 'text', relativePath, content: text(bytes), revision: revision(bytes) }
@@ -250,12 +253,12 @@ export function createWorkspaceFiles(
       if (!bytes) throw new Error('文件超过 1 MiB，无法预览')
       return { relativePath: relative, content: text(bytes) }
     },
-    async preview(ref: WorkspaceRef, relative: string): Promise<FilePreview> {
+    async preview(ref: WorkspaceRef, relative: string, size?: 'thumbnail'): Promise<FilePreview> {
       const { filename } =
         typeof relative === 'string' && path.isAbsolute(relative)
           ? await absolutePreviewTarget(ref, relative)
           : await target(ref, relative)
-      return readPreview(filename, relative)
+      return readPreview(filename, relative, size === 'thumbnail' ? ref : undefined)
     },
     async write(ref: WorkspaceRef, input: FileWriteInput) {
       if (!input || typeof input.content !== 'string' || typeof input.revision !== 'string')

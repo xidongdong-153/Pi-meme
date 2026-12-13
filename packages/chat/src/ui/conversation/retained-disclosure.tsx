@@ -1,34 +1,36 @@
 import * as React from 'react'
 
-const PresentationContext = React.createContext({ active: true, closing: false })
+const PresentationContext = React.createContext(true)
 
 export function usePresentationActive() {
-  return React.useContext(PresentationContext).active
+  return React.useContext(PresentationContext)
 }
 
-/** Keep the original grid mounted; only its built-in presentation consumers may pause after it closes. */
+/** 保留过渡所需的网格子项，仅在展开或正在收起时构造详情。 */
+export function DisclosureDetails({ children }: { children: () => React.ReactNode }) {
+  const active = usePresentationActive()
+  return <div className="min-h-0 overflow-hidden">{active && children()}</div>
+}
+
+/** 外层收起时保持已显示的子项完成过渡，不唤醒从未打开的详情。 */
 export function RetainedDisclosure({
   open,
   children,
   ...props
 }: React.ComponentPropsWithoutRef<'div'> & { open: boolean }) {
-  const parent = React.useContext(PresentationContext)
+  const parentActive = usePresentationActive()
   const elementRef = React.useRef<HTMLDivElement>(null)
-  const [settled, setSettled] = React.useState({ open, closed: false })
-  if (settled.open !== open) setSettled({ open, closed: false })
-  const closed = settled.open === open && settled.closed
-  const closing = !open && !closed
-  const active = parent.active && (open || closing || parent.closing)
-  const presentation = React.useMemo(
-    () => ({ active, closing: parent.closing || closing }),
-    [active, parent.closing, closing],
-  )
+  const [retained, setRetained] = React.useState(open)
+  if (open && !retained) setRetained(true)
+  const closing = !open && retained
 
   React.useLayoutEffect(() => {
-    if (open) return
+    if (!closing) return
     const element = elementRef.current
-    // Without animation inspection, preserve the existing update behavior rather than freeze mid-transition.
-    if (!element || typeof element.getAnimations !== 'function') return
+    if (!element || typeof element.getAnimations !== 'function') {
+      setRetained(false)
+      return
+    }
     let cancelled = false
     const finish = () => {
       if (cancelled || !element.isConnected) return
@@ -43,18 +45,18 @@ export function RetainedDisclosure({
         // Cancellation can replace a transition; inspect again before declaring the disclosure closed.
         void Promise.allSettled(transitions.map((animation) => animation.finished)).then(finish)
       } else {
-        setSettled((value) => (value.open === false && value.closed ? value : { open: false, closed: true }))
+        setRetained(false)
       }
     }
     finish()
     return () => {
       cancelled = true
     }
-  }, [open])
+  }, [closing])
 
   return (
     <div {...props} ref={elementRef}>
-      <PresentationContext value={presentation}>{children}</PresentationContext>
+      <PresentationContext value={parentActive && (open || closing)}>{children}</PresentationContext>
     </div>
   )
 }

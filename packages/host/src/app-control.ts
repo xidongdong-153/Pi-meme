@@ -53,7 +53,12 @@ import type { SessionWindow } from '@pi-meme/contracts/sessions'
 import type { PiSessionPool, ClientView } from '@pi-meme/pi-runtime/session-pool'
 import type { ProjectStore } from '@pi-meme/workspace/server/project-store'
 import type { SessionService } from '@pi-meme/workspace/server/session-service'
-import { readSessionHistory, readSessionBranchUserEntries, readSessionEntry } from '@pi-meme/pi-runtime/session-history'
+import {
+  readSessionHistory,
+  readSessionBranchMessage,
+  readSessionBranchUserEntries,
+  readSessionEntry,
+} from '@pi-meme/pi-runtime/session-history'
 import {
   readTurnChangeSummaries,
   readTurnChangeFile,
@@ -72,6 +77,7 @@ import type { CollaborationBridge } from '@pi-meme/contracts/collaboration'
 import type { HostCollaborationBridge } from './collaboration-bridge'
 import { createHostStoragePaths, type HostStoragePaths } from './storage/paths'
 import { ControlStore, ControlError } from './control-store'
+import { readSessionImage } from './session-images'
 
 type Options = {
   memory?: import('@pi-meme/contracts/memory').MemoryApi
@@ -1762,6 +1768,20 @@ export async function createAppControl(options: Options) {
           clientId,
           contextReader,
         ),
+      image: (ref, image, size) =>
+        readTarget(
+          ref,
+          async (_key, session) =>
+            readSessionImage(ref, image, size, async (entryId) => {
+              const { file, historySaved } = sessionHistoryOwner(session)
+              if (file && historySaved !== false)
+                return readSessionBranchMessage(file, entryId, paths.sessionHistoryCacheDirectory)
+              const history = await readHistoryFor(session)
+              return history.messages.find((message) => message.sourceEntry?.id === entryId)
+            }),
+          clientId,
+          contextReader,
+        ),
       configure: (ref, config, opts) =>
         mutate(clientId, 'sessions.configure', [ref, config], opts, () =>
           target(
@@ -1992,9 +2012,9 @@ export async function createAppControl(options: Options) {
         assertSessionAccess(ref, clientId, contextReader)
         return options.workspace.files.read(ref, rel)
       },
-      preview: (ref, rel) => {
+      preview: (ref, rel, size) => {
         assertSessionAccess(ref, clientId, contextReader)
-        return options.workspace.files.preview(ref, rel)
+        return options.workspace.files.preview(ref, rel, size)
       },
       search: (ref, input) => {
         assertSessionAccess(ref, clientId, contextReader)

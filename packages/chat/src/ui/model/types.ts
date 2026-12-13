@@ -121,8 +121,7 @@ export type TurnActivity = ActivityItem | ModelRequestFailure
 
 export type ActionItemData = ActivityItem
 
-export type RenderSegment =
-  { type: 'text'; id?: string; text: string; finalReply?: true } | { type: 'activity'; items: ActivityItem[] }
+export type RenderSegment = { type: 'text'; id?: string; text: string } | { type: 'activity'; items: ActivityItem[] }
 
 export type AgentCollaborationStatus = {
   id: string

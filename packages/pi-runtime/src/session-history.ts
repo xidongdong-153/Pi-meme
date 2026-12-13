@@ -6,6 +6,7 @@ import { loadPiSdk, getPiVersion } from './sdk/load'
 import { projectSessionHistory } from './history-projection'
 import {
   readIndexedSessionHistory,
+  readIndexedBranchMessage,
   readIndexedBranchUserEntries,
   invalidateHistoryIndex,
   prefetchHistoryIndex,
@@ -90,6 +91,10 @@ export async function readSessionEntry(filePath: string, entryId: string) {
   const entry = entries.find((item) => item.type !== 'session' && item.id === entryId)
   if (!entry) throw new Error('原生会话条目不存在')
   return structuredClone(entry)
+}
+
+export async function readSessionBranchMessage(filePath: string, entryId: string, cacheDirectory: string) {
+  return readIndexedBranchMessage(filePath, entryId, cacheDirectory, () => readSessionHistory(filePath))
 }
 
 /** 冷旧格式回退复用完整历史缓存；常规路径仅读取已有索引。 */

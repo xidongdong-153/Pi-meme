@@ -34,9 +34,18 @@ function subjectKey(subject: UiMessageActionSubject) {
 function invocationKey(action: RegisteredMessageAction, subjectIdentity: string) {
   return JSON.stringify([action.pluginId, action.generation, action.id, subjectIdentity])
 }
-type ActionGroup = { anchor: MessageActionAnchor; subject: UiMessageActionSubject; identity: string; title: string }
+type ActionGroup = {
+  anchor: MessageActionAnchor
+  subject: UiMessageActionSubject
+  identity: string
+  title: string
+  actions: RegisteredMessageAction[]
+}
 
-export function matchesMessageAction(action: RegisteredMessageAction, subject: UiMessageActionSubject) {
+export function matchesMessageAction(
+  action: RegisteredMessageAction,
+  subject: Pick<UiMessageActionSubject, 'role' | 'source' | 'toolName' | 'customType'>,
+) {
   return (
     action.match.roles.includes(subject.role) &&
     (action.match.source === 'any' || subject.source?.ownerId === action.pluginId) &&
@@ -60,26 +69,29 @@ export function PluginMessageActionMenu({
   const controllers = useRef(new Map<string, AbortController>())
   const mounted = useRef(true)
   const target = useMemo(() => freezeUiValue(structuredClone(props.target)), [props.target])
-  const groups = useMemo<ActionGroup[]>(() => {
+  const matchedGroups = useMemo<ActionGroup[]>(() => {
     const session = target.session
+    if (!session || !actions.length) return []
     const result = new Map<string, ActionGroup>()
     for (const item of anchors ?? (anchor ? [anchor] : [])) {
+      if (!item.entries.length || item.state === 'streaming') continue
+      // 工具锚点按需提供 displayedText，先用元数据过滤，再展开完整内容。
+      const matched = actions.filter((action) => matchesMessageAction(action, item))
+      if (!matched.length) continue
       const { entries, label, ...display } = item
       const subject: UiMessageActionSubject = freezeUiValue({
         ...display,
         source: display.source ? { ...display.source } : undefined,
-        refs: session
-          ? [...new Map(entries.map((entry) => [entry.id, entry])).values()].map((entry) => ({
-              session: { hostId: session.hostId, sessionId: session.sessionId },
-              entryId: entry.id,
-            }))
-          : [],
+        refs: [...new Map(entries.map((entry) => [entry.id, entry])).values()].map((entry) => ({
+          session: { hostId: session.hostId, sessionId: session.sessionId },
+          entryId: entry.id,
+        })),
         revision: entries.map((entry) => entry.revision).join(':'),
       })
-      if (!subject.refs.length || subject.state === 'streaming') continue
       const identity = subjectKey(subject)
       result.set(identity, {
         anchor: item,
+        actions: matched,
         subject,
         identity,
         title:
@@ -89,7 +101,7 @@ export function PluginMessageActionMenu({
       })
     }
     return [...result.values()]
-  }, [anchor, anchors, target])
+  }, [anchor, anchors, target, actions])
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -100,10 +112,8 @@ export function PluginMessageActionMenu({
   }, [])
   useEffect(() => {
     const valid = new Map<string, RegisteredMessageAction>()
-    for (const group of groups)
-      for (const action of actions) {
-        if (matchesMessageAction(action, group.subject)) valid.set(invocationKey(action, group.identity), action)
-      }
+    for (const group of matchedGroups)
+      for (const action of group.actions) valid.set(invocationKey(action, group.identity), action)
     for (const [key, controller] of controllers.current) {
       const action = valid.get(key)
       if (action && registry.getMessageActionContext(action, controller.signal)) continue
@@ -114,10 +124,7 @@ export function PluginMessageActionMenu({
       const next = value.filter((key) => controllers.current.has(key))
       return next.length === value.length ? value : next
     })
-  }, [actions, groups, registry])
-  const matchedGroups = groups
-    .map((group) => ({ ...group, actions: actions.filter((action) => matchesMessageAction(action, group.subject)) }))
-    .filter((group) => group.actions.length)
+  }, [matchedGroups, registry])
   usePluginMetadata(matchedGroups.some((group) => group.actions.some((action) => action.isEnabled !== undefined)))
   if (!matchedGroups.length) return null
 

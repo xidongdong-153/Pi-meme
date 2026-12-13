@@ -119,6 +119,7 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
       history: (ref, input) => call('sessions.history', [ref, input]),
       messages: (ref, input) => call('sessions.messages', [ref, input]),
       message: (ref, input) => call('sessions.message', [ref, input]),
+      image: (ref, image, size) => call('sessions.image', size ? [ref, image, size] : [ref, image]),
       rename: (ref, name, options) => call('sessions.rename', [ref, name], options.idempotencyKey),
       setPinned: (ref, pinned, options) => call('sessions.setPinned', [ref, pinned], options.idempotencyKey),
       delete: (ref, options) => call('sessions.delete', [ref], options.idempotencyKey),
@@ -141,7 +142,8 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
     files: {
       list: (ref, relativePath) => call('files.list', [ref, relativePath]),
       read: (ref, relativePath) => call('files.read', [ref, relativePath]),
-      preview: (ref, relativePath) => call('files.preview', [ref, relativePath]),
+      preview: (ref, relativePath, size) =>
+        call('files.preview', size ? [ref, relativePath, size] : [ref, relativePath]),
       search: (ref, input) => call('files.search', [ref, input]),
       write: (ref, input, options) => call('files.write', [ref, input], options.idempotencyKey),
     },

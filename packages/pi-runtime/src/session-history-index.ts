@@ -435,18 +435,7 @@ export async function readIndexedBranchUserEntries(
   }
 }
 
-export async function readIndexedSessionHistory(
-  original: string,
-  window: SessionWindow,
-  cacheDirectory: string | undefined,
-  full: () => Promise<SessionHistoryData>,
-): Promise<SessionHistoryData> {
-  const file = await realpath(original)
-  const index = await readIndex(file, cacheDirectory)
-  if (!index) return projectSessionDetails(projectSessionWindow(await full(), window), window)
-  const placeholders = index.rows.map((row) => ({ role: row.role, sourceEntry: row.metadata.sourceEntry }) as PiMessage)
-  const selection = projectSessionWindow({ messages: placeholders }, window)
-  const start = selection.messages.length ? placeholders.indexOf(selection.messages[0]) : 0
+async function readRows(file: string, index: Index, rows: Row[]) {
   const sdk = await loadPiSdk()
   const handle = await open(file, 'r')
   const loaded = new Map<number, SessionEntry>()
@@ -462,8 +451,10 @@ export async function readIndexedSessionHistory(
   }
   try {
     const messages: PiMessage[] = []
-    for (const row of index.rows.slice(start, start + selection.messages.length)) {
+    for (const row of rows) {
       const entry = await load(row)
+      if (row.metadata.sourceEntry && row.metadata.sourceEntry.id !== entry.id)
+        throw new Error('会话历史索引与原生消息不一致')
       const edit = row.edit ? await load(row.edit) : undefined
       const projected = edit
         ? sdk.buildSessionProjection(
@@ -479,6 +470,53 @@ export async function readIndexedSessionHistory(
       messages.push({ ...message, ...row.metadata } as PiMessage)
     }
     if ((await signature(file)) !== index.signature) throw new Error('会话历史已更新，请重新加载')
+    return messages
+  } catch (cause) {
+    if (
+      !(cause instanceof SyntaxError) &&
+      !(cause instanceof Error && cause.message === '会话历史索引与原生消息不一致')
+    )
+      throw cause
+    invalidateHistoryIndex(file)
+  } finally {
+    await handle.close()
+  }
+}
+
+/** rows 只含当前分支可见的消息，与历史窗口共用正文编辑投影，不直接按原始条目 ID 读取。 */
+export async function readIndexedBranchMessage(
+  original: string,
+  entryId: string,
+  cacheDirectory: string,
+  full: () => Promise<SessionHistoryData>,
+) {
+  const file = await realpath(original)
+  const index = await readIndex(file, cacheDirectory)
+  if (index) {
+    const row = index.rows.find((item) => item.metadata.sourceEntry?.id === entryId)
+    if (!row) return
+    const messages = await readRows(file, index, [row])
+    if (messages) return messages[0]
+  }
+  return (await full()).messages.find((message) => message.sourceEntry?.id === entryId)
+}
+
+export async function readIndexedSessionHistory(
+  original: string,
+  window: SessionWindow,
+  cacheDirectory: string | undefined,
+  full: () => Promise<SessionHistoryData>,
+): Promise<SessionHistoryData> {
+  const file = await realpath(original)
+  const index = await readIndex(file, cacheDirectory)
+  if (index) {
+    const placeholders = index.rows.map(
+      (row) => ({ role: row.role, sourceEntry: row.metadata.sourceEntry }) as PiMessage,
+    )
+    const selection = projectSessionWindow({ messages: placeholders }, window)
+    const start = selection.messages.length ? placeholders.indexOf(selection.messages[0]) : 0
+    const messages = await readRows(file, index, index.rows.slice(start, start + selection.messages.length))
+    if (!messages) return projectSessionDetails(projectSessionWindow(await full(), window), window)
     const revision = createHash('sha256').update(`${index.version}:${index.signature}`).digest('hex')
     if (window.details !== 'deferred')
       return {
@@ -500,15 +538,6 @@ export async function readIndexedSessionHistory(
       },
       window,
     )
-  } catch (cause) {
-    if (
-      !(cause instanceof SyntaxError) &&
-      !(cause instanceof Error && cause.message === '会话历史索引与原生消息不一致')
-    )
-      throw cause
-    invalidateHistoryIndex(file)
-    return projectSessionDetails(projectSessionWindow(await full(), window), window)
-  } finally {
-    await handle.close()
   }
+  return projectSessionDetails(projectSessionWindow(await full(), window), window)
 }

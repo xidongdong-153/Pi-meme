@@ -7,7 +7,7 @@ import type { UiPluginDescriptor } from '@pi-meme/plugin-sdk/ui'
 import type { RegisteredBeforeSendHook } from '@pi-meme/plugin-sdk/composer'
 import { Composer } from '@pi-meme/chat/ui/composer/composer'
 import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
-import { MessageImageLoaderContext } from '@pi-meme/chat/ui/content/message-image'
+import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { GoalControl } from '@pi-meme/goals/ui/goal-control'
 import { ExtensionDialog } from '@pi-meme/interaction/ui/extension-dialog'
 import { ExtensionStatusBadges } from '@pi-meme/interaction/ui/extension-statuses'
@@ -194,11 +194,7 @@ export function SideChatSession({
   })
   const uiTarget = useMemo(() => sessionUiTarget(hostId, session), [hostId, session])
   const pluginProps = useMemo(() => ({ host, target: uiTarget, snapshot: null }), [host, uiTarget])
-  const loadImage = useMemo(() => {
-    if (!session) return undefined
-    const ref = { hostId: session.hostId, sessionId: session.sessionId }
-    return (relativePath: string) => host.files.preview(ref, relativePath)
-  }, [host, session])
+  const loadImage = useMessageImageLoader(host.files, session, host.sessions)
   useShortcutHandlers(
     {
       pauseTask: () => {

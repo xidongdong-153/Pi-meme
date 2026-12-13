@@ -9,7 +9,7 @@ import type { AgentSummary } from './collaboration'
 import type { SwarmApi, SwarmChange } from './swarm'
 import type { GitEnvironment, GitSnapshot, GitFileChange, Snapshot, WorkspaceDeletionResult } from './desktop'
 import type { GitReviewQuery, GitReviewSnapshot, GitReviewFileContent, GitReviewOptions } from './git-review'
-import type { ServiceTier, SessionThinkingLevel } from './pi'
+import type { PiImage, ServiceTier, SessionImageRef, SessionThinkingLevel } from './pi'
 import type { MessageOptions, PlanDocument, TaskMode } from './plan'
 import type { SessionActivityPhase, SessionHistoryData } from './sessions'
 import type { SkillReference } from './skills'
@@ -230,6 +230,7 @@ export type HostApi = {
     ) => Promise<SessionHistoryData & { totalMessages: number; nextOffset?: number }>
     messages: (ref: SessionRef, input?: UiMessagePageInput) => Promise<UiMessagePage>
     message: (ref: SessionRef, input: { entryId: string }) => Promise<UiMessage>
+    image: (ref: SessionRef, image: SessionImageRef, size?: 'thumbnail') => Promise<PiImage>
     rename: (ref: SessionRef, name: string, options: MutationOptions) => Promise<AppSession>
     setPinned: (ref: SessionRef, pinned: boolean, options: MutationOptions) => Promise<AppSession>
     delete: (ref: SessionRef, options: MutationOptions) => Promise<WorkspaceDeletionResult>
@@ -255,7 +256,7 @@ export type HostApi = {
   files: {
     list: (root: WorkspaceRef, relativePath?: string) => Promise<FileEntry[]>
     read: (root: WorkspaceRef, relativePath: string) => Promise<FileContent>
-    preview: (root: WorkspaceRef, relativePath: string) => Promise<FilePreview>
+    preview: (root: WorkspaceRef, relativePath: string, size?: 'thumbnail') => Promise<FilePreview>
     search: (root: WorkspaceRef, input: { query: string; cursor?: string }) => Promise<FileSearchResult>
     write: (root: WorkspaceRef, input: FileWriteInput, options: MutationOptions) => Promise<{ revision: string }>
   }

@@ -36,7 +36,14 @@ export function updateLiveMessage(live: AssistantMessage, stream: LiveStream, ev
   const content = [...live.content]
   const part = content[index]
   let thinkingTimings = live.thinkingTimings
-  const nextStream = { arguments: { ...stream.arguments }, completed: { ...stream.completed } }
+  // 纯正文和思考增量不改变内容块边界，投影层可以沿用上一批的完成状态。
+  const nextStream =
+    update.type === 'text_delta' || update.type === 'thinking_delta'
+      ? stream
+      : {
+          arguments: update.type.startsWith('toolcall_') ? { ...stream.arguments } : stream.arguments,
+          completed: update.type === 'toolcall_delta' ? stream.completed : { ...stream.completed },
+        }
 
   switch (update.type) {
     case 'text_start':

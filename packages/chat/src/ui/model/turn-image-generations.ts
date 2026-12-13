@@ -12,7 +12,7 @@ export type TurnImageGeneration = {
 
 const emptyGenerations: TurnImageGeneration[] = []
 const collected = new WeakMap<readonly TurnActivity[], TurnImageGeneration[]>()
-const galleryLists = new WeakMap<TurnChunk, TurnImageGeneration[]>()
+const galleryLists = new WeakMap<readonly TurnActivity[], TurnImageGeneration[]>()
 const groupedGalleries = new WeakMap<readonly TurnChunk[], Map<string, TurnImageGeneration[]>>()
 
 export function collectImageGenerations(activities: readonly TurnActivity[]): TurnImageGeneration[] {
@@ -31,7 +31,7 @@ export function collectImageGenerations(activities: readonly TurnActivity[]): Tu
         results.set(id, {
           id,
           path: artifact?.path,
-          image: image ? { ...image, type: 'image', id } : undefined,
+          image: image ? { ...image, id } : undefined,
           status: item.status ?? 'success',
           editing: Boolean(args?.referenced_image_paths?.length || args?.num_last_images_to_include),
         })
@@ -50,26 +50,33 @@ export function groupTurnImageGenerations(turns: readonly TurnChunk[]) {
   const cached = groupedGalleries.get(turns)
   if (cached) return cached
   const galleries = new Map<string, TurnImageGeneration[]>()
-  let images = new Map<string, TurnImageGeneration>()
-  let previousKey: string | undefined
-  for (const turn of turns) {
-    if (turn.type === 'user') {
-      images = new Map()
-      previousKey = undefined
-    } else if (turn.type === 'assistant_turn') {
-      for (const image of collectImageGenerations(turn.activities)) images.set(image.id, image)
-      if (previousKey) galleries.set(previousKey, emptyGenerations)
-      const previous = galleryLists.get(turn)
-      const next = images.size ? [...images.values()] : emptyGenerations
+  const images = new Map<string, TurnImageGeneration>()
+  let owner: Extract<TurnChunk, { type: 'assistant_turn' }> | undefined
+  // 同一轮可能分成许多段，仅在确定最后一段后构造一次画廊。
+  function finishTurn() {
+    if (owner && images.size) {
+      // 正文追加会替换 turn，但保留活动数组。仍逐项核对本轮前面各段的图片和顺序。
+      const previous = galleryLists.get(owner.activities)
+      const ordered = images.values()
       const gallery =
-        previous && previous.length === next.length && previous.every((image, index) => image === next[index])
+        previous && previous.length === images.size && previous.every((image) => image === ordered.next().value)
           ? previous
-          : next
-      galleryLists.set(turn, gallery)
-      galleries.set(turn.key, gallery)
-      previousKey = turn.key
+          : [...images.values()]
+      if (gallery !== previous) galleryLists.set(owner.activities, gallery)
+      galleries.set(owner.key, gallery)
+    }
+    images.clear()
+    owner = undefined
+  }
+  for (const turn of turns) {
+    if (turn.type === 'user') finishTurn()
+    else if (turn.type === 'assistant_turn') {
+      for (const image of collectImageGenerations(turn.activities)) images.set(image.id, image)
+      galleries.set(turn.key, emptyGenerations)
+      owner = turn
     }
   }
+  finishTurn()
   groupedGalleries.set(turns, galleries)
   return galleries
 }

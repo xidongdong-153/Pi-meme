@@ -270,7 +270,12 @@ export function useAppSession(
   }, [])
   const snapshotWindow = useCallback((key?: string) => {
     const messages = key ? views.current.get(key)?.chat.messages : undefined
-    return { limit: 60, from: messages?.[0]?.sourceEntry?.id, details: 'deferred' as const }
+    return {
+      limit: 60,
+      from: messages?.[0]?.sourceEntry?.id,
+      details: 'deferred' as const,
+      images: 'deferred' as const,
+    }
   }, [])
 
   const commitSnapshot = useCallback(
@@ -533,7 +538,12 @@ export function useAppSession(
       !selection.current.current &&
       !preview.current
     try {
-      const history = await bridge.readSessionHistory(expected.sessionKey, { limit: 60, before, details: 'deferred' })
+      const history = await bridge.readSessionHistory(expected.sessionKey, {
+        limit: 60,
+        before,
+        details: 'deferred',
+        images: 'deferred',
+      })
       const cached = views.current.get(expected.sessionKey)
       const latest = chatRef.current?.captureChat()
       if (!owns() || !cached || !latest || latest.messagePage?.before !== before) return false

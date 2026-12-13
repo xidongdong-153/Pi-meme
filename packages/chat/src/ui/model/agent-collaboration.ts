@@ -1,4 +1,4 @@
-import { resolveAgentTarget, type AgentSummary } from '@pi-meme/contracts/collaboration'
+import { activeAgentStatuses, resolveAgentTarget, type AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { PiMessage } from '@pi-meme/contracts/pi'
 import { formatAgentName } from '@pi-meme/ui/lib/agent-name'
 import { groupAdjacentActivities } from './activity-summary'
@@ -22,6 +22,7 @@ type ToolActivity = Exclude<ActivityItem, { type: 'thinking' | 'narration' }>
 type CollaborationSegment = { type: 'collaboration'; item: AgentCollaborationStatus }
 export type AgentActivitySegment =
   | RenderSegment
+  | { type: 'reply'; id?: string }
   | CollaborationSegment
   | { type: 'agent_status'; item: AgentStatusEvent }
   | ModelRequestFailure
@@ -63,8 +64,9 @@ function isRedundantImageRead(tool: ToolRun, parentImages: ReturnType<typeof ext
   const images = extractImages(tool.result)
   return (
     images.length > 0 &&
-    images.every(({ data, mimeType }) =>
-      parentImages.some((image) => image.data === data && image.mimeType === mimeType),
+    images.every(
+      ({ data, mimeType }) =>
+        Boolean(data) && parentImages.some((image) => image.data === data && image.mimeType === mimeType),
     )
   )
 }
@@ -104,37 +106,58 @@ function withoutChildren<T extends { children?: ToolRun[] }>(value: T): T {
   return copy
 }
 
+const visibleOperations = new WeakMap<ToolActivity, ToolActivity>()
+const hiddenOperations = new WeakMap<ToolActivity, ToolActivity>()
+const inlineChildren = new WeakMap<ToolActivity, ToolRun[]>()
+
 function presentActivity(item: ActivityItem, hideAgentOperations: boolean): ActivityItem {
   if (item.type === 'thinking' || item.type === 'narration' || !item.children?.length) return item
+  const cache = hideAgentOperations ? hiddenOperations : visibleOperations
+  const cached = cache.get(item)
+  if (cached) return cached
   const children = withoutAgentOperations(item.children, hideAgentOperations, extractImages(item.result))
-  if (children === item.children) return item
-  if (!children?.length) return withoutChildren(item)
-  return { ...item, children }
+  const visible = children === item.children ? item : children?.length ? { ...item, children } : withoutChildren(item)
+  cache.set(item, visible)
+  return visible
+}
+
+/** 同一个不可变工具树只提取一次需要独立显示的交互、提问和图片。 */
+function inlineToolChildren(item: ToolActivity) {
+  const cached = inlineChildren.get(item)
+  if (cached) return cached
+  const result: ToolRun[] = []
+  const visit = (parent: ToolActivity, includeImages: boolean) => {
+    for (const child of parent.children ?? []) {
+      if (isAgentInteraction(child) || isQuestion(child) || (includeImages && isImageActivity(child)))
+        result.push(child)
+      if (child.children?.length) visit(child, includeImages && extractImages(child.result).length === 0)
+    }
+  }
+  visit(item, !extractImages(item.result).length)
+  inlineChildren.set(item, result)
+  return result
 }
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
-export function projectAgentConversation(chat: ChatState, agent: AgentSummary): TurnChunk[] {
-  const messages = chat.messages.filter(
+type AssistantTurn = Extract<TurnChunk, { type: 'assistant_turn' }>
+const agentHistories = new WeakMap<PiMessage[], ReturnType<typeof indexAgentHistory>>()
+const plainAgentTurns = new WeakMap<AssistantTurn, AssistantTurn>()
+
+function indexAgentHistory({ messages: history, sessionEntries }: Pick<ChatState, 'messages' | 'sessionEntries'>) {
+  const messages = history.filter(
     (message) => message.role !== 'custom' || message.customType !== 'pi-meme-collaboration',
   )
-  const turns = groupConversationTurns(
-    messages,
-    chat.live,
-    chat.tools,
-    chat.running && chat.turnStarted,
-    chat.stream.completed,
-    [],
-    chat.runIntervals,
-    modelChangesForConversation(chat.sessionEntries, messages),
-    chat.retry?.kind === 'model' ? chat.retry : undefined,
-  )
+  const changes = modelChangesForConversation(sessionEntries, messages)
   const results = new Map<string, ToolResult>()
   const calledAt = new Map<string, number>()
   const identities = new Map<string, AgentName>()
-  for (const message of chat.messages) {
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      for (const part of message.content) if (part.type === 'toolCall') calledAt.set(part.id, message.timestamp)
+    }
     if (message.role !== 'toolResult') continue
     results.set(message.toolCallId, message)
     if (!['spawn_agent', 'followup_task', 'list_agents', 'wait_agent'].includes(message.toolName)) continue
@@ -152,12 +175,39 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
         identities.set(identity.agentId, identity as AgentName)
     }
   }
+  return { messages, sessionEntries, changes, results, calledAt, identities }
+}
+
+export function projectAgentConversation(
+  chat: ChatState,
+  agent: AgentSummary,
+  groupTurns = groupConversationTurns,
+): TurnChunk[] {
+  // 保留投影器历史输入的引用，实时增量到达时只更新活动中的轮次。
+  let history = agentHistories.get(chat.messages)
+  if (!history || history.sessionEntries !== chat.sessionEntries) {
+    history = indexAgentHistory(chat)
+    agentHistories.set(chat.messages, history)
+  }
+  const { messages, results, calledAt } = history
+  const turns = groupTurns(
+    messages,
+    chat.live,
+    chat.tools,
+    chat.running && chat.turnStarted,
+    chat.stream.completed,
+    undefined,
+    chat.runIntervals,
+    history.changes,
+    chat.retry?.kind === 'model' ? chat.retry : undefined,
+  )
+  const callTime = (id: string) =>
+    chat.live?.content.some((part) => part.type === 'toolCall' && part.id === id)
+      ? chat.live.timestamp
+      : calledAt.get(id)
+  const identities = new Map(history.identities)
   for (const identity of chat.agents ?? []) identities.set(identity.agentId, identity)
   identities.set(agent.agentId, agent)
-  for (const message of [...messages, ...(chat.live ? [chat.live] : [])]) {
-    if (message.role !== 'assistant') continue
-    for (const part of message.content) if (part.type === 'toolCall') calledAt.set(part.id, message.timestamp)
-  }
   const resolve = (target: string) => resolveAgentTarget([...identities.values()], agent, target)
   const clickableIds = new Set(
     (chat.agents ?? [])
@@ -199,8 +249,8 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
   const runStartedAt = Date.parse(agent.runStartedAt ?? '')
   const current = (item: ToolActivity) =>
     chat.running &&
-    ['starting', 'running', 'waiting_children', 'waiting_input'].includes(agent.status) &&
-    (!Number.isFinite(runStartedAt) || (calledAt.get(item.id) ?? Infinity) >= runStartedAt)
+    activeAgentStatuses.has(agent.status) &&
+    (!Number.isFinite(runStartedAt) || (callTime(item.id) ?? Infinity) >= runStartedAt)
 
   const statusFor = (item: ToolActivity) => {
     const result = results.get(item.id)
@@ -301,8 +351,10 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
     return { row, retryable, signature }
   }
 
-  const projected = turns.map((turn) => {
+  const projected: TurnChunk[] = turns.map((turn) => {
     if (turn.type !== 'assistant_turn') return turn
+    const cached = plainAgentTurns.get(turn)
+    if (cached) return cached
     const collaboration: AgentCollaborationStatus[] = []
     let previousWait: { row: AgentCollaborationStatus; signature: string } | undefined
     for (const item of turn.activities) {
@@ -318,7 +370,11 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
       } else collaboration.push(row)
       previousWait = retryable ? { row: collaboration.at(-1)!, signature } : undefined
     }
-    return collaboration.length ? { ...turn, collaboration } : turn
+    if (collaboration.length) return { ...turn, collaboration, hideAgentOperations: true }
+    // 等待状态依赖当前成员名册，只复用不含此类状态的历史轮次。
+    const plain = { ...turn, hideAgentOperations: true }
+    plainAgentTurns.set(turn, plain)
+    return plain
   })
 
   if (
@@ -329,7 +385,7 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
     agent.runCompletedAt
   ) {
     const completedAt = Date.parse(agent.runCompletedAt)
-    let completedTool: { turn: Extract<TurnChunk, { type: 'assistant_turn' }>; id: string } | undefined
+    let completedTool: { turn: AssistantTurn; id: string } | undefined
     for (const turn of projected) {
       if (turn.type !== 'assistant_turn') continue
       for (const item of turn.activities) {
@@ -341,7 +397,7 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
         )
           continue
         const result = results.get(item.id)
-        const timestamp = calledAt.get(item.id) ?? NaN
+        const timestamp = callTime(item.id) ?? NaN
         if (
           !result?.isError &&
           object(result?.details).accepted === true &&
@@ -381,12 +437,12 @@ export function projectAgentConversation(chat: ChatState, agent: AgentSummary): 
       projected[index] = { ...reportTurn, collaboration: [...(reportTurn.collaboration ?? []), feedback] }
     }
   }
-  return projected.map((turn) => (turn.type === 'assistant_turn' ? { ...turn, hideAgentOperations: true } : turn))
+  return projected
 }
 
 export function groupAgentActivities(
   items: TurnActivity[],
-  finalText: string,
+  hasFinalText: boolean,
   collaboration: AgentCollaborationStatus[] = [],
   hideAgentOperations = false,
   agentStatuses: AgentStatusEvent[] = [],
@@ -437,13 +493,6 @@ export function groupAgentActivities(
       if (next) pending.push(next)
     }
   }
-  const appendChildren = (item: ActivityItem, includeImages: boolean) => {
-    if (item.type === 'thinking' || item.type === 'narration') return
-    for (const child of item.children ?? []) {
-      if (isAgentInteraction(child) || isQuestion(child) || (includeImages && isImageActivity(child))) append(child)
-      appendChildren(child, includeImages && extractImages(child.result).length === 0)
-    }
-  }
   let failureAfterReply: ModelRequestFailure | undefined
   for (const item of items) {
     if (item.type === 'model_request_failure') {
@@ -455,8 +504,9 @@ export function groupAgentActivities(
       groups.push(item)
     } else {
       append(item)
-      if (item.type !== 'thinking' && item.type !== 'narration')
-        appendChildren(item, extractImages(item.result).length === 0)
+      if (item.type !== 'thinking' && item.type !== 'narration' && item.children?.length) {
+        for (const child of inlineToolChildren(item)) append(child)
+      }
     }
     const statuses = anchors.get(item.id)
     if (!statuses) continue
@@ -470,8 +520,7 @@ export function groupAgentActivities(
   // 最终回复保持完整 Markdown：消息之间也可能延续代码块、列表或引用。
   // 正文内部发生的事件保留原时间与锚点，但统一在完整正文之后呈现。
   for (const item of textStatuses) if (item.afterFinalTextLength! <= 0) groups.push({ type: 'agent_status', item })
-  if (finalText.trim())
-    groups.push({ type: 'text', ...(finalTextId ? { id: finalTextId } : {}), text: finalText, finalReply: true })
+  if (hasFinalText) groups.push({ type: 'reply', id: finalTextId })
   if (failureAfterReply) groups.push(failureAfterReply)
   for (const item of textStatuses) if (item.afterFinalTextLength! > 0) groups.push({ type: 'agent_status', item })
   return groups

@@ -64,7 +64,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Composer } from '@pi-meme/chat/ui/composer/composer'
-import { MessageImageLoaderContext } from '@pi-meme/chat/ui/content/message-image'
+import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { Sidebar } from '@pi-meme/workspace/ui/sidebar/sidebar'
 import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
 import { buildSidebarModel } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
@@ -569,11 +569,7 @@ function AppContent({
       intent: 'message',
     })
   }
-  const loadConversationImage = useMemo(() => {
-    if (!appSession) return undefined
-    const ref = { hostId: appSession.hostId, sessionId: appSession.sessionId }
-    return (relativePath: string) => host.files.preview(ref, relativePath)
-  }, [host, appSession])
+  const loadConversationImage = useMessageImageLoader(host.files, appSession, host.sessions)
   const agentPluginSelection = useAgentPluginSelection({
     host,
     session: appSession,

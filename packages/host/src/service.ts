@@ -43,6 +43,7 @@ import { fileURLToPath } from 'node:url'
 import { createHostCollaborationBridge } from './collaboration-bridge'
 import { createAppControl } from './app-control'
 import { createWorkspaceFiles } from './workspace-files'
+import { projectSessionImages } from './session-images'
 import { storeChatAttachment } from './chat-attachments'
 import { storeImageUpload } from './image-uploads'
 import { systemPlugins } from '@pi-meme/plugin-sdk/system-plugins'
@@ -78,6 +79,8 @@ import {
   type SelectWorkspace,
   type PiSessionsSnapshot,
   type PiSessionSummary,
+  type SessionHistoryData,
+  type SessionWindow,
 } from '@pi-meme/contracts/sessions'
 import { PiSessionPool, type ClientView, type RuntimeSdkSession } from '@pi-meme/pi-runtime/session-pool'
 import { AgentAccessStore } from '@pi-meme/pi-runtime/access-store'
@@ -1925,7 +1928,7 @@ export async function createHost(options: HostOptions = {}) {
       const retainedIds = new Set(sessionId ? workerPlugins.get(sessionId)?.map((item) => item.id) : [])
       return uiDescriptors([...current.values()].filter((item) => retainedIds.has(item.id) || !disabled.has(item.id)))
     }
-    const enrichSnapshot = async (value: Snapshot) => {
+    const enrichSnapshot = async (value: Snapshot, window?: SessionWindow) => {
       const key = value.connection.sessionKey
       const binding = key ? pi.readSessionBinding(key) : undefined
       const [uiPlugins] = await Promise.all([
@@ -1943,7 +1946,7 @@ export async function createHost(options: HostOptions = {}) {
         appSession && !appSession.temporary ? await sessionAttention.forSnapshot(appSession, value) : undefined
       const policy = key ? pi.readSessionBinding(key) : undefined
       return {
-        ...value,
+        ...projectSessionImages(value, window),
         appSession,
         sessionAttention: attention,
         goalsSupported: true,
@@ -1965,8 +1968,7 @@ export async function createHost(options: HostOptions = {}) {
         uiPlugins,
       }
     }
-    const snapshot = async (window?: import('@pi-meme/contracts/sessions').SessionWindow) =>
-      enrichSnapshot(await pi.snapshot(window))
+    const snapshot = async (window?: SessionWindow) => enrichSnapshot(await pi.snapshot(window), window)
     const readSessionsSnapshot = sessions.getSnapshot.bind(sessions)
     sessions.getSnapshot = async (...args): Promise<PiSessionsSnapshot> => {
       const [raw, children] = await Promise.all([readSessionsSnapshot(...args), collaboration.getChildSessions()])
@@ -2047,7 +2049,7 @@ export async function createHost(options: HostOptions = {}) {
         appControl!.restoreSessionSelection(
           ref as SessionRef,
           pluginClient.getStore()!,
-          window as import('@pi-meme/contracts/sessions').SessionWindow | undefined,
+          window as SessionWindow | undefined,
         ),
       'workspace:select': (input: unknown) => selectWorkspace(input),
       'project:register': async (input: unknown) => {
@@ -2336,8 +2338,12 @@ export async function createHost(options: HostOptions = {}) {
       },
       'host:storage-info': () => ({ hostId, dataRoot: root }),
       'pi:connection': () => pi.connection(),
-      'pi:snapshot': async (window) =>
-        snapshot(window as import('@pi-meme/contracts/sessions').SessionWindow | undefined),
+      'pi:snapshot': async (window) => snapshot(window as SessionWindow | undefined),
+      'session:history': async (path, window) =>
+        projectSessionImages(
+          (await builtins!.handlers['session:history'](path, window)) as SessionHistoryData,
+          window as SessionWindow | undefined,
+        ),
       'pi:agents': async (key) => {
         if (typeof key !== 'string') throw new Error('会话 ID 参数无效')
         await bindRoot(key)
@@ -3397,7 +3403,12 @@ export async function createHost(options: HostOptions = {}) {
                   )
                     result = {
                       ...result,
-                      snapshot: await enrichSnapshot(result.snapshot as Snapshot),
+                      snapshot: await enrichSnapshot(
+                        result.snapshot as Snapshot,
+                        request.method === 'pi:restore-session' || request.method === 'pi:switch-session'
+                          ? (request.args[1] as SessionWindow | undefined)
+                          : undefined,
+                      ),
                     }
                   if (request.method === 'git:create-worktree') {
                     const outcome = result as { selection: import('@pi-meme/contracts/desktop').SessionSelectionResult }

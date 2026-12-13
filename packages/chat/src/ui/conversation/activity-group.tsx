@@ -16,7 +16,7 @@ import { ThinkingActivityRow } from './thinking-activity-row'
 import { ToolActivityRow } from './tool-activity-row'
 import { PluginMessageActionsGroup } from '@pi-meme/ui/components/plugin-message-actions'
 import { toolMessageActionAnchor } from '../model/tool-message-action-anchor'
-import { RetainedDisclosure } from './retained-disclosure'
+import { DisclosureDetails, RetainedDisclosure } from './retained-disclosure'
 import { ActivityDuration } from './activity-duration'
 
 const activityIcons = {
@@ -44,7 +44,6 @@ function ActivityGroupContent({
   durationMs,
   startedAt,
   showElapsedTime = true,
-  collapsed = false,
   onToggle,
   className,
 }: {
@@ -55,7 +54,6 @@ function ActivityGroupContent({
   durationMs?: number
   startedAt?: number
   showElapsedTime?: boolean
-  collapsed?: boolean
   onToggle?: () => void
   className?: string
 }) {
@@ -89,7 +87,6 @@ function ActivityGroupContent({
             items={segment.items}
             isLive={isLive && index === segments.length - 1}
             isPaused={isPaused}
-            collapsed={collapsed}
             onToggle={onToggle}
           />
         ),
@@ -102,24 +99,17 @@ function ActivityDisclosureContent({
   items,
   isLive,
   isPaused,
-  collapsed,
   onToggle,
 }: {
   items: ActivityItem[]
   isLive: boolean
   isPaused: boolean
-  collapsed: boolean
   onToggle?: () => void
 }) {
   const [open, setOpen] = React.useState(false)
-  const [hasOpened, setHasOpened] = React.useState(false)
   const [childOpenMap, setChildOpenMap] = React.useState<Record<string, boolean>>({})
   const detailsId = React.useId()
 
-  if (collapsed && open) {
-    setOpen(false)
-    setChildOpenMap({})
-  }
   const meta = React.useMemo(() => summarizeActivities(items, isLive, isPaused), [items, isLive, isPaused])
   const timedItem = React.useMemo(
     () => (isLive ? currentActivity(items) : items.length === 1 ? items[0] : undefined),
@@ -140,8 +130,6 @@ function ActivityDisclosureContent({
 
   const toggle = () => {
     onToggle?.()
-    if (!open) setHasOpened(true)
-    else setChildOpenMap({})
     setOpen(!open)
   }
   const toggleChild = React.useCallback(
@@ -203,8 +191,8 @@ function ActivityDisclosureContent({
           open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
         )}
       >
-        <div className="min-h-0 overflow-hidden">
-          {hasOpened && (
+        <DisclosureDetails>
+          {() => (
             <div
               role="group"
               aria-label="活动详情列表"
@@ -224,7 +212,7 @@ function ActivityDisclosureContent({
               )}
             </div>
           )}
-        </div>
+        </DisclosureDetails>
       </RetainedDisclosure>
     </div>
   )

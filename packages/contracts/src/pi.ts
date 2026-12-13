@@ -27,7 +27,10 @@ export function isSessionThinkingLevel(value: unknown): value is SessionThinking
   return typeof value === 'string' && (sessionThinkingLevels as readonly string[]).includes(value)
 }
 
-export type PiImage = ImageContent
+/** index 从 0 起，只计当前分支有效修订中的图片块。 */
+export type SessionImageRef = { entryId: string; revision: string; index: number }
+/** 仅 UI 历史窗口可用 previewRef 替代原图，此时 data 为空字符串。 */
+export type PiImage = ImageContent & { previewRef?: SessionImageRef }
 export type PiContent = TextContent | ThinkingContent | ImageContent | ToolCall
 export type PiUiSource = {
   ownerId: string

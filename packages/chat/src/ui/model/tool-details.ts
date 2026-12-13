@@ -1,3 +1,4 @@
+import type { PiImage } from '@pi-meme/contracts/pi'
 import type { ActivityItem } from './types'
 
 export type ToolKind =
@@ -89,25 +90,40 @@ export function extractDiff(result: unknown): string | null {
   return null
 }
 
-export function extractImages(result: unknown): Array<{ data: string; mimeType: string }> {
-  if (!result || typeof result !== 'object') return []
-  const rec = (Array.isArray(result) ? { content: result } : result) as Record<string, unknown>
-  const images: Array<{ data: string; mimeType: string }> = []
-  if (Array.isArray(rec.content)) {
-    for (const b of rec.content) {
-      if (
-        b &&
-        typeof b === 'object' &&
-        'type' in b &&
-        b.type === 'image' &&
-        typeof b.data === 'string' &&
-        typeof b.mimeType === 'string'
-      ) {
-        images.push({ data: b.data, mimeType: b.mimeType })
-      }
-    }
-  }
+const resultImages = new WeakMap<unknown[], PiImage[]>()
+const noImages: PiImage[] = []
+
+export function extractImages(result: unknown): PiImage[] {
+  const content = Array.isArray(result) ? result : objectRecord(result)?.content
+  if (!Array.isArray(content)) return noImages
+  const cached = resultImages.get(content)
+  if (cached) return cached
+  // 历史窗口可能只带 previewRef 和空 data，保留原图块供打开时读取。
+  const images = content.filter(
+    (block): block is PiImage =>
+      block?.type === 'image' && typeof block.data === 'string' && typeof block.mimeType === 'string',
+  )
+  resultImages.set(content, images)
   return images
+}
+
+/** 与 formatDetailValue 的空文本规则一致，折叠行无需串行化完整输出。 */
+export function hasDetailValue(value: unknown): boolean {
+  if (value == null || value === '') return false
+  const content = Array.isArray(value) ? value : objectRecord(value)?.content
+  if (!Array.isArray(content)) return true
+  let emptyPart = false
+  for (const block of content) {
+    const text = typeof block === 'string' ? block : block?.text
+    if (typeof text !== 'string') {
+      if (block?.type === 'image') continue
+      return true
+    }
+    // 两个空文本块之间仍有换行符。
+    if (text || emptyPart) return true
+    emptyPart = true
+  }
+  return false
 }
 
 export function formatDetailValue(value: unknown): string {
@@ -545,12 +561,26 @@ const systemOperationLabels: Record<string, string> = {
   'browser.setViewport': '调整网页视口',
 }
 
-export function parseToolMeta(item: ActivityItem): {
+type ToolMeta = {
   kind: ToolKind | 'thinking'
   summary: string
   fullPath?: string
   systemOperation?: string
-} {
+}
+
+const completedToolMeta = new WeakMap<ActivityItem, ToolMeta>()
+
+/** 投影按不可变活动复用，同一调用更新结果或状态时会得到新对象。 */
+export function parseToolMeta(item: ActivityItem): ToolMeta {
+  if (item.status === 'running') return describeTool(item)
+  const cached = completedToolMeta.get(item)
+  if (cached) return cached
+  const meta = describeTool(item)
+  completedToolMeta.set(item, meta)
+  return meta
+}
+
+function describeTool(item: ActivityItem): ToolMeta {
   if (item.type === 'thinking') {
     return {
       kind: 'thinking',
@@ -619,7 +649,7 @@ export function parseToolMeta(item: ActivityItem): {
           : typeof args?.cmd === 'string'
             ? args.cmd
             : '')
-    const firstLine = rawCmd.split('\n')[0]?.trim() || ''
+    const firstLine = rawCmd.split('\n', 1)[0]?.trim() || ''
     return {
       kind: 'command',
       summary: firstLine ? `已运行 ${firstLine}` : '运行了命令',

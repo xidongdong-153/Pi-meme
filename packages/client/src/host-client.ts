@@ -67,6 +67,7 @@ type SystemRegistration = {
 }
 
 const visualizationOperations = new Set(visualizationClientOperationDefinitions.map(({ name }) => name))
+const connectionWindow = { limit: 60, details: 'deferred', images: 'deferred' } as const
 
 export type ClientOptions = {
   connection: HostConnection
@@ -1152,7 +1153,7 @@ export class HostClient {
         const scoped = Boolean(sessionId && this.scopedConnectionListeners.has(sessionId))
         let snapshot: Snapshot
         try {
-          snapshot = await this.snapshot(sessionId, sessionId === this.selected?.sessionKey, undefined, scoped)
+          snapshot = await this.snapshot(sessionId, sessionId === this.selected?.sessionKey, connectionWindow, scoped)
         } catch (cause) {
           const file = selected?.sessionFile
           if (
@@ -1172,13 +1173,13 @@ export class HostClient {
           // A new empty session can have a reserved file path without any persisted history.
           const history = await this.rpc<import('@pi-meme/contracts/sessions').SessionHistoryData>(
             'session:history',
-            [file, { limit: 1 }],
+            [file, { ...connectionWindow, limit: 1 }],
             null,
           )
           if (!isCurrent() || this.pendingSelections) return
           if (!(history.totalMessages ?? history.messages.length)) throw cause
           // Restore only the same saved conversation, without targeting its obsolete runtime key.
-          const restoration = this.selection('pi:switch-session', [file, { limit: 60 }], null, isCurrent)
+          const restoration = this.selection('pi:switch-session', [file, connectionWindow], null, isCurrent)
           epoch = this.selectionEpoch
           const result = await restoration
           if (!isCurrent() || result.cancelled) return
@@ -1633,7 +1634,7 @@ export class HostClient {
         if (result.closed) this.queueRecoveryComplete.delete(`session:${key}`)
         return result
       },
-      getConnection: async () => (await readSnapshot({ limit: 60 })).connection,
+      getConnection: async () => (await readSnapshot(connectionWindow)).connection,
       startGoal: (key, input) => rpc('goal:start', [key, input], key),
       editGoal: (key, input) => rpc('goal:edit', [key, input], key),
       pauseGoal: (key, input) => rpc('goal:pause', [key, input], key),
@@ -1659,7 +1660,7 @@ export class HostClient {
             callback(scopedConnection)
           } else if (disconnected && (connection.status === 'idle' || connection.status === 'ready')) {
             disconnected = false
-            void readSnapshot({ limit: 60 }).then(
+            void readSnapshot(connectionWindow).then(
               (snapshot) => {
                 if (active) callback(snapshot.connection)
               },

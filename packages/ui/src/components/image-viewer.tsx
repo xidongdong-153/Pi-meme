@@ -14,8 +14,15 @@ export function imageSource(image: PiImage) {
   return `data:${image.mimeType || 'image/png'};base64,${image.data}`
 }
 
+type ImageLoadState = {
+  url?: string
+  error?: string
+  retry: () => void
+}
+
 export interface ImageViewerProps {
   images: PreviewImage[]
+  original?: ImageLoadState
   activeIndex: number | null
   onActiveIndexChange: (index: number | null) => void
   triggerRef?: React.RefObject<HTMLElement | null>
@@ -25,6 +32,7 @@ export interface ImageViewerProps {
 
 export function ImageViewer({
   images,
+  original,
   activeIndex,
   onActiveIndexChange,
   triggerRef,
@@ -76,6 +84,7 @@ export function ImageViewer({
           <ImagePreviewStage
             key={`${index}:${image.id ?? image.mimeType}`}
             image={image}
+            original={original}
             imageId={image.id}
             autoFocus
             index={index}
@@ -106,6 +115,7 @@ const controlClass =
 
 export interface ImagePreviewStageProps {
   image: PiImage
+  original?: ImageLoadState
   imageId?: string
   index: number
   count: number
@@ -121,6 +131,7 @@ export interface ImagePreviewStageProps {
 /** 非模态图片舞台；模态预览由 ImageViewer 的 Dialog 管理焦点。 */
 export function ImagePreviewStage({
   image,
+  original,
   imageId,
   index,
   count,
@@ -141,10 +152,12 @@ export function ImagePreviewStage({
   const [naturalSize, setNaturalSize] = React.useState<{ width: number; height: number } | null>(null)
   const [error, setError] = React.useState('')
   const [retry, setRetry] = React.useState(0)
-  const [source, setSource] = React.useState({ data: image.data, mimeType: image.mimeType, imageId })
+  const data = original ? original.url : image.data
+  const [source, setSource] = React.useState({ data, mimeType: image.mimeType, imageId })
+  const failure = original?.error || error
 
-  if (source.data !== image.data || source.mimeType !== image.mimeType || source.imageId !== imageId) {
-    setSource({ data: image.data, mimeType: image.mimeType, imageId })
+  if (source.data !== data || source.mimeType !== image.mimeType || source.imageId !== imageId) {
+    setSource({ data, mimeType: image.mimeType, imageId })
     setZoom(null)
     setNaturalSize(null)
     setError('')
@@ -331,7 +344,7 @@ export function ImagePreviewStage({
         tabIndex={0}
         className={cn(
           'h-full min-h-0 min-w-0 touch-none overflow-auto overscroll-contain rounded-md bg-transparent [overflow-anchor:none] focus-visible:outline-none [&::-webkit-scrollbar]:hidden',
-          !error && 'cursor-grab data-[dragging=true]:cursor-grabbing',
+          !failure && data && 'cursor-grab data-[dragging=true]:cursor-grabbing',
           viewportClassName,
         )}
         aria-label={isDiagram ? '图表预览区域' : '图片预览区域'}
@@ -352,10 +365,10 @@ export function ImagePreviewStage({
               : 'flex min-h-full min-w-full w-fit items-center justify-center'
           }
         >
-          {error ? (
+          {failure ? (
             <div className="flex flex-col items-center gap-3 p-6 text-center">
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {failure}
               </p>
               <Button
                 variant="outline"
@@ -364,16 +377,22 @@ export function ImagePreviewStage({
                   setZoom(null)
                   setNaturalSize(null)
                   setRetry((value) => value + 1)
+                  original?.retry()
                 }}
               >
                 重试
               </Button>
             </div>
+          ) : original && !original.url ? (
+            <span role="status" className="text-sm text-muted-foreground">
+              正在加载原图
+            </span>
           ) : (
             <img
               key={retry}
               ref={imageRef}
-              src={imageSource(image)}
+              src={original?.url ?? imageSource(image)}
+              decoding="async"
               referrerPolicy="no-referrer"
               alt={isDiagram ? 'Mermaid 图表大图预览' : `图片大图预览，第 ${index + 1} 张`}
               draggable={false}

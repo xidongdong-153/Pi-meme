@@ -6,6 +6,7 @@ import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { DesktopBridge, Snapshot } from '@pi-meme/contracts/desktop'
 import type { SwarmApi, SwarmManageInput, SwarmMember, SwarmPostInput, SwarmSnapshot } from '@pi-meme/contracts/swarm'
 import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
+import { useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
@@ -109,10 +110,7 @@ const ReadOnlyConversation = memo(
     // undefined 表示旧会话，null 表示尚无可核对的 Swarm 根目录。
     const sharedFileSession =
       rootCwd === undefined || (rootCwd && rootCwd === view.agent?.cwd) ? fileSession : undefined
-    const loadImage = useMemo(
-      () => (sharedFileSession ? (path: string) => files.preview(sharedFileSession, path) : undefined),
-      [files, sharedFileSession],
-    )
+    const loadImage = useMessageImageLoader(files, sharedFileSession)
     const displayName = member ? `@${member.name}` : view.agent ? formatAgentName(view.agent.name) : '成员对话'
     const status = view.agent ? agentStatusLabel(view.agent) : undefined
     const model = view.agent?.model?.name || view.agent?.model?.id

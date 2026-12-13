@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { PluginToolCard } from '@pi-meme/ui/components/plugin-tool-card'
-import { PluginMessageActions } from '@pi-meme/ui/components/plugin-message-actions'
+import { PluginMessageActionsGroup } from '@pi-meme/ui/components/plugin-message-actions'
 import type { ActivityItem } from '../model/types'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { BookOpen, ChevronDown, Images, Monitor, Pencil, Search, Sparkles, SquareTerminal, Wrench } from 'lucide-react'
@@ -10,6 +10,7 @@ import {
   extractImages,
   fileChangeStats,
   formatDetailValue,
+  hasDetailValue,
   isCommandExecution,
   parseComputerTool,
   parseToolMeta,
@@ -18,11 +19,11 @@ import { FileToolDiff } from './file-tool-diff'
 import { runningActivityLabel } from '../model/activity-summary'
 import { ToolDiff } from './tool-diff'
 import { ImageThumbnail } from '../content/message-image'
-import { imageSource } from '@pi-meme/ui/components/image-viewer'
 import { toolMessageActionAnchor } from '../model/tool-message-action-anchor'
 import { ToolExecutionDetails } from './tool-execution-details'
 import { ComputerToolDetails } from './computer-tool-details'
-import { RetainedDisclosure } from './retained-disclosure'
+import { DisclosureDetails, RetainedDisclosure } from './retained-disclosure'
+import { deferOffscreenLayout } from './offscreen-layout'
 import { ActivityDuration } from './activity-duration'
 
 const MemoFileToolDiff = React.memo(FileToolDiff)
@@ -38,7 +39,7 @@ function ToolActivityRowContent({
   className,
   actions,
 }: {
-  item: Extract<ActivityItem, { type?: 'tool' }>
+  item: ToolItem
   open: boolean
   onToggle: () => void
   isLive?: boolean
@@ -49,8 +50,8 @@ function ToolActivityRowContent({
   const isRunning = isLive && item.status === 'running'
   const isError = item.status === 'error'
 
-  const meta = React.useMemo(() => parseToolMeta(item), [item])
-  const computerInfo = React.useMemo(() => parseComputerTool(item), [item])
+  const details = React.useMemo(() => describeToolDetails(item, isRunning), [item, isRunning])
+  const { meta, waitStatus, hasToolDetails } = details
   const fileChange = React.useMemo(
     () =>
       !isRunning && !isError && (meta.kind === 'edit' || meta.kind === 'write')
@@ -72,101 +73,22 @@ function ToolActivityRowContent({
     thinking: Sparkles,
   }[meta.kind]
 
-  const isFileMutation = meta.kind === 'edit' || meta.kind === 'write'
-  const filePatch = React.useMemo(
-    () => (isFileMutation && !isError && !isRunning ? extractFilePatch(item.result) : null),
-    [isFileMutation, isError, isRunning, item.result],
-  )
-  const [hasOpened, setHasOpened] = React.useState(open)
-  if (open && !hasOpened) setHasOpened(true)
-  const diff = React.useMemo(() => extractDiff(item.result), [item.result])
-  const images = React.useMemo(() => extractImages(item.result), [item.result])
-  const hasImages = images.length > 0
-  const isImage = meta.kind === 'image'
-  const script =
-    item.name === 'codemode' &&
-    item.args &&
-    typeof item.args === 'object' &&
-    'code' in item.args &&
-    typeof item.args.code === 'string'
-      ? item.args.code
-      : undefined
-  const args = item.args as Record<string, unknown> | undefined
-  const command =
-    item.command ||
-    (typeof args?.command === 'string'
-      ? args.command
-      : typeof args?.CommandLine === 'string'
-        ? args.CommandLine
-        : typeof args?.cmd === 'string'
-          ? args.cmd
-          : '')
-  const isExecution = meta.kind === 'command' || script !== undefined
-  const detailValue = isExecution || isImage || isError ? item.result : (item.result ?? item.args)
-  const { rawText, waitStatus } = React.useMemo(() => {
-    const output = item.output ?? formatDetailValue(detailValue)
-    const isBrowserWait = meta.systemOperation === 'browser.waitFor'
-    if (!meta.systemOperation || !(isError || hasImages || isBrowserWait)) return { rawText: output }
-    try {
-      const value = JSON.parse(output) as { status?: string } | null
-      const status = isBrowserWait ? value?.status : undefined
-      return {
-        rawText: JSON.stringify(value, null, 2),
-        waitStatus:
-          status === 'matched'
-            ? '已满足'
-            : status === 'timed-out'
-              ? '超时'
-              : status === 'interrupted'
-                ? '中断'
-                : undefined,
-      }
-    } catch {
-      return { rawText: output }
-    }
-  }, [item.output, detailValue, meta.systemOperation, isError, hasImages])
-  const actionAnchor = React.useMemo(() => toolMessageActionAnchor(item, rawText), [item, rawText])
-  const diffContent = React.useMemo(
-    () => (!isExecution && diff ? <ToolDiff diff={diff} /> : undefined),
-    [isExecution, diff],
-  )
-  const hasToolDetails =
-    hasImages ||
-    computerInfo !== undefined ||
-    isError ||
-    (isFileMutation
-      ? Boolean(filePatch)
-      : meta.kind !== 'read' && Boolean(isExecution || diff || rawText || item.children?.length || item.source))
+  const actionAnchors = React.useMemo(() => {
+    if (actions !== undefined) return
+    const anchor = toolMessageActionAnchor(item, details.readText)
+    return anchor && [anchor]
+  }, [actions, item, details])
   const hasDetail = hasToolDetails || Boolean(meta.fullPath)
   const detailsId = React.useId()
-  const imageOnly =
-    isImage &&
-    hasImages &&
-    (!meta.systemOperation || !rawText) &&
-    !isExecution &&
-    !diff &&
-    !item.children?.length &&
-    !item.source
   const detailLabel = meta.fullPath || meta.systemOperation ? summary : (item.name ?? '未知工具')
   const outcomeLabel = isError ? '失败' : waitStatus
   const detailAriaLabel = `工具详情：${detailLabel}${outcomeLabel ? `，${outcomeLabel}` : ''}${fileChange?.created ? '，新建文件' : ''}`
 
-  const imagePreviews = hasImages && (
-    <div className="flex flex-wrap">
-      {images.map((image, index) => (
-        <ImageThumbnail
-          key={index}
-          src={imageSource({ type: 'image', ...image })}
-          label="工具输出图片"
-          filename={meta.fullPath?.split(/[\\/]/).pop() || `image-${index + 1}`}
-          remote={false}
-        />
-      ))}
-    </div>
-  )
-
   return (
-    <div className={cn('conversation-event min-w-0 select-none', className)}>
+    <div
+      ref={isRunning ? undefined : deferOffscreenLayout}
+      className={cn('conversation-event min-w-0 select-none', className)}
+    >
       <div className="flex min-w-0 items-center gap-1">
         <div
           role={hasDetail ? 'button' : undefined}
@@ -234,7 +156,7 @@ function ToolActivityRowContent({
             </span>
           )}
         </div>
-        {actions === undefined ? actionAnchor && <PluginMessageActions {...actionAnchor} /> : actions}
+        {actionAnchors ? <PluginMessageActionsGroup anchors={actionAnchors} /> : actions}
       </div>
 
       {hasDetail && (
@@ -248,56 +170,192 @@ function ToolActivityRowContent({
             open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
           )}
         >
-          <div className="min-h-0 overflow-hidden">
-            {!filePatch && meta.fullPath && (
-              <p className="my-1 pl-6 font-mono text-xs whitespace-pre-wrap text-muted-foreground select-text [overflow-wrap:anywhere]">
-                {meta.fullPath}
-              </p>
+          <DisclosureDetails>
+            {() => (
+              <ToolActivityDetails
+                item={item}
+                details={details}
+                isLive={isLive}
+                isRunning={isRunning}
+                isPaused={isPaused}
+              />
             )}
-            {imagePreviews}
-            {filePatch ? (
-              hasOpened && <MemoFileToolDiff patch={filePatch} path={meta.fullPath} />
-            ) : hasToolDetails ? (
-              <div className="min-w-0">
-                {computerInfo ? (
-                  <ComputerToolDetails
-                    info={computerInfo}
-                    result={item.result}
-                    isRunning={isRunning}
-                    isPaused={isPaused}
-                    isError={isError}
-                    hasImages={hasImages}
-                  />
-                ) : (
-                  (!imageOnly || isError) && (
-                    <ToolExecutionDetails
-                      code={isExecution ? (script ?? command) : undefined}
-                      output={isExecution ? rawText : diff || rawText}
-                      isScript={script !== undefined}
-                      isRunning={isRunning}
-                      isPaused={isPaused}
-                      isError={isError}
-                    >
-                      {diffContent}
-                    </ToolExecutionDetails>
-                  )
-                )}
-                {item.children?.map((child) => (
-                  <NestedToolActivity
-                    key={child.id}
-                    tool={child}
-                    isLive={isLive}
-                    isPaused={isPaused}
-                    parentOpen={open}
-                  />
-                ))}
-                {!isError && <PluginToolCard tool={item} {...item.source} />}
-              </div>
-            ) : null}
-          </div>
+          </DisclosureDetails>
         </RetainedDisclosure>
       )}
     </div>
+  )
+}
+
+type ToolItem = Extract<ActivityItem, { type?: 'tool' }>
+
+function describeToolDetails(item: ToolItem, isRunning: boolean) {
+  const meta = parseToolMeta(item)
+  const isError = item.status === 'error'
+  const isFileMutation = meta.kind === 'edit' || meta.kind === 'write'
+  const filePatch = isFileMutation && !isError && !isRunning ? extractFilePatch(item.result) : null
+  const images = extractImages(item.result)
+  const hasImages = images.length > 0
+  const isImage = meta.kind === 'image'
+  const script =
+    item.name === 'codemode' &&
+    item.args &&
+    typeof item.args === 'object' &&
+    'code' in item.args &&
+    typeof item.args.code === 'string'
+      ? item.args.code
+      : undefined
+  const isExecution = meta.kind === 'command' || script !== undefined
+  const detailValue = isExecution || isImage || isError ? item.result : (item.result ?? item.args)
+  const readOutput = () => {
+    const output = item.output ?? formatDetailValue(detailValue)
+    const isBrowserWait = meta.systemOperation === 'browser.waitFor'
+    if (!meta.systemOperation || !(isError || hasImages || isBrowserWait)) return { rawText: output }
+    try {
+      const value = JSON.parse(output) as { status?: string } | null
+      const status = isBrowserWait ? value?.status : undefined
+      return {
+        rawText: JSON.stringify(value, null, 2),
+        waitStatus:
+          status === 'matched'
+            ? '已满足'
+            : status === 'timed-out'
+              ? '超时'
+              : status === 'interrupted'
+                ? '中断'
+                : undefined,
+      }
+    } catch {
+      return { rawText: output }
+    }
+  }
+  const hasToolDetails =
+    hasImages ||
+    meta.kind === 'computer' ||
+    isError ||
+    (isFileMutation
+      ? Boolean(filePatch)
+      : meta.kind !== 'read' &&
+        Boolean(
+          isExecution ||
+          item.children?.length ||
+          item.source ||
+          hasDetailValue(item.output ?? detailValue) ||
+          extractDiff(item.result),
+        ))
+  const wait = meta.systemOperation === 'browser.waitFor' ? readOutput() : undefined
+  return {
+    meta,
+    script,
+    images,
+    filePatch,
+    isExecution,
+    hasToolDetails,
+    waitStatus: wait?.waitStatus,
+    readText: () => (wait ?? readOutput()).rawText,
+  }
+}
+
+function ToolActivityDetails({
+  item,
+  details,
+  isLive,
+  isRunning,
+  isPaused,
+}: {
+  item: ToolItem
+  details: ReturnType<typeof describeToolDetails>
+  isLive: boolean
+  isRunning: boolean
+  isPaused: boolean
+}) {
+  const { meta, filePatch, images, isExecution, script, hasToolDetails } = details
+  const isError = item.status === 'error'
+  const hasImages = images.length > 0
+  const isImage = meta.kind === 'image'
+  const computerInfo = React.useMemo(() => parseComputerTool(item), [item])
+  const rawText = React.useMemo(
+    () => (hasToolDetails && !filePatch && !computerInfo ? details.readText() : ''),
+    [details, hasToolDetails, filePatch, computerInfo],
+  )
+  const diff = React.useMemo(
+    () => (isExecution || filePatch ? null : extractDiff(item.result)),
+    [isExecution, filePatch, item.result],
+  )
+  const diffContent = React.useMemo(() => (diff ? <ToolDiff diff={diff} /> : undefined), [diff])
+  const args = item.args as Record<string, unknown> | undefined
+  const command =
+    item.command ||
+    (typeof args?.command === 'string'
+      ? args.command
+      : typeof args?.CommandLine === 'string'
+        ? args.CommandLine
+        : typeof args?.cmd === 'string'
+          ? args.cmd
+          : '')
+  const imageOnly =
+    isImage &&
+    hasImages &&
+    (!meta.systemOperation || !rawText) &&
+    !isExecution &&
+    !diff &&
+    !item.children?.length &&
+    !item.source
+  const imagePreviews = hasImages && (
+    <div className="flex flex-wrap">
+      {images.map((image, index) => (
+        <ImageThumbnail
+          key={index}
+          image={image}
+          label="工具输出图片"
+          filename={meta.fullPath?.split(/[\\/]/).pop() || `image-${index + 1}`}
+        />
+      ))}
+    </div>
+  )
+
+  return (
+    <>
+      {!filePatch && meta.fullPath && (
+        <p className="my-1 pl-6 font-mono text-xs whitespace-pre-wrap text-muted-foreground select-text [overflow-wrap:anywhere]">
+          {meta.fullPath}
+        </p>
+      )}
+      {imagePreviews}
+      {filePatch ? (
+        <MemoFileToolDiff patch={filePatch} path={meta.fullPath} />
+      ) : hasToolDetails ? (
+        <div className="min-w-0">
+          {computerInfo ? (
+            <ComputerToolDetails
+              info={computerInfo}
+              result={item.result}
+              isRunning={isRunning}
+              isPaused={isPaused}
+              isError={isError}
+              hasImages={hasImages}
+            />
+          ) : (
+            (!imageOnly || isError) && (
+              <ToolExecutionDetails
+                code={isExecution ? (script ?? command) : undefined}
+                output={isExecution ? rawText : diff || rawText}
+                isScript={script !== undefined}
+                isRunning={isRunning}
+                isPaused={isPaused}
+                isError={isError}
+              >
+                {diffContent}
+              </ToolExecutionDetails>
+            )
+          )}
+          {item.children?.map((child) => (
+            <NestedToolActivity key={child.id} tool={child} isLive={isLive} isPaused={isPaused} />
+          ))}
+          {!isError && <PluginToolCard tool={item} {...item.source} />}
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -305,16 +363,13 @@ function NestedToolActivityContent({
   tool,
   isLive,
   isPaused,
-  parentOpen,
 }: {
   tool: import('../model/types').ToolRun
   isLive: boolean
   isPaused: boolean
-  parentOpen: boolean
 }) {
   const [open, setOpen] = React.useState(false)
   const toggle = React.useCallback(() => setOpen((previous) => !previous), [])
-  if (!parentOpen && open) setOpen(false)
   return (
     <div className="mt-1" data-parent-tool={tool.parentToolCallId}>
       <ToolActivityRow item={tool} open={open} onToggle={toggle} isLive={isLive} isPaused={isPaused} />

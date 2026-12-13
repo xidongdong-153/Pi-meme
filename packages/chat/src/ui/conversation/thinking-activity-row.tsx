@@ -3,7 +3,8 @@ import type { ActivityItem } from '../model/types'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { ChevronDown, Sparkles } from 'lucide-react'
 import { getThinkingLabel } from '../model/thinking-labels'
-import { RetainedDisclosure } from './retained-disclosure'
+import { DisclosureDetails, RetainedDisclosure } from './retained-disclosure'
+import { deferOffscreenLayout } from './offscreen-layout'
 
 export function ThinkingActivityRow({
   item,
@@ -18,13 +19,14 @@ export function ThinkingActivityRow({
   isPaused?: boolean
   isLive?: boolean
 }) {
-  const label = React.useMemo(() => getThinkingLabel(item.id || item.thinking), [item.id, item.thinking])
+  const labelKey = item.id || item.thinking
+  const label = React.useMemo(() => getThinkingLabel(labelKey), [labelKey])
   const isRunning = isLive && item.status === 'running'
   const isWorking = isRunning && !isPaused
   const detailsId = React.useId()
 
   return (
-    <div className="conversation-event min-w-0 select-none">
+    <div ref={isRunning ? undefined : deferOffscreenLayout} className="conversation-event min-w-0 select-none">
       <button
         type="button"
         aria-label="思考过程"
@@ -68,17 +70,19 @@ export function ThinkingActivityRow({
           open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
         )}
       >
-        <div className="min-h-0 overflow-hidden">
-          <div className="max-h-[min(20rem,50vh)] overflow-auto overscroll-contain">
-            <div className="mt-1 pb-1 select-text">
-              <div className="py-0.5">
-                <pre className="pi-content whitespace-pre-wrap text-xs leading-[var(--conversation-line-height,1.72)] text-muted-foreground/75">
-                  {item.thinking.trimEnd() || '正在梳理思路…'}
-                </pre>
+        <DisclosureDetails>
+          {() => (
+            <div className="max-h-[min(20rem,50vh)] overflow-auto overscroll-contain">
+              <div className="mt-1 pb-1 select-text">
+                <div className="py-0.5">
+                  <pre className="pi-content whitespace-pre-wrap text-xs leading-[var(--conversation-line-height,1.72)] text-muted-foreground/75">
+                    {item.thinking.trimEnd() || '正在梳理思路…'}
+                  </pre>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
+          )}
+        </DisclosureDetails>
       </RetainedDisclosure>
     </div>
   )

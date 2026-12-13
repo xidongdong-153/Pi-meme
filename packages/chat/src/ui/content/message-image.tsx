@@ -1,13 +1,11 @@
 import * as React from 'react'
 import { ChevronDown, ImageOff, Images } from 'lucide-react'
-import { maxImagePreviewBytes, type FilePreview } from '@pi-meme/contracts/app-host'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { ImageViewer } from '@pi-meme/ui/components/image-viewer'
-import { fileLinkTarget } from './markdown-link'
+import { MessageImageViewer, OriginalImageLink } from './message-image-viewer'
+import { ImageDisclosureContext, isRemoteImage, type MessageImageSource, useImageThumbnail } from './use-message-image'
 
-export type MessageImageLoader = (relativePath: string) => Promise<FilePreview>
-export const MessageImageLoaderContext = React.createContext<MessageImageLoader | undefined>(undefined)
+export { type MessageImageLoader, MessageImageLoaderContext, useMessageImageLoader } from './image-requests'
 export type ImagePresentation = 'inline' | 'activity'
 export const MessageImagePresentationContext = React.createContext<ImagePresentation>('inline')
 
@@ -20,6 +18,7 @@ export function ImageDisclosure({
   children: React.ReactNode
   inline?: boolean
 }) {
+  const parentOpen = React.useContext(ImageDisclosureContext)
   const [open, setOpen] = React.useState(true)
   const detailsId = React.useId()
   const Container = inline ? 'span' : 'div'
@@ -47,26 +46,10 @@ export function ImageDisclosure({
         </span>
       </button>
       <Container id={detailsId} hidden={!open}>
-        {children}
+        <ImageDisclosureContext value={parentOpen && open}>{children}</ImageDisclosureContext>
       </Container>
     </Container>
   )
-}
-
-function imageLoadError(cause: unknown, relativePath: string) {
-  const rawMessage = cause instanceof Error ? cause.message : ''
-  const isAbsolute = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(relativePath)
-  if (rawMessage.includes('越出工作目录和附件目录')) return '图片路径不在当前会话工作目录或附件目录内。'
-  if (rawMessage.includes('越出附件目录')) return '图片路径越出附件目录。'
-  if (rawMessage.includes('越出工作目录') || rawMessage.includes('必须是工作目录内的相对路径')) {
-    return '图片路径越出当前会话工作目录。'
-  }
-  if (rawMessage.includes('只支持图片') || rawMessage.includes('只能预览普通文件')) {
-    return '该文件不是可预览的图片。'
-  }
-  if (rawMessage.includes('目标 Host 无效')) return '无法连接图片所在设备。'
-  if (rawMessage.includes('EACCES') || rawMessage.includes('EPERM')) return '没有读取该图片的系统权限。'
-  return isAbsolute ? '图片不存在或无法读取。' : '图片不存在或无法读取，请确认路径相对于当前会话工作目录。'
 }
 
 export function isImageLink(href: string) {
@@ -95,80 +78,14 @@ export function MessageImage({
   className?: string
   compact?: boolean
 }) {
-  const loadImage = React.useContext(MessageImageLoaderContext)
   const presentation = React.useContext(MessageImagePresentationContext)
-  const remote = /^(?:https?:)?\/\//i.test(src)
-  const [result, setResult] = React.useState<{
-    src: string
-    loader?: MessageImageLoader
-    url?: string
-    error?: string
-  }>()
-  const [retry, setRetry] = React.useState(0)
-  const current = result?.src === src && result.loader === loadImage ? result : undefined
-
-  React.useEffect(() => {
-    if (remote) return
-    let active = true
-    const rawPath = src.split(/[?#]/, 1)[0]
-    let relativePath = rawPath
-    try {
-      relativePath = rawPath.startsWith('file:')
-        ? (fileLinkTarget(rawPath)?.path ?? rawPath)
-        : decodeURIComponent(rawPath)
-    } catch {
-      // 保留原始路径，避免非法编码二次抛错
-    }
-    const load = async () => {
-      try {
-        if (!loadImage) {
-          if (active)
-            setResult({
-              src,
-              loader: loadImage,
-              error: '当前内容没有可用的会话文件读取器。',
-            })
-          return
-        }
-        const preview = await loadImage(relativePath)
-        if (!active) return
-        if (preview.kind === 'image') setResult({ src, loader: loadImage, url: preview.dataUrl })
-        else {
-          const maxMiB = Math.round(maxImagePreviewBytes / (1024 * 1024))
-          const isTooLarge = preview.kind === 'unsupported' && preview.reason === 'too-large'
-          setResult({
-            src,
-            loader: loadImage,
-            error: isTooLarge ? `图片超过 ${maxMiB} MiB，无法预览。` : '该文件不是可预览的图片。',
-          })
-        }
-      } catch (cause) {
-        if (active) {
-          setResult({ src, loader: loadImage, error: imageLoadError(cause, relativePath) })
-        }
-      }
-    }
-    void load()
-    return () => {
-      active = false
-    }
-  }, [src, remote, loadImage, retry])
-
-  const url = remote ? src : current?.url
   const thumbnail = (
     <ImageThumbnail
-      key={url ?? src}
-      src={url}
+      image={src}
       label={imageLabel(src, alt)}
       filename={imageLabel(src)}
-      error={current?.error}
-      remote={remote}
       className={className}
       compact={compact}
-      onRetry={() => {
-        setResult(undefined)
-        setRetry((value) => value + 1)
-      }}
     />
   )
   return presentation === 'activity' ? (
@@ -181,49 +98,23 @@ export function MessageImage({
 }
 
 export function ImageThumbnail({
-  src,
+  image,
   label,
   filename,
-  error,
-  remote,
   className,
   compact = false,
-  onRetry,
 }: {
-  src?: string
+  image: MessageImageSource
   label: string
   filename: string
-  error?: string
-  remote: boolean
   className?: string
   compact?: boolean
-  onRetry?: () => void
 }) {
-  const [failed, setFailed] = React.useState(false)
-  const [loaded, setLoaded] = React.useState(false)
-  const [attempt, setAttempt] = React.useState(0)
-  const [previewSource, setPreviewSource] = React.useState<string | null>(null)
-  const [source, setSource] = React.useState(src)
+  const frameRef = React.useRef<HTMLSpanElement>(null)
   const triggerRef = React.useRef<HTMLButtonElement>(null)
-  if (source !== src) {
-    setSource(src)
-    setFailed(false)
-    setLoaded(false)
-    setPreviewSource(null)
-  }
-  const failure = error || (failed ? '图片加载失败' : '')
+  const [previewIndex, setPreviewIndex] = React.useState<number | null>()
+  const { img, error: failure, loaded, retry, attempt } = useImageThumbnail(image, frameRef)
   const failureId = React.useId()
-  const originalLink = src ? (
-    <a
-      href={src}
-      target={remote ? '_blank' : undefined}
-      rel={remote ? 'noopener noreferrer' : undefined}
-      download={remote ? undefined : filename}
-      className="inline-flex shrink-0 items-center justify-center rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {remote ? '打开原图' : '下载原图'}
-    </a>
-  ) : null
   const failureDetails = failure ? (
     <>
       <span id={failureId} role="status" className="block text-muted-foreground [overflow-wrap:anywhere]">
@@ -234,23 +125,19 @@ export function ImageThumbnail({
           type="button"
           aria-label={`重试预览图片：${label}`}
           aria-describedby={failureId}
-          onClick={() => {
-            setFailed(false)
-            setLoaded(false)
-            setAttempt((value) => value + 1)
-            onRetry?.()
-          }}
+          onClick={retry}
           className="cursor-pointer rounded-md px-2 py-1 text-xs text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           重试
         </button>
-        {remote ? originalLink : null}
+        {typeof image === 'string' && isRemoteImage(image) && <OriginalImageLink url={image} filename={filename} />}
       </span>
     </>
   ) : null
 
   return (
     <span
+      ref={frameRef}
       className={cn(
         'my-2 mr-2 inline-flex align-top',
         failure && !compact ? 'max-w-[min(100%,16rem)]' : 'size-24 max-w-full',
@@ -289,33 +176,25 @@ export function ImageThumbnail({
           ref={triggerRef}
           type="button"
           aria-label={`预览图片：${label}`}
-          disabled={!src}
+          disabled={!img}
           aria-busy={!loaded}
-          onClick={() => src && setPreviewSource(src.startsWith('data:') ? src : new URL(src, document.baseURI).href)}
+          onClick={() => setPreviewIndex(0)}
           className="block size-full cursor-zoom-in overflow-hidden rounded-xl bg-secondary/30 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
         >
-          {src && (
-            <img
-              key={attempt}
-              src={src}
-              alt={label}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy={remote ? 'no-referrer' : undefined}
-              onLoad={() => setLoaded(true)}
-              onError={() => setFailed(true)}
-              className={cn('size-full object-cover', !loaded && 'opacity-0')}
-            />
+          {img && (
+            <img key={attempt} {...img} alt={label} className={cn('size-full object-cover', !loaded && 'opacity-0')} />
           )}
         </button>
       )}
-      <ImageViewer
-        images={previewSource ? [{ type: 'image', mimeType: '', data: previewSource }] : []}
-        activeIndex={previewSource ? 0 : null}
-        onActiveIndexChange={(index) => index === null && setPreviewSource(null)}
-        triggerRef={triggerRef}
-        actions={originalLink}
-      />
+      {previewIndex !== undefined && (
+        <MessageImageViewer
+          images={[image]}
+          activeIndex={previewIndex}
+          onActiveIndexChange={setPreviewIndex}
+          triggerRef={triggerRef}
+          filename={filename}
+        />
+      )}
     </span>
   )
 }

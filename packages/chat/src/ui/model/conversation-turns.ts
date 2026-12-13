@@ -483,11 +483,58 @@ function toolDependencies(
   return dependencies
 }
 
+/** 只有实时消息的末块在增长时，沿用已经确定位置的工作和正文。块切换、工具结果、重试等仍按完整时序分组。 */
+function updateLiveTail(turns: TurnChunk[], before: PiMessage | null, live: PiMessage | null) {
+  const turn = turns.at(-1)
+  if (
+    before?.role !== 'assistant' ||
+    live?.role !== 'assistant' ||
+    turn?.type !== 'assistant_turn' ||
+    !turn.isLive ||
+    turn.sourceMessages?.at(-1) !== before ||
+    before.timestamp !== live.timestamp ||
+    before.completedAt !== live.completedAt ||
+    before.thinkingTimings !== live.thinkingTimings ||
+    before.retryFailures !== live.retryFailures ||
+    before.sourceEntry !== live.sourceEntry ||
+    before.stopReason !== live.stopReason ||
+    before.errorMessage !== live.errorMessage ||
+    before.content.length !== live.content.length
+  )
+    return
+  const index = live.content.length - 1
+  for (let i = 0; i < index; i++) if (before.content[i] !== live.content[i]) return
+  const prior = before.content[index]
+  const next = live.content[index]
+  const last = turn.activities.at(-1)
+  let patch: Partial<typeof turn>
+  if (prior?.type === 'text' && next?.type === 'text') {
+    if (
+      !prior.text.trim() ||
+      !next.text.startsWith(prior.text) ||
+      turn.finalReplyMessages?.at(-1) !== before ||
+      turn.agentStatuses?.some((status) => status.afterFinalTextLength !== undefined)
+    )
+      return
+    // finalText 在整段拼接后才 trim，后续增量可能使原来的尾部空白成为正文。
+    const prefix = turn.finalText.slice(0, -prior.text.trimEnd().length)
+    patch = { finalText: (prefix + next.text).trim(), finalReplyMessages: turn.finalReplyMessages.with(-1, live) }
+  } else if (prior?.type === 'thinking' && next?.type === 'thinking' && last?.type === 'thinking') {
+    if (!prior.thinking.trim() || last.thinking !== prior.thinking || !next.thinking.startsWith(prior.thinking)) return
+    patch = { activities: turn.activities.with(-1, { ...last, thinking: next.thinking }) }
+  } else if (prior?.type === 'toolCall' && next?.type === 'toolCall' && last?.type === 'tool') {
+    if (!prior.id || prior.id !== next.id || prior.id !== last.id || prior.name !== next.name) return
+    patch = { activities: turn.activities.with(-1, { ...last, args: next.arguments }) }
+  } else return
+  return turns.with(-1, { ...turn, ...patch, sourceMessages: turn.sourceMessages.with(-1, live) })
+}
+
 /** 有序消息按用户轮次失效；复杂时间线保留原分组并共享未变化的展示对象。 */
 export function createConversationTurnProjector() {
   let partitions = new Map<number, TurnPartition>()
   let previous: TurnChunk[] = []
   let previousInputs: readonly unknown[] = []
+  let previousLive: PiMessage | null = null
   return (...args: Parameters<typeof groupConversationTurns>): TurnChunk[] => {
     const [
       messages,
@@ -504,7 +551,6 @@ export function createConversationTurnProjector() {
     ] = args
     const inputs = [
       messages,
-      live,
       tools,
       running,
       completed,
@@ -515,7 +561,16 @@ export function createConversationTurnProjector() {
       messageOffset,
       groupBoundary,
     ]
-    if (sameItems(previousInputs, inputs)) return previous
+    if (sameItems(previousInputs, inputs)) {
+      if (previousLive === live) return previous
+      const updated = updateLiveTail(previous, previousLive, live)
+      if (updated) {
+        previousLive = live
+        previous = updated
+        return updated
+      }
+    }
+    previousLive = live
     const input = live ? [...messages, live] : messages
     let timestamp = -Infinity
     const compatible =

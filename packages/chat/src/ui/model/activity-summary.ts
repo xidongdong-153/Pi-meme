@@ -3,6 +3,9 @@ import { parseComputerTool, parseToolMeta, type ToolKind } from './tool-details'
 import { getThinkingLabel } from './thinking-labels'
 
 export function groupAdjacentActivities(items: ActivityItem[], finalText = '', finalTextId?: string): RenderSegment[] {
+  if (items.length && !finalText && !items.some((item) => item.type === 'narration')) {
+    return [{ type: 'activity', items }]
+  }
   const groups: RenderSegment[] = []
   const appendText = (text: string, id?: string) => {
     if (!text.trim()) return
@@ -41,12 +44,6 @@ export function formatDurationChinese(durationMs: number): string {
   return `${seconds}秒`
 }
 
-function flattenActivities(item: ActivityItem): ActivityItem[] {
-  return item.type === 'thinking' || item.type === 'narration'
-    ? [item]
-    : [item, ...(item.children ?? []).flatMap(flattenActivities)]
-}
-
 const activityActions: Record<ToolKind | 'thinking', string> = {
   command: '运行命令',
   read: '读取文件',
@@ -74,16 +71,73 @@ function activityAction(item: ActivityItem): string {
   return activityActions[meta.kind]
 }
 
-function latestActivity(activities: ActivityItem[]): ActivityItem | undefined {
-  return (
-    activities.findLast((entry) => entry.status === 'running') ??
-    activities.findLast((entry) => entry.type !== 'thinking' && entry.type !== 'narration') ??
-    activities.findLast((entry) => entry.type === 'thinking')
-  )
+const currentByItems = new WeakMap<ActivityItem[], ActivityItem>()
+
+/** 与先序遍历后取最后一项相同，倒序查到运行中的工具即可停止。 */
+export function currentActivity(items: ActivityItem[]): ActivityItem | undefined {
+  const cached = currentByItems.get(items)
+  if (cached) return cached
+  let tool: ActivityItem | undefined
+  let thinking: ActivityItem | undefined
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.type === 'narration') continue
+    if (item.type === 'thinking') {
+      thinking ??= item
+    } else {
+      const child = item.children?.length ? currentActivity(item.children) : undefined
+      if (child?.status === 'running') {
+        currentByItems.set(items, child)
+        return child
+      }
+      tool ??= child ?? item
+    }
+    if (item.status === 'running') {
+      currentByItems.set(items, item)
+      return item
+    }
+  }
+  const current = tool ?? thinking
+  if (current) currentByItems.set(items, current)
+  return current
 }
 
-export function currentActivity(items: ActivityItem[]): ActivityItem | undefined {
-  return latestActivity(items.flatMap(flattenActivities))
+type CompletedActions = {
+  actions: Set<string>
+  kinds: Set<ToolKind | 'thinking'>
+  failed?: ActivityItem
+}
+const completedByItems = new WeakMap<ActivityItem[], CompletedActions>()
+
+/** 复用不可变的子工具列表。摘要只展示前三种操作，第四种用于判断是否省略。 */
+function completedActions(items: ActivityItem[]): CompletedActions {
+  const cached = completedByItems.get(items)
+  if (cached) return cached
+  const actions = new Set<string>()
+  const kinds = new Set<ToolKind | 'thinking'>()
+  let failed: ActivityItem | undefined
+  for (const item of items) {
+    if (item.type === 'thinking' || item.type === 'narration') continue
+    if (item.status === 'error') failed = item
+    if (item.children?.length) {
+      const children = completedActions(item.children)
+      failed = children.failed ?? failed
+      for (const kind of children.kinds) kinds.add(kind)
+      for (const action of children.actions) {
+        if (actions.size === 4) break
+        actions.add(action)
+      }
+      continue
+    }
+    const meta = parseToolMeta(item)
+    kinds.add(meta.kind)
+    if (item.status === 'error' || actions.size === 4) continue
+    const action = activityAction(item)
+    actions.add(meta.kind === 'image-generation' && item.status !== 'success' ? `尝试${action}` : action)
+  }
+  const result = { actions, kinds, failed }
+  completedByItems.set(items, result)
+  return result
 }
 
 export function summarizeActivities(
@@ -95,9 +149,8 @@ export function summarizeActivities(
   kind: ToolKind | 'thinking'
   status: 'running' | 'waiting' | 'paused' | 'error' | 'complete'
 } {
-  const activities = items.flatMap(flattenActivities)
   if (isLive) {
-    const item = latestActivity(activities)
+    const item = currentActivity(items)
     const kind = item ? parseToolMeta(item).kind : 'thinking'
     if (isPaused) return { summary: '已暂停，等待继续', kind, status: 'paused' }
     if (!item) return { summary: '正在处理…', kind, status: 'running' }
@@ -117,19 +170,7 @@ export function summarizeActivities(
     }
   }
 
-  const actions = new Set<string>()
-  const kinds = new Set<ToolKind | 'thinking'>()
-  let failed: ActivityItem | undefined
-  for (const item of activities) {
-    if (item.type === 'thinking' || item.type === 'narration') continue
-    if (item.status === 'error') failed = item
-    if (item.children?.length) continue
-    const meta = parseToolMeta(item)
-    kinds.add(meta.kind)
-    if (item.status === 'error') continue
-    const action = activityAction(item)
-    actions.add(meta.kind === 'image-generation' && item.status !== 'success' ? `尝试${action}` : action)
-  }
+  const { actions, kinds, failed } = completedActions(items)
 
   const kind =
     kinds.size === 0

@@ -53,6 +53,7 @@
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
     "hono": "4.13.13",
+    "image-size": "2.1.0",
     "ipaddr.js": "2.2.0",
     "node-pty": "^1.1.0",
     "proper-lockfile": "4.1.2",
