@@ -1,9 +1,25 @@
 import type { DesktopBridge, DesktopEvent, Snapshot } from '@pi-meme/contracts/desktop'
-import type { AgentSummary } from '@pi-meme/contracts/collaboration'
+import { activeAgentStatuses, type AgentSummary } from '@pi-meme/contracts/collaboration'
+import { isTaskContinuation } from '@pi-meme/contracts/task-progress'
 import { applyEvent, emptyChat, restoreSnapshot } from '@pi-meme/chat/ui/model/state'
 import type { ChatState } from '@pi-meme/chat/ui/model/types'
 
 type AgentView = { chat: ChatState; agent?: AgentSummary; loading: boolean; error: string }
+
+function restoreMemberChat(snapshot: Snapshot) {
+  const chat = restoreSnapshot(snapshot, null)
+  const { agent } = snapshot
+  // memberHistory 从磁盘读取，运行途中打开时也会返回 isStreaming=false。
+  // 有执行阶段时以 Worker 为准，只有本次运行已有消息时才将末轮标为进行中。
+  if (!agent || chat.executionPhase !== undefined || chat.running || !activeAgentStatuses.has(agent.status)) return chat
+  const last =
+    chat.live ??
+    chat.messages.findLast(
+      (message) => message.role === 'user' || message.role === 'assistant' || isTaskContinuation(message),
+    )
+  const startedAt = Date.parse(agent.runStartedAt ?? '')
+  return { ...chat, running: true, turnStarted: Boolean(last && last.timestamp >= startedAt) }
+}
 
 export class AgentConversationStore {
   private value: AgentView = { chat: emptyChat, loading: true, error: '' }
@@ -20,6 +36,7 @@ export class AgentConversationStore {
   constructor(
     private readonly bridge: Pick<DesktopBridge, 'getAgentSnapshot' | 'onEvent' | 'onConnection'>,
     readonly agentId: string,
+    private readonly readMemberHistory?: () => Promise<Snapshot>,
   ) {}
 
   getSnapshot = () => this.value
@@ -43,16 +60,24 @@ export class AgentConversationStore {
   private accepts(record: DesktopEvent) {
     return record.agentId === this.agentId || (!!this.value.agent && record.sessionKey === this.value.agent.sessionKey)
   }
+  private updateAgents(agents: AgentSummary[]) {
+    const agent = agents.find((candidate) => candidate.agentId === this.agentId)
+    if (!agent || (this.value.agent && agent.executionGeneration < this.value.agent.executionGeneration)) return
+    const chat = { ...this.value.chat, agents }
+    if (this.readMemberHistory && chat.executionPhase === undefined && !activeAgentStatuses.has(agent.status)) {
+      chat.running = false
+      chat.turnStarted = false
+    }
+    this.publish({ ...this.value, agent, chat })
+    if (agent.executionGeneration !== this.executionGeneration) void this.refresh()
+  }
   receive(record: DesktopEvent) {
     if (this.closed) return
-    if (record.event.type === 'agents_update') {
-      const summary = record.event.agents.find((agent) => agent.agentId === this.agentId)
-      if (!summary || (this.value.agent && summary.executionGeneration < this.value.agent.executionGeneration)) return
-      this.publish({ ...this.value, agent: summary, chat: { ...this.value.chat, agents: record.event.agents } })
-      if (summary && summary.executionGeneration !== this.executionGeneration) void this.refresh()
+    // 其他成员的名册可直接显示。本成员的名册也占用事件序号，跳过会让下个工具误触发补读。
+    if (!this.accepts(record)) {
+      if (record.event.type === 'agents_update') this.updateAgents(record.event.agents)
       return
     }
-    if (!this.accepts(record)) return
     const execution = this.executionGeneration
     if (execution !== undefined && record.executionGeneration !== undefined && record.executionGeneration < execution)
       return
@@ -72,12 +97,12 @@ export class AgentConversationStore {
     if (record.sequence !== undefined && record.sequence <= this.sequence) return
     if (record.sequence !== undefined) this.sequence = record.sequence
     const event = record.event
+    if (event.type === 'agents_update') return this.updateAgents(event.agents)
     if (
       event.type === 'extension_ui_request' ||
       event.type === 'extension_ui_timeout' ||
       event.type === 'extension_ui_closed' ||
       event.type === 'access_mode_changed' ||
-      event.type === 'agents_update' ||
       event.type === 'agent_mailbox'
     )
       return
@@ -85,8 +110,8 @@ export class AgentConversationStore {
   }
   refresh(): Promise<void> {
     if (this.reading) return this.reading
-    this.reading = this.bridge
-      .getAgentSnapshot(this.agentId)
+    const request = this.readMemberHistory ? this.readMemberHistory() : this.bridge.getAgentSnapshot(this.agentId)
+    this.reading = request
       .then((snapshot: Snapshot) => {
         if (this.closed) return
         const generation = snapshot.agent?.executionGeneration
@@ -107,7 +132,8 @@ export class AgentConversationStore {
         if (newer) return
         this.executionGeneration = generation
         this.sequence = snapshot.eventSequence ?? 0
-        this.publish({ chat: restoreSnapshot(snapshot, null), agent: snapshot.agent, loading: false, error: '' })
+        const chat = this.readMemberHistory ? restoreMemberChat(snapshot) : restoreSnapshot(snapshot, null)
+        this.publish({ chat, agent: snapshot.agent, loading: false, error: '' })
         const records = this.pending
         this.pending = []
         for (const record of records) {

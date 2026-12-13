@@ -90,18 +90,22 @@ const ReadOnlyConversation = memo(
     files,
     fileSession,
   }: ReadOnlyConversationProps) => {
-    const [store] = useState(
-      () =>
-        new AgentConversationStore(
-          {
-            getAgentSnapshot: read ?? ((id) => bridge.getAgentSnapshot(id)),
-            onEvent: (listener) => bridge.onEvent(listener),
-            onConnection: (listener) => bridge.onConnection(listener),
-          },
-          agentId,
-        ),
-    )
+    const [store] = useState(() => new AgentConversationStore(bridge, agentId, read))
     const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+    const openRelatedAgent = useCallback(
+      (id: string) => {
+        const { agent, chat } = store.getSnapshot()
+        if (
+          chat.agents?.some(
+            (candidate) =>
+              candidate.agentId === id && candidate.parentAgentId && candidate.rootSessionKey === agent?.rootSessionKey,
+          )
+        ) {
+          onOpenAgent(id)
+        }
+      },
+      [store, onOpenAgent],
+    )
     const [copyError, setCopyError] = useState('')
     useEffect(() => {
       void store.start()
@@ -197,18 +201,7 @@ const ReadOnlyConversation = memo(
           onEditMessage={noop}
           onForkReply={noop}
           onCopyError={setCopyError}
-          onOpenAgent={(id) => {
-            if (
-              view.chat.agents?.some(
-                (candidate) =>
-                  candidate.agentId === id &&
-                  candidate.parentAgentId &&
-                  candidate.rootSessionKey === view.agent?.rootSessionKey,
-              )
-            ) {
-              onOpenAgent(id)
-            }
-          }}
+          onOpenAgent={openRelatedAgent}
         />
       </div>
     )
@@ -518,10 +511,10 @@ function SwarmContent({
     setTab('members')
     window.requestAnimationFrame(() => document.getElementById(`${id}-tab-members`)?.focus({ preventScroll: true }))
   }
-  const openAgent = (agentId: string) => {
+  const openAgent = useCallback((agentId: string) => {
     setConversation((current) => ({ agentId, returnTo: current?.returnTo }))
     setTab('members')
-  }
+  }, [])
   const openConversation = (member: SwarmMember, returnTo?: 'graphs') => {
     if (!member.agentId || !member.cwd || member.role === 'coordinator') return false
     setConversation({ agentId: member.agentId, memberId: member.memberId, returnTo })

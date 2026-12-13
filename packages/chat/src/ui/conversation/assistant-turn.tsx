@@ -167,8 +167,14 @@ function AssistantTurnContent({
   const { isLive, images } = turn
   const initiallyOpen = isLive || Boolean(turn.errorMessage)
   const [manual, setManual] = React.useState<{ initiallyOpen: boolean; open: boolean }>()
-  if (manual && manual.initiallyOpen !== initiallyOpen) setManual(undefined)
+  const member = Boolean(caller)
+  // 成员对话只有历史快照时也能手动展开，后续工具事件和完成信号不能覆盖用户的选择。
+  if (!member && manual && manual.initiallyOpen !== initiallyOpen) setManual(undefined)
   const processOpen = manual?.open ?? initiallyOpen
+  const handleActivityToggle = React.useCallback(() => {
+    if (member && processOpen) setManual((current) => current ?? { initiallyOpen, open: true })
+    onActivityToggle?.()
+  }, [member, processOpen, initiallyOpen, onActivityToggle])
   const { blocks, processIds, firstReplyIndex } = React.useMemo(() => {
     const firstReplyIndex = segments.findIndex((segment) => segment.type === 'reply')
     const lastTextIndex = segments.findLastIndex(
@@ -181,7 +187,7 @@ function AssistantTurnContent({
     const blocks = segments.map((segment, index) => {
       if (segment.type === 'task_progress')
         return (
-          <TaskProgressCard key={segment.progress.taskId} progress={segment.progress} onToggle={onActivityToggle} />
+          <TaskProgressCard key={segment.progress.taskId} progress={segment.progress} onToggle={handleActivityToggle} />
         )
       if (segment.type === 'visualization')
         return (
@@ -226,7 +232,7 @@ function AssistantTurnContent({
                 item={segment.item}
                 agents={agents}
                 caller={caller}
-                onToggle={onActivityToggle}
+                onToggle={handleActivityToggle}
                 isLive={isLive}
                 isPaused={isPaused}
                 onOpenAgent={onOpenAgent}
@@ -247,7 +253,7 @@ function AssistantTurnContent({
                 item={segment.item}
                 isLive={isLive}
                 isPaused={isPaused}
-                onToggle={onActivityToggle}
+                onToggle={handleActivityToggle}
               />
             ) : segment.type === 'collaboration' ? (
               <AgentCollaborationRow item={segment.item} onOpenAgent={onOpenAgent} />
@@ -265,7 +271,7 @@ function AssistantTurnContent({
                 isLive={isLive && index === lastActivityIndex}
                 isPaused={isPaused}
                 showElapsedTime={false}
-                onToggle={onActivityToggle}
+                onToggle={handleActivityToggle}
               />
             )}
           </div>
@@ -284,6 +290,7 @@ function AssistantTurnContent({
     isPaused,
     onOpenAgent,
     onActivityToggle,
+    handleActivityToggle,
     reply,
   ])
   const elapsedTime = (
