@@ -1,6 +1,10 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState } from 'react'
 import { ChevronsUpDown } from 'lucide-react'
-import { useHighlighter } from '@pi-meme/ui/lib/use-highlighter'
+import {
+  isHighlighterLanguageLoaded,
+  resolveCodeLanguageFromPath,
+  useHighlighter,
+} from '@pi-meme/ui/lib/use-highlighter'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { parseGitDiff, type DiffLine } from './git-diff-parser'
 
@@ -55,7 +59,9 @@ export function GitDiffViewer({
   const parsed = useMemo(() => parseGitDiff(diff, isUntracked), [diff, isUntracked])
   const [expanded, setExpanded] = useState<Record<string, number>>({})
   const [full, setFull] = useState(false)
-  const highlighter = useHighlighter()
+  const lang = resolveCodeLanguageFromPath(path)
+  const highlighter = useHighlighter(lang)
+  const languageLoaded = isHighlighterLanguageLoaded(highlighter, lang)
   const segments = useMemo(() => {
     const result: Segment[] = []
     const oldLines = before === undefined ? undefined : linesOf(before)
@@ -96,22 +102,7 @@ export function GitDiffViewer({
     return result
   }, [parsed, before, after])
   const tokens = useMemo(() => {
-    if (!highlighter) return null
-    const extension = path.split('.').pop()?.toLowerCase() ?? ''
-    const aliases: Record<string, string> = {
-      ts: 'typescript',
-      js: 'javascript',
-      mjs: 'javascript',
-      cjs: 'javascript',
-      md: 'markdown',
-      yml: 'yaml',
-      sh: 'shellscript',
-      py: 'python',
-      rs: 'rust',
-      cs: 'csharp',
-    }
-    const lang = aliases[extension] ?? extension
-    if (!highlighter.getLoadedLanguages().includes(lang)) return null
+    if (!highlighter || !languageLoaded) return null
     try {
       const source = (side: 'before' | 'after') => {
         const content = side === 'before' ? before : after
@@ -128,27 +119,25 @@ export function GitDiffViewer({
         before: highlighter.codeToTokens(source('before').join('\n'), {
           lang,
           themes: { light: 'github-light-default', dark: 'github-dark-default' },
+          defaultColor: 'light-dark()',
         }).tokens,
         after: highlighter.codeToTokens(source('after').join('\n'), {
           lang,
           themes: { light: 'github-light-default', dark: 'github-dark-default' },
+          defaultColor: 'light-dark()',
         }).tokens,
       }
     } catch {
       return null
     }
-  }, [highlighter, path, before, after, parsed])
+  }, [highlighter, languageLoaded, lang, before, after, parsed])
   const code = (line: DiffLine) => {
     const side = line.type === 'del' ? 'before' : 'after'
     const number = side === 'before' ? line.oldLineNumber : line.newLineNumber
     const highlighted = number ? tokens?.[side][number - 1] : undefined
     return highlighted?.length
       ? highlighted.map((token, i) => (
-          <span
-            key={i}
-            style={{ color: token.color, '--diff-dark': token.htmlStyle?.['--shiki-dark'] } as CSSProperties}
-            className="dark:!text-[var(--diff-dark)]"
-          >
+          <span key={i} style={{ color: token.htmlStyle?.color ?? token.color }}>
             {token.content}
           </span>
         ))

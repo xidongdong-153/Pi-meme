@@ -64,6 +64,7 @@
 }
 
 :root[data-appearance='light'] {
+  color-scheme: light;
   --destructive-foreground: #faf9f5;
   --surface-hairline: rgba(29, 32, 30, 0.09);
   --composer-background: color-mix(in srgb, var(--background), var(--foreground) 11%);

@@ -2,7 +2,11 @@ import { useMemo, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { useHighlighter } from '@pi-meme/ui/lib/use-highlighter'
+import {
+  isHighlighterLanguageLoaded,
+  resolveCodeLanguageFromPath,
+  useHighlighter,
+} from '@pi-meme/ui/lib/use-highlighter'
 import { ToolDiff } from './tool-diff'
 
 type Line = { kind: 'add' | 'del' | 'context' | 'hunk'; text: string; number?: number }
@@ -34,12 +38,12 @@ function parseLines(patch: string): Line[] {
 export function FileToolDiff({ patch, path }: { patch: string; path?: string }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
-  const highlighter = useHighlighter()
+  const language = resolveCodeLanguageFromPath(path)
+  const highlighter = useHighlighter(language)
+  const languageLoaded = isHighlighterLanguageLoaded(highlighter, language)
   const lines = useMemo(() => parseLines(patch), [patch])
   const tokens = useMemo(() => {
-    if (!highlighter || !lines.length) return
-    const extension = path?.split('.').pop()?.toLowerCase() ?? 'text'
-    const language = highlighter.getLoadedLanguages().includes(extension) ? extension : 'text'
+    if (!highlighter || !lines.length || !languageLoaded) return
     try {
       return highlighter.codeToTokens(lines.map((line) => line.text).join('\n'), {
         lang: language,
@@ -49,7 +53,7 @@ export function FileToolDiff({ patch, path }: { patch: string; path?: string }) 
     } catch {
       // 不支持的代码内容保留原文。
     }
-  }, [highlighter, lines, path])
+  }, [highlighter, languageLoaded, language, lines])
   const insertions = lines.filter((line) => line.kind === 'add').length
   const deletions = lines.filter((line) => line.kind === 'del').length
   const copy = async () => {
