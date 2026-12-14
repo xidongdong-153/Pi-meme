@@ -9,11 +9,13 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  Bot,
   Copy,
   Download,
   ExternalLink,
   Globe,
   Grid2X2,
+  Hand,
   History,
   Layers,
   LoaderCircle,
@@ -47,7 +49,7 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { BrowserFavicon, BrowserOmnibox } from '@pi-meme/browser/ui/browser-omnibox'
 import { isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
-import type { BrowserPlatform, BrowserSnapshot, BrowserTab } from '@pi-meme/contracts/browser'
+import type { BrowserPageControl, BrowserPlatform, BrowserSnapshot, BrowserTab } from '@pi-meme/contracts/browser'
 import type { UiContributionProps, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
 import type { RegisteredNavigation } from '@pi-meme/plugin-sdk/navigation'
 import { AppRail } from './app-rail'
@@ -89,6 +91,10 @@ export function WorkspacePanels({
   onOpenWebPage,
   browserPlatform,
   browserTabs = emptyBrowserTabs,
+  browserControls,
+  browserTasks,
+  onBrowser,
+  onKeepPage,
   onBrowserSettings,
   onClosePanel,
   browserPanelIds = emptyBrowserPanels,
@@ -142,6 +148,10 @@ export function WorkspacePanels({
   onOpenWebPage?: (url: string) => void
   browserPlatform?: BrowserPlatform
   browserTabs?: BrowserTab[]
+  browserControls?: ReadonlyMap<string, BrowserPageControl>
+  browserTasks?: ReactNode
+  onBrowser?: () => void
+  onKeepPage?: (url: string) => void
   onBrowserSettings?: (section?: 'general' | 'history' | 'downloads' | 'clear') => void
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
   browserPanelIds?: string[]
@@ -443,8 +453,10 @@ export function WorkspacePanels({
     setToolActive(id !== 'chat')
     if (id !== 'chat') setLayout((value) => ({ ...value, active: id }))
   }
+  const controlledPage = (id: string) =>
+    id.startsWith('builtin:browser:') ? browserControls?.get(id.slice(16)) : undefined
   const closeTab = (id: string) => {
-    if (isClosingTab(id)) return
+    if (isClosingTab(id) || controlledPage(id)) return
     const restoreFocus = tabList.current?.contains(document.activeElement)
 
     const finalize = () => {
@@ -696,6 +708,7 @@ export function WorkspacePanels({
           const browserTab = id.startsWith('builtin:browser:')
           const browserId = browserTab ? id.slice(16) : undefined
           const browserTabItem = browserId ? browserTabs.find((item) => item.id === browserId) : undefined
+          const control = controlledPage(id)
           const closing = isClosingTab(id)
           const icon = panel?.icon ?? (isSideChat ? <MessageSquarePlus /> : <Grid2X2 />)
           const tabChip = (
@@ -723,6 +736,15 @@ export function WorkspacePanels({
                   {icon}
                 </span>
                 <span className={`${directory ? 'max-w-48' : 'max-w-28'} min-w-0 truncate`}>{title}</span>
+                {control &&
+                  ('reason' in control ? (
+                    <Hand className="size-3 shrink-0 text-primary" aria-label="你正在操作" />
+                  ) : (
+                    <Bot
+                      className="size-3 shrink-0 text-primary"
+                      aria-label={`${control.agentName || 'Agent'} 正在操作`}
+                    />
+                  ))}
                 {browserTabItem?.keepAlive ? (
                   <Pin aria-label="后台常驻运行中" className="size-2.5 shrink-0 text-primary" />
                 ) : null}
@@ -730,7 +752,8 @@ export function WorkspacePanels({
               <button
                 type="button"
                 aria-label={closing ? `正在关闭标签页：${title}` : `关闭标签页：${title}`}
-                disabled={closing}
+                disabled={closing || !!control}
+                aria-description={control ? '请先停止浏览器任务' : undefined}
                 aria-busy={closing || undefined}
                 className={`mr-1 inline-flex items-center rounded p-1 text-muted-foreground transition-opacity duration-200 ease-out hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed ${closing ? 'opacity-100 pointer-events-auto text-muted-foreground/60' : browserTab ? 'opacity-70 hover:opacity-100' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'}`}
                 onClick={(event) => {
@@ -760,11 +783,15 @@ export function WorkspacePanels({
               <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
               <ContextMenuContent className="max-w-72">
                 <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{title}</p>
-                <ContextMenuItem onSelect={() => void browserPlatform?.command(browserId, { type: 'reload' })}>
+                <ContextMenuItem
+                  disabled={!!control && 'active' in control}
+                  onSelect={() => void browserPlatform?.command(browserId, { type: 'reload' })}
+                >
                   <RefreshCw />
                   重新加载
                 </ContextMenuItem>
                 <ContextMenuItem
+                  disabled={!!control && 'active' in control}
                   onSelect={() => {
                     if (!browserPlatform) return
                     const ensure = browserTabItem
@@ -799,10 +826,23 @@ export function WorkspacePanels({
                   <ExternalLink />
                   在系统浏览器打开
                 </ContextMenuItem>
+                {onKeepPage && (
+                  <ContextMenuItem
+                    disabled={!hasWebUrl}
+                    onSelect={() => {
+                      if (browserTabItem?.url) onKeepPage(browserTabItem.url)
+                    }}
+                  >
+                    <Globe />
+                    在个人工作台打开网址
+                  </ContextMenuItem>
+                )}
                 <ContextMenuSeparator />
-                <ContextMenuItem onSelect={() => closeTab(id)}>关闭标签页</ContextMenuItem>
+                <ContextMenuItem disabled={!!control} onSelect={() => closeTab(id)}>
+                  关闭标签页
+                </ContextMenuItem>
                 <ContextMenuItem
-                  disabled={!tabs.some((other) => other !== id)}
+                  disabled={!tabs.some((other) => other !== id && !controlledPage(other))}
                   onSelect={() => {
                     for (const other of tabs) {
                       if (other !== id) closeTab(other)
@@ -914,6 +954,8 @@ export function WorkspacePanels({
           }}
           sidebarFlyout={flyout.control ? { entry: 'home', control: flyout.control } : undefined}
           onProjects={onProjects}
+          onBrowser={onBrowser}
+          browserTasks={browserTasks}
           onMaterials={onMaterials}
           onSchedules={onSchedules}
           schedulesUnread={schedulesUnread}

@@ -89,6 +89,7 @@ const config: ForgeConfig = {
         { entry: '../../packages/host/src/session-worker.ts', config: 'vite.main.config.mts', target: 'main' },
         { entry: 'src/preload/browser-guest.ts', config: 'vite.preload.config.mts', target: 'preload' },
         { entry: 'src/preload/browser-overlay.ts', config: 'vite.preload.config.mts', target: 'preload' },
+        { entry: 'src/preload/browser-control.ts', config: 'vite.preload.config.mts', target: 'preload' },
         {
           entry: 'src/preload/preload.ts',
           config: 'vite.preload.config.mts',

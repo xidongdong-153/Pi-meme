@@ -38,7 +38,12 @@ import type {
   SettingsSnapshot,
   Theme,
 } from '@pi-meme/contracts/settings'
-import { browserInteractionFeature, browserInteractionOperations } from '@pi-meme/contracts/browser-agent'
+import {
+  browserInteractionFeature,
+  browserInteractionOperations,
+  browserTaskFeature,
+  browserTaskOperations,
+} from '@pi-meme/contracts/browser-agent'
 import type {
   SystemClientIdentity,
   SystemClientRegistration,
@@ -1417,7 +1422,7 @@ export class HostClient {
     const registration = this.systemRegistration
     if (!registration) return
     this.systemRegistration = undefined
-    registration.controller.abort(new SystemReadError('disconnected', '电脑操控连接已断开，请重新发送'))
+    registration.controller.abort(new SystemReadError('disconnected', '发起客户端的连接已断开'))
     this.systemClient?.onInvalidated?.(registration.identity.registrationId)
   }
 
@@ -1471,7 +1476,8 @@ export class HostClient {
             (name) =>
               (!visualizationOperations.has(name) || features.includes('visualize-runtime')) &&
               (!name.startsWith('computer.') || features.includes('computer-use')) &&
-              (!browserInteractionOperations.has(name) || features.includes(browserInteractionFeature)),
+              (!browserInteractionOperations.has(name) || features.includes(browserInteractionFeature)) &&
+              (!browserTaskOperations.has(name) || features.includes(browserTaskFeature)),
           )
           const confirmed = registration.confirmedOperations
           if (confirmed?.length === operations.length && operations.every((name, index) => name === confirmed[index]))

@@ -382,13 +382,6 @@ export async function createHost(options: HostOptions = {}) {
       string,
       { clientId: string; rootTaskId: string; epoch: number; identity?: SystemClientIdentity }
     >()
-    const computerRuns = new Map<string, { runId: string; end: () => void }>()
-    const endComputerRun = (key: string, runId?: string) => {
-      const run = computerRuns.get(key)
-      if (!run || (runId && run.runId !== runId)) return
-      computerRuns.delete(key)
-      run.end()
-    }
     const systemClients = new SystemClientBridge((clientId, value) => {
       const subscribers = listeners.get(clientId)
       if (!subscribers?.size) return false
@@ -1092,7 +1085,9 @@ export async function createHost(options: HostOptions = {}) {
           },
           system: async (request, signal) => {
             const actor = collaboration.goalCaller(session)
-            const assertActive = () => {
+            const controlled = (operation: string) =>
+              operation.startsWith('computer.') || operation.startsWith('browser.')
+            const assertActive = (operation = request.operation) => {
               signal.throwIfAborted()
               const current = collaboration.goalCaller(session)
               if (
@@ -1101,10 +1096,12 @@ export async function createHost(options: HostOptions = {}) {
                 current.executionGeneration !== actor.executionGeneration ||
                 !['running', 'waiting_children', 'waiting_input'].includes(current.status)
               )
-                throw new Error('工作台请求来自已结束或过期执行')
+                throw new SystemReadError('cancelled', '工作台请求来自已结束或过期执行')
+              if (controlled(operation) && (!current.runId || current.isPaused))
+                throw new SystemReadError('cancelled', '本轮客户端操作已暂停或结束')
               if (
                 !isBuiltinAgentToolAllowed(
-                  request.write || request.operation.startsWith('computer.') ? 'system_write' : 'system_read',
+                  request.write || operation.startsWith('computer.') ? 'system_write' : 'system_read',
                   effectiveAgentAccess(current.accessMode, current.mode),
                 )
               )
@@ -1339,22 +1336,25 @@ export async function createHost(options: HostOptions = {}) {
               clientUnavailableReason: () => (initiatingClient() ? 'not-supported' : 'disconnected'),
               clientAvailable: (operation) => systemClients.supports(initiatingClient(), operation),
               client: async (operation, args) => {
-                assertActive()
-                if (operation.startsWith('computer.') && !actor.runId)
-                  throw new SystemReadError('cancelled', '本轮电脑操作已结束')
-                const executionId = operation.startsWith('computer.')
-                  ? revisionOf([actor.rootTaskId, actor.runId, actor.epoch, actor.executionGeneration])
-                  : undefined
-                const clientId = initiatingClient()
-                if (executionId && clientId && actor.runId) {
-                  const identity = systemClients.identity(clientId)!
-                  if (computerRuns.get(sessionKey)?.runId !== actor.runId) endComputerRun(sessionKey)
-                  computerRuns.set(sessionKey, {
-                    runId: actor.runId,
-                    end: () => systemClients.endComputer(clientId, ref, identity, executionId),
-                  })
-                }
-                return systemClients.request(clientId, ref, operation, args, signal, executionId)
+                assertActive(operation)
+                const execution =
+                  controlled(operation) && actor.runId
+                    ? {
+                        sessionKey,
+                        runId: actor.runId,
+                        executionId: revisionOf([
+                          actor.rootTaskId,
+                          actor.agentId,
+                          actor.runId,
+                          actor.epoch,
+                          actor.executionGeneration,
+                        ]),
+                        agentName: actor.depth === 0 ? '主 Agent' : `@${actor.name}`,
+                      }
+                    : undefined
+                const result = await systemClients.request(initiatingClient(), ref, operation, args, signal, execution)
+                if (execution) assertActive(operation)
+                return result
               },
               read: async (operation, args) => {
                 assertActive()
@@ -1575,7 +1575,7 @@ export async function createHost(options: HostOptions = {}) {
           resolvePlan: (reference, signal) => collaboration.resolvePlan(session, reference, signal),
           release: async () => {
             contextCaptureClosed = true
-            endComputerRun(sessionKey)
+            systemClients.endRun(sessionKey)
             try {
               await memoryCoordinator
                 .cancel(sessionKey)
@@ -1666,10 +1666,14 @@ export async function createHost(options: HostOptions = {}) {
       stopServicesForRun: (run) => activities.stopRun(run),
       createSession: (cwd, notify, key, parentKey) => createSession(cwd, notify, key, paths, parentKey),
       emit: (value) => {
-        if (value.event.type === 'agents_update' && computerRuns.size) {
+        if (value.event.type === 'agents_update' && systemClients.hasRuns) {
           for (const agent of value.event.agents) {
-            if (['completed', 'failed', 'stopped', 'interrupted'].includes(agent.status))
-              endComputerRun(agent.sessionKey, agent.runId)
+            if (agent.isPaused || ['completed', 'failed', 'stopped', 'interrupted'].includes(agent.status))
+              systemClients.endRun(
+                agent.sessionKey,
+                agent.runId,
+                agent.status !== 'completed' || Boolean(agent.isPaused),
+              )
           }
         }
         if (value.agentId && value.agentId === value.rootAgentId && value.sessionKey)
@@ -1687,7 +1691,7 @@ export async function createHost(options: HostOptions = {}) {
     pi.configureCollaboration({
       activityBySession: () => collaboration.activityBySession(),
       pause: async (key) => {
-        endComputerRun(key)
+        systemClients.endRun(key)
         await bindRoot(key)
         const goal = await appControl?.goalForRuntime(key)
         if (goal?.status === 'active') {
@@ -1740,17 +1744,17 @@ export async function createHost(options: HostOptions = {}) {
         await collaboration.adoptFork(source, pi.readSessionBinding(key), agentIds)
       },
       settled: async (key, event) => {
-        endComputerRun(key, event.runId)
+        systemClients.endRun(key, event.runId, Boolean(event.aborted))
         await bindRoot(key)
         await collaboration.rootSettled(key, event)
       },
       failed: async (key, cause, runId) => {
-        endComputerRun(key, runId)
+        systemClients.endRun(key, runId)
         await bindRoot(key)
         await collaboration.rootFailed(key, cause, runId)
       },
       stop: async (key) => {
-        endComputerRun(key)
+        systemClients.endRun(key)
         await bindRoot(key)
         const goal = await appControl?.goalForRuntime(key)
         if (goal?.status === 'active') await goals.stop(goal.session, 'paused', '目标执行已停止')

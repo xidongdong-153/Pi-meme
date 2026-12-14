@@ -88,7 +88,7 @@ ID 与标题以 [settings-page.tsx](../packages/app-ui/src/settings/settings-pag
 | `skills` 技能               | `resources.catalog/detail/readSkill/files/file`                                                           | 技能策略、SKILL.md 和包内文件；大字段/目录分片，不创建资源快照                                                              |
 | `plugins` 插件              | `plugins.list/get/status/dependencies/permissions/session/diagnostics/defaults`、`client.plugins.ui.list` | 安装、授权、依赖、项目状态、本轮代次、已加载 UI 元数据分别读取；不执行私有渲染或任意插件业务                                |
 | `mcp` MCP                   | `mcp.get/status/tools`                                                                                    | 保存配置与本轮加载信息；没有工具捕获时为 unknown，不为了查询建立 MCP 连接                                                   |
-| `browser` 浏览器            | `browser.settings.get/history.list/downloads.list/downloads.get/permissions.list/data.status`             | 发起 Desktop 的本地浏览器档案；Web/无客户端不支持，Cookie/网站存储正文为 not-inspected                                      |
+| `browser` 浏览器            | `browser.settings.get/history.list/downloads.list/downloads.get/permissions.list/data.status`             | 发起 Desktop 的协作档案。Web 无此能力，Cookie/网站存储正文为 not-inspected                                                  |
 | `computer` 电脑操控         | `computer.apps/windows/snapshot/screenshot/verify`                                                        | macOS（arm64 / x64）与 Windows（x64 / arm64）Desktop；开启「设置 → 电脑操控」总开关与系统权限后在完全权限普通任务中后台可用 |
 | `host` 远程                 | `client.connections.list/status`、`client.ssh.capabilities/list`                                          | 入口缓存连接与 SSH 管理能力；不重连、不探测、不返回 token/身份文件                                                          |
 | `about` 关于                | `host.runtime/modules/diagnostics`、`host.capabilities`                                                   | 执行 Host 的产品版本、分发形态、最近一次成功更新检查，以及 Pi 运行时、装配模块与诊断                                        |
@@ -100,9 +100,10 @@ ID 与标题以 [settings-page.tsx](../packages/app-ui/src/settings/settings-pag
 | 对象           | 操作                                                                                                                                | 读取边界                                                                                                     |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | 页面与导航     | `client.state/navigation`                                                                                                           | 读取当前真实页面与导航状态，不跳页                                                                           |
-| 会话面板       | `client.panels`                                                                                                                     | 已保留布局、tab 和打开元信息，不挂载或恢复面板                                                               |
+| 会话面板       | `client.panels`                                                                                                                     | 已保留布局和面板元信息，不挂载或恢复面板。网页只返回布局中的标签 ID 和通用标题                               |
 | 输入框         | `composer.status/read/attachments/processing`                                                                                       | 先取得明确 ref 和草稿数字修订；只读文档 JSON、附件进度、处理状态，不发送或运行处理器                         |
 | 网页与批注     | `browser.list/read/query/waitFor/screenshot/console.list/network.list/workspace/annotations.list/annotations.get/annotations.image` | 所属会话；按条件观察已加载网页、检索元素及调试摘要，工作区摘要保留当前视图和保存状态，批注正文和截图分别读取 |
+| 浏览器任务     | `browser.taskStatus`                                                                                                                | 只读本次执行的控制状态、标签和临时页 ID，不取得页面控制权。                                                  |
 | 外观与快捷键   | `appearance.get/effective`、`themes.list/get`、`shortcuts.list`                                                                     | 使用实际外观 Host 和发起客户端偏好，不按执行 Host 猜外观                                                     |
 | 入口与原生能力 | `client.connections.*`、`client.ssh.*`、`client.platform.capabilities`、`client.projectApps.list`                                   | 支持状态和缓存摘要；不连接远端、打开应用或执行原生操作                                                       |
 | 插件 UI        | `client.plugins.ui.list`                                                                                                            | 已注册且已授权页面、面板、导航和动作的元数据；不返回任意 props、render 或回调                                |
@@ -112,7 +113,7 @@ ID 与标题以 [settings-page.tsx](../packages/app-ui/src/settings/settings-pag
 
 相关写操作 `visualizations.export([ref,{format:'png'|'html'}])` 同为 client scope 并绑定执行会话，沿用完全权限要求。它发起客户端下载当前状态；PNG 需要已挂载且就绪的可见预览，否则返回 `not-loaded`，不为了导出自动挂载。HTML 含离线运行时和当前状态，成功结果只表示下载已发起；导出不属于纯读取。标题、PNG 复制/下载、放大和反馈属于宿主 UI，片段不提供业务 API。旧 Host 走既有预览回退，不伪装支持新增能力，详见 [可视化](visualize.md)。
 
-执行 Host、外观 Host、本地浏览器 Host 和发起客户端是不同来源。浏览器档案中的历史、下载、权限为该客户端共享档案；会话网页、批注和输入框仍校验明确会话身份。下载不返回本机路径，元数据 URL 移除 userInfo、query、fragment。
+执行 Host、外观 Host、本地浏览器 Host 和发起客户端是不同来源。浏览器历史、下载和权限查询只覆盖客户端的协作档案，个人工作台档案不在读取范围。会话网页、批注和输入框仍校验明确会话身份。人工接管期间，浏览器工具暂停读取本机协作档案的所有网页和共享记录，详见[交接行为](browser.md#agent-网页操作)。下载不返回本机路径，元数据 URL 移除 userInfo、query、fragment。
 
 Host 在提交时固定客户端连接、注册与文档代次。sessionStorage 中的 `clientId` 保持重载归属；新的 WebSocket 有独立 `connectionId`，登记具有 `registrationId/documentGeneration`。请求、回执、卸载与断线都校验完整身份；同 ID 的另一连接不能抢注册、代答或提交原窗口任务。缺少客户端、断线、能力未登记或目标过期时明确失败，不转发到另一窗口或机器。
 

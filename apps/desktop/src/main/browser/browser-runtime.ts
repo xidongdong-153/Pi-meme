@@ -1,17 +1,13 @@
-import { existsSync, constants } from 'node:fs'
+import { constants } from 'node:fs'
 import { lstat, mkdir, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
-  app,
-  BrowserWindow,
   WebContentsView,
   dialog,
   ipcMain,
   nativeImage,
-  session,
   shell,
-  systemPreferences,
-  type DownloadItem,
+  type BrowserWindow,
   type FoundInPageResult,
   type IpcMainInvokeEvent,
   type WebContents,
@@ -22,12 +18,10 @@ import type {
   BrowserAnnotation,
   BrowserAnnotationMode,
   BrowserCommand,
-  BrowserDownload,
   BrowserEvent,
   BrowserOverlayAction,
   BrowserOverlayAnnotationItem,
   BrowserOverlayState,
-  BrowserPermission,
   BrowserRect,
   BrowserSnapshot,
   BrowserSuggestion,
@@ -36,7 +30,9 @@ import type {
   BrowserWorkspace,
   BrowserWorkspaceMetadata,
 } from '@pi-meme/contracts/browser'
+import { personalBrowserProfileId } from '@pi-meme/contracts/browser-profiles'
 import type { ThemeColors } from '@pi-meme/contracts/settings'
+import { browserSessions, type BrowserSession } from './browser-sessions'
 import { browserUrl, isLikelyUrlInput, isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
 import { validAnnotation } from '@pi-meme/browser/shared/annotations'
 import {
@@ -58,6 +54,7 @@ import {
   browserWaitDefaultMs,
   browserWaitInputSchemaForArgs,
   browserWaitMaxMs,
+  browserWriteOperations,
   normalizeBrowserWaitOptions,
   normalizeBrowserWaitRequest,
   type BrowserActionEffect,
@@ -104,6 +101,8 @@ import {
 } from '@pi-meme/contracts/system-read'
 import { runBrowserAgentPage, type BrowserUiState } from './browser-agent-page'
 import { BrowserCdpController, type CdpSend } from './browser-debugger'
+import { BrowserAgentTask, BrowserTabControl, currentBrowserAction, type ControlChange } from './browser-agent-control'
+import { BrowserControlOverlay } from './browser-control-overlay'
 
 const agentDefinitions = new Map(browserAgentOperations.map((operation) => [operation.name, operation]))
 const readAfterQuietMs = 220
@@ -164,7 +163,10 @@ function visualViewportFromMetrics({ cssVisualViewport: viewport }: BrowserLayou
 }
 
 async function readVisualViewport(send: CdpSend): Promise<ViewportMeasurement> {
-  return visualViewportFromMetrics(await send('Page.getLayoutMetrics'))
+  const viewport = visualViewportFromMetrics(await send('Page.getLayoutMetrics'))
+  const action = currentBrowserAction()
+  if (action) action.scale = viewport.scale
+  return viewport
 }
 
 function visibleRect({ x, y, width, height }: ViewportMeasurement): BrowserRect {
@@ -354,6 +356,7 @@ function navigationKey(raw: string) {
 
 type Rpc = <T>(method: string, args?: unknown[]) => Promise<T>
 type Tab = {
+  profile: BrowserSession
   state: BrowserTab
   view: WebContentsView
   bounds?: BrowserRect
@@ -384,9 +387,7 @@ type Tab = {
   domReady: boolean
   navigation: { phase: BrowserDocumentProgress['phase']; committed: boolean; startedAt: number; finishedAt?: number }
   inPageNavigatedAt: number
-  agentAbort?: AbortController
-  agentActivity?: { active: boolean; label?: string }
-  agentHandoff?: { reason: string; actionHint?: string }
+  control: BrowserTabControl
   lastViewport: { width: number; height: number }
   agentKeepAliveUntil: number
   agentKeepAliveTimer?: ReturnType<typeof setTimeout>
@@ -478,22 +479,24 @@ export function registerBrowserRuntime(options: {
   rpc: Rpc
 }) {
   const tabs = new Map<string, Tab>()
-  const visitedWorkspaces = new Set<string>()
+  const tasks = new Map<string, BrowserAgentTask>()
+  // All collaboration tabs share one Chromium session. During manual use, even a
+  // different chat opening a new tab could otherwise see the user's sign-in.
+  const manualPages = new Set<BrowserTabControl>()
+  let collaborationAccess = new AbortController()
+  const agentTurn = (task?: BrowserAgentTask) =>
+    task ? AbortSignal.any([task.signal, collaborationAccess.signal]) : collaborationAccess.signal
+  const endedExecutions = new Set<string>()
+  const controlOverlay = new BrowserControlOverlay()
+  const removedAgentTabs = new Set<string>()
+  const visitedWorkspaces = new Map<string, Promise<BrowserWorkspace> | null>()
   const overlays = new Set<Overlay>()
-  const activeDownloads = new Map<string, DownloadItem>()
-  const guestSession = session.fromPartition('persist:pi-meme-browser-v1')
   let lastPanelViewport = { width: 1024, height: 768 }
-  let snapshot: BrowserSnapshot | undefined
   let attachedWindow: BrowserWindow | undefined
   let visible: Tab | undefined
   let lastFocusedSurface: 'window' | 'overlay' | string = 'window'
-  let permissionPending = false
   let overlayBusy = false
   let submitBusy = false
-  const refresh = async () => {
-    snapshot = await options.rpc<BrowserSnapshot>('browser:snapshot')
-    return snapshot
-  }
   const emit = (event: BrowserEvent) => {
     const window = options.getWindow()
     if (window && !window.isDestroyed()) window.webContents.send('browser:event', event)
@@ -508,9 +511,22 @@ export function registerBrowserRuntime(options: {
     }
   }
   const tabFor = (sender: WebContents) => [...tabs.values()].find((tab) => liveWeb(tab.view) === sender)
+  const profileFor = browserSessions({
+    rpc: options.rpc,
+    getWindow: options.getWindow,
+    changed,
+    isTab: (web) => Boolean(tabFor(web)),
+    onPermissionPrompt: (web) => {
+      const target = tabFor(web)
+      if (target?.profile.id && visible !== target) return false
+      if (target?.control.controlled) target.control.takeOver({ reason: '请确认网站请求的权限' })
+      return true
+    },
+  })
   const overlayFor = (sender: WebContents) => [...overlays].find((item) => liveWeb(item.view) === sender)
   const detachTabView = (tab: Tab) => {
     // Electron can give an attached view native focus during navigation even when it is hidden.
+    if (visible === tab) controlOverlay.hide()
     tab.view.setVisible(false)
     if (attachedWindow && !attachedWindow.isDestroyed()) attachedWindow.contentView.removeChildView(tab.view)
   }
@@ -692,6 +708,7 @@ export function registerBrowserRuntime(options: {
       !window ||
       visible !== tab ||
       !tab.view.getVisible() ||
+      tab.control.controlled ||
       !tab.bounds ||
       !tab.enabled ||
       (kind === 'editor' && !tab.editorVisible)
@@ -810,13 +827,8 @@ export function registerBrowserRuntime(options: {
       case 'navigate': {
         tab.state.error = undefined
         const trimmed = value.url.trim()
-        if (trimmed && !isLikelyUrlInput(trimmed)) {
-          void options
-            .rpc('browser:search-query', [trimmed])
-            .then(changed)
-            .catch(() => {})
-        }
-        await web.loadURL(browserUrl(value.url, (snapshot ?? (await refresh())).settings.search)).catch(() => {})
+        if (trimmed && !isLikelyUrlInput(trimmed)) void tab.profile.update('search-query', trimmed).catch(() => {})
+        await web.loadURL(browserUrl(value.url, tab.profile.snapshot.settings.search)).catch(() => {})
         break
       }
       case 'go-to-index': {
@@ -840,6 +852,7 @@ export function registerBrowserRuntime(options: {
         tab.state.keepAlive = Boolean(value.enabled)
         syncTabHosting(tab)
         publish(tab)
+        if (tab.profile.id) break
         const workspace = await options
           .rpc<BrowserWorkspace>('browser:workspace', [tab.state.owner])
           .catch(() => undefined)
@@ -946,6 +959,7 @@ export function registerBrowserRuntime(options: {
     tabOptions?: { deferLoad?: boolean },
   ): Promise<BrowserTab> => {
     if (!owner || owner.length > 2048 || !/^[a-zA-Z0-9-]{1,128}$/.test(id)) throw new Error('网页标签参数无效')
+    const profile = await profileFor(personalBrowserProfileId(owner))
     const existing = tabs.get(id)
     if (existing) {
       if (existing.state.owner !== owner) throw new Error('网页标签不属于当前聊天')
@@ -959,16 +973,28 @@ export function registerBrowserRuntime(options: {
       const onWindowFocus = () => {
         lastFocusedSurface = 'window'
       }
+      const releaseBrowserTasks = () => {
+        for (const task of tasks.values()) {
+          task.stop()
+          endedExecutions.add(task.executionId)
+        }
+        tasks.clear()
+        controlOverlay.hide()
+      }
       windowWeb.on('focus', onWindowFocus)
+      windowWeb.on('render-process-gone', releaseBrowserTasks)
+      windowWeb.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+        if (mainFrame && !inPlace) releaseBrowserTasks()
+      })
       window.once('closed', () => {
         attachedWindow = undefined
         if (!windowWeb.isDestroyed()) windowWeb.removeListener('focus', onWindowFocus)
+        releaseBrowserTasks()
+        endedExecutions.clear()
+        removedAgentTabs.clear()
         closeOverlays()
         for (const tab of tabs.values()) {
-          tab.agentAbort?.abort()
-          clearAgentKeepAlive(tab)
-          tab.cdp.dispose()
-          for (const dir of tab.uploadTempDirs) void rm(dir, { recursive: true, force: true }).catch(() => {})
+          cleanupTab(tab)
           liveWeb(tab.view)?.close()
         }
         tabs.clear()
@@ -978,7 +1004,7 @@ export function registerBrowserRuntime(options: {
     }
     const view = new WebContentsView({
       webPreferences: {
-        partition: 'persist:pi-meme-browser-v1',
+        partition: profile.partition,
         preload: path.join(__dirname, 'browser-guest.js'),
         sandbox: true,
         contextIsolation: true,
@@ -989,8 +1015,9 @@ export function registerBrowserRuntime(options: {
     view.setBackgroundColor('#ffffff')
     const initialViewport = { ...lastPanelViewport }
     view.setBounds({ x: 0, y: 0, width: initialViewport.width, height: initialViewport.height })
-    const config = snapshot ?? (await refresh())
+    const config = profile.snapshot
     const tab: Tab = {
+      profile,
       view,
       state: {
         id,
@@ -1015,6 +1042,7 @@ export function registerBrowserRuntime(options: {
       toolbarMenuOpen: false,
       screenshot: config.settings.screenshots,
       cdp: new BrowserCdpController(view),
+      control: new BrowserTabControl(id, (change, task) => onControlChange(tab, change, task)),
       domReady: false,
       navigation: { phase: 'opening', committed: false, startedAt: Date.now() },
       inPageNavigatedAt: 0,
@@ -1039,7 +1067,7 @@ export function registerBrowserRuntime(options: {
           return
         }
       }
-      if (lastFocusedSurface === visible?.state.id && visible) {
+      if (lastFocusedSurface === visible?.state.id && visible && !visible.control.controlled) {
         const visibleWeb = liveWeb(visible.view)
         if (visibleWeb) {
           visibleWeb.focus()
@@ -1059,9 +1087,23 @@ export function registerBrowserRuntime(options: {
       })
     })
     web.on('before-input-event', (event, input) => {
-      if (visible !== tab || input.type !== 'keyDown' || input.isComposing || input.alt) return
+      if (tab.control.controlled || visible !== tab || input.type !== 'keyDown' || input.isComposing || input.alt)
+        return
       const key = input.key.toLowerCase()
       const modifier = process.platform === 'darwin' ? input.meta : input.control
+      if (modifier && personalBrowserProfileId(tab.state.owner) && (key === 't' || (key === 'd' && !input.shift))) {
+        event.preventDefault()
+        if (!input.isAutoRepeat) {
+          window.webContents.focus()
+          emit({
+            type: 'workbench-shortcut',
+            owner: tab.state.owner,
+            tabId: id,
+            action: key === 'd' ? 'bookmark' : input.shift ? 'restore-tab' : 'new-tab',
+          })
+        }
+        return
+      }
       const action =
         modifier && !input.shift && key === 'f'
           ? 'find'
@@ -1088,7 +1130,7 @@ export function registerBrowserRuntime(options: {
       }
       publish(tab)
     }
-    let lastHistoryVisit: { url: string; visitedAt: string; hasFavicon: boolean } | undefined
+    let lastHistoryVisit: { id: string; url: string; hasFavicon: boolean } | undefined
     const recordHistory = (updateFaviconOnly = false) => {
       if (!/^https?:/.test(tab.state.url)) return
       if (updateFaviconOnly) {
@@ -1100,33 +1142,20 @@ export function registerBrowserRuntime(options: {
         )
           return
         lastHistoryVisit.hasFavicon = true
-        void options
-          .rpc('browser:history', [
-            {
-              id: randomUUID(),
-              url: tab.state.url,
-              title: tab.state.title,
-              visitedAt: lastHistoryVisit.visitedAt,
-              favicon: tab.state.favicon,
-            },
-          ])
-          .then(changed)
+        void profile
+          .update('history', { faviconOf: lastHistoryVisit.id, favicon: tab.state.favicon })
           .catch(console.error)
         return
       }
-      const visitedAt = new Date().toISOString()
-      lastHistoryVisit = { url: tab.state.url, visitedAt, hasFavicon: Boolean(tab.state.favicon) }
-      void options
-        .rpc('browser:history', [
-          {
-            id: randomUUID(),
-            url: tab.state.url,
-            title: tab.state.title,
-            visitedAt,
-            favicon: tab.state.favicon,
-          },
-        ])
-        .then(changed)
+      lastHistoryVisit = { id: randomUUID(), url: tab.state.url, hasFavicon: Boolean(tab.state.favicon) }
+      void profile
+        .update('history', {
+          id: lastHistoryVisit.id,
+          url: tab.state.url,
+          title: tab.state.title,
+          visitedAt: new Date().toISOString(),
+          favicon: tab.state.favicon,
+        })
         .catch(console.error)
     }
     const setNavigationPhase = (phase: BrowserDocumentProgress['phase'], finished = false) => {
@@ -1139,6 +1168,8 @@ export function registerBrowserRuntime(options: {
         tab.domReady = false
         tab.navigation = { phase: 'opening', committed: false, startedAt: Date.now() }
         tab.cdp.resetNavigationState()
+        tab.control.cursor = undefined
+        if (visible === tab && tab.control.controlled) syncControlOverlay()
         tab.state.documentId++
         tab.state.error = undefined
         tab.state.favicon = undefined
@@ -1167,7 +1198,7 @@ export function registerBrowserRuntime(options: {
         }
         return
       }
-      void guestSession
+      void profile.guestSession
         .fetch(candidate)
         .then(async (response) => {
           const mimeType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
@@ -1248,6 +1279,8 @@ export function registerBrowserRuntime(options: {
       }
     })
     web.on('render-process-gone', (_event, details) => {
+      tab.control.task?.stop()
+      tab.control.release()
       setNavigationPhase('failed', true)
       clearAgentKeepAlive(tab)
       web.setBackgroundThrottling(true)
@@ -1271,7 +1304,8 @@ export function registerBrowserRuntime(options: {
       } catch {
         return { action: 'deny' }
       }
-      if ((details.features || details.postBody) && !tab.popupCollector)
+      const popupTask = tab.control.controlled ? tab.control.task : undefined
+      if ((details.features || details.postBody) && !popupTask)
         return {
           action: 'allow',
           overrideBrowserWindowOptions: {
@@ -1279,7 +1313,7 @@ export function registerBrowserRuntime(options: {
             width: 600,
             height: 720,
             webPreferences: {
-              partition: 'persist:pi-meme-browser-v1',
+              partition: profile.partition,
               sandbox: true,
               contextIsolation: true,
               nodeIntegration: false,
@@ -1288,15 +1322,20 @@ export function registerBrowserRuntime(options: {
           },
         }
       const newId = randomUUID()
-      const fromAgent = Boolean(tab.popupCollector)
-      if (tab.popupCollector) {
-        tab.popupCollector.push({ tabId: newId, url: systemMetadataUrl(details.url) })
+      if (popupTask) {
+        if (popupTask.paused || collaborationAccess.signal.aborted) return { action: 'deny' }
+        tab.popupCollector?.push({ tabId: newId, url: systemMetadataUrl(details.url) })
+        void createAgentTab(popupTask, newId, details.url, Date.now() + 28_000)
+          .then((opened) => {
+            if (opened.control.task === popupTask && !popupTask.paused && !collaborationAccess.signal.aborted)
+              return liveWeb(opened.view)?.loadURL(opened.state.url)
+          })
+          .catch(() => {})
+      } else {
+        void makeTab(tab.state.owner, newId, details.url)
+          .then((value) => emit({ type: 'open', tab: value }))
+          .catch(console.error)
       }
-      void makeTab(tab.state.owner, newId, details.url)
-        .then((value) => {
-          emit({ type: fromAgent ? 'tab' : 'open', tab: value })
-        })
-        .catch(console.error)
       return { action: 'deny' }
     })
     web.on('did-create-window', (popup) => {
@@ -1314,7 +1353,10 @@ export function registerBrowserRuntime(options: {
   }
   const guestHandler = (event: Electron.IpcMainEvent) => {
     const tab = tabFor(event.sender)
-    return tab && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === tab.state.url
+    return tab &&
+      !tab.control.controlled &&
+      event.senderFrame === event.sender.mainFrame &&
+      event.senderFrame.url === tab.state.url
       ? tab
       : undefined
   }
@@ -1714,133 +1756,120 @@ export function registerBrowserRuntime(options: {
       await saveEditor(tab)
     }
   })
-  guestSession.setPermissionCheckHandler((web, permission, origin) => {
-    if (!web || (!tabFor(web) && !BrowserWindow.fromWebContents(web)?.getParentWindow())) return false
-    return (
-      snapshot?.permissions.find((item) => item.origin === origin && item.permission === permission)?.value === 'allow'
-    )
-  })
-  guestSession.setPermissionRequestHandler((web, permission, callback, details) => {
-    void (async () => {
-      const config = snapshot ?? (await refresh())
-      let origin: string
-      try {
-        origin = new URL(details.requestingUrl || web.getURL()).origin
-      } catch {
-        callback(false)
-        return
-      }
-      const value =
-        config.permissions.find((item) => item.origin === origin && item.permission === permission)?.value ?? 'ask'
-      if (value === 'deny') {
-        callback(false)
-        return
-      }
-      const allowed = ['media', 'geolocation', 'clipboard-read', 'notifications', 'fullscreen']
-      if (!allowed.includes(permission) || permissionPending) {
-        callback(false)
-        return
-      }
-      let grant = value === 'allow'
-      if (!grant) {
-        const window = options.getWindow()
-        if (!window) {
-          callback(false)
-          return
-        }
-        permissionPending = true
-        try {
-          const result = await dialog.showMessageBox(window, {
-            type: 'question',
-            title: '网站权限',
-            message: `${origin} 请求${({ media: '使用摄像头或麦克风', geolocation: '获取位置', 'clipboard-read': '读取剪贴板', notifications: '发送通知', fullscreen: '进入全屏' } as Record<string, string>)[permission]}`,
-            buttons: ['拒绝', '仅本次允许', '始终允许', '始终拒绝'],
-            defaultId: 0,
-            cancelId: 0,
-          })
-          grant = result.response === 1 || result.response === 2
-          if (result.response >= 2)
-            snapshot = await options.rpc('browser:permission', [
-              { origin, permission, value: result.response === 2 ? 'allow' : 'deny' } satisfies BrowserPermission,
-            ])
-          changed()
-        } finally {
-          permissionPending = false
-        }
-      }
-      if (grant && permission === 'media' && process.platform === 'darwin') {
-        const types = (details as { mediaTypes?: string[] }).mediaTypes ?? []
-        for (const type of types)
-          if (type === 'audio' || type === 'video')
-            grant = (await systemPreferences.askForMediaAccess(type === 'audio' ? 'microphone' : 'camera')) && grant
-      }
-      callback(grant)
-    })().catch(() => callback(false))
-  })
-  guestSession.on('will-download', (_event, item, web) => {
-    const tab = tabFor(web)
-    if (!tab) {
-      item.cancel()
-      return
-    }
-    const id = randomUUID()
-    activeDownloads.set(id, item)
-    const record: BrowserDownload = {
-      id,
-      url: item.getURL(),
-      name: item.getFilename(),
-      path: '',
-      received: 0,
-      total: item.getTotalBytes(),
-      state: 'progressing',
-      createdAt: new Date().toISOString(),
-    }
-    let lastWrite = 0
-    const save = () =>
-      options
-        .rpc('browser:download', [{ ...record }])
-        .then(changed)
-        .catch(console.error)
-    item.on('updated', (_event, state) => {
-      record.received = item.getReceivedBytes()
-      record.total = item.getTotalBytes()
-      record.path = item.getSavePath()
-      if (state === 'interrupted') record.state = 'interrupted'
-      if (Date.now() - lastWrite > 700) {
-        lastWrite = Date.now()
-        void save()
-      }
-    })
-    item.once('done', (_event, state) => {
-      activeDownloads.delete(id)
-      record.state = state
-      record.path = item.getSavePath()
-      record.received = item.getReceivedBytes()
-      void save()
-    })
-    const config = snapshot?.settings
-    if (config?.askDownload)
-      item.setSaveDialogOptions({
-        defaultPath: path.join(config.downloadDirectory || app.getPath('downloads'), path.basename(item.getFilename())),
-      })
-    else {
-      const directory = config?.downloadDirectory || app.getPath('downloads')
-      const name = path.basename(item.getFilename())
-      const extension = path.extname(name)
-      const stem = name.slice(0, name.length - extension.length)
-      let destination = path.join(directory, name)
-      for (let index = 1; existsSync(destination); index++)
-        destination = path.join(directory, `${stem} (${index})${extension}`)
-      item.setSavePath(destination)
-    }
-    void save()
-  })
-  const cleanupTab = (tab: Tab) => {
-    tab.agentAbort?.abort()
+  function cleanupTab(tab: Tab) {
+    tab.control.release()
     clearAgentKeepAlive(tab)
     tab.cdp.dispose()
     for (const dir of tab.uploadTempDirs) void rm(dir, { recursive: true, force: true }).catch(() => {})
     tab.uploadTempDirs = []
+  }
+
+  function syncControlOverlay() {
+    const tab = visible
+    const task = tab?.control.task
+    const window = attachedWindow
+    if (
+      !window ||
+      window.isDestroyed() ||
+      !tab?.bounds ||
+      !tab.control.controlled ||
+      !task ||
+      !liveWeb(tab.view) ||
+      !tab.view.getVisible() ||
+      tab.state.error ||
+      tab.state.url === 'about:blank'
+    ) {
+      controlOverlay.hide()
+      return
+    }
+    controlOverlay.show({
+      window,
+      page: tab.view,
+      executionId: task.executionId,
+      agentName: task.agentName,
+      label: manualPages.size ? '正在等待用户交还协作浏览器' : tab.control.label,
+      cursor: manualPages.size ? undefined : tab.control.cursor,
+      theme: tab.theme,
+      onAction: (action) => {
+        if (visible !== tab || tab.control.task !== task || !tab.control.controlled) return
+        if (action === 'takeOver') tab.control.takeOver({ reason: '你已接管此网页' })
+        else task.stop()
+      },
+    })
+  }
+
+  function onControlChange(tab: Tab, change: ControlChange, task: BrowserAgentTask) {
+    const { owner, id: tabId } = tab.state
+    const identity = { owner, tabId, agentName: task.agentName, executionId: task.executionId }
+    const leavingManual = (change === 'resumed' || change === 'released') && manualPages.delete(tab.control)
+    if (leavingManual && !manualPages.size) collaborationAccess = new AbortController()
+    if (change === 'handoff') {
+      manualPages.add(tab.control)
+      collaborationAccess.abort(new SystemReadError('cancelled', '用户已接管协作浏览器，旧操作已取消'))
+      for (const other of tabs.values()) {
+        if (other.profile.id) continue
+        other.popupCollector = undefined
+        other.control.cursor = undefined
+        other.cdp.dispose()
+      }
+    }
+    if (change === 'released' || change === 'handoff') {
+      tab.popupCollector = undefined
+      if (change === 'released') tab.cdp.dispose()
+      clearAgentKeepAlive(tab)
+      syncTabHosting(tab)
+    }
+    if (change !== 'cursor') {
+      if (leavingManual) emit({ type: 'agent-handoff-clear', owner, tabId })
+      emit({ type: 'agent-activity', ...identity, ...(tab.control.state.activity ?? { active: false }) })
+      if (change === 'handoff' && tab.control.handoff) {
+        if (tab !== visible) emit({ type: 'open', tab: { ...tab.state } })
+        emit({ type: 'agent-handoff', ...identity, ...tab.control.handoff })
+      }
+    }
+    if (visible === tab || leavingManual || change === 'handoff') syncControlOverlay()
+  }
+
+  const closeTab = (tab: Tab) => {
+    if (visible === tab) {
+      controlOverlay.hide()
+      visible = undefined
+      closeOverlays()
+    }
+    cleanupTab(tab)
+    attachedWindow?.contentView.removeChildView(tab.view)
+    liveWeb(tab.view)?.close()
+    tabs.delete(tab.state.id)
+  }
+
+  const closeAgentTabs = async (owner: string, closing: Tab[]) => {
+    if (!closing.length) return
+    const removeIds = closing.map((tab) => tab.state.id)
+    for (const tab of closing) {
+      removedAgentTabs.add(tab.state.id)
+      closeTab(tab)
+      emit({ type: 'tab-closed', owner, id: tab.state.id })
+    }
+    await options.rpc('browser:agent-tabs', [owner, { removeIds }])
+  }
+
+  const finishAgentTask = async (task: BrowserAgentTask, keepTabIds?: string[], preserveTabs = false) => {
+    const pages = [...task.pages.values()]
+    if (keepTabIds?.some((tabId) => !task.pages.has(tabId)))
+      throw new SystemReadError('invalid-input', '只能保留本次网页任务中的标签')
+    const keptTabIds: string[] = []
+    const closing: Tab[] = []
+    for (const page of pages) {
+      const tab = tabs.get(page.id)
+      if (!tab || tab.control !== page || tab.state.owner !== task.owner) continue
+      const keep = keepTabIds ? keepTabIds.includes(page.id) : page === pages.at(-1)
+      if (!preserveTabs && !task.paused && page.temporary && !keep && !tab.state.keepAlive && !tab.editor)
+        closing.push(tab)
+      else keptTabIds.push(page.id)
+    }
+    task.stop()
+    await closeAgentTabs(task.owner, closing)
+    return { keptTabIds, closedTabIds: closing.map((tab) => tab.state.id) }
   }
 
   const isPointTarget = (value: unknown): value is { x: number; y: number } =>
@@ -1862,34 +1891,66 @@ export function registerBrowserRuntime(options: {
   const operationLabel = (operation: string) =>
     (
       ({
-        navigate: '正在打开网址',
-        back: '正在后退网页',
-        forward: '正在前进网页',
-        reload: '正在刷新网页',
-        activate: '正在切换网页标签',
-        keepAlive: '正在更新后台常驻状态',
-        click: '正在点击网页元素',
-        dblclick: '正在双击网页元素',
-        hover: '正在悬停网页元素',
-        drag: '正在拖拽网页元素',
-        input: '正在输入网页内容',
-        paste: '正在粘贴网页内容',
-        press: '正在发送网页按键',
-        select: '正在选择下拉选项',
-        scroll: '正在滚动网页',
-        scrollIntoView: '正在滚动到网页元素',
-        closeOverlay: '正在关闭网页弹层',
-        setViewport: '正在调整网页视口',
-        find: '正在查找网页文字',
-        selectText: '正在选择网页文字',
-        dialog: '正在处理网页弹窗',
-        upload: '正在上传工作区文件',
-        batch: '正在批量执行网页操作',
-        evaluate: '正在执行页面脚本',
-        fetch: '正在发起页内请求',
+        open: '打开网页',
+        close: '关闭网页',
+        read: '读取网页',
+        query: '查找网页元素',
+        extract: '提取网页内容',
+        screenshot: '截取网页',
+        waitFor: '等待页面变化',
+        navigate: '打开网址',
+        back: '后退',
+        forward: '前进',
+        reload: '刷新网页',
+        activate: '切换网页标签',
+        keepAlive: '更新后台常驻状态',
+        click: '点击网页元素',
+        dblclick: '双击网页元素',
+        hover: '悬停在网页元素上',
+        drag: '拖拽网页元素',
+        input: '输入网页内容',
+        paste: '粘贴网页内容',
+        press: '发送按键',
+        select: '选择下拉选项',
+        scroll: '滚动网页',
+        scrollIntoView: '滚动到网页元素',
+        closeOverlay: '关闭网页弹层',
+        setViewport: '调整网页视口',
+        find: '查找网页文字',
+        selectText: '选择网页文字',
+        dialog: '处理网页弹窗',
+        upload: '上传工作区文件',
+        batch: '批量执行网页操作',
+        evaluate: '执行页面脚本',
+        fetch: '发起页内请求',
         handOff: '等待人工接管网页',
       }) as Record<string, string>
-    )[operation] ?? `正在执行 ${operation}`
+    )[operation] ?? `执行 ${operation}`
+
+  async function createAgentTab(task: BrowserAgentTask, id: string, url: string, deadline: number) {
+    task.assertActive()
+    const turn = agentTurn(task)
+    turn.throwIfAborted()
+    const created = await makeTab(task.owner, id, url, { deferLoad: true })
+    const tab = tabs.get(created.id)
+    if (!tab) throw new SystemReadError('not-found', '网页已关闭')
+    try {
+      turn.throwIfAborted()
+      if (Date.now() >= deadline) throw new SystemReadError('timeout', '网页操作已过期')
+      await options.rpc('browser:agent-tabs', [task.owner, { append: created }])
+    } catch (cause) {
+      closeTab(tab)
+      throw cause
+    }
+    if (turn.aborted || tabs.get(created.id) !== tab || Date.now() >= deadline) {
+      if (tabs.get(created.id) === tab) await closeAgentTabs(task.owner, [tab])
+      throw new SystemReadError('cancelled', '打开网页已取消')
+    }
+    tab.control.claim(task, operationLabel('open'), true)
+    touchAgentKeepAlive(tab)
+    emit({ type: 'tab', tab: { ...tab.state } })
+    return tab
+  }
 
   const syncTabLiveState = (tab: Tab) => {
     const web = liveWeb(tab.view)
@@ -2320,7 +2381,7 @@ export function registerBrowserRuntime(options: {
       await tab.cdp.ensureObserving(deadline)
       matched = committed && !web.isLoadingMainFrame() && tab.cdp.isNetworkIdle(condition.idleMs ?? 500)
     } else if (condition.kind === 'download') {
-      const profile = await refresh()
+      const profile = await tab.profile.refresh()
       matched = profile.downloads.some(
         (item) => item.state === 'completed' && (!condition.since || item.createdAt >= condition.since),
       )
@@ -2724,14 +2785,10 @@ export function registerBrowserRuntime(options: {
         if (operation === 'navigate') {
           const targetUrl = input[1] as string
           const trimmed = targetUrl.trim()
-          const search = (snapshot ?? (await refresh())).settings.search
+          const search = tab.profile.snapshot.settings.search
           assertSignal()
           tab.state.error = undefined
-          if (trimmed && !isLikelyUrlInput(trimmed))
-            void options
-              .rpc('browser:search-query', [trimmed])
-              .then(changed)
-              .catch(() => {})
+          if (trimmed && !isLikelyUrlInput(trimmed)) void tab.profile.update('search-query', trimmed).catch(() => {})
           void web.loadURL(browserUrl(targetUrl, search)).catch(() => {})
         } else {
           await command(tab, { type: operation })
@@ -2768,13 +2825,6 @@ export function registerBrowserRuntime(options: {
     if (operation === 'setViewport') {
       const viewport = await tab.cdp.setViewport(deadline, input[1] as BrowserViewportOverride | null)
       return { tabId, documentId: tab.state.documentId, viewport }
-    }
-    if (operation === 'handOff') {
-      const payload = input[1] as { reason: string; actionHint?: string }
-      tab.agentHandoff = payload
-      emit({ type: 'open', tab: { ...tab.state } })
-      emit({ type: 'agent-handoff', owner, tabId, reason: payload.reason, actionHint: payload.actionHint })
-      return { handedOff: true, tabId }
     }
 
     if (tab.state.error && operation !== 'read')
@@ -3135,9 +3185,14 @@ export function registerBrowserRuntime(options: {
         if (box.rect.width <= 0 || box.rect.height <= 0)
           throw new SystemReadError('not-loaded', '子帧控件在可见区域外，请先滚动到目标')
         const point = { x: box.x, y: box.y }
+        const input = await pointForInput(point)
+        if (intent === 'input' || operation === 'press') {
+          const scale = currentBrowserAction()?.scale ?? 1
+          tab.control.point(input.x * scale, input.y * scale)
+        }
         return {
           point,
-          input: await pointForInput(point),
+          input,
           backendDOMNodeId: box.backendDOMNodeId,
           sessionId: box.sessionId,
         }
@@ -3685,36 +3740,35 @@ export function registerBrowserRuntime(options: {
     trusted(event)
     if (!Array.isArray(args)) throw new Error('浏览器调用参数无效')
     switch (method) {
-      case 'stopAgent': {
-        const [owner, tabId] = args as [string, string]
-        const tab = tabs.get(tabId)
-        if (tab && tab.state.owner === owner) {
-          tab.agentAbort?.abort()
-          tab.agentActivity = undefined
-          emit({ type: 'agent-activity', owner, tabId, active: false })
-        }
+      case 'endAgent': {
+        const [executionId, preserveTabs] = args
+        if (typeof executionId !== 'string' || !executionId) throw new Error('网页任务标识无效')
+        const task = tasks.get(executionId)
+        endedExecutions.add(executionId)
+        tasks.delete(executionId)
+        if (task) await finishAgentTask(task, undefined, preserveTabs === true)
         return
       }
+      case 'takeOver':
+      case 'stopAgent':
       case 'resolveHandOff': {
-        const [owner, tabId] = args as [string, string]
-        const tab = tabs.get(tabId)
-        if (tab && tab.state.owner === owner) {
-          tab.agentHandoff = undefined
-          emit({ type: 'agent-handoff-clear', owner, tabId })
-        }
+        const [owner, tabId, executionId] = args
+        const tab = typeof tabId === 'string' ? tabs.get(tabId) : undefined
+        const task = tab?.control.task
+        if (!tab || tab.state.owner !== owner || !task || executionId !== task.executionId) return
+        if (method === 'stopAgent') task.stop()
+        else if (method === 'takeOver') tab.control.takeOver({ reason: '你已接管此网页' })
+        else tab.control.handBack()
         return
       }
       case 'agentState': {
         const [owner, tabId] = args as [string, string]
         const tab = tabs.get(tabId)
         if (!tab || tab.state.owner !== owner) return { activity: null, handoff: null }
-        return {
-          activity: tab.agentActivity ?? null,
-          handoff: tab.agentHandoff ?? null,
-        }
+        return tab.control.state
       }
       case 'agent': {
-        const [owner, operation, input, requestedDeadline] = args
+        const [owner, operation, input, requestedDeadline, executionId, agentName] = args
         if (typeof owner !== 'string' || typeof operation !== 'string' || !Array.isArray(input))
           throw new Error('网页操作参数无效')
         const name = `browser.${operation}`
@@ -3724,15 +3778,19 @@ export function registerBrowserRuntime(options: {
           browserClientReadNames.includes(name) ||
           ['screenshot', 'open', 'navigate', 'close', 'list'].includes(operation)
         try {
+          if (personalBrowserProfileId(owner) !== undefined)
+            throw new SystemReadError('permission-denied', 'Agent 不能访问个人浏览器档案')
           if (
             requestedDeadline !== undefined &&
             (typeof requestedDeadline !== 'number' || !Number.isFinite(requestedDeadline))
           )
             throw new SystemReadError('invalid-input', '网页操作截止时间无效')
-          const deadline = Math.min(
-            typeof requestedDeadline === 'number' ? requestedDeadline : Infinity,
-            Date.now() + (browserOperationsWithWait.has(name) ? 55_000 : 28_000),
-          )
+          const now = Date.now()
+          const requested = typeof requestedDeadline === 'number' ? requestedDeadline : Infinity
+          const deadline =
+            operation === 'handOff'
+              ? Math.min(requested, now + 15 * 60_000) - 1_500
+              : Math.min(requested, now + (browserOperationsWithWait.has(name) ? 55_000 : 28_000))
           const assertDeadline = () => {
             if (Date.now() >= deadline) throw new SystemReadError('timeout', '网页操作已过期')
           }
@@ -3759,6 +3817,50 @@ export function registerBrowserRuntime(options: {
               examples: ['["tab-1","https://example.com"]', '["tab-1","https://example.com",{"readAfter":true}]'],
             })
           }
+          const isWrite = browserWriteOperations.has(name)
+          if (
+            executionId !== undefined &&
+            (typeof executionId !== 'string' || !executionId || executionId.length > 256)
+          )
+            throw new SystemReadError('invalid-input', '网页任务标识无效')
+          if (!executionId && isWrite)
+            throw new SystemReadError('not-supported', '当前 Host 未提供网页执行身份，请升级后重试')
+          let task = executionId ? tasks.get(executionId) : undefined
+          if (task && task.owner !== owner) throw new SystemReadError('permission-denied', '网页任务不属于此会话')
+          if (operation === 'taskStatus')
+            return (
+              task?.status() ?? {
+                status: executionId && endedExecutions.has(executionId) ? 'stopped' : 'idle',
+                tabIds: [],
+                temporaryTabIds: [],
+              }
+            )
+          if (collaborationAccess.signal.aborted) {
+            const page =
+              operation === 'handOff' && typeof input[0] === 'string' ? tabs.get(input[0])?.control : undefined
+            if (task && page?.task === task && page.handoff) return await page.waitForUser(page.handoff, deadline)
+            throw new SystemReadError('permission-denied', '用户正在操作协作浏览器，请等待交还后再开始新的操作', {
+              reason: 'user-control',
+            })
+          }
+          if (executionId && endedExecutions.has(executionId))
+            throw new SystemReadError('cancelled', '本轮网页任务已结束')
+          if (executionId && !task) {
+            task = new BrowserAgentTask(
+              executionId,
+              owner,
+              typeof agentName === 'string' ? agentName.slice(0, 128) : undefined,
+            )
+            tasks.set(executionId, task)
+          }
+          if (operation !== 'handOff') task?.assertActive()
+          if (operation === 'finishTask' && task)
+            return await finishAgentTask(task, (input[0] as { keepTabIds?: string[] } | undefined)?.keepTabIds)
+          const turn = agentTurn(task)
+          const accessible = (id: string) => {
+            const tab = tabs.get(id)
+            return !tab || (tab.state.owner === owner && tab.control.canAccess(executionId))
+          }
           if (
             [
               'settings.get',
@@ -3769,23 +3871,28 @@ export function registerBrowserRuntime(options: {
               'data.status',
             ].includes(operation)
           ) {
-            const profile = await refresh()
+            const collaboration = await profileFor()
+            const profile = await collaboration.refresh()
+            turn.throwIfAborted()
             const scope = { kind: 'client-browser-profile', shared: true }
             if (operation === 'settings.get') {
               const { downloadDirectory, ...settings } = profile.settings
               return { scope, settings, hasDownloadDirectory: Boolean(downloadDirectory) }
             }
-            if (operation === 'data.status')
+            if (operation === 'data.status') {
+              const cacheBytes = await collaboration.guestSession.getCacheSize()
+              turn.throwIfAborted()
               return {
                 scope,
                 historyCount: profile.history.length,
                 downloadCount: profile.downloads.length,
                 permissionCount: profile.permissions.length,
-                activeDownloads: activeDownloads.size,
-                cacheBytes: await guestSession.getCacheSize(),
+                activeDownloads: collaboration.activeDownloads.size,
+                cacheBytes,
                 websiteStorage: 'not-inspected',
                 cookies: 'not-inspected',
               }
+            }
             const download = (item: BrowserSnapshot['downloads'][number]) => ({
               id: item.id,
               url: systemMetadataUrl(item.url),
@@ -3825,7 +3932,8 @@ export function registerBrowserRuntime(options: {
           }
           if (operation === 'downloads.saveToWorkspace') {
             if (typeof input[0] !== 'string') throw new SystemReadError('invalid-input', '下载标识无效')
-            const item = (await refresh()).downloads.find((value) => value.id === input[0])
+            const collaboration = await profileFor()
+            const item = (await collaboration.refresh()).downloads.find((value) => value.id === input[0])
             if (!item) throw new SystemReadError('not-found', '下载记录不存在')
             if (item.state !== 'completed' || !path.isAbsolute(item.path))
               throw new SystemReadError('not-loaded', '文件尚未下载完成')
@@ -3843,17 +3951,27 @@ export function registerBrowserRuntime(options: {
                 if (!bytesRead) break
                 offset += bytesRead
               }
+              turn.throwIfAborted()
               return { name: item.name, size: offset, dataBase64: buf.subarray(0, offset).toString('base64') }
             } finally {
               await handle.close()
+              turn.throwIfAborted()
             }
           }
-          if (operation === 'annotations.image') {
-            if (typeof input[0] !== 'string') throw new SystemReadError('invalid-input', '批注标识无效')
-            return await options.rpc('browser:annotation-image', [owner, input[0]])
-          }
-          if (['list', 'workspace', 'annotations.list', 'annotations.get'].includes(operation)) {
+          if (['list', 'workspace', 'annotations.list', 'annotations.get', 'annotations.image'].includes(operation)) {
             const workspace = await options.rpc<BrowserWorkspaceMetadata>('browser:peek-workspace', [owner])
+            turn.throwIfAborted()
+            workspace.tabs = workspace.tabs.filter((tab) => accessible(tab.id))
+            workspace.annotations = workspace.annotations.filter((item) => accessible(item.tabId))
+            if (workspace.editor && !accessible(workspace.editor.tabId)) workspace.editor = undefined
+            if (operation === 'annotations.image') {
+              const item = workspace.annotations.find((item) => item.id === input[0])
+              if (!item) throw new SystemReadError('not-found', '当前会话中不存在此批注')
+              const image = await options.rpc('browser:annotation-image', [owner, input[0]])
+              turn.throwIfAborted()
+              if (!accessible(item.tabId)) throw new SystemReadError('cancelled', '网页控制权已变更')
+              return image
+            }
             const tabMetadata = (item: BrowserTab): BrowserAgentTabSummary => {
               const live = tabs.get(item.id)
               return live?.state.owner === owner
@@ -3907,17 +4025,12 @@ export function registerBrowserRuntime(options: {
             const query = readRecord(input[1], ['offset', 'limit', 'revision'])
             return { id: item.id, format: 'application/json', ...readText(JSON.stringify(record), query) }
           }
-          if (operation === 'open') {
+          if (operation === 'open' && task) {
             const navOpts = (input[1] as BrowserNavigationOptions | undefined) ?? {}
             actionWaitOptions(navOpts)
-            const workspace = await options.rpc<BrowserWorkspace>('browser:workspace', [owner])
-            assertDeadline()
-            const created = await makeTab(owner, randomUUID(), input[0] as string, { deferLoad: true })
-            await options.rpc('browser:save-workspace', [owner, { ...workspace, tabs: [...workspace.tabs, created] }])
-            const opened = tabs.get(created.id)
-            if (opened) {
-              touchAgentKeepAlive(opened, navOpts.waitFor ? Math.max(30_000, deadline - Date.now()) : undefined)
-              const controller = new AbortController()
+            const opened = await createAgentTab(task, randomUUID(), input[0] as string, deadline)
+            return await opened.control.run(turn, async (signal) => {
+              if (navOpts.waitFor) touchAgentKeepAlive(opened, Math.max(30_000, deadline - Date.now()))
               const prevDocId = opened.state.documentId
               const prevUrl = opened.state.url
               const prevInPageAt = opened.inPageNavigatedAt
@@ -3931,59 +4044,37 @@ export function registerBrowserRuntime(options: {
                 waitUntil: navOpts.waitUntil,
                 timeoutMs: navOpts.timeoutMs,
                 deadline,
-                signal: controller.signal,
+                signal,
               })
-              emit({ type: 'tab', tab: { ...opened.state } })
-              return await finishNavigation(opened, owner, navOpts, deadline, controller.signal)
-            }
-            emit({ type: 'tab', tab: created })
-            return agentTabMetadata(created)
+              signal.throwIfAborted()
+              publish(opened)
+              return finishNavigation(opened, owner, navOpts, deadline, signal)
+            })
           }
           if (typeof input[0] !== 'string') throw new SystemReadError('invalid-input', '网页标签标识无效')
           const tab = tabs.get(input[0])
           const web = tab ? liveWeb(tab.view) : undefined
           if (!tab || tab.state.owner !== owner || !web)
             throw new SystemReadError('not-found', '网页未加载、已关闭或不属于此会话')
+          tab.control.assertAccess(executionId)
+          if (task && (isWrite || tab.control.task === task)) {
+            if (tab.enabled || tab.editorVisible)
+              throw new SystemReadError('disabled', '用户正在批注此网页，请等待用户结束批注')
+            tab.control.claim(task, operationLabel(operation))
+            task.assertActive()
+          }
+          if (operation === 'handOff')
+            return await tab.control.waitForUser(input[1] as { reason: string; actionHint?: string }, deadline)
           if (operation === 'close') {
-            const workspace = await options.rpc<BrowserWorkspace>('browser:workspace', [owner])
-            assertDeadline()
-            await options.rpc('browser:save-workspace', [
-              owner,
-              { ...workspace, tabs: workspace.tabs.filter((item) => item.id !== tab.state.id) },
-            ])
-            if (visible === tab) {
-              visible = undefined
-              closeOverlays()
-            }
-            attachedWindow?.contentView.removeChildView(tab.view)
-            cleanupTab(tab)
-            web.close()
-            tabs.delete(tab.state.id)
-            emit({ type: 'tab-closed', owner, id: tab.state.id })
+            await closeAgentTabs(owner, [tab])
             return { closed: true }
           }
-          if (operation === 'screenshot') {
-            validateReadArguments(browserScreenshotInputSchema, input, { parameters: browserScreenshotParameters })
-            return await captureAgentScreenshot(tab, owner, input[1] as BrowserScreenshotOptions | undefined, deadline)
-          }
-
-          touchAgentKeepAlive(tab, operation === 'batch' ? Math.max(30_000, deadline - Date.now()) : undefined)
-          const isWrite = operation === 'navigate' || Boolean(definition?.write)
-          const controller = new AbortController()
-          if (isWrite) {
-            tab.agentAbort = controller
-            const label = operationLabel(operation)
-            tab.agentActivity = { active: true, label }
-            emit({
-              type: 'agent-activity',
-              owner,
-              tabId: tab.state.id,
-              active: true,
-              operation,
-              label,
-            })
-          }
-          try {
+          return await tab.control.run(turn, async (signal) => {
+            if (operation === 'screenshot') {
+              validateReadArguments(browserScreenshotInputSchema, input, { parameters: browserScreenshotParameters })
+              return captureAgentScreenshot(tab, owner, input[1] as BrowserScreenshotOptions | undefined, deadline)
+            }
+            touchAgentKeepAlive(tab, operation === 'batch' ? Math.max(30_000, deadline - Date.now()) : undefined)
             if (operation === 'batch') {
               const steps = input[1] as BrowserBatchStep[]
               const opts =
@@ -3998,12 +4089,10 @@ export function registerBrowserRuntime(options: {
               }
 
               for (let index = 0; index < Math.min(steps.length, browserBatchMaxSteps); index++) {
-                if (controller.signal.aborted) {
-                  stoppedReason = 'user-aborted'
-                  break
-                }
+                signal.throwIfAborted()
                 const step = steps[index]
                 const currentDoc = tab.state.documentId
+                if (task) tab.control.claim(task, operationLabel(step.op))
                 if (Date.now() >= deadline) {
                   stoppedReason = 'deadline-exceeded'
                   break
@@ -4028,7 +4117,7 @@ export function registerBrowserRuntime(options: {
                       step.op,
                       step.op === 'navigate' ? [tab.state.id, step.url] : [tab.state.id],
                       deadline,
-                      controller.signal,
+                      signal,
                     )
                     expectedDoc = tab.state.documentId
                   } else if (step.op === 'dialog') {
@@ -4038,10 +4127,10 @@ export function registerBrowserRuntime(options: {
                       'dialog',
                       [tab.state.id, step.action, step.promptText],
                       deadline,
-                      controller.signal,
+                      signal,
                     )
                   } else if (step.op === 'waitFor') {
-                    const wait = await waitInTab(tab, owner, step, deadline, controller.signal)
+                    const wait = await waitInTab(tab, owner, step, deadline, signal)
                     if (wait.status !== 'matched') {
                       results.push({
                         index,
@@ -4131,14 +4220,7 @@ export function registerBrowserRuntime(options: {
                         (step as Extract<BrowserBatchStep, { op: 'closeOverlay' }>).options,
                       ],
                     }
-                    stepResult = await executeTabOperation(
-                      tab,
-                      owner,
-                      step.op,
-                      stepArgs[step.op],
-                      deadline,
-                      controller.signal,
-                    )
+                    stepResult = await executeTabOperation(tab, owner, step.op, stepArgs[step.op], deadline, signal)
                   }
                   if (step.op === 'closeOverlay' && (stepResult as BrowserCloseOverlayResult).status === 'still-open') {
                     results.push({ index, op: step.op, ok: false, result: stepResult, error: '网页弹层仍处于打开状态' })
@@ -4174,7 +4256,7 @@ export function registerBrowserRuntime(options: {
                     error: message,
                     ...(cause instanceof SystemReadError ? { errorCode: cause.code, errorDetails: cause.details } : {}),
                   })
-                  if (controller.signal.aborted || (cause instanceof SystemReadError && cause.code === 'cancelled')) {
+                  if (signal.aborted || (cause instanceof SystemReadError && cause.code === 'cancelled')) {
                     stoppedReason = 'user-aborted'
                     break
                   }
@@ -4190,7 +4272,7 @@ export function registerBrowserRuntime(options: {
                 owner,
                 opts.readAfter,
                 Math.min(deadline, Date.now() + 15_000),
-                controller.signal,
+                signal,
               )
               return {
                 tabId: tab.state.id,
@@ -4201,14 +4283,8 @@ export function registerBrowserRuntime(options: {
                 ...read,
               }
             }
-            return await executeTabOperation(tab, owner, operation, input, deadline, controller.signal)
-          } finally {
-            if (isWrite) {
-              if (tab.agentAbort === controller) tab.agentAbort = undefined
-              tab.agentActivity = undefined
-              emit({ type: 'agent-activity', owner, tabId: tab.state.id, active: false })
-            }
-          }
+            return executeTabOperation(tab, owner, operation, input, deadline, signal)
+          })
         } catch (cause) {
           if (!structured) throw cause
           return {
@@ -4219,47 +4295,68 @@ export function registerBrowserRuntime(options: {
           }
         }
       }
+      case 'profiles':
+        return options.rpc('browser:profiles', args[0] === undefined ? [] : [args[0]])
       case 'snapshot':
-        return refresh()
+        return (await profileFor(args[0])).refresh()
       case 'settings-page':
         emit({ type: 'settings' })
         return
       case 'settings':
-        snapshot = await options.rpc('browser:settings', args)
-        changed()
-        return snapshot
       case 'permission':
-        snapshot = await options.rpc('browser:permission', args)
-        changed()
-        return snapshot
+        return (await profileFor(args[1])).update(method, args[0])
       case 'workspace': {
         const owner = String(args[0])
-        const config = snapshot ?? (await refresh())
-        if (!visitedWorkspaces.has(owner) && !config.settings.restore)
-          await options.rpc('browser:save-workspace', [owner, { tabs: [], annotations: [] }])
-        visitedWorkspaces.add(owner)
-        return options.rpc('browser:workspace', [owner])
+        const profile = await profileFor(personalBrowserProfileId(owner))
+        const pending = visitedWorkspaces.get(owner)
+        if (pending) return pending
+        const reset = !visitedWorkspaces.has(owner) && !profile.snapshot.settings.restore
+        const loading = options.rpc<BrowserWorkspace>('browser:workspace', [owner, reset]).then((workspace) => {
+          if (!profile.id) return workspace
+          workspace.tabs = workspace.tabs.map((saved) => {
+            const live = tabs.get(saved.id)
+            return live?.state.owner === owner && live.profile === profile && liveWeb(live.view)
+              ? { ...live.state, pinned: saved.pinned }
+              : saved
+          })
+          return workspace
+        })
+        visitedWorkspaces.set(owner, loading)
+        try {
+          const workspace = await loading
+          visitedWorkspaces.set(owner, null)
+          return workspace
+        } catch (cause) {
+          if (reset) visitedWorkspaces.delete(owner)
+          else visitedWorkspaces.set(owner, null)
+          throw cause
+        }
       }
-      case 'saveWorkspace':
+      case 'saveWorkspace': {
+        const [owner, workspace] = args as [string, BrowserWorkspace]
+        // A page update enqueued by the renderer before task cleanup may arrive after tab-closed.
+        if (removedAgentTabs.size && personalBrowserProfileId(owner) === undefined)
+          workspace.tabs = workspace.tabs.filter((tab) => !removedAgentTabs.has(tab.id))
         return options.rpc('browser:save-workspace', args)
+      }
       case 'rebind': {
+        for (const task of tasks.values()) if (task.owner === args[0]) task.stop()
+        if (
+          args.slice(0, 2).some((owner) => typeof owner !== 'string' || personalBrowserProfileId(owner) !== undefined)
+        )
+          throw new Error('个人档案不能绑定到聊天')
         await options.rpc('browser:rebind', args)
         for (const tab of tabs.values()) if (tab.state.owner === args[0]) tab.state.owner = String(args[1])
         return
       }
       case 'create':
+        if (removedAgentTabs.has(String(args[1]))) throw new Error('网页标签已关闭')
         return makeTab(String(args[0]), String(args[1]), args[2] === undefined ? undefined : String(args[2]))
       case 'close': {
         const tab = tabs.get(String(args[0]))
         if (tab) {
-          if (visible === tab) {
-            visible = undefined
-            closeOverlays()
-          }
-          attachedWindow?.contentView.removeChildView(tab.view)
-          cleanupTab(tab)
-          liveWeb(tab.view)?.close()
-          tabs.delete(tab.state.id)
+          tab.control.task?.stop()
+          closeTab(tab)
         }
         return
       }
@@ -4271,6 +4368,7 @@ export function registerBrowserRuntime(options: {
           const capturePreview = visible === tab && args[4] !== false
           tab.bounds = undefined
           if (visible === tab) {
+            controlOverlay.hide()
             closeOverlays()
             visible = undefined
           }
@@ -4290,6 +4388,7 @@ export function registerBrowserRuntime(options: {
           throw new Error('网页视图边界无效')
         const previousVisible = visible && visible !== tab ? visible : undefined
         if (visible !== tab) {
+          controlOverlay.hide()
           closeOverlays()
           visible = tab
         }
@@ -4344,7 +4443,8 @@ export function registerBrowserRuntime(options: {
         const parent = attachedWindow?.contentView
         if (parent && !parent.children.includes(tab.view)) parent.addChildView(tab.view)
         tab.view.setVisible(true)
-        if (tab.enabled) {
+        syncControlOverlay()
+        if (tab.enabled && !tab.control.controlled) {
           await showOverlay(tab, 'toolbar')
           if (tab.editor && tab.editorVisible) await showOverlay(tab, 'editor')
         }
@@ -4366,16 +4466,17 @@ export function registerBrowserRuntime(options: {
       case 'command': {
         const tab = tabs.get(String(args[0]))
         if (!tab) throw new Error('网页标签已关闭')
-        return command(tab, args[1] as BrowserCommand)
+        const input = args[1] as BrowserCommand
+        if (tab.control.controlled) {
+          if (input.type === 'keep-alive') tab.control.temporary = false
+          else if (!['annotation-state', 'view-mode', 'markers', 'external'].includes(input.type)) return
+        }
+        return command(tab, input)
       }
       case 'history':
-        snapshot = await options.rpc('browser:history', args)
-        changed()
-        return snapshot
+        return (await profileFor(args[1])).update('history', args[0])
       case 'searchQuery':
-        snapshot = await options.rpc('browser:search-query', args)
-        changed()
-        return snapshot
+        return (await profileFor(args[1])).update('search-query', args[0])
       case 'navigationHistory': {
         const tab = tabs.get(String(args[0]))
         if (!tab) return { index: -1, entries: [] }
@@ -4387,7 +4488,7 @@ export function registerBrowserRuntime(options: {
         }
       }
       case 'suggest': {
-        const config = snapshot ?? (await refresh())
+        const { snapshot: config, guestSession } = await profileFor(args[1])
         if (config.settings.searchSuggestions === false) return []
         const query = String(args[0] ?? '').trim()
         if (!query || query.length > 200 || isLikelyUrlInput(query)) return []
@@ -4430,18 +4531,19 @@ export function registerBrowserRuntime(options: {
         }
       }
       case 'download': {
+        const profile = await profileFor(args[2])
+        const { activeDownloads } = profile
         const id = String(args[0])
         const action = args[1]
         if (action === 'cancel') {
           activeDownloads.get(id)?.cancel()
           return
         }
-        const item = (await refresh()).downloads.find((value) => value.id === id)
+        const item = (await profile.refresh()).downloads.find((value) => value.id === id)
         if (!item) throw new Error('下载记录不存在')
         if (action === 'remove') {
           if (activeDownloads.has(id)) throw new Error('请先取消下载')
-          await options.rpc('browser:download', [id])
-          changed()
+          await profile.update('download', id)
           return
         }
         if (item.state !== 'completed' || !path.isAbsolute(item.path)) throw new Error('文件尚未下载完成')
@@ -4462,16 +4564,17 @@ export function registerBrowserRuntime(options: {
         const parts = args[0] as string[]
         if (!Array.isArray(parts) || parts.some((part) => !['history', 'storage', 'cache', 'downloads'].includes(part)))
           throw new Error('清理选项无效')
-        if (parts.includes('storage')) await guestSession.clearStorageData()
-        if (parts.includes('cache')) await guestSession.clearCache()
-        if (parts.includes('history')) await options.rpc('browser:history')
-        if (parts.includes('downloads')) await options.rpc('browser:clear-downloads')
-        await refresh()
-        changed()
+        const profile = await profileFor(args[1])
+        if (parts.includes('storage')) await profile.guestSession.clearStorageData()
+        if (parts.includes('cache')) await profile.guestSession.clearCache()
+        if (parts.includes('history')) await profile.update('history', null)
+        if (parts.includes('downloads')) await profile.update('clear-downloads')
+        if (!parts.includes('history') && !parts.includes('downloads')) changed()
         return
       }
       case 'openLink': {
-        const config = await refresh()
+        const profile = await profileFor(personalBrowserProfileId(String(args[1])))
+        const config = await profile.refresh()
         const url = browserUrl(String(args[0]), config.settings.search)
         const target = isLocalBrowserUrl(url) ? config.settings.localLinks : config.settings.links
         if (target === 'external') {
@@ -4486,5 +4589,5 @@ export function registerBrowserRuntime(options: {
         throw new Error('未知浏览器操作')
     }
   })
-  void refresh().catch(console.error)
+  void profileFor().catch(console.error)
 }

@@ -8,10 +8,26 @@ import type {
   BrowserPermission,
   BrowserSettings,
   BrowserSnapshot,
+  BrowserTab,
   BrowserWorkspace,
   BrowserWorkspaceMetadata,
 } from '@pi-meme/contracts/browser'
+import { personalBrowserProfileId, personalTabLimit } from '@pi-meme/contracts/browser-profiles'
 import { validAnnotation } from '../shared/annotations'
+import { personalWorkspaceFields, workspaceTab } from './workspace'
+
+const collaborationTabLimit = 32
+const validTabId = (id: unknown): id is string => typeof id === 'string' && /^[a-zA-Z0-9-]{1,128}$/.test(id)
+
+function validateTab(owner: string, tab: BrowserTab) {
+  if (
+    tab?.owner !== owner ||
+    !validTabId(tab.id) ||
+    typeof tab.url !== 'string' ||
+    (tab.url !== 'about:blank' && !/^https?:\/\//.test(tab.url))
+  )
+    throw new Error('网页标签目标无效')
+}
 
 const defaults: BrowserSettings = {
   links: 'external',
@@ -40,10 +56,23 @@ type SavedWorkspace = Omit<BrowserWorkspace, 'annotations' | 'editor'> & {
   editor?: SavedAnnotation
 }
 
+export async function writeJson(target: string, value: unknown) {
+  const temporary = `${target}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temporary, JSON.stringify(value), { mode: 0o600 })
+    await rename(temporary, target)
+  } finally {
+    await rm(temporary, { force: true })
+  }
+}
+
 export class BrowserStore {
   private state = empty()
   private pending: Promise<unknown> = Promise.resolve()
-  constructor(private readonly directory: string) {}
+  constructor(
+    private readonly directory: string,
+    private readonly personalOwner?: string,
+  ) {}
   async initialize() {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
     try {
@@ -81,15 +110,8 @@ export class BrowserStore {
     this.pending = result.catch(() => {})
     return result
   }
-  private async write(file: string, value: unknown) {
-    const target = path.join(this.directory, file)
-    const temporary = `${target}.${randomUUID()}.tmp`
-    try {
-      await writeFile(temporary, JSON.stringify(value), { mode: 0o600 })
-      await rename(temporary, target)
-    } finally {
-      await rm(temporary, { force: true })
-    }
+  private write(file: string, value: unknown) {
+    return writeJson(path.join(this.directory, file), value)
   }
   private change(action: (state: BrowserSnapshot) => void) {
     return this.serialize(async () => {
@@ -152,6 +174,12 @@ export class BrowserStore {
     return this.change((state) => {
       if (typeof value === 'string') state.history = state.history.filter((item) => item.id !== value)
       else if (value && typeof value === 'object') {
+        if ('faviconOf' in value) {
+          // A late icon must not recreate a cleared visit or replace a newer visit to the same URL.
+          const visit = state.history.find((item) => item.id === value.faviconOf)
+          if (visit && 'favicon' in value && typeof value.favicon === 'string') visit.favicon = value.favicon
+          return
+        }
         const item = value as NonNullable<BrowserSnapshot['history']>[number]
         if (!item.id || !/^https?:\/\//.test(item.url) || typeof item.title !== 'string')
           throw new Error('浏览记录无效')
@@ -215,6 +243,8 @@ export class BrowserStore {
   }
   private workspaceFile(owner: string) {
     if (!owner || owner.length > 2048) throw new Error('浏览器草稿目标无效')
+    if (this.personalOwner ? this.personalOwner !== owner : personalBrowserProfileId(owner) !== undefined)
+      throw new Error('浏览器工作区不属于当前档案')
     return `workspace-${digest(owner)}.json`
   }
   private async saveAnnotation(value: BrowserAnnotation): Promise<SavedAnnotation> {
@@ -253,8 +283,23 @@ export class BrowserStore {
       await handle.close()
     }
   }
-  private async readSavedWorkspace(owner: string): Promise<SavedWorkspace> {
+  private async readSavedWorkspace(owner: string, reset = false): Promise<SavedWorkspace> {
+    if (reset) {
+      return this.serialize(async () => {
+        const empty: SavedWorkspace = { tabs: [], annotations: [] }
+        if (this.personalOwner) {
+          const { bookmarks } = await this.readWorkspaceFile(owner)
+          empty.bookmarks = personalWorkspaceFields({ bookmarks, tabs: [] }).bookmarks
+        }
+        await this.write(this.workspaceFile(owner), empty)
+        await this.collectAssets()
+        return empty
+      })
+    }
     await this.pending
+    return this.readWorkspaceFile(owner)
+  }
+  private async readWorkspaceFile(owner: string): Promise<SavedWorkspace> {
     try {
       return JSON.parse(await readFile(path.join(this.directory, this.workspaceFile(owner)), 'utf8')) as SavedWorkspace
     } catch (cause) {
@@ -269,7 +314,7 @@ export class BrowserStore {
     return {
       tabs: saved.tabs
         .filter((tab) => tab.owner === owner)
-        .map((tab) => ({ ...tab, loading: false, canGoBack: false, canGoForward: false })),
+        .map((tab) => ({ ...workspaceTab(tab, false), loading: false, canGoBack: false, canGoForward: false })),
       annotations: saved.annotations.map(metadata),
       ...(saved.editor ? { editor: metadata(saved.editor) } : {}),
     }
@@ -282,15 +327,41 @@ export class BrowserStore {
     if (!annotation.image) throw new Error('此批注没有截图')
     return annotation.image
   }
-  async workspace(owner: string): Promise<BrowserWorkspace> {
-    const saved = await this.readSavedWorkspace(owner)
+  async workspace(owner: string, reset = false): Promise<BrowserWorkspace> {
+    const saved = await this.readSavedWorkspace(owner, reset)
+    const tabs = saved.tabs
+      .filter((tab) => tab.owner === owner)
+      .map((tab) => ({
+        ...workspaceTab(tab, Boolean(this.personalOwner)),
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+      }))
     return {
-      tabs: saved.tabs
-        .filter((tab) => tab.owner === owner)
-        .map((tab) => ({ ...tab, loading: false, canGoBack: false, canGoForward: false })),
+      tabs,
+      ...(this.personalOwner ? personalWorkspaceFields({ ...saved, tabs }) : {}),
       annotations: await Promise.all(saved.annotations.map((item) => this.loadAnnotation(item))),
       ...(saved.editor ? { editor: await this.loadAnnotation(saved.editor) } : {}),
     }
+  }
+  agentTabs(owner: string, change: unknown) {
+    if (this.personalOwner || !change || typeof change !== 'object' || Array.isArray(change))
+      throw new Error('协作标签操作无效')
+    const { append, removeIds = [] } = change as { append?: BrowserTab; removeIds?: string[] }
+    if (!Array.isArray(removeIds) || !removeIds.every(validTabId) || (!append && !removeIds.length))
+      throw new Error('协作标签操作无效')
+    if (append !== undefined) validateTab(owner, append)
+    return this.serialize(async () => {
+      const file = this.workspaceFile(owner)
+      const saved = await this.readWorkspaceFile(owner)
+      const removed = new Set(removeIds)
+      const tabs = saved.tabs.filter((tab) => !removed.has(tab.id))
+      if (append && !tabs.some((tab) => tab.id === append.id)) {
+        if (tabs.length >= collaborationTabLimit) throw new Error('当前聊天的网页标签已达上限')
+        tabs.push(workspaceTab(append, false))
+      }
+      await this.write(file, { ...saved, tabs })
+    })
   }
   saveWorkspace(owner: string, value: BrowserWorkspace) {
     return this.serialize(async () => {
@@ -299,21 +370,14 @@ export class BrowserStore {
         !value ||
         !Array.isArray(value.tabs) ||
         !Array.isArray(value.annotations) ||
-        value.tabs.length > 32 ||
+        value.tabs.length > (this.personalOwner ? personalTabLimit : collaborationTabLimit) ||
         value.annotations.length > 100
       )
         throw new Error('浏览器工作区无效或超出数量限制')
-      for (const tab of value.tabs) {
-        if (
-          tab.owner !== owner ||
-          !/^[a-zA-Z0-9-]{1,128}$/.test(tab.id) ||
-          typeof tab.url !== 'string' ||
-          (tab.url !== 'about:blank' && !/^https?:\/\//.test(tab.url))
-        )
-          throw new Error('网页标签目标无效')
-      }
+      for (const tab of value.tabs) validateTab(owner, tab)
       const saved: SavedWorkspace = {
-        tabs: value.tabs,
+        tabs: value.tabs.map((tab) => workspaceTab(tab, Boolean(this.personalOwner))),
+        ...(this.personalOwner ? personalWorkspaceFields(value) : {}),
         annotations: await Promise.all(value.annotations.map((item) => this.saveAnnotation(item))),
         ...(value.editor ? { editor: await this.saveAnnotation(value.editor) } : {}),
       }
@@ -333,6 +397,8 @@ export class BrowserStore {
       if (/^[a-f0-9]{64}\.png$/.test(file) && !used.has(file.slice(0, -4))) await rm(path.join(this.directory, file))
   }
   async rebind(from: string, to: string) {
+    if (personalBrowserProfileId(from) !== undefined || personalBrowserProfileId(to) !== undefined)
+      throw new Error('个人档案不能绑定到聊天')
     if (from === to) return
     const previous = await this.workspace(from)
     const current = await this.workspace(to)

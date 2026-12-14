@@ -150,10 +150,8 @@ export function useBrowser({
         return
       }
       if (event.type === 'changed') return
-      if (event.type === 'agent-handoff') {
-        if (event.owner === target.owner) target.onOpen(`builtin:browser:${event.tabId}`)
-        return
-      }
+      // 接管状态由面板处理，需要切页时只响应主进程另发的 open。
+      if (event.type === 'agent-handoff') return
       if (event.type === 'tab-closed') {
         if (event.owner === target.owner && loaded.current === target.owner)
           update((value) => ({ ...value, tabs: value.tabs.filter((tab) => tab.id !== event.id) }), false)

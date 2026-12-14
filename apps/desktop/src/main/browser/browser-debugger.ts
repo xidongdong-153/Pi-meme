@@ -8,6 +8,7 @@ import type {
 } from '@pi-meme/contracts/browser-agent'
 import { systemMetadataUrl } from '@pi-meme/contracts/system-client-reads'
 import { SystemReadError } from '@pi-meme/contracts/system-read'
+import { currentBrowserAction } from './browser-agent-control'
 
 export type BrowserConsoleEntry = {
   id: string
@@ -512,11 +513,10 @@ export class BrowserCdpController {
 
   dispose() {
     this.detach()
+    this.viewportOverridden = false
     this.consoleLogs = []
     this.networkLogs = []
-    this.crossOriginRefs.clear()
-    this.inflight.clear()
-    this.pendingDialog = undefined
+    this.resetNavigationState()
   }
 
   private async ensureAttached() {
@@ -551,7 +551,9 @@ export class BrowserCdpController {
   }
 
   async withSession<T>(deadline: number, run: (send: CdpSend) => Promise<T>): Promise<T> {
+    const action = currentBrowserAction()
     const task = this.queue.then(async () => {
+      action?.signal.throwIfAborted()
       const remaining = deadline - Date.now()
       if (remaining <= 0) throw new SystemReadError('timeout', '网页操作已过期')
       if (this.idleTimer) {
@@ -559,27 +561,43 @@ export class BrowserCdpController {
         this.idleTimer = undefined
       }
       let timer: ReturnType<typeof setTimeout> | undefined
+      let cancel: (() => void) | undefined
       const send: CdpSend = async (method, params, sessionId) => {
+        // A single operation can generate many protocol commands, including one per character.
+        action?.signal.throwIfAborted()
         if (Date.now() >= deadline) throw new SystemReadError('timeout', '网页操作已过期')
         const web = this.getWeb()
         if (!this.attached || !web || !web.debugger.isAttached())
           throw new SystemReadError('disconnected', '网页调试连接已断开')
-        return (await web.debugger.sendCommand(method, params, sessionId)) as Record<string, unknown>
+        if (action && method === 'Input.dispatchMouseEvent' && params) {
+          const { x, y } = params
+          if (typeof x === 'number' && typeof y === 'number') action.page.point(x * action.scale, y * action.scale)
+          action.signal.throwIfAborted()
+        }
+        const result = await web.debugger.sendCommand(method, params, sessionId)
+        action?.signal.throwIfAborted()
+        return result as Record<string, unknown>
       }
       try {
         return await Promise.race([
           (async () => {
             await this.ensureAttached()
+            action?.signal.throwIfAborted()
             if (Date.now() >= deadline) throw new SystemReadError('timeout', '网页操作已过期')
             return run(send)
           })(),
           new Promise<never>((_, reject) => {
+            if (action) {
+              cancel = () => reject(action.signal.reason)
+              action.signal.addEventListener('abort', cancel, { once: true })
+            }
             timer = setTimeout(() => reject(new SystemReadError('timeout', '网页调试操作超时')), remaining)
           }),
         ])
       } finally {
+        if (cancel) action?.signal.removeEventListener('abort', cancel)
         clearTimeout(timer)
-        this.scheduleIdleDetach()
+        if (this.attached) this.scheduleIdleDetach()
       }
     })
     this.queue = task.catch(() => {})

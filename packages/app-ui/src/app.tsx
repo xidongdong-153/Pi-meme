@@ -22,6 +22,9 @@ import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sess
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import { BrowserFavicon } from '@pi-meme/browser/ui/browser-omnibox'
 import { BrowserPanel } from '@pi-meme/browser/ui/browser-panel'
+import { hasUnsavedWorkbench } from '@pi-meme/browser/ui/use-personal-browser'
+import { BrowserTaskMenu, useBrowserTasks } from './layout/browser-tasks'
+import { PageHeader, PageHeaderNavigation } from './layout/page-header'
 import { ComputerSettings } from './settings/computer-use'
 import { computerMention } from '@pi-meme/chat/ui/composer/completion-query'
 import { BrowserSettings } from '@pi-meme/browser/ui/browser-settings'
@@ -54,6 +57,8 @@ import { SideChatPanel } from './panels/side-chat-panel'
 import { SideChatSession } from './session/side-chat-session'
 import { ErrorNotice, SystemErrorStack, SystemErrorToast } from './layout/error-notice'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -165,6 +170,11 @@ import { SettingsPage as SettingsContent } from '@pi-meme/settings/ui/settings-p
 import { ProfileSettings } from '@pi-meme/usage/ui/profile-settings'
 import { AccountSettings } from './settings/account-settings'
 import { SchedulesPage } from '@pi-meme/schedules/ui/schedules-page'
+
+const BrowserWorkbench = lazy(async () => {
+  const { BrowserWorkbench } = await import('@pi-meme/browser/ui/browser-workbench')
+  return { default: BrowserWorkbench }
+})
 
 export function App(props: ComponentProps<typeof AppContent>) {
   useScrollbarVisibility()
@@ -619,6 +629,10 @@ function AppContent({
     },
   })
   const [materialsVisited, setMaterialsVisited] = useState(false)
+  const [incomingPage, setIncomingPage] = useState<{ url: string; id: string }>()
+  const receiveWorkbenchPage = useCallback((id: string) => {
+    setIncomingPage((current) => (current?.id === id ? undefined : current))
+  }, [])
   const route = navigation.route
   const view = useMemo(
     () => (navigation.settings.open ? { kind: 'settings' as const, section: navigation.settings.section } : route),
@@ -869,6 +883,8 @@ function AppContent({
     [serviceUI?.imageSources, hostId, hostLocal, hostAddress, chat.connection.status, host],
   )
   const pluginRailProps = {
+    onBrowser: browserPlatform ? () => navigation.open({ kind: 'browser' }) : undefined,
+    browserActive: route.kind === 'browser',
     onMaterials: () => {
       setMaterialsVisited(true)
       navigation.open({ kind: 'materials', section: 'all' })
@@ -1158,13 +1174,15 @@ function AppContent({
   useEffect(() => {
     if (active)
       document.title =
-        route.kind === 'materials'
-          ? '资料空间'
-          : customizationOpen
-            ? '插件与技能'
-            : projectsOpen
-              ? '项目'
-              : chat.extensionTitle || title
+        route.kind === 'browser'
+          ? '浏览器'
+          : route.kind === 'materials'
+            ? '资料空间'
+            : customizationOpen
+              ? '插件与技能'
+              : projectsOpen
+                ? '项目'
+                : chat.extensionTitle || title
   }, [chat.extensionTitle, title, active, projectsOpen, customizationOpen, route.kind])
 
   const projectSelector = (
@@ -2164,7 +2182,27 @@ function AppContent({
       openTool(id)
     },
   })
-  browserUnstored.current = browser.hasUnstored
+  browserUnstored.current = () => browser.hasUnstored() || hasUnsavedWorkbench()
+  const browserControls = useBrowserTasks(browserPlatform, browserOwner, browser.tabs)
+  const browserTasks = browserControls.size ? (
+    <BrowserTaskMenu
+      pages={browserControls}
+      tabs={browser.tabs}
+      inHeader={route.kind === 'browser'}
+      onOpen={(id) => {
+        navigation.home()
+        openTool(`builtin:browser:${id}`)
+      }}
+    />
+  ) : null
+  const addWorkbenchLink = (url: string) => {
+    chat.setDraft((draft) => {
+      const text = draft.trimEnd()
+      return text === url || text.endsWith(`\n${url}`) ? draft : [text, url].filter(Boolean).join('\n\n')
+    })
+    navigation.home()
+    setComposerFocusRequest((value) => value + 1)
+  }
   useEffect(() => {
     if (!browser.ready) return
     const attachments = [
@@ -2265,6 +2303,7 @@ function AppContent({
         browserPlatform ? (
           <BrowserPanel
             platform={browserPlatform}
+            control={browserControls.get(tab.id)}
             saveError={browser.error}
             onRetrySave={browser.retrySave}
             tab={tab}
@@ -3523,6 +3562,17 @@ function AppContent({
             onOpenWebPage={browserPlatform && browser.ready ? (url: string) => void browser.create(url) : undefined}
             browserPlatform={browserPlatform}
             browserTabs={browser.tabs}
+            browserControls={browserControls}
+            browserTasks={browserTasks}
+            onBrowser={pluginRailProps.onBrowser}
+            onKeepPage={
+              browserPlatform
+                ? (url) => {
+                    setIncomingPage({ url, id: crypto.randomUUID() })
+                    navigation.open({ kind: 'browser' })
+                  }
+                : undefined
+            }
             onBrowserSettings={(section = 'general') => {
               setBrowserSettingsTarget(section)
               openSettings('browser')
@@ -3531,7 +3581,10 @@ function AppContent({
             onClosePanel={(id) => {
               if (id.startsWith('builtin:file:')) setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
               if (id === sideChatTabId) return closeSideChat()
-              if (id.startsWith('builtin:browser:')) void browser.close(id.slice(16))
+              if (id.startsWith('builtin:browser:')) {
+                if (browserControls.has(id.slice(16))) return false
+                return browser.close(id.slice(16))
+              }
             }}
             sideChatActive={sideChat.open}
             sideChat={
@@ -3670,6 +3723,54 @@ function AppContent({
             </div>
           </WorkspacePanels>
         </div>
+
+        {active && route.kind === 'browser' && browserPlatform && (
+          <div
+            className="workspace-panes flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-secondary"
+            inert={settingsOpen}
+          >
+            <PageHeader>
+              <PageHeaderNavigation
+                nativeWindow={nativeWindow}
+                back={{ label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack }}
+                forward={{ label: '前进到下一页', onClick: navigation.forward, disabled: !navigation.canForward }}
+              />
+              <h1 className="ml-3 self-center text-sm font-medium">浏览器</h1>
+              <div className="ml-auto flex items-center no-drag">{browserTasks}</div>
+            </PageHeader>
+            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <AppRail
+                profile={userProfile.profile}
+                profileLoading={userProfile.showPlaceholder}
+                {...pluginRailProps}
+                onHome={navigation.home}
+                onProjects={() => navigation.open({ kind: 'projects' })}
+                onPlugins={() => navigation.open({ kind: 'customization' })}
+                onSettings={() => openSettings('general')}
+                onUsage={() => openSettings('profile')}
+                onAccount={() => openSettings('account')}
+              />
+              <div className="content-frame flex-col bg-background">
+                <Suspense fallback={<div aria-busy="true" aria-label="正在打开浏览器" className="flex-1" />}>
+                  <BrowserWorkbench
+                    platform={browserPlatform}
+                    incoming={incomingPage}
+                    onReceived={receiveWorkbenchPage}
+                    onSendLink={!chat.editing && !chat.navigationBusy ? addWorkbenchLink : undefined}
+                    onSharePage={
+                      browser.ready && !chat.editing && !chat.navigationBusy
+                        ? (url) => {
+                            addWorkbenchLink(url)
+                            void browser.create(url)
+                          }
+                        : undefined
+                    }
+                  />
+                </Suspense>
+              </div>
+            </div>
+          </div>
+        )}
 
         {materialsVisited && (
           <div

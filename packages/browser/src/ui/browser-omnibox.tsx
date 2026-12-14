@@ -1,7 +1,20 @@
 import { cn } from '@pi-meme/ui/lib/utils'
-import { AlertTriangle, ArrowUpRight, Check, Clock, Copy, Globe, Lock, Monitor, Search, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Bookmark,
+  Check,
+  Clock,
+  Copy,
+  Globe,
+  Lock,
+  Monitor,
+  Search,
+  X,
+} from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type {
+  BrowserBookmark,
   BrowserHistory,
   BrowserPlatform,
   BrowserSearchQuery,
@@ -37,6 +50,7 @@ type Candidate =
   | { key: string; kind: 'tool'; fill: string; tool: OmniboxToolItem }
   | { key: string; kind: 'tab'; fill: string; tab: BrowserTab }
   | { key: string; kind: 'query'; fill: string; entry: BrowserSearchQuery }
+  | { key: string; kind: 'bookmark'; fill: string; entry: BrowserBookmark }
   | { key: string; kind: 'history'; fill: string; entry: BrowserHistory }
   | { key: string; kind: 'suggestion'; fill: string; suggestion: BrowserSuggestion }
 
@@ -103,6 +117,7 @@ export function BrowserOmnibox({
   searchEngine = 'bing',
   searchSuggestionsEnabled = true,
   history = [],
+  bookmarks,
   searchQueries = [],
   openTabs = [],
   currentTabId,
@@ -130,6 +145,7 @@ export function BrowserOmnibox({
   searchEngine?: BrowserSettings['search']
   searchSuggestionsEnabled?: boolean
   history?: BrowserHistory[]
+  bookmarks?: BrowserBookmark[]
   searchQueries?: BrowserSearchQuery[]
   openTabs?: BrowserTab[]
   currentTabId?: string
@@ -238,6 +254,22 @@ export function BrowserOmnibox({
       }
     }
 
+    const shownUrls = new Set(items.filter((item) => item.kind === 'tab').map((item) => item.tab.url))
+    if (bookmarks?.length) {
+      let matches = 0
+      for (const entry of bookmarks) {
+        if (shownUrls.has(entry.url)) continue
+        if (
+          !entry.title.toLowerCase().includes(lower) &&
+          !entry.url.toLowerCase().includes(lower) &&
+          !entry.folder?.toLowerCase().includes(lower)
+        )
+          continue
+        shownUrls.add(entry.url)
+        items.push({ key: `bookmark:${entry.url}`, kind: 'bookmark', fill: entry.url, entry })
+        if (++matches === 2) break
+      }
+    }
     const shownQueries = new Set<string>(isUrl ? [] : [lower])
     for (const entry of searchQueries) {
       const qLower = entry.query.toLocaleLowerCase()
@@ -247,14 +279,11 @@ export function BrowserOmnibox({
       if (items.filter((item) => item.kind === 'query').length >= 2) break
     }
 
-    const shownTabUrls = new Set(
-      items.filter((item): item is Extract<Candidate, { kind: 'tab' }> => item.kind === 'tab').map((i) => i.tab.url),
-    )
     const now = Date.now()
     const matchedHistory = history
       .filter(
         (entry) =>
-          !shownTabUrls.has(entry.url) &&
+          !shownUrls.has(entry.url) &&
           (entry.title.toLocaleLowerCase().includes(lower) || entry.url.toLocaleLowerCase().includes(lower)),
       )
       .sort((a, b) => {
@@ -292,6 +321,7 @@ export function BrowserOmnibox({
     variant,
     searchQueries,
     history,
+    bookmarks,
     tools,
     openTabs,
     currentTabId,
@@ -325,7 +355,7 @@ export function BrowserOmnibox({
       resolvedInputRef.current?.blur()
       return
     }
-    if (candidate.kind === 'history') {
+    if (candidate.kind === 'history' || candidate.kind === 'bookmark') {
       onChange(candidate.entry.url)
       onSubmitUrl(candidate.entry.url)
       resolvedInputRef.current?.blur()
@@ -456,7 +486,12 @@ export function BrowserOmnibox({
               }
               if (event.key === 'Tab' && showPopover && candidates[activeIndex]) {
                 const target = candidates[activeIndex]
-                if (target.kind === 'query' || target.kind === 'suggestion' || target.kind === 'history') {
+                if (
+                  target.kind === 'query' ||
+                  target.kind === 'suggestion' ||
+                  target.kind === 'history' ||
+                  target.kind === 'bookmark'
+                ) {
                   event.preventDefault()
                   onChange(target.fill)
                 }
@@ -646,9 +681,13 @@ export function BrowserOmnibox({
                       </button>
                     ) : null}
                   </>
-                ) : candidate.kind === 'history' ? (
+                ) : candidate.kind === 'history' || candidate.kind === 'bookmark' ? (
                   <>
-                    <BrowserFavicon src={candidate.entry.favicon} className="size-3.5" />
+                    {candidate.kind === 'bookmark' ? (
+                      <Bookmark className="size-3.5 shrink-0 text-primary" />
+                    ) : (
+                      <BrowserFavicon src={candidate.entry.favicon} className="size-3.5" />
+                    )}
                     <span className="min-w-0 flex-1 truncate">
                       {renderMatchedText(
                         candidate.entry.title || shortDisplayUrl(candidate.entry.url),
@@ -658,6 +697,11 @@ export function BrowserOmnibox({
                       <span className="text-muted-foreground"> - </span>
                       <span className="text-primary/80">{shortDisplayUrl(candidate.entry.url)}</span>
                     </span>
+                    {candidate.kind === 'bookmark' ? (
+                      <span className="max-w-[30%] truncate text-[10px] text-muted-foreground">
+                        {candidate.entry.folder || '书签'}
+                      </span>
+                    ) : null}
                   </>
                 ) : (
                   <>

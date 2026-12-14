@@ -1,5 +1,9 @@
 import { setTimeout, clearTimeout } from 'node:timers'
-import { browserAgentOperations, browserOperationsWithWait } from '@pi-meme/contracts/browser-agent'
+import {
+  browserAgentOperations,
+  browserOperationsWithWait,
+  browserWriteOperations,
+} from '@pi-meme/contracts/browser-agent'
 import { computerOperations } from '@pi-meme/contracts/computer-use'
 import { randomUUID } from 'node:crypto'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
@@ -71,13 +75,31 @@ function same(a: SystemClientIdentity, b: SystemClientIdentity) {
     a.documentGeneration === b.documentGeneration
   )
 }
+type ClientExecution = {
+  sessionKey: string
+  runId: string
+  executionId: string
+  agentName: string
+}
+
+type ClientRun = {
+  runId: string
+  executionId: string
+  clientId: string
+  identity: SystemClientIdentity
+  session: SessionRef
+  notifications: Set<'computer.end' | 'browser.end'>
+}
+
 export class SystemClientBridge {
   private readonly clients = new Map<string, SystemClientRegistration>()
+  private readonly runs = new Map<string, ClientRun>()
   private readonly pending = new Map<
     string,
     {
       clientId: string
       identity: SystemClientIdentity
+      executionId?: string
       finish: (
         result?: unknown,
         error?: string,
@@ -141,7 +163,12 @@ export class SystemClientBridge {
     if (this.matches(clientId, identity)) this.disconnect(clientId, identity.connectionId)
   }
   supports(clientId: string | undefined, operation: string) {
-    return Boolean(clientId && this.clients.get(clientId)?.operations.includes(operation))
+    const operations = clientId ? this.clients.get(clientId)?.operations : undefined
+    // 旧版客户端不能按执行身份释放网页，也无法保证人工接管期间停止输入。
+    return Boolean(
+      operations?.includes(operation) &&
+      (!browserWriteOperations.has(operation) || operations.includes('browser.taskStatus')),
+    )
   }
   reply(clientId: string, reply: SystemClientReply) {
     if (!validIdentity(reply) || typeof reply.id !== 'string') throw new Error('客户端结果参数无效')
@@ -186,16 +213,29 @@ export class SystemClientBridge {
     }
     pending.finish(reply.result, reply.error, code as ReadErrorCode | undefined, reply.errorDetails)
   }
-  endComputer(clientId: string, session: SessionRef, identity: SystemClientIdentity, executionId: string) {
-    if (this.matches(clientId, identity))
+  get hasRuns() {
+    return this.runs.size > 0
+  }
+  endRun(sessionKey: string, runId?: string, preserveTabs = true) {
+    const run = this.runs.get(sessionKey)
+    if (!run || (runId && run.runId !== runId)) return
+    this.runs.delete(sessionKey)
+    const { clientId, identity, session, executionId } = run
+    for (const pending of this.pending.values()) {
+      if (pending.executionId === executionId && pending.clientId === clientId && same(pending.identity, identity))
+        pending.finish(undefined, '本轮客户端操作已结束', 'cancelled')
+    }
+    if (!this.matches(clientId, identity)) return
+    for (const operation of run.notifications)
       this.publish(clientId, {
         ...identity,
         id: randomUUID(),
-        operation: 'computer.end',
+        operation,
         args: [],
         session,
         executionId,
-        deadline: Date.now() + 30000,
+        ...(operation === 'browser.end' ? { preserveTabs } : {}),
+        deadline: Date.now() + 30_000,
       })
   }
   isPending(clientId: string, id: string, identity: SystemClientIdentity) {
@@ -210,12 +250,32 @@ export class SystemClientBridge {
     operation: string,
     args: unknown[],
     signal: AbortSignal,
-    executionId?: string,
+    execution?: ClientExecution,
   ) {
     signal.throwIfAborted()
     const identity = this.identity(clientId)
-    if (!clientId || !identity || !this.supports(clientId, operation)) throw new Error('发起客户端未连接或不支持此操作')
-    const timeout = executionId ? 90_000 : browserOperationsWithWait.has(operation) ? 60_000 : 30_000
+    if (!clientId || !identity) throw new SystemReadError('disconnected', '发起客户端未连接')
+    if (!this.supports(clientId, operation)) throw new SystemReadError('not-supported', '发起客户端不支持此操作')
+    const computer = operation.startsWith('computer.')
+    const browser = operation.startsWith('browser.')
+    const executionId = execution?.executionId
+    if (execution && (computer || (browser && this.supports(clientId, 'browser.taskStatus')))) {
+      const { sessionKey, runId, executionId } = execution
+      let run = this.runs.get(sessionKey)
+      if (run?.executionId !== executionId) {
+        this.endRun(sessionKey)
+        run = { clientId, identity, session, runId, executionId, notifications: new Set() }
+        this.runs.set(sessionKey, run)
+      }
+      run.notifications.add(computer ? 'computer.end' : 'browser.end')
+    }
+    const timeout = computer
+      ? 90_000
+      : operation === 'browser.handOff'
+        ? 15 * 60_000
+        : browserOperationsWithWait.has(operation)
+          ? 60_000
+          : 30_000
     const id = randomUUID()
     return new Promise<unknown>((resolve, reject) => {
       let settled = false
@@ -231,6 +291,8 @@ export class SystemClientBridge {
         clearTimeout(timer)
         signal.removeEventListener('abort', abort)
         this.pending.delete(id)
+        if (browser && execution && (signal.aborted || (operation === 'browser.handOff' && errorCode === 'timeout')))
+          this.endRun(execution.sessionKey, execution.runId)
         if (error) reject(errorCode ? new SystemReadError(errorCode, error, errorDetails) : new Error(error))
         else resolve(result)
       }
@@ -244,7 +306,7 @@ export class SystemClientBridge {
         '客户端操作超时，结果不确定；请先查询状态，不要直接重试写操作',
         'timeout',
       )
-      this.pending.set(id, { clientId, identity, finish })
+      this.pending.set(id, { clientId, identity, executionId, finish })
       signal.addEventListener('abort', abort, { once: true })
       if (
         !this.publish(clientId, {
@@ -254,6 +316,7 @@ export class SystemClientBridge {
           session,
           ...identity,
           executionId,
+          ...(browser && execution ? { agentName: execution.agentName } : {}),
           deadline: Date.now() + timeout,
         })
       )
@@ -263,6 +326,9 @@ export class SystemClientBridge {
   disconnect(clientId: string, connectionId?: string) {
     const client = this.clients.get(clientId)
     if (client && (!connectionId || client.connectionId === connectionId)) this.clients.delete(clientId)
+    for (const [key, run] of this.runs)
+      if (run.clientId === clientId && (!connectionId || run.identity.connectionId === connectionId))
+        this.runs.delete(key)
     for (const pending of this.pending.values())
       if (pending.clientId === clientId && (!connectionId || pending.identity.connectionId === connectionId))
         pending.finish(undefined, '客户端断线或注册已失效，操作结果不确定', 'disconnected')

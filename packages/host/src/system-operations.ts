@@ -239,6 +239,9 @@ function capabilityGuidance(definitions: readonly Pick<SystemOperation, 'name' |
   let guidance: string[]
   if (domain === 'browser' && definitions.some((entry) => entry.group === 'page')) {
     guidance = [
+      '仅能访问当前会话的协作网页。首次写入网页时自动创建本轮任务，browser.taskStatus 查看状态和临时标签。browser.open 在后台打开，需要展示时用 browser.activate。',
+      '遇登录、验证码、2FA 或权限确认，先提示用户，再用 browser.handOff 等待交还。人工接管时本机整个协作档案暂停浏览器工具，仍可查本轮状态或等待原页交还。全部交还后重新读取，勿重放旧动作。',
+      '正常结束默认保留最后的结果页。要保留多个临时页，用 browser.finishTask 指定 keepTabIds。停止或结束后本轮不得重新接管。',
       '用 browser.list 定位 tabId。browser.read 交互时传 {format:"tree"}，阅读文章传 {mode:"article",maxChars:6000}，保持选项用 cursor 续读。',
       '用当前文档的 elementId、{role}、{css} 或 {text} 定位，歧义时加 within。非交互节点用 browser.query 传 {interactiveOnly:false}，批量提取用 browser.extract。',
       '遇遮挡先看 error.details.blocker，用 browser.scrollIntoView 居中目标，或用 browser.closeOverlay 关闭 overlays 中的指定弹层并核对状态。',
@@ -853,7 +856,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     },
     {
       name: 'browser.open',
-      description: '在所属会话打开网页，返回文档进度。可用 waitFor 确认目标内容，再用 readAfter 读取',
+      description: '在协作档案后台打开任务临时页，返回文档进度。可用 waitFor 确认目标内容，再用 readAfter 读取',
       parameters: '[url,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
       write: true,
       inputSchema: browserOpenInputSchema,

@@ -6,10 +6,13 @@ function browserCall<T>(method: string, ...args: unknown[]): Promise<T> {
   return ipcRenderer.invoke('browser:call', method, args)
 }
 const browser: BrowserPlatform = {
-  snapshot: () => browserCall('snapshot'),
-  settings: (value) => browserCall('settings', value),
-  permission: (value) => browserCall('permission', value),
-  agent: (owner, operation, args, deadline) => browserCall('agent', owner, operation, args, deadline),
+  profiles: (change) => browserCall('profiles', change),
+  snapshot: (profileId) => browserCall('snapshot', profileId),
+  settings: (value, profileId) => browserCall('settings', value, profileId),
+  permission: (value, profileId) => browserCall('permission', value, profileId),
+  endAgent: (executionId, preserveTabs) => browserCall('endAgent', executionId, preserveTabs),
+  agent: (owner, operation, args, deadline, executionId, agentName) =>
+    browserCall('agent', owner, operation, args, deadline, executionId, agentName),
   agentInteraction: true,
   workspace: (owner) => browserCall('workspace', owner),
   saveWorkspace: (owner, value) => browserCall('saveWorkspace', owner, value),
@@ -20,16 +23,17 @@ const browser: BrowserPlatform = {
     browserCall('present', id, bounds, theme, colors, capturePreview),
   preview: (id) => browserCall('preview', id),
   command: (id, command) => browserCall('command', id, command),
-  history: (id) => browserCall('history', id),
-  suggest: (query) => browserCall('suggest', query),
-  searchQuery: (value) => browserCall('searchQuery', value),
+  history: (id, profileId) => browserCall('history', id, profileId),
+  suggest: (query, profileId) => browserCall('suggest', query, profileId),
+  searchQuery: (value, profileId) => browserCall('searchQuery', value, profileId),
   navigationHistory: (id) => browserCall('navigationHistory', id),
-  download: (id, action) => browserCall('download', id, action),
+  download: (id, action, profileId) => browserCall('download', id, action, profileId),
   chooseDownloadDirectory: () => browserCall('chooseDownloadDirectory'),
-  clear: (parts) => browserCall('clear', parts),
+  clear: (parts, profileId) => browserCall('clear', parts, profileId),
   openLink: (url, owner) => browserCall('openLink', url, owner),
-  stopAgent: (owner, tabId) => browserCall('stopAgent', owner, tabId),
-  resolveHandOff: (owner, tabId) => browserCall('resolveHandOff', owner, tabId),
+  takeOver: (owner, tabId, executionId) => browserCall('takeOver', owner, tabId, executionId),
+  stopAgent: (owner, tabId, executionId) => browserCall('stopAgent', owner, tabId, executionId),
+  resolveHandOff: (owner, tabId, executionId) => browserCall('resolveHandOff', owner, tabId, executionId),
   agentState: (owner, tabId) => browserCall('agentState', owner, tabId),
   onEvent: (listener) => {
     const callback = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)

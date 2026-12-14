@@ -24,6 +24,7 @@ import {
 import type { BrowserRect } from '@pi-meme/contracts/browser'
 import { SystemReadError, type BrowserPointerBlocker, type ReadErrorCode } from '@pi-meme/contracts/system-read'
 import { renderBrowserArticle } from './browser-agent-article'
+import { currentBrowserAction } from './browser-agent-control'
 
 export type BrowserPageResolvedTarget = {
   elementId?: string
@@ -160,7 +161,8 @@ const pageErrors = {
 
 type PageError = keyof typeof pageErrors
 type PageResponse<T> =
-  { ok: true; result: T } | { ok: false; reason: PageError; detail?: string; blocker?: BrowserPointerBlocker }
+  | { ok: true; result: T; cursor?: BrowserAgentPointTarget }
+  | { ok: false; reason: PageError; detail?: string; blocker?: BrowserPointerBlocker }
 
 // This function runs in the guest's isolated world and must have no external runtime references.
 function browserAgentPage(
@@ -177,7 +179,8 @@ function browserAgentPage(
     ...(detail ? { detail } : {}),
     ...(blocker ? { blocker } : {}),
   })
-  const ok = <T>(result: T) => ({ ok: true as const, result })
+  let cursor: BrowserAgentPointTarget | undefined
+  const ok = <T>(result: T) => ({ ok: true as const, result, cursor })
   const navigationKey = (raw: string) => {
     try {
       const parsed = new URL(raw)
@@ -1174,6 +1177,15 @@ function browserAgentPage(
     return intersectRects(viewportBox(element, true).rect, visualViewportRect(window))
   }
 
+  // DOM actions do not emit mouse events. Show the visible portion of their actual target.
+  function pointAt(element: Element) {
+    const box = visiblePart(element)
+    if (!box) return
+    const viewport = visualViewportRect(window)
+    const scale = window.visualViewport?.scale ?? 1
+    cursor = { x: (box.x + box.width / 2 - viewport.x) * scale, y: (box.y + box.height / 2 - viewport.y) * scale }
+  }
+
   function pointerBlocker(element: Element, point: BrowserAgentPointTarget): Element | null | undefined {
     for (let candidate: Element | null = element; candidate;) {
       const root = candidate.getRootNode()
@@ -1859,6 +1871,7 @@ function browserAgentPage(
     if (error || !item) return fail(error ?? 'target-not-found', detail)
     const { element } = item
     if (request.type === 'elementRect') return ok(viewportBox(element, !request.full).rect)
+    pointAt(element)
     const selection = element.ownerDocument.getSelection()
     if (
       isSensitiveControl(element, nameFor(element, roleFor(element))) ||
@@ -2826,6 +2839,7 @@ function browserAgentPage(
     if (!('focus' in element) || typeof element.focus !== 'function') return false
     if (focusedElement() !== element) element.focus({ preventScroll: true })
     const active = focusedElement()
+    pointAt(element)
     return Boolean(active && composedContains(element, active))
   }
 
@@ -2907,6 +2921,7 @@ function browserAgentPage(
       if (!focusTarget(targetEl)) return fail('element-unfocusable')
       if (!request.html) return ok({ handled: false, x: meta.x, y: meta.y })
     }
+    if (targetEl && request.target === null && targetEl !== document.body) pointAt(targetEl)
     if (request.html && targetEl && isHtml(targetEl) && targetEl.isContentEditable) {
       const dt = new DataTransfer()
       dt.setData('text/plain', request.text)
@@ -2930,6 +2945,7 @@ function browserAgentPage(
     if (disabled(element)) return fail('element-disabled')
     if (element.localName !== 'select') return fail('not-select')
     if (readOnly(element)) return fail('not-editable')
+    pointAt(element)
     const sel = element as HTMLSelectElement
     const isArray = Array.isArray(request.option)
     if (isArray && !sel.multiple) return fail('not-multiple-select')
@@ -3005,6 +3021,7 @@ function browserAgentPage(
       behavior: 'instant',
     })
     const { rect } = viewportBox(element)
+    pointAt(element)
     return ok({
       rect,
       inViewport: Boolean(visiblePart(element)),
@@ -3018,6 +3035,7 @@ function browserAgentPage(
     if (request.target !== undefined) {
       const { item, error, detail } = resolveSingle(request.target)
       if (error || !item) return fail(error ?? 'target-not-found', detail)
+      pointAt(item.element)
       container = scrollContainer(item.element) ?? container
     }
     if (!container) return fail('target-not-found')
@@ -3044,6 +3062,9 @@ export async function runBrowserAgentPage<T extends BrowserPageRequest>(
   deadline: number,
   request: T,
 ): Promise<BrowserPageResults[T['type']]> {
+  // Cleanup only removes the temporary changes owned by the original operation.
+  const cleanup = request.type === 'restoreFullPageScreenshot' || request.type === 'clearFileMarker'
+  const action = cleanup ? undefined : currentBrowserAction()
   const remaining = deadline - Date.now()
   if (remaining <= 0) throw new SystemReadError('timeout', '网页操作已过期')
   const args = [documentId, url, deadline, browserSnapshotLimits, request]
@@ -3080,8 +3101,12 @@ export async function runBrowserAgentPage<T extends BrowserPageRequest>(
         )
       }),
     ])
+    action?.signal.throwIfAborted()
     if (!response) throw new SystemReadError('internal-error', '网页控件操作失败，请重新读取当前页面', uncertain)
-    if (response.ok) return response.result
+    if (response.ok) {
+      if (response.cursor) action?.page.point(response.cursor.x, response.cursor.y)
+      return response.result
+    }
     const [errorCode, defaultMessage] = pageErrors[response.reason]
     const message = response.detail ? response.detail.slice(0, 480) : defaultMessage
     const recoveries: Partial<Record<PageError, string>> = {

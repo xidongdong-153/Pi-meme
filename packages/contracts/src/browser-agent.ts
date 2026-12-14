@@ -2,6 +2,7 @@ import type { BrowserRect, BrowserTab } from './browser'
 import type { SystemOperation } from './system-tools'
 
 export const browserInteractionFeature = 'browser-interaction'
+export const browserTaskFeature = 'browser-agent-tasks'
 export const browserWaitDefaultMs = 10_000
 export const browserWaitMaxMs = 45_000
 export const browserBatchMaxSteps = 20
@@ -427,6 +428,7 @@ function tuple(prefixItems: object[], minItems = prefixItems.length) {
 }
 const nonblank = (maxLength: number) => ({ ...string(maxLength, 1), pattern: '\\S' })
 const tabId = nonblank(256)
+const tabIds = { type: 'array', items: tabId }
 const documentId = int(0)
 const elementId = nonblank(128)
 const role = nonblank(64)
@@ -1289,12 +1291,30 @@ export const browserAgentOperations: SystemOperation[] = [
     3,
   ),
   operation(
+    'taskStatus',
+    '查看本次执行的浏览任务状态、受控标签和临时标签。首次写入网页时自动创建任务，查询状态不会取得控制。',
+    '[]',
+    false,
+    [],
+    record({ status: { enum: ['idle', 'active', 'handoff', 'stopped'] }, tabIds, temporaryTabIds: tabIds }),
+  ),
+  operation(
+    'finishTask',
+    '结束本轮浏览任务。默认保留最后一个结果页，可用 keepTabIds 指定保留的临时页。只清理本任务其余临时页，保留用户页。结束后本轮不能重新控制。',
+    '[{keepTabIds?:string[]}?]',
+    true,
+    [optionalRecord({ keepTabIds: tabIds })],
+    record({ keptTabIds: tabIds, closedTabIds: tabIds }),
+    0,
+    ['[]', '[{"keepTabIds":["tab-1"]}]'],
+  ),
+  operation(
     'handOff',
-    '遇到登录、验证码、2FA 或网站权限确认时显式请求人工接管，自动切出该网页标签并展示原因与操作提示',
+    '登录、验证码、2FA 或网站权限确认需人工接管。展示原因和操作提示并等待用户明确交还，最长 15 分钟。交还后重新读取页面，停止或超时勿重试。',
     '[tabId,{reason,actionHint?}]',
     true,
     [tabId, record({ reason: string(500, 1), actionHint: string(500, 1) }, ['reason'])],
-    record({ handedOff: bool, tabId }),
+    record({ handedOff: bool, tabId, resumed: bool }),
   ),
 ]
 
@@ -1314,6 +1334,15 @@ export const browserOperationsWithWait = new Set([
   'browser.press',
   'browser.select',
 ])
+
+export const browserWriteOperations = new Set([
+  'browser.open',
+  'browser.navigate',
+  'browser.close',
+  ...browserAgentOperations.filter(({ write }) => write).map(({ name }) => name),
+])
+
+export const browserTaskOperations = new Set(['browser.taskStatus', ...browserWriteOperations])
 
 export const browserInteractionOperations = new Set(
   browserAgentOperations.filter(({ name }) => name !== 'browser.read').map(({ name }) => name),

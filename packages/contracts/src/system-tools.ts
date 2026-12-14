@@ -62,6 +62,8 @@ export type SystemClientRequest = SystemClientIdentity & {
   args: unknown[]
   session: SessionRef
   executionId?: string
+  agentName?: string
+  preserveTabs?: boolean
   deadline: number
 }
 export type SystemClientReply = SystemClientIdentity & {

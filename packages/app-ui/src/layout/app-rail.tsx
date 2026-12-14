@@ -6,6 +6,7 @@ import {
   Folder,
   Gauge,
   Gift,
+  Globe,
   Home,
   LibraryBig,
   Keyboard,
@@ -40,6 +41,9 @@ export function AppRail({
   onHome,
   homeActive = false,
   sidebarFlyout,
+  onBrowser,
+  browserTasks,
+  browserActive = false,
   onMaterials,
   materialsActive = false,
   onProjects,
@@ -63,6 +67,9 @@ export function AppRail({
   onHome?: () => void
   homeActive?: boolean
   sidebarFlyout?: { entry: 'home' | 'materials' | 'schedules' | 'plugins'; control: SidebarFlyoutControl }
+  onBrowser?: () => void
+  browserTasks?: ReactNode
+  browserActive?: boolean
   onMaterials?: () => void
   materialsActive?: boolean
   onProjects?: () => void
@@ -104,6 +111,11 @@ export function AppRail({
         >
           <Home className="size-4" />
         </AppRailEntry>
+        {onBrowser && (
+          <AppRailEntry label="浏览器" active={browserActive} onClick={onBrowser}>
+            <Globe className="size-4" />
+          </AppRailEntry>
+        )}
         <AppRailEntry
           label="资料空间"
           active={materialsActive}
@@ -159,6 +171,7 @@ export function AppRail({
 
       {/* 底部个人账户头像与菜单 */}
       <div className="flex flex-col items-center">
+        {browserTasks}
         <DropdownMenu open={userMenuOpen} onOpenChange={setUserMenuOpen}>
           <DropdownMenuTrigger asChild>
             <button

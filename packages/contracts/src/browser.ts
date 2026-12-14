@@ -1,3 +1,4 @@
+import type { BrowserProfileChange, BrowserProfiles } from './browser-profiles'
 import type { ThemeColors } from './settings'
 
 export type BrowserRect = { x: number; y: number; width: number; height: number }
@@ -52,6 +53,7 @@ export type BrowserTab = {
   canGoForward: boolean
   error?: string
   keepAlive?: boolean
+  pinned?: boolean
 }
 export type BrowserSettings = {
   links: 'internal' | 'external'
@@ -86,8 +88,12 @@ export type BrowserDownload = {
   state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
   createdAt: string
 }
+export type BrowserBookmark = { url: string; title: string; folder?: string }
 export type BrowserWorkspace = {
   tabs: BrowserTab[]
+  bookmarks?: BrowserBookmark[]
+  recentlyClosed?: BrowserBookmark[]
+  selectedTabId?: string
   annotations: BrowserAnnotation[]
   editor?: BrowserAnnotation
 }
@@ -104,12 +110,17 @@ export type BrowserSnapshot = {
   searchQueries?: BrowserSearchQuery[]
   downloads: BrowserDownload[]
 }
+type BrowserAgentIdentity = { executionId?: string; agentName?: string }
+export type BrowserAgentActivity = BrowserAgentIdentity & { active: boolean; label?: string }
+export type BrowserHandOff = BrowserAgentIdentity & { reason: string; actionHint?: string }
+export type BrowserPageControl = BrowserAgentActivity | BrowserHandOff
 export type BrowserEvent =
   | { type: 'tab-closed'; owner: string; id: string }
   | { type: 'tab'; tab: BrowserTab }
   | { type: 'target-url'; tabId: string; url: string }
   | { type: 'find-result'; tabId: string; text: string; active: number; matches: number }
   | { type: 'browser-shortcut'; tabId: string; action: 'find' | 'address' | 'close-find' }
+  | { type: 'workbench-shortcut'; owner: string; tabId: string; action: 'new-tab' | 'restore-tab' | 'bookmark' }
   | { type: 'annotation-mode'; tabId: string; enabled: boolean; mode?: BrowserAnnotationMode }
   | { type: 'annotation'; owner: string; annotation: BrowserAnnotation }
   | { type: 'annotation-remove'; owner: string; id: string }
@@ -120,8 +131,8 @@ export type BrowserEvent =
   | { type: 'discard'; owner: string }
   | { type: 'settings' }
   | { type: 'changed' }
-  | { type: 'agent-activity'; owner: string; tabId: string; active: boolean; operation?: string; label?: string }
-  | { type: 'agent-handoff'; owner: string; tabId: string; reason: string; actionHint?: string }
+  | ({ type: 'agent-activity'; owner: string; tabId: string; operation?: string } & BrowserAgentActivity)
+  | ({ type: 'agent-handoff'; owner: string; tabId: string } & BrowserHandOff)
   | { type: 'agent-handoff-clear'; owner: string; tabId: string }
 export type BrowserCommand =
   | { type: 'navigate'; url: string }
@@ -137,11 +148,20 @@ export type BrowserCommand =
   | { type: 'screenshot' }
   | { type: 'keep-alive'; enabled: boolean }
 export interface BrowserPlatform {
-  agent?: (owner: string, operation: string, args: unknown[], deadline?: number) => Promise<unknown>
+  agent?: (
+    owner: string,
+    operation: string,
+    args: unknown[],
+    deadline?: number,
+    executionId?: string,
+    agentName?: string,
+  ) => Promise<unknown>
+  endAgent?: (executionId: string, preserveTabs?: boolean) => Promise<void>
   agentInteraction?: true
-  snapshot: () => Promise<BrowserSnapshot>
-  settings: (patch: Partial<BrowserSettings>) => Promise<BrowserSnapshot>
-  permission: (value: BrowserPermission) => Promise<BrowserSnapshot>
+  profiles: (change?: BrowserProfileChange) => Promise<BrowserProfiles>
+  snapshot: (profileId?: string) => Promise<BrowserSnapshot>
+  settings: (patch: Partial<BrowserSettings>, profileId?: string) => Promise<BrowserSnapshot>
+  permission: (value: BrowserPermission, profileId?: string) => Promise<BrowserSnapshot>
   workspace: (owner: string) => Promise<BrowserWorkspace>
   saveWorkspace: (owner: string, value: BrowserWorkspace) => Promise<void>
   rebind: (from: string, to: string) => Promise<void>
@@ -156,22 +176,23 @@ export interface BrowserPlatform {
   ) => Promise<string | null>
   preview: (id: string) => Promise<string | null>
   command: (id: string, command: BrowserCommand) => Promise<void>
-  history: (id?: string) => Promise<BrowserSnapshot>
-  suggest: (query: string) => Promise<BrowserSuggestion[]>
-  searchQuery: (value?: string | { remove: string }) => Promise<BrowserSnapshot>
+  history: (id?: string, profileId?: string) => Promise<BrowserSnapshot>
+  suggest: (query: string, profileId?: string) => Promise<BrowserSuggestion[]>
+  searchQuery: (value?: string | { remove: string }, profileId?: string) => Promise<BrowserSnapshot>
   navigationHistory: (id: string) => Promise<{ index: number; entries: BrowserNavigationEntry[] }>
-  download: (id: string, action: 'cancel' | 'open' | 'reveal' | 'remove') => Promise<void>
+  download: (id: string, action: 'cancel' | 'open' | 'reveal' | 'remove', profileId?: string) => Promise<void>
   chooseDownloadDirectory: () => Promise<string | null>
-  clear: (parts: Array<'history' | 'storage' | 'cache' | 'downloads'>) => Promise<void>
+  clear: (parts: Array<'history' | 'storage' | 'cache' | 'downloads'>, profileId?: string) => Promise<void>
   openLink: (url: string, owner: string) => Promise<void>
-  stopAgent?: (owner: string, tabId: string) => Promise<void>
-  resolveHandOff?: (owner: string, tabId: string) => Promise<void>
+  takeOver?: (owner: string, tabId: string, executionId?: string) => Promise<void>
+  stopAgent?: (owner: string, tabId: string, executionId?: string) => Promise<void>
+  resolveHandOff?: (owner: string, tabId: string, executionId?: string) => Promise<void>
   agentState?: (
     owner: string,
     tabId: string,
   ) => Promise<{
-    activity: { active: boolean; label?: string } | null
-    handoff: { reason: string; actionHint?: string } | null
+    activity: BrowserAgentActivity | null
+    handoff: BrowserHandOff | null
   }>
   onEvent: (listener: (event: BrowserEvent) => void) => () => void
 }

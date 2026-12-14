@@ -168,6 +168,8 @@ Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 
 
 网页属于发起对话的 Desktop 和明确会话。读取、等待、控制台与网络观测复用已加载的标签，默认静默保留前台焦点。能力目录按客户端实际支持报告 `available`，Web 入口的 Desktop 网页操作不可用。新增操作由 Desktop 与所连 Host 协商注册。写入（含 `browser.evaluate` 与 `browser.fetch`）需要普通任务和完全权限，默认开启，无需额外浏览器开关。
 
+任务范围是该次执行在[协作档案](browser.md#聊天协作)中的网页。Host 和客户端须支持 `browser-agent-tasks` 对应的任务操作，旧端互连仅开放兼容的读取。Host 绑定执行身份，Swarm 成员分别持有自己的任务，不能抢占其他任务控制中的网页。`browser.open` 默认后台开页，需向用户展示时调用 `browser.activate`。
+
 | 操作                                               | 参数                                                      | 返回与行为                                                                                                                                                                          |
 | -------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `browser.list`                                     | `[]`                                                      | 列出会话的标签。`selected` 表示会话选中的网页标签，`visible` 表示网页当前显示在面板内。兼容字段 `active` 仍标记前台标签。                                                           |
@@ -195,7 +197,9 @@ Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 
 | `browser.find`                                     | `[tabId,documentId,text,{next?,forward?}?]`               | 原生页内查找，返回 matches 和 active。next:true 继续查找，forward:false 向前查找。空字符串清除高亮。                                                                                |
 | `browser.selectText`                               | `[tabId,documentId,target]`                               | 选中主文档或同源帧内的页面文字并返回最多 4000 字符，保留系统剪贴板。                                                                                                                |
 | `browser.evaluate` / `fetch`                       | `[tabId, documentId, ...]`                                | `evaluate` 限 5 秒且返回纯 JSON <= 32 KiB，`fetch` 过滤 `set-cookie` 并截断正文至 32K 字符。                                                                                        |
-| `browser.handOff`                                  | `[tabId, {reason, actionHint?}]`                          | 遇到登录、验证码、2FA 或网站权限确认时显式切出标签并在面板提示用户接管。                                                                                                            |
+| `browser.taskStatus`                               | `[]`                                                      | 只读本次执行的状态（idle、active、handoff、stopped）、受控 tabIds 和临时 temporaryTabIds。                                                                                          |
+| `browser.handOff`                                  | `[tabId, {reason, actionHint?}]`                          | 登录、验证码、2FA 或权限确认时提示人工接管，等待用户明确交还。成功返回 handedOff、resumed 和 tabId，随后重新读取网页。                                                              |
+| `browser.finishTask`                               | `[{keepTabIds?:string[]}?]`                               | 结束本轮浏览任务，返回 keptTabIds 和 closedTabIds。默认保留最后活动页，传空数组可清理全部未受保护的临时页。用户页和人工接管过的页保留。                                             |
 
 使用 `capabilities.describe(["browser.batch", {format: "summary"}])` 读取常用步骤、等待写法和示例。完整 schema 可用 `format: "schema"`，超长输出按回执的 `continuation` 续读。
 
@@ -249,7 +253,9 @@ Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 
 - `{kind: 'networkIdle', idleMs?}` 等网络静止（100 至 5000 毫秒，默认 500），忽略 WebSocket、SSE 等长连接。
 - `{kind: 'download', since?}` 等浏览器下载完成。
 
-DOM 条件的 `visible` 接受位于首屏以外的已渲染目标，`inViewport` 要求与当前视口相交，`hidden` 表示当前没有已渲染的匹配项。选择器还可用 `attached` 和 `detached` 观察挂载与移除。等待新页面时可省略 `documentId` 并使用 CSS、角色或文本。显式指定 `documentId` 时限制在该文档内，换页后单独调用返回 `stale-cursor`，操作内等待报告中断原因。用户点击工具条「接管」会中止当前写操作并返回 `cancelled`。输入控件的密码、隐藏项、文件路径和明确标记的验证码值从投影中排除。
+DOM 条件的 `visible` 接受位于首屏以外的已渲染目标，`inViewport` 要求与当前视口相交，`hidden` 表示当前没有已渲染的匹配项。选择器还可用 `attached` 和 `detached` 观察挂载与移除。等待新页面时可省略 `documentId` 并使用 CSS、角色或文本。显式指定 `documentId` 时限制在该文档内，换页后单独调用返回 `stale-cursor`，操作内等待报告中断原因。输入控件的密码、隐藏项、文件路径和明确标记的验证码值从投影中排除。
+
+用户点击「接管」或 Agent 请求人工处理时，本机所有聊天与 Swarm 成员共用的协作档案暂停浏览器工具读写，在途的后续输入、排队操作与读回会中断。可用 `browser.taskStatus` 查看本次执行的状态，持有接管页的执行可用 `browser.handOff` 等待交还。所有人工接管都结束后才恢复网页访问，需重新读取并确认账号。停止或超时后不可自动重试，已发出的请求和网页内运行的脚本可能仍会生效。
 
 同一文档中，节点及其操作身份未变时复用元素 ID。换文档、控件被替换或引用失效后重新读取。阅读模式在 `markdown` 返回正文，可用 `root` 指定范围。
 
@@ -318,7 +324,7 @@ Host 用执行身份校验运行代次、运行状态和取消信号。写入使
 
 客户端请求绑定提交时的 `clientId/connectionId/registrationId/documentGeneration`。同一文档重连时，先按新事件通道、文档内存凭据和递增连接序号重新注册，再读取能力和会话快照。Host 结束被替换的连接及其待回执操作。重载页面会创建新的文档代次，沿用 `clientId` 仍须符合连接归属校验。事件和回执均核对当前连接、注册和文档。读取 `client.state/navigation/panels`、`composer.*`、外观、快捷键、入口连接、SSH、平台能力与插件 UI 元数据时不跳页、不挂载面板、不发送草稿或执行插件钩子。输入框先取明确 ref 与数字修订；失效后重新读取。
 
-电脑操控请求包含用户决定的时间，最长等待 90 秒。其他客户端请求最长等待 30 秒。断线、取消或超时不会转发给其他客户端，也不会自动重放点击、输入或配置修改。超时可能发生在客户端已经执行之后，错误会说明结果不确定；先读取现状再决定下一步。Desktop 浏览器新增工作区摘要、批注、档案设置、历史、下载和权限读取，摘要不恢复标签或保存工作区，历史查询不清空数据。执行 Host、外观 Host、本地浏览器档案与发起客户端分别报告，详见 [客户端覆盖](agent-read-coverage.md#发起客户端的覆盖与隔离)。
+电脑操控请求包含用户决定的时间，最长等待 90 秒。网页交接最多等待 15 分钟，支持等待条件的网页操作最多等待 60 秒，其他客户端请求最多等待 30 秒。断线、取消或超时不会转发给其他客户端，也不会自动重放点击、输入或配置修改。超时可能发生在客户端已经执行之后，错误会说明结果不确定；先读取现状再决定下一步。Desktop 浏览器新增工作区摘要、批注、档案设置、历史、下载和权限读取，摘要不恢复标签或保存工作区，历史查询不清空数据。执行 Host、外观 Host、本地浏览器档案与发起客户端分别报告，详见 [客户端覆盖](agent-read-coverage.md#发起客户端的覆盖与隔离)。
 
 ## 新增内置能力
 

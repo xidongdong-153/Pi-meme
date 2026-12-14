@@ -44,11 +44,15 @@ export function BrowserSettings({
   onOpen,
   initialSection = 'general',
   openClear = false,
+  personal = false,
+  onClearHistory,
 }: {
   platform?: BrowserPlatform
   onOpen: (url: string) => void
   initialSection?: 'general' | 'history' | 'downloads'
   openClear?: boolean
+  personal?: boolean
+  onClearHistory?: (url?: string) => void
 }) {
   const [snapshot, setSnapshot] = useState<BrowserSnapshot>()
   const [section, setSection] = useState<'general' | 'history' | 'downloads' | 'permissions'>(initialSection)
@@ -189,22 +193,24 @@ export function BrowserSettings({
         <div className="space-y-6">
           <SettingsGroup title="网页与搜索">
             <SettingsCard>
-              {row(
-                '网页链接打开位置',
-                '聊天中的普通网页链接。',
-                select('links', [
-                  ['external', '系统浏览器'],
-                  ['internal', '内置浏览器'],
-                ]),
-              )}
-              {row(
-                '本地网址打开位置',
-                'localhost 和回环 IP 指向当前电脑。',
-                select('localLinks', [
-                  ['internal', '内置浏览器'],
-                  ['external', '系统浏览器'],
-                ]),
-              )}
+              {!personal &&
+                row(
+                  '网页链接打开位置',
+                  '聊天中的普通网页链接。',
+                  select('links', [
+                    ['external', '系统浏览器'],
+                    ['internal', '内置浏览器'],
+                  ]),
+                )}
+              {!personal &&
+                row(
+                  '本地网址打开位置',
+                  'localhost 和回环 IP 指向当前电脑。',
+                  select('localLinks', [
+                    ['internal', '内置浏览器'],
+                    ['external', '系统浏览器'],
+                  ]),
+                )}
               {row(
                 '搜索引擎',
                 '地址栏中的搜索文字使用此引擎。',
@@ -258,20 +264,21 @@ export function BrowserSettings({
               )}
             </SettingsCard>
           </SettingsGroup>
-          <SettingsGroup title="网页批注与恢复">
+          <SettingsGroup title={personal ? '启动时' : '网页批注与恢复'}>
             <SettingsCard>
+              {!personal &&
+                row(
+                  '批注截图',
+                  '每条批注可以单独调整截图方式。',
+                  select('screenshots', [
+                    ['element', '元素截图'],
+                    ['viewport', '当前视口'],
+                    ['none', '不附截图'],
+                  ]),
+                )}
               {row(
-                '批注截图',
-                '每条批注可以单独调整截图方式。',
-                select('screenshots', [
-                  ['element', '元素截图'],
-                  ['viewport', '当前视口'],
-                  ['none', '不附截图'],
-                ]),
-              )}
-              {row(
-                '恢复网页和批注',
-                '重新启动后，选中网页时重新加载。',
+                personal ? '恢复工作台标签页' : '恢复网页和批注',
+                personal ? '关闭后，下次启动不再恢复此档案的网页。书签会保留。' : '重新启动后，选中网页时重新加载。',
                 <div
                   aria-hidden={!snapshot}
                   inert={!snapshot}
@@ -285,7 +292,7 @@ export function BrowserSettings({
                       checked={settings.restore}
                       disabled={saving || !snapshot}
                       onChange={(restore) => save({ restore })}
-                      label="恢复网页和批注"
+                      label={personal ? '恢复工作台标签页' : '恢复网页和批注'}
                     />
                   )}
                 </div>,
@@ -365,7 +372,12 @@ export function BrowserSettings({
                       size="sm"
                       variant="ghost"
                       disabled={saving || !snapshot}
-                      onClick={() => void run(() => platform.history(item.id))}
+                      onClick={() =>
+                        void run(async () => {
+                          await platform.history(item.id)
+                          onClearHistory?.(item.url)
+                        })
+                      }
                     >
                       删除
                     </Button>
@@ -612,7 +624,9 @@ export function BrowserSettings({
           <DialogHeader>
             <DialogTitle className="text-sm">清理浏览数据</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              清理网站数据会退出网站登录。下载文件、聊天批注和应用登录信息会保留。
+              {personal
+                ? '仅清理此档案。清理浏览历史会一并移除搜索和最近关闭记录，清理网站数据会退出网站登录。'
+                : '清理网站数据会退出网站登录。下载文件、聊天批注和应用登录信息会保留。'}
             </DialogDescription>
           </DialogHeader>
           <SettingsCard>
@@ -653,6 +667,7 @@ export function BrowserSettings({
               onClick={() =>
                 void run(async () => {
                   await platform.clear(parts)
+                  if (parts.includes('history')) onClearHistory?.()
                   setClearing(false)
                 })
               }

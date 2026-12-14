@@ -123,6 +123,7 @@ export type AppHostCapabilities = {
     | 'terminal-list'
     | 'system-tools'
     | 'browser-interaction'
+    | 'browser-agent-tasks'
     | 'git'
     | 'git-availability'
     | 'git-branch-switch-in-place'

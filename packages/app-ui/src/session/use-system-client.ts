@@ -4,6 +4,8 @@ import type { DesktopBridge } from '@pi-meme/contracts/desktop'
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import {
   browserAgentOperations,
+  browserTaskOperations,
+  browserWriteOperations,
   browserWaitDefaultMs,
   normalizeBrowserWaitOptions,
   type BrowserAgentTabSummary,
@@ -27,20 +29,20 @@ const visualizationClientOperations = new Set(
   visualizationClientOperationDefinitions.map((definition) => definition.name),
 )
 
-const browserWrites = new Set([
-  'browser.open',
-  'browser.navigate',
-  'browser.close',
-  ...browserAgentOperations.filter(({ write }) => write).map(({ name }) => name),
-])
-
 async function callBrowser(
   agent: NonNullable<BrowserPlatform['agent']>,
   owner: string,
   request: SystemClientRequest,
   deadline = request.deadline,
 ) {
-  const result = await agent(owner, request.operation.slice(8), request.args, deadline)
+  const result = await agent(
+    owner,
+    request.operation.slice(8),
+    request.args,
+    deadline,
+    request.executionId,
+    request.agentName,
+  )
   if (result && typeof result === 'object' && 'type' in result && result.type === 'browser-agent-read-error') {
     const failure = result as {
       type: 'browser-agent-read-error'
@@ -87,6 +89,117 @@ async function waitForBrowser(
   }
 }
 
+type BrowserExecution = { owner: string; registrationId: string }
+
+function createBrowserClient(browser: BrowserPlatform) {
+  const executions = new Map<string, BrowserExecution>()
+  const writesByTab = new Map<string, Promise<unknown>>()
+  // 同机所有会话共用协作档案。接管期间不能借其他标签、跳转或同源请求观察登录状态。
+  const handoffs = new Map<string, { owner: string; executionId?: string }>()
+  let handoffRevision = 0
+  const unsubscribe = browser.onEvent((event) => {
+    if (event.type === 'agent-handoff') {
+      handoffs.set(event.tabId, { owner: event.owner, executionId: event.executionId })
+      handoffRevision++
+    } else if (event.type === 'agent-handoff-clear') {
+      // 新挂载的客户端可能错过了接管事件，同样要作废交还前的请求。
+      handoffs.delete(event.tabId)
+      handoffRevision++
+    }
+  })
+  const end = (executionId: string, preserveTabs: boolean) => {
+    executions.delete(executionId)
+    return browser.endAgent?.(executionId, preserveTabs)
+  }
+  return {
+    unsubscribe,
+    invalidate(registrationId: string) {
+      for (const [id, execution] of executions) {
+        if (execution.registrationId === registrationId) void end(id, true)?.catch(() => {})
+      }
+    },
+    async execute(request: SystemClientRequest, context: SystemClientExecutionContext) {
+      const { executionId, registrationId, operation } = request
+      const owner = JSON.stringify([request.session.hostId, request.session.sessionId])
+      const agent = browser.agent
+      if (!agent || (browserTaskOperations.has(operation) && (!executionId || !browser.endAgent)))
+        throw new SystemReadError('not-supported', '当前客户端或 Host 不支持此网页操作')
+      const execution = executionId ? executions.get(executionId) : undefined
+      if (execution && (execution.registrationId !== registrationId || execution.owner !== owner))
+        throw new SystemReadError('permission-denied', '网页任务不属于当前会话或客户端')
+      if (operation === 'browser.end') {
+        if (executionId && execution) return end(executionId, request.preserveTabs !== false)
+        return
+      }
+      const run = execution ?? { owner, registrationId }
+      if (executionId && !execution) executions.set(executionId, run)
+      const revision = handoffRevision
+      const assertExecution = () => {
+        context.assertActive()
+        if (executionId && executions.get(executionId) !== run)
+          throw new SystemReadError('cancelled', '本轮浏览任务已结束')
+      }
+      const assertActive = () => {
+        assertExecution()
+        if (operation === 'browser.taskStatus') return
+        if (operation === 'browser.handOff' && typeof request.args[0] === 'string') {
+          const manual = handoffs.get(request.args[0])
+          if (manual?.owner === owner && manual.executionId === executionId) return
+        }
+        // 即使立即交还，也不能让旧队列、轮询或读回恢复。
+        if (revision !== handoffRevision)
+          throw new SystemReadError('cancelled', '网页控制权已变更，请重新读取页面，勿重放原操作', {
+            reason: 'control-changed',
+            retry: 'unsafe',
+          })
+        if (handoffs.size)
+          throw new SystemReadError('permission-denied', '协作浏览器正由用户接管，请等待交还', {
+            reason: 'user-control',
+            retry: 'unsafe',
+          })
+      }
+      const confirmPending = async () => {
+        assertActive()
+        await context.confirmPending()
+        assertActive()
+      }
+      const call = async () => {
+        await confirmPending()
+        // handOff 本身会触发接管事件，仅由主进程在同一执行收到人工交还后完成。
+        const result = await callBrowser(agent, owner, request).finally(
+          operation === 'browser.handOff' ? assertExecution : assertActive,
+        )
+        if (operation === 'browser.handOff') {
+          const response = result as { handedOff?: boolean; resumed?: boolean; tabId?: string } | undefined
+          if (response?.handedOff !== true || response.resumed !== true || response.tabId !== request.args[0])
+            throw new SystemReadError('cancelled', '未收到当前网页的交还确认，请停止操作')
+        }
+        return result
+      }
+      assertActive()
+      if (operation === 'browser.waitFor')
+        return waitForBrowser(agent, owner, request, { confirmPending, assertActive }).finally(assertActive)
+      if (
+        !browserWriteOperations.has(operation) ||
+        operation === 'browser.handOff' ||
+        operation === 'browser.open' ||
+        operation === 'browser.finishTask' ||
+        operation === 'browser.downloads.saveToWorkspace'
+      )
+        return call()
+      const key = JSON.stringify([owner, request.args[0]])
+      const previous = writesByTab.get(key)
+      const current = previous ? previous.then(call, call) : call()
+      writesByTab.set(key, current)
+      try {
+        return await current
+      } finally {
+        if (writesByTab.get(key) === current) writesByTab.delete(key)
+      }
+    },
+  }
+}
+
 export function useSystemClient(
   bridge: DesktopBridge,
   browser?: BrowserPlatform,
@@ -97,13 +210,14 @@ export function useSystemClient(
   handleVisualization?: (request: SystemClientRequest, context: SystemClientExecutionContext) => Promise<unknown>,
 ) {
   const computer = desktopComputer()
-  const environment = { browser, computer, hostId, appearanceBridge, readSnapshot, readAppearance, handleVisualization }
+  const environment = { computer, hostId, appearanceBridge, readSnapshot, readAppearance, handleVisualization }
   const latest = useRef(environment)
   latest.current = environment
   const client = useRef<ReturnType<NonNullable<DesktopBridge['registerSystemClient']>>>(undefined)
   const hasComputer = Boolean(computer)
   const hasBrowser = Boolean(browser?.agent)
   const hasBrowserInteraction = hasBrowser && browser?.agentInteraction === true
+  const hasBrowserTasks = hasBrowserInteraction && Boolean(browser?.endAgent)
   const hasRead = Boolean(readSnapshot)
   const hasVisualization = Boolean(handleVisualization)
   const supportsProjectApps = Boolean(
@@ -135,10 +249,10 @@ export function useSystemClient(
     return () => window.removeEventListener('pi-meme:sessions-deleted', remove)
   }, [browser, hostId])
   useEffect(() => {
-    const browserWritesByTab = new Map<string, Promise<unknown>>()
+    const browserClient = browser?.agent ? createBrowserClient(browser) : undefined
     const registration = bridge.registerSystemClient?.(
       async (request, context) => {
-        const { browser, computer, hostId, appearanceBridge, readSnapshot, handleVisualization } = latest.current
+        const { computer, hostId, appearanceBridge, readSnapshot, handleVisualization } = latest.current
         if (!hostId || request.session.hostId !== hostId) throw new Error('客户端请求的 Host 身份不匹配')
         if (request.operation.startsWith('computer.')) {
           if (!computer || !request.executionId) throw new SystemReadError('not-supported', '当前客户端不支持电脑操控')
@@ -153,48 +267,28 @@ export function useSystemClient(
           return handleVisualization(request, context)
         }
         if (request.operation.startsWith('browser.')) {
-          const agent = browser?.agent
-          if (!agent) throw new SystemReadError('not-supported', '当前客户端不支持 Desktop 网页操作')
-          const owner = JSON.stringify([request.session.hostId, request.session.sessionId])
-          if (request.operation === 'browser.waitFor') return waitForBrowser(agent, owner, request, context)
-          if (!browserWrites.has(request.operation)) {
-            if (request.operation === 'browser.list' || request.operation === 'browser.workspace') {
-              const [result, panels] = await Promise.all([
-                callBrowser(agent, owner, request),
-                readSnapshot?.({ ...request, operation: 'client.panels', args: [] }) as
-                  Promise<{ layout?: { active: string } }> | undefined,
-              ])
-              const activePanelId = panels?.layout?.active
-              const selected = (tab: BrowserAgentTabSummary) => activePanelId === `builtin:browser:${tab.id}`
-              if (request.operation === 'browser.list' && Array.isArray(result))
-                return (result as BrowserAgentTabSummary[]).map((tab) => ({ ...tab, selected: selected(tab) }))
-              if (request.operation === 'browser.workspace') {
-                const workspace = result as { tabs: BrowserAgentTabSummary[] }
-                return {
-                  ...workspace,
-                  tabs: workspace.tabs.map((tab) => ({ ...tab, selected: selected(tab) })),
-                  selectedTabId: workspace.tabs.find(selected)?.id,
-                }
+          if (!browserClient) throw new SystemReadError('not-supported', '当前客户端不支持 Desktop 网页操作')
+          if (request.operation === 'browser.list' || request.operation === 'browser.workspace') {
+            const [result, panels] = await Promise.all([
+              browserClient.execute(request, context),
+              readSnapshot?.({ ...request, operation: 'client.panels', args: [] }) as
+                Promise<{ layout?: { active: string } }> | undefined,
+            ])
+            const activePanelId = panels?.layout?.active
+            const selected = (tab: BrowserAgentTabSummary) => activePanelId === `builtin:browser:${tab.id}`
+            if (request.operation === 'browser.list' && Array.isArray(result))
+              return (result as BrowserAgentTabSummary[]).map((tab) => ({ ...tab, selected: selected(tab) }))
+            if (request.operation === 'browser.workspace') {
+              const workspace = result as { tabs: BrowserAgentTabSummary[] }
+              return {
+                ...workspace,
+                tabs: workspace.tabs.map((tab) => ({ ...tab, selected: selected(tab) })),
+                selectedTabId: workspace.tabs.find(selected)?.id,
               }
-              return result
             }
-            return callBrowser(agent, owner, request)
+            return result
           }
-          const write = async () => {
-            await context.confirmPending()
-            return callBrowser(agent, owner, request)
-          }
-          if (request.operation === 'browser.open' || request.operation === 'browser.downloads.saveToWorkspace')
-            return write()
-          const key = JSON.stringify([owner, request.args[0]])
-          const previous = browserWritesByTab.get(key)
-          const pending = previous ? previous.then(write, write) : write()
-          browserWritesByTab.set(key, pending)
-          try {
-            return await pending
-          } finally {
-            if (browserWritesByTab.get(key) === pending) browserWritesByTab.delete(key)
-          }
+          return browserClient.execute(request, context)
         }
         if (
           request.operation !== 'appearance.get' &&
@@ -276,6 +370,7 @@ export function useSystemClient(
         }
       },
       (registrationId) => {
+        browserClient?.invalidate(registrationId)
         void latest.current.computer?.release(registrationId).catch(() => {})
       },
     )
@@ -283,10 +378,11 @@ export function useSystemClient(
     return () => {
       client.current = undefined
       registration?.dispose()
+      browserClient?.unsubscribe()
     }
-  }, [bridge])
+  }, [bridge, browser])
   useEffect(() => {
-    client.current?.updateOperations([
+    const operations = [
       ...(hasComputer ? computerOperations.map((op) => op.name) : []),
       'appearance.get',
       'appearance.save',
@@ -312,6 +408,17 @@ export function useSystemClient(
             'browser.close',
           ]
         : []),
-    ])
-  }, [bridge, hasBrowser, hasBrowserInteraction, hasComputer, hasRead, hasVisualization, supportsProjectApps])
+    ]
+    client.current?.updateOperations(operations.filter((name) => hasBrowserTasks || !browserTaskOperations.has(name)))
+  }, [
+    bridge,
+    browser,
+    hasBrowser,
+    hasBrowserInteraction,
+    hasBrowserTasks,
+    hasComputer,
+    hasRead,
+    hasVisualization,
+    supportsProjectApps,
+  ])
 }

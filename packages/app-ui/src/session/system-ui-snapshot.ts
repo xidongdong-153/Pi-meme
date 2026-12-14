@@ -143,13 +143,16 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
       session: { hostId: target.hostId, sessionId: target.sessionId },
       source: live ? 'live' : saved ? 'saved' : 'unavailable',
       layout,
-      panels: source.panels.map(({ id, title, scope, location, generation }) => ({
-        id,
-        title,
-        scope,
-        location,
-        generation,
-      })),
+      // Web titles are page content. Only browser.list can check the current task's access.
+      panels: source.panels
+        .filter(({ id }) => !id.startsWith('builtin:browser:') || layout?.tabs.includes(id))
+        .map(({ id, title, scope, location, generation }) => ({
+          id,
+          title: id.startsWith('builtin:browser:') ? '网页' : title,
+          scope,
+          location,
+          generation,
+        })),
     }
   }
   if (operation === 'composer.status') {

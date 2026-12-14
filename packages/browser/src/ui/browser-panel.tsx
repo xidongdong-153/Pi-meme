@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -31,6 +31,8 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import type {
   BrowserAnnotation,
+  BrowserBookmark,
+  BrowserPageControl,
   BrowserCommand,
   BrowserNavigationEntry,
   BrowserPlatform,
@@ -67,6 +69,10 @@ export function BrowserPanel({
   onSettings,
   saveError,
   onRetrySave,
+  personal = false,
+  bookmarks,
+  toolbarActions,
+  control,
 }: {
   platform: BrowserPlatform
   tab: BrowserTab
@@ -78,6 +84,10 @@ export function BrowserPanel({
   onSettings: (section?: 'general' | 'history' | 'downloads' | 'clear') => void
   saveError?: string
   onRetrySave?: () => void
+  personal?: boolean
+  bookmarks?: BrowserBookmark[]
+  toolbarActions?: ReactNode
+  control?: BrowserPageControl
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const addressInput = useRef<HTMLInputElement>(null)
@@ -117,8 +127,17 @@ export function BrowserPanel({
   const menuRequest = useRef(0)
   const menuPreviewReady = useRef(false)
   const [annotating, setAnnotating] = useState(false)
-  const [agentActivity, setAgentActivity] = useState<{ active: boolean; label?: string } | null>(null)
-  const [handoff, setHandoff] = useState<{ reason: string; actionHint?: string } | null>(null)
+  const locked = !!control && 'active' in control && control.active
+  const handoff = control && 'reason' in control ? control : null
+  const changeControl = async (action: 'takeOver' | 'resolveHandOff' | 'stopAgent') => {
+    if (!control) return
+    setError('')
+    try {
+      await platform[action]?.(tab.owner, tab.id, control.executionId)
+    } catch (cause) {
+      setError(String(cause))
+    }
+  }
 
   const recent = snapshot?.history.slice(0, 6) ?? []
   const activeDownloads = snapshot?.downloads.filter((item) => item.state === 'progressing').length ?? 0
@@ -163,21 +182,15 @@ export function BrowserPanel({
   }, [platform, tab.id, tab.documentId])
 
   useEffect(() => {
-    let cancelled = false
-    setAgentActivity(null)
-    setHandoff(null)
-    void platform
-      .agentState?.(tab.owner, tab.id)
-      .then((state) => {
-        if (cancelled || !state) return
-        setAgentActivity(state.activity?.active ? state.activity : null)
-        setHandoff(state.handoff)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [platform, tab.owner, tab.id])
+    if (!locked) return
+    ++menuRequest.current
+    menuPreviewReady.current = false
+    focusFindAfterMenu.current = false
+    setMenuOpen(false)
+    setNavHistory(null)
+    setFinding(false)
+    setOmniboxOpen(false)
+  }, [locked])
 
   useEffect(() => {
     if (finding && !menuOpen) {
@@ -198,14 +211,9 @@ export function BrowserPanel({
     const release = platform.onEvent((event) => {
       if (event.type === 'target-url' && event.tabId === tab.id) setHoverUrl(event.url)
       if (event.type === 'annotation-mode' && event.tabId === tab.id) setAnnotating(event.enabled)
-      if (event.type === 'agent-activity' && event.tabId === tab.id)
-        setAgentActivity(event.active ? { active: true, label: event.label } : null)
-      if (event.type === 'agent-handoff' && event.tabId === tab.id)
-        setHandoff({ reason: event.reason, actionHint: event.actionHint })
-      if (event.type === 'agent-handoff-clear' && event.tabId === tab.id) setHandoff(null)
       if (event.type === 'find-result' && event.tabId === tab.id && event.text === findText.current)
         setFindResult({ active: event.active, matches: event.matches })
-      if (event.type === 'browser-shortcut' && event.tabId === tab.id) {
+      if (!locked && event.type === 'browser-shortcut' && event.tabId === tab.id) {
         if (event.action === 'find') {
           setFinding(true)
           findInput.current?.focus()
@@ -224,7 +232,7 @@ export function BrowserPanel({
       }
     })
     return release
-  }, [platform, tab.id])
+  }, [platform, tab.id, locked])
 
   useEffect(() => {
     if (!navHistory) return
@@ -385,12 +393,13 @@ export function BrowserPanel({
       .then(() => {
         if (cancelled) return
         frame = requestAnimationFrame(measure)
-        void platform.command(tab.id, { type: 'annotation-state' }).catch(() => {})
         void platform.command(tab.id, { type: 'view-mode', mode: currentViewMode.current }).catch(() => {})
-        void platform.command(tab.id, { type: 'markers', annotations: currentAnnotations.current }).catch(() => {})
         if (currentTab.current.keepAlive)
           void platform.command(tab.id, { type: 'keep-alive', enabled: true }).catch(() => {})
-        if (editor) void platform.command(tab.id, { type: 'annotate', enabled: true })
+        if (personal) return
+        void platform.command(tab.id, { type: 'annotation-state' }).catch(() => {})
+        void platform.command(tab.id, { type: 'markers', annotations: currentAnnotations.current }).catch(() => {})
+        if (editor) void platform.command(tab.id, { type: 'annotate', enabled: true }).catch(() => {})
       })
       .catch((cause) => {
         if (!cancelled) setError(String(cause))
@@ -400,15 +409,15 @@ export function BrowserPanel({
       cancelAnimationFrame(frame)
       void platform.present(tab.id, null).catch(() => {})
     }
-  }, [platform, tab.id, tab.owner, omniboxOpen, navHistory, updatePreview])
+  }, [platform, personal, tab.id, tab.owner, omniboxOpen, navHistory, updatePreview])
 
   useEffect(() => {
     void platform.command(tab.id, { type: 'view-mode', mode: viewMode }).catch(() => {})
   }, [platform, tab.id, viewMode])
 
   useEffect(() => {
-    void platform.command(tab.id, { type: 'markers', annotations }).catch(() => {})
-  }, [platform, tab.id, annotations])
+    if (!personal) void platform.command(tab.id, { type: 'markers', annotations }).catch(() => {})
+  }, [platform, personal, tab.id, annotations])
 
   const changeZoom = async (value: number) => {
     const next = Math.round(Math.max(0.25, Math.min(3, value)) * 100) / 100
@@ -449,7 +458,7 @@ export function BrowserPanel({
     <div
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.altKey) return
+        if (locked || event.nativeEvent.isComposing || event.altKey) return
         if (navHistory && event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
@@ -470,7 +479,10 @@ export function BrowserPanel({
         }
       }}
     >
-      <div className="relative flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background px-2 no-drag">
+      <div
+        inert={locked}
+        className="relative flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background px-2 no-drag"
+      >
         <div ref={navGroupRef} className="relative flex h-8 shrink-0 items-center rounded-full bg-secondary/80 px-0.5">
           <Button
             size="icon-sm"
@@ -566,18 +578,20 @@ export function BrowserPanel({
           ) : null}
         </div>
 
-        <Button
-          size="sm"
-          variant="ghost"
-          className={`h-8 shrink-0 rounded-full ${narrow ? 'px-2' : 'px-3'} ${annotating ? 'bg-primary/15 text-primary' : 'bg-secondary/80'}`}
-          aria-label="选择元素批注"
-          aria-pressed={annotating}
-          disabled={tab.url === 'about:blank' || !!tab.error}
-          onClick={() => void command({ type: 'annotate', enabled: !annotating })}
-        >
-          <MousePointer2 className="size-4" />
-          {narrow ? null : '批注'}
-        </Button>
+        {!personal && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className={`h-8 shrink-0 rounded-full ${narrow ? 'px-2' : 'px-3'} ${annotating ? 'bg-primary/15 text-primary' : 'bg-secondary/80'}`}
+            aria-label="选择元素批注"
+            aria-pressed={annotating}
+            disabled={tab.url === 'about:blank' || !!tab.error}
+            onClick={() => void command({ type: 'annotate', enabled: !annotating })}
+          >
+            <MousePointer2 className="size-4" />
+            {narrow ? null : '批注'}
+          </Button>
+        )}
 
         <BrowserOmnibox
           variant="toolbar"
@@ -594,6 +608,7 @@ export function BrowserPanel({
           history={snapshot?.history}
           searchQueries={snapshot?.searchQueries}
           openTabs={openTabs}
+          bookmarks={bookmarks}
           currentTabId={tab.id}
           placeholder="搜索或输入网址"
           inputRef={addressInput}
@@ -619,7 +634,8 @@ export function BrowserPanel({
           </Button>
         ) : null}
 
-        <DropdownMenu open={menuOpen} onOpenChange={changeMenuOpen}>
+        {toolbarActions}
+        <DropdownMenu open={!locked && menuOpen} onOpenChange={changeMenuOpen}>
           <DropdownMenuTrigger asChild>
             <Button
               size="icon-sm"
@@ -685,24 +701,28 @@ export function BrowserPanel({
                 </Button>
               </div>
             </div>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => menuCommand({ type: 'screenshot' })}>
-              <Camera />
-              截取屏幕截图
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => menuCommand({ type: 'annotate', enabled: true, region: true })}>
-              <SquareDashed />
-              区域批注
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!editor || editor.tabId !== tab.id}
-              onSelect={() => {
-                if (editor) menuCommand({ type: 'restore-editor', annotation: editor })
-              }}
-            >
-              <Pencil />
-              继续未完成批注
-            </DropdownMenuItem>
+            {!personal && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => menuCommand({ type: 'screenshot' })}>
+                  <Camera />
+                  截取屏幕截图
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => menuCommand({ type: 'annotate', enabled: true, region: true })}>
+                  <SquareDashed />
+                  区域批注
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!editor || editor.tabId !== tab.id}
+                  onSelect={() => {
+                    if (editor) menuCommand({ type: 'restore-editor', annotation: editor })
+                  }}
+                >
+                  <Pencil />
+                  继续未完成批注
+                </DropdownMenuItem>
+              </>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => void command({ type: 'keep-alive', enabled: !tab.keepAlive })}>
               {tab.keepAlive ? <PinOff /> : <Pin />}
@@ -734,7 +754,7 @@ export function BrowserPanel({
         ) : null}
       </div>
 
-      {finding ? (
+      {finding && !locked ? (
         <div
           role="search"
           aria-label="页内查找"
@@ -816,42 +836,28 @@ export function BrowserPanel({
         </p>
       ) : null}
 
-      {agentActivity?.active ? (
-        <div
-          role="status"
-          className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border bg-primary/10 px-3 text-xs text-foreground no-drag"
-        >
-          <span className="truncate">{agentActivity.label || 'Agent 正在操作此网页'}</span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6 px-2 text-[11px]"
-            onClick={() => void platform.stopAgent?.(tab.owner, tab.id)}
-          >
-            接管
-          </Button>
-        </div>
-      ) : null}
-
-      {handoff ? (
-        <div
-          role="status"
-          className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-secondary/80 px-3 py-2 text-xs text-foreground no-drag"
-        >
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="font-medium">{handoff.reason}</p>
-            {handoff.actionHint ? <p className="text-[11px] text-muted-foreground">{handoff.actionHint}</p> : null}
+      {handoff || (locked && (tab.error || tab.url === 'about:blank')) ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-secondary/80 px-2 py-1.5 text-xs no-drag">
+          <div className="max-h-28 min-w-24 flex-1 overflow-y-auto px-1 [overflow-wrap:anywhere]" role="status">
+            <p className="font-medium">{handoff?.reason || 'Agent 正在操作此网页'}</p>
+            {handoff?.actionHint && <p className="text-muted-foreground">{handoff.actionHint}</p>}
+            {handoff && <p className="text-muted-foreground">本机协作档案的 Agent 网页操作已暂停</p>}
           </div>
           <Button
             size="sm"
-            variant="default"
             className="h-7 shrink-0 px-2.5 text-xs"
-            onClick={() => {
-              setHandoff(null)
-              void platform.resolveHandOff?.(tab.owner, tab.id)
-            }}
+            onClick={() => void changeControl(handoff ? 'resolveHandOff' : 'takeOver')}
           >
-            已完成，继续
+            {handoff ? '交还 Agent' : '我来接管'}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 shrink-0 px-2 text-xs"
+            aria-label="停止浏览器任务"
+            onClick={() => void changeControl('stopAgent')}
+          >
+            停止
           </Button>
         </div>
       ) : null}
@@ -888,7 +894,7 @@ export function BrowserPanel({
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
             <Search className="size-9" />
             <p className="text-sm">输入网址，开始浏览</p>
-            <p className="text-xs">选中网页元素后，可添加批注并加入当前对话。</p>
+            {!personal && <p className="text-xs">选中网页元素后，可添加批注并加入当前对话。</p>}
             {recent.length ? (
               <div className="mt-4 w-full max-w-md space-y-2 text-left">
                 <h3 className="text-xs">最近访问</h3>
