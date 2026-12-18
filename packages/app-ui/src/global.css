@@ -135,7 +135,6 @@
 
 /* 显式扫描 UI 与功能包源码，Tailwind 默认只扫描 Vite 根目录 */
 @source '../../ui/src';
-@source '../../browser/src/ui';
 @source '../../chat/src';
 @source '../../workspace/src';
 @source '../../git/src';
@@ -468,7 +467,11 @@ body {
 }
 
 .content-frame {
-  @apply mr-2 mb-2 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-[var(--surface-hairline)] shadow-xs;
+  @apply mr-2 mb-2 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-[var(--content-frame-border)];
+}
+
+.workspace-panes[data-pane-sidebar='closed'] .content-frame {
+  @apply ml-2;
 }
 
 :root[data-theme-background='app'] .workspace-panes {
@@ -550,43 +553,6 @@ body {
   :root:not([data-reduced-motion]) .workspace-panes[data-view='unified'] #chat-workspace,
   :root:not([data-reduced-motion]) .workspace-panes[data-view='unified'] #right-tool-content {
     animation: none;
-  }
-}
-
-.app-rail-entry {
-  position: relative;
-  isolation: isolate;
-  transition:
-    color 120ms ease-out,
-    background-color 120ms ease-out;
-}
-
-.app-rail-entry[aria-current='page']::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--background) 80%, transparent);
-  animation: rail-selection-enter 160ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes rail-selection-enter {
-  from {
-    opacity: 0.4;
-    transform: scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-reduced-motion]) .app-rail-entry,
-  :root:not([data-reduced-motion]) .app-rail-entry[aria-current='page']::before {
-    animation: none;
-    transition: none;
   }
 }
 

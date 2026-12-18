@@ -66,6 +66,22 @@ export type ScheduleRun = {
   needsInput?: boolean
   stopRequested?: boolean
 }
+export type ScheduleDraftInput = {
+  prompt: string
+  timeZone: string
+  projectId?: string
+}
+
+export type ScheduleDraftResult = {
+  name: string
+  prompt: string
+  rule: ScheduleRule
+  projectId?: string
+  newSessionEachRun?: boolean
+  notification?: 'all' | 'failures' | 'off'
+  accessMode?: NonNullable<ScheduleConfiguration['accessMode']>
+}
+
 export type SchedulesApi = {
   list: () => Promise<ScheduledTask[]>
   get: (ref: ScheduledTaskRef) => Promise<ScheduledTask>
@@ -79,4 +95,5 @@ export type SchedulesApi = {
   runs: (ref: ScheduledTaskRef, input?: { offset?: number; limit?: number }) => Promise<ScheduleRun[]>
   markRead: (ref: ScheduledTaskRef, runId: string, options: MutationOptions) => Promise<void>
   resetSession: (ref: ScheduledTaskRef, options: MutationOptions) => Promise<ScheduledTask>
+  draftFromPrompt: (input: ScheduleDraftInput) => Promise<ScheduleDraftResult>
 }

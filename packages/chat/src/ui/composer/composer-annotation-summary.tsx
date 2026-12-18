@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import type { BrowserAnnotation } from '@pi-meme/contracts/browser'
 import {
   annotationEmptyComment,
   annotationSourceLabel,
   annotationTargetLabel,
+  type BrowserAnnotation,
 } from '@pi-meme/contracts/browser-annotations'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'

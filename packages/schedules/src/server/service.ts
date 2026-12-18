@@ -4,6 +4,8 @@ import path from 'node:path'
 import type { HostApi, HostControlEvent, SubmissionReceipt } from '@pi-meme/contracts/app-host'
 import {
   projectScheduleConfiguration,
+  type ScheduleDraftInput,
+  type ScheduleDraftResult,
   type ScheduledTask,
   type ScheduledTaskInput,
   type ScheduledTaskRef,
@@ -13,6 +15,7 @@ import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
 import { isAgentAccessMode } from '@pi-meme/contracts/agent-access'
 import { thinkingLevels } from '@pi-meme/contracts/pi'
 import { missedOccurrences, nextOccurrence, validateRule } from '../shared/rules'
+import { draftScheduleFromPrompt, type ScheduleDraftComplete } from './draft'
 
 type StoredTask = Omit<ScheduledTask, 'lastRun' | 'activeRun' | 'latestUnreadRun' | 'unreadCount'>
 type State = { version: 1; tasks: StoredTask[]; runs: ScheduleRun[] }
@@ -30,7 +33,13 @@ export class ScheduleService {
   private closing = false
   private readonly file: string
   constructor(
-    private options: { directory: string; hostId: string; now?: () => number; onError?: (cause: unknown) => void },
+    private options: {
+      directory: string
+      hostId: string
+      now?: () => number
+      onError?: (cause: unknown) => void
+      draftComplete?: ScheduleDraftComplete
+    },
   ) {
     this.file = path.join(options.directory, 'schedules.json')
   }
@@ -537,6 +546,16 @@ export class ScheduleService {
     await this.tail
     this.closing = true
     await Promise.allSettled([...this.jobs])
+  }
+  async draftFromPrompt(input: ScheduleDraftInput): Promise<ScheduleDraftResult> {
+    const projects = this.api ? await this.api.projects.list() : []
+    return draftScheduleFromPrompt(input, {
+      complete: this.options.draftComplete,
+      projects: projects
+        .filter((project) => !project.unavailable)
+        .map((project) => ({ projectId: project.projectId, name: project.name })),
+      now: this.now(),
+    })
   }
   async dispose() {
     await this.beginShutdown()

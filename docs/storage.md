@@ -58,7 +58,7 @@ Host [先只读识别布局](../packages/host/src/storage/manifest.ts)，再[加
 **“更改目录”只搬运当前可用的 v3 数据，不升级旧布局。** 在“设置 → 常规 → 存储”选择空文件夹，核对来源、目标、复制大小和可用空间，再点“迁移并重启”。需先处理草稿、未保存文件、任务和终端。显式指定 `PI_MEME_HOME`、Desktop 仅复用其他入口的 Host，或连接远程 Host 时，不提供这项维护操作；Web 不调用本机文件选择器。
 
 1. Desktop 正常停止自己拥有的 Host，离线取得源和目标两把锁，逐文件复制并校验。遇到冲突、校验失败或空间不足不切换。技能软链接按链接复制，不沿链接搬走外部源文件；外部项目也不移动。
-2. 在目标副本中更新已知的会话位置、受管 cwd 哈希、侧栏和固定路径、权限、MCP 授权分区、资源记录、资料空间引用及 Git worktree 登记。保留 Host、项目和会话身份；不对根 `settings.json`、历史正文、凭据或未知插件私有数据做全局字符串替换。插件自己保存的绝对路径仍由插件处理。
+2. 在目标副本中更新已知的会话位置、受管 cwd 哈希、侧栏和固定路径、权限、MCP 授权分区、资源记录及 Git worktree 登记。保留 Host、项目和会话身份；不对根 `settings.json`、历史正文、凭据或未知插件私有数据做全局字符串替换。插件自己保存的绝对路径仍由插件处理。
 3. 校验完成后才发布 Desktop 的新目录定位。源目录保留为含凭据的备份，`runtime/state/relocated.json` 标记它不再是活动目录；目标的 `runtime/state/storage-job.json` 保存任务和阶段。未提交的目标不能启动普通 Host。
 
 定位文件 `storage-location.json` 在固定的 Electron `userData` 内，不在 Host 根，不随换根搬迁。开发版默认使用独立 `appData/pi-meme-dev`。中断时通过 Desktop 恢复同一任务，不清空目标或手改标记；自定义磁盘不可用时不会静默退回空目录。旧 worktree 副本不作活动工作树。以后改用独立 Server，须显式将 `PI_MEME_HOME` 指向**新根**；Server 不读取 Desktop 定位文件。实现见 [Desktop 存储控制器](../apps/desktop/src/main/storage/controller.ts)、[复制与校验](../packages/host/src/storage/migrate.ts)和[路径重定位](../packages/host/src/storage/relocate.ts)。
@@ -83,12 +83,6 @@ Host 启动时另有[临时文件清理](../packages/host/src/storage/cleanup-te
 ### 记忆状态与后台用量
 
 记忆主开关、自动学习开关与提炼模型在根 `app.json` 的 `memory`。条目、任务、配置指纹、来源水位及用量 outbox 在 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json`；后台用量日志为 `runtime/state/usage/background-usage.jsonl`。这些不是缓存；清空记忆不会抹去已发生的费用。见[记忆](memory.md)。
-
-### 资料空间图片
-
-原图复用 `runtime/data/attachments/`，索引在 `runtime/state/modules/%40pi-meme%2Fimage-generation/library.json`，不复制第二份图片。格式 2 区分生成图与上传图；若此模块索引需要升级，先保留 `library.json.v1.bak`，不同于整个 Host 数据布局迁移。索引损坏时保留文件并报告错误。见[索引存储](../packages/image-generation/src/server/library-store.ts)。
-
-上传图属于目标 Host。删除来源会话会把生成图标为独立素材；从图库移除只隐藏记录，不删原图和聊天引用。历史补录只接受可验证的 `image_gen` 成功结果，不扫描附件目录猜测来源；临时聊天图片不自动入库。界面操作见[资料空间](configuration.md#资料空间)。
 
 ### SSH 连接资料与摘要
 

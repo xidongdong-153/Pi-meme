@@ -1,9 +1,8 @@
 import { useId, useState } from 'react'
-import { FolderPlus, Plus, Search, SquarePen } from 'lucide-react'
+import { Clock, FolderPlus, LayoutGrid, Plus, Puzzle, Settings } from 'lucide-react'
 import type { ClientService } from '@pi-meme/contracts/host'
 import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contracts/settings'
-import { BrandMark } from '@pi-meme/ui/components/brand-mark'
-import { Button } from '@pi-meme/ui/components/ui/button'
+import { cn } from '@pi-meme/ui/lib/utils'
 import { ProjectItem } from '@pi-meme/workspace/ui/sidebar/project-item'
 import { SessionItem } from '@pi-meme/workspace/ui/sidebar/session-item'
 import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
@@ -33,9 +32,11 @@ export function MultiServiceSidebar({
   preferenceError,
   sessionsLoading = false,
   onPreferencesChange,
-  onSearch,
   onActivate,
-  onSettings: _onSettings,
+  onSettings,
+  onSchedules,
+  onPlugins,
+  onPlugin,
 }: {
   services: ClientService[]
   registry: ServiceRegistry
@@ -47,9 +48,11 @@ export function MultiServiceSidebar({
   preferenceError: string
   sessionsLoading?: boolean
   onPreferencesChange: (patch: SidebarPreferencesPatch) => void
-  onSearch: () => void
   onActivate: (id: string, work: (controller: ServiceController) => Promise<boolean>) => void
   onSettings: () => void
+  onSchedules?: () => void
+  onPlugins?: () => void
+  onPlugin?: (pluginId: string) => void
 }) {
   const pauseNoticeId = useId()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
@@ -57,6 +60,10 @@ export function MultiServiceSidebar({
   const [all, setAll] = useState<Set<string>>(() => new Set())
   const [showAllProjects, setShowAllProjects] = useState(false)
   const active = controllers.get(activeId)
+  const activeNav = active?.activeNav ?? 'chat'
+  const activePluginId = active?.activePluginId
+  const schedulesUnread = active?.schedulesUnread ?? false
+  const pluginNavigation = active?.pluginNavigation ?? []
   const servicesById = new Map(services.map((service) => [service.id, service]))
   const manual = preferences.sortMode === 'manual'
   const activeService = servicesById.get(activeId)
@@ -121,7 +128,13 @@ export function MultiServiceSidebar({
         bridge={registry.get(serviceId).bridge}
         pinnedPaths={snapshot?.pinnedPaths ?? []}
         disabledReason={source?.disabledReason}
-        onNewSession={(cwd) => onActivate(serviceId, (chat) => chat.newSessionInProject(cwd))}
+        onNewSession={(cwd) =>
+          onActivate(serviceId, async (chat) => {
+            const ok = await chat.newSessionInProject(cwd)
+            if (ok) chat.openChat?.()
+            return ok
+          })
+        }
         onTogglePin={(path) => void controller?.togglePin(path)}
         onMarkUnread={(path) => markUnreadFor(serviceId, path)}
         onChanged={async () => {
@@ -140,11 +153,18 @@ export function MultiServiceSidebar({
             projectCwd={projectCwd}
             variant={pinned ? 'pinned' : 'recent'}
             isActive={
+              activeNav === 'chat' &&
               activeId === serviceId &&
               (activePath ? activePath === session.path : snapshot?.activeSessionId === session.id)
             }
             isPinned={pinned}
-            onSwitchSession={(path) => onActivate(serviceId, (chat) => chat.switchSession(path))}
+            onSwitchSession={(path) =>
+              onActivate(serviceId, async (chat) => {
+                const ok = await chat.switchSession(path)
+                if (ok) chat.openChat?.()
+                return ok
+              })
+            }
             onTogglePin={(path) => void controller?.togglePin(path)}
             onMarkUnread={() => markUnreadFor(serviceId, session.path)}
             onPrefetchSession={(path) => {
@@ -167,7 +187,11 @@ export function MultiServiceSidebar({
     const source = sourceFor(service, project.cwd)
     const openNewSession = (cwd: string) => {
       setExpanded((previous) => new Set(previous).add(key))
-      onActivate(serviceId, (chat) => chat.newSessionInProject(cwd))
+      onActivate(serviceId, async (chat) => {
+        const ok = await chat.newSessionInProject(cwd)
+        if (ok) chat.openChat?.()
+        return ok
+      })
     }
     return (
       <SidebarMenus
@@ -208,7 +232,12 @@ export function MultiServiceSidebar({
             onNewSessionInProject={openNewSession}
             onSelectProject={
               preferences.groupMode === 'merged' && !pinned
-                ? (cwd) => onActivate(serviceId, (chat) => chat.selectLocation({ kind: 'project', cwd }))
+                ? (cwd) =>
+                    onActivate(serviceId, async (chat) => {
+                      const ok = await chat.selectLocation({ kind: 'project', cwd })
+                      if (ok) chat.openChat?.()
+                      return ok
+                    })
                 : undefined
             }
             sortable={{
@@ -218,7 +247,13 @@ export function MultiServiceSidebar({
             }}
             onTogglePin={(path) => void controller?.togglePin(path)}
             onMarkUnread={(path) => markUnreadFor(serviceId, path)}
-            onSwitchSession={(path) => onActivate(serviceId, (chat) => chat.switchSession(path))}
+            onSwitchSession={(path) =>
+              onActivate(serviceId, async (chat) => {
+                const ok = await chat.switchSession(path)
+                if (ok) chat.openChat?.()
+                return ok
+              })
+            }
             onPrefetchSession={(path) => {
               if (service.clientStatus === 'connected') {
                 const bridge = registry.get(serviceId).bridge
@@ -275,36 +310,79 @@ export function MultiServiceSidebar({
   )
 
   return (
-    <aside
-      aria-label="侧边栏"
-      className="appearance-sidebar flex h-full w-full flex-col border-r border-border bg-card/60 select-none"
-    >
-      <div className="flex h-10 shrink-0 items-center justify-between pl-5 pr-[calc(var(--scrollbar-size)+0.5rem)] text-xs font-semibold">
-        <div className="flex items-center gap-2">
-          <BrandMark size={20} />
-          Pi meme
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="搜索聊天"
-          onClick={onSearch}
-          className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-        >
-          <Search className="size-3.5" />
-        </Button>
-      </div>
-      <div className="px-3 py-1.5">
+    <aside aria-label="侧边栏" className="flex h-full w-full flex-col bg-transparent select-none">
+      <div className="shrink-0 space-y-1 px-3 pt-2 pb-1.5">
         <button
           type="button"
-          onClick={() => onActivate(activeId, (chat) => chat.newSession())}
+          onClick={() =>
+            onActivate(activeId, async (chat) => {
+              const ok = await chat.newSession()
+              if (ok) chat.openChat?.()
+              return ok
+            })
+          }
           disabled={activePaused}
           aria-describedby={activePaused ? pauseNoticeId : undefined}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-xs font-medium text-foreground transition-colors duration-200 ease-out hover:bg-secondary/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left group"
+          className="flex h-8 w-full items-center gap-2 rounded-lg border border-border/50 bg-secondary/75 px-2.5 text-left text-xs font-medium text-foreground transition-colors duration-150 ease-out hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer group"
         >
-          <SquarePen className="size-4 text-foreground/80 shrink-0 group-hover:text-primary transition-colors" />
+          <Plus className="size-3.5 shrink-0 text-foreground/85 transition-colors group-hover:text-primary" />
           <span>新聊天</span>
         </button>
+        {onSchedules && (
+          <button
+            type="button"
+            aria-current={activeNav === 'schedules' ? 'page' : undefined}
+            onClick={onSchedules}
+            className={cn(
+              'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              activeNav === 'schedules'
+                ? 'bg-secondary font-medium text-foreground'
+                : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+            )}
+          >
+            <Clock className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">定时任务</span>
+            {schedulesUnread && <span aria-label="有未读结果" className="size-1.5 shrink-0 rounded-full bg-blue-500" />}
+          </button>
+        )}
+        {onPlugins && (
+          <button
+            type="button"
+            aria-current={activeNav === 'customization' ? 'page' : undefined}
+            onClick={onPlugins}
+            className={cn(
+              'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              activeNav === 'customization'
+                ? 'bg-secondary font-medium text-foreground'
+                : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+            )}
+          >
+            <LayoutGrid className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">插件</span>
+          </button>
+        )}
+        {pluginNavigation.map((entry) => {
+          const current = activeNav === 'plugin' && activePluginId === entry.pluginId
+          return (
+            <button
+              key={entry.pluginId}
+              type="button"
+              aria-current={current ? 'page' : undefined}
+              onClick={() => onPlugin?.(entry.pluginId)}
+              className={cn(
+                'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                current
+                  ? 'bg-secondary font-medium text-foreground'
+                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+              )}
+            >
+              <span className="flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5">
+                {entry.icon ?? <Puzzle className="size-3.5" />}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+            </button>
+          )
+        })}
         {activePaused && (
           <p id={pauseNoticeId} role="status" className="px-2 py-1 text-xs text-muted-foreground">
             连接已暂停，请在「设置 → 远程」中恢复。
@@ -395,7 +473,13 @@ export function MultiServiceSidebar({
                     aria-label="新建会话"
                     disabled={activePaused}
                     aria-describedby={activePaused ? pauseNoticeId : undefined}
-                    onClick={() => onActivate(activeId, (chat) => chat.newSession())}
+                    onClick={() =>
+                      onActivate(activeId, async (chat) => {
+                        const ok = await chat.newSession()
+                        if (ok) chat.openChat?.()
+                        return ok
+                      })
+                    }
                     className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   >
                     <Plus className="size-3.5" />
@@ -421,6 +505,17 @@ export function MultiServiceSidebar({
             </SidebarSection>
           </div>
         )}
+      </div>
+      <div className="shrink-0 px-3 py-2">
+        <button
+          type="button"
+          data-settings-trigger=""
+          onClick={onSettings}
+          className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs text-muted-foreground transition-colors duration-150 ease-out hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          <Settings className="size-3.5 shrink-0" />
+          <span>设置</span>
+        </button>
       </div>
     </aside>
   )

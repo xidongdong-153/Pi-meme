@@ -1,4 +1,3 @@
-import type { ImageLibraryApi } from './image-library'
 import type { ImageGenerationApi } from './image-generation'
 import type { ModelsReadonlyApi } from './model-config'
 import type { SchedulesApi } from './schedules'
@@ -122,8 +121,6 @@ export type AppHostCapabilities = {
     | 'terminal'
     | 'terminal-list'
     | 'system-tools'
-    | 'browser-interaction'
-    | 'browser-agent-tasks'
     | 'git'
     | 'git-availability'
     | 'git-branch-switch-in-place'
@@ -139,8 +136,6 @@ export type AppHostCapabilities = {
     | 'computer-use'
     | 'visualize-runtime'
     | 'image-generation'
-    | 'image-library'
-    | 'image-library-upload'
     | 'models'
     | 'context-window'
     | 'memory'
@@ -162,7 +157,6 @@ export type HostControlEvent = EventCursor & {
     | 'terminal'
     | 'activity'
     | 'schedule'
-    | 'image-library'
     | 'context-window'
     | 'memory'
     | 'swarm'
@@ -189,7 +183,6 @@ export type HostApi = {
     ) => Promise<import('./visualize').VisualizationDocument>
   }
   imageGeneration?: ImageGenerationApi
-  imageLibrary?: ImageLibraryApi
   models?: ModelsReadonlyApi
   contextWindow?: import('./context-window').ContextWindowApi
   memory?: import('./memory').MemoryApi
@@ -326,7 +319,7 @@ type ApiDomain<Group extends string, Domain> =
     }[keyof Domain & string]
 type JsonMethod = Exclude<
   { [Group in keyof HostApi]-?: ApiDomain<Group, NonNullable<HostApi[Group]>> }[keyof HostApi],
-  { method: 'imageLibrary.upload' | 'events.subscribe' }
+  { method: 'events.subscribe' }
 >
 export type HostControlMutationMethod = Extract<JsonMethod, { params: [...unknown[], MutationOptions] }>['method']
 export type HostControlMethodWithoutKey = Exclude<JsonMethod['method'], HostControlMutationMethod>
@@ -339,9 +332,6 @@ export const hostControlMutations = {
   'memory.clear': true,
   'memory.stop': true,
   'memory.retry': true,
-  'imageLibrary.import': true,
-  'imageLibrary.rename': true,
-  'imageLibrary.remove': true,
   'schedules.create': true,
   'schedules.update': true,
   'schedules.pause': true,

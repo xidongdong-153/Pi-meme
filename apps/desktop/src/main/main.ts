@@ -1,4 +1,3 @@
-import { registerBrowserRuntime } from './browser/browser-runtime'
 import { app, dialog, nativeTheme, type BrowserWindow } from 'electron'
 import path from 'node:path'
 import { mkdirSync } from 'node:fs'
@@ -212,7 +211,7 @@ async function setConnection(value: { url: string; token: string } | null) {
 }
 async function open(failed = false) {
   if (stopping || window) return
-  window = createWindow(nativeTheme.shouldUseDarkColors ? '#0e0f11' : '#faf9f5', trustedOrigin)
+  window = createWindow(nativeTheme.shouldUseDarkColors ? '#08080a' : '#faf9f5', trustedOrigin)
   const target = window
   target.on('closed', () => {
     if (window === target) window = null
@@ -232,7 +231,6 @@ app
       lastConnectionError = { local: true, message: cause instanceof Error ? cause.message : String(cause) }
       console.error(`服务初始化失败：${String(cause)}`)
     }
-    registerBrowserRuntime({ getWindow: () => window, origin: trustedOrigin, rpc })
     registerPlatformIpc(
       () => window,
       connection,

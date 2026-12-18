@@ -1,46 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import type { DesktopWindowCommand, PlatformAdapter, PlatformPrepareRequest } from '@pi-meme/contracts/host'
 
-function browserCall<T>(method: string, ...args: unknown[]): Promise<T> {
-  return ipcRenderer.invoke('browser:call', method, args)
-}
-const browser: BrowserPlatform = {
-  profiles: (change) => browserCall('profiles', change),
-  snapshot: (profileId) => browserCall('snapshot', profileId),
-  settings: (value, profileId) => browserCall('settings', value, profileId),
-  permission: (value, profileId) => browserCall('permission', value, profileId),
-  endAgent: (executionId, preserveTabs) => browserCall('endAgent', executionId, preserveTabs),
-  agent: (owner, operation, args, deadline, executionId, agentName) =>
-    browserCall('agent', owner, operation, args, deadline, executionId, agentName),
-  agentInteraction: true,
-  workspace: (owner) => browserCall('workspace', owner),
-  saveWorkspace: (owner, value) => browserCall('saveWorkspace', owner, value),
-  rebind: (from, to) => browserCall('rebind', from, to),
-  create: (owner, id, url) => browserCall('create', owner, id, url),
-  close: (id) => browserCall('close', id),
-  present: (id, bounds, theme, colors, capturePreview) =>
-    browserCall('present', id, bounds, theme, colors, capturePreview),
-  preview: (id) => browserCall('preview', id),
-  command: (id, command) => browserCall('command', id, command),
-  history: (id, profileId) => browserCall('history', id, profileId),
-  suggest: (query, profileId) => browserCall('suggest', query, profileId),
-  searchQuery: (value, profileId) => browserCall('searchQuery', value, profileId),
-  navigationHistory: (id) => browserCall('navigationHistory', id),
-  download: (id, action, profileId) => browserCall('download', id, action, profileId),
-  chooseDownloadDirectory: () => browserCall('chooseDownloadDirectory'),
-  clear: (parts, profileId) => browserCall('clear', parts, profileId),
-  openLink: (url, owner) => browserCall('openLink', url, owner),
-  takeOver: (owner, tabId, executionId) => browserCall('takeOver', owner, tabId, executionId),
-  stopAgent: (owner, tabId, executionId) => browserCall('stopAgent', owner, tabId, executionId),
-  resolveHandOff: (owner, tabId, executionId) => browserCall('resolveHandOff', owner, tabId, executionId),
-  agentState: (owner, tabId) => browserCall('agentState', owner, tabId),
-  onEvent: (listener) => {
-    const callback = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)
-    ipcRenderer.on('browser:event', callback)
-    return () => ipcRenderer.removeListener('browser:event', callback)
-  },
-}
 let prepareHandler: ((request: PlatformPrepareRequest) => Promise<void>) | undefined
 let hadPrepareOwner = false
 let pendingPreparation: PlatformPrepareRequest | undefined
@@ -77,7 +37,6 @@ ipcRenderer.on('platform:lifecycle-cancel', (_event, request: PlatformPrepareReq
   for (const listener of prepareCancellations) listener(request)
 })
 const platform: PlatformAdapter = {
-  browser,
   ...((process.platform === 'darwin' || process.platform === 'win32') &&
   (process.arch === 'arm64' || process.arch === 'x64')
     ? {

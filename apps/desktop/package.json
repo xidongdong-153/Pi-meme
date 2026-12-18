@@ -39,7 +39,6 @@
     "vitest": "5.0.5"
   },
   "dependencies": {
-    "@pi-meme/browser": "workspace:*",
     "@pi-meme/client": "workspace:*",
     "@pi-meme/contracts": "workspace:*",
     "@pi-meme/host": "workspace:*",

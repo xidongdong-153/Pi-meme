@@ -8,8 +8,6 @@ import type {
 } from '@pi-meme/contracts/app-host'
 import { createAppHostClient } from './app-host-client'
 import { isAppUpdateCheck, isAppUpdateInstallation } from '@pi-meme/contracts/app-update'
-import { maxImagePreviewBytes } from '@pi-meme/contracts/app-host'
-import type { ImageLibraryItem, ImageLibraryUploadInput } from '@pi-meme/contracts/image-library'
 import {
   MAX_CHAT_ATTACHMENT_BYTES,
   type ChatFileUpload,
@@ -38,12 +36,6 @@ import type {
   SettingsSnapshot,
   Theme,
 } from '@pi-meme/contracts/settings'
-import {
-  browserInteractionFeature,
-  browserInteractionOperations,
-  browserTaskFeature,
-  browserTaskOperations,
-} from '@pi-meme/contracts/browser-agent'
 import type {
   SystemClientIdentity,
   SystemClientRegistration,
@@ -228,7 +220,6 @@ export class HostClient {
     this.host = createAppHostClient({
       call: this.controlCall.bind(this),
       subscribe: this.subscribeControl.bind(this),
-      uploadImage: this.uploadImage.bind(this),
     })
     this.bridge = this.createBridge()
     this.resources = createResourceClient(this.rpc.bind(this), (callback) => {
@@ -595,33 +586,8 @@ export class HostClient {
     return file
   }
 
-  private async uploadImage(input: ImageLibraryUploadInput): Promise<ImageLibraryItem> {
-    if (!input || typeof input.name !== 'string' || !input.name.trim()) throw new Error('图片名称无效')
-    if (typeof input.idempotencyKey !== 'string' || !input.idempotencyKey || input.idempotencyKey.length > 128)
-      throw new Error('图片上传幂等标识无效')
-    if (!input.data || typeof input.data.arrayBuffer !== 'function') throw new Error('图片上传内容无效')
-    if (!input.data.size || input.data.size > maxImagePreviewBytes) throw new Error('图片不能为空或超过 8 MiB')
-    const result = (await this.uploadBlob(
-      '/api/images/upload',
-      { name: input.name, idempotencyKey: input.idempotencyKey },
-      input.data,
-      input.signal,
-      input.onProgress,
-      '图片',
-    )) as ImageLibraryItem | undefined
-    if (
-      !result ||
-      typeof result.id !== 'string' ||
-      typeof result.name !== 'string' ||
-      result.hostId !== this.hostId ||
-      result.origin !== 'uploaded'
-    )
-      throw new Error('服务返回的图片信息无效')
-    return result
-  }
-
   private async uploadBlob(
-    pathname: '/api/chat/attachments' | '/api/images/upload',
+    pathname: '/api/chat/attachments',
     metadata: Record<string, string>,
     data: Blob,
     signal: AbortSignal | undefined,
@@ -1323,19 +1289,12 @@ export class HostClient {
             assertActive,
             confirmPending: async () => {
               assertActive()
-              const browser = request.operation.startsWith('browser.')
-              // Older Hosts can still route legacy browser actions without supporting the pending check.
-              if (browser && !registration?.features?.includes(browserInteractionFeature)) return
-              const deadline = browser
-                ? AbortSignal.timeout(Math.min(30_000, Math.max(1, request.deadline - Date.now())))
-                : undefined
-              const signal =
-                deadline && registration ? AbortSignal.any([deadline, registration.controller.signal]) : deadline
+              const signal = registration?.controller.signal
               const pending = await this.rpc('system:pending', [request.id, identity], null, signal).catch((cause) => {
                 assertActive()
                 throw cause
               })
-              if (!pending) throw new SystemReadError('cancelled', browser ? '网页操作已取消' : '本轮电脑操作已取消')
+              if (!pending) throw new SystemReadError('cancelled', '本轮电脑操作已取消')
               assertActive()
             },
           })
@@ -1475,9 +1434,7 @@ export class HostClient {
           const operations = (this.systemClient?.operations ?? []).filter(
             (name) =>
               (!visualizationOperations.has(name) || features.includes('visualize-runtime')) &&
-              (!name.startsWith('computer.') || features.includes('computer-use')) &&
-              (!browserInteractionOperations.has(name) || features.includes(browserInteractionFeature)) &&
-              (!browserTaskOperations.has(name) || features.includes(browserTaskFeature)),
+              (!name.startsWith('computer.') || features.includes('computer-use')),
           )
           const confirmed = registration.confirmedOperations
           if (confirmed?.length === operations.length && operations.every((name, index) => name === confirmed[index]))

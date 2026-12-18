@@ -17,7 +17,7 @@ export function createWindow(backgroundColor: string, trustedOrigin: () => strin
         ? {
             titleBarStyle: 'hidden' as const,
             titleBarOverlay: {
-              color: backgroundColor,
+              color: lightWindow ? '#f2f0e9' : '#15151b',
               symbolColor: lightWindow ? '#1d201e' : '#d4d7dc',
               height: 36,
             },
@@ -39,8 +39,15 @@ export function createWindow(backgroundColor: string, trustedOrigin: () => strin
   window.webContents.on('will-navigate', (event, url) => {
     if (url === recoveryUrl) return
     try {
-      if (!['https:', 'http:'].includes(new URL(url).protocol) || new URL(url).origin !== trustedOrigin())
+      const parsed = new URL(url)
+      if (!['https:', 'http:'].includes(parsed.protocol)) {
         event.preventDefault()
+        return
+      }
+      if (parsed.origin !== trustedOrigin()) {
+        event.preventDefault()
+        void shell.openExternal(url)
+      }
     } catch {
       event.preventDefault()
     }

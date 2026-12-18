@@ -13,23 +13,22 @@ paths:
 
 # Host 内置工具与 Agent
 
-Agent 使用 `system_read` 和 `system_write` 操作工作台。先调用 `system_read({operation: "capabilities", args: []})` 获取分页操作目录（支持 `domain`、`group`、`scope`、`write`、`query` 筛选）；有 `nextCursor` 时保持筛选继续读取。再用 `capabilities.describe([operationName])`（或最多 10 个名称的数组）查询单项输入 schema、示例、公共输出、范围、限制及续读方式。目录区分 `available` 与 `allowed`；参数校验失败时 `invalid-input` 会返回具体字段路径、允许形态与用法示例；业务失败不会转换为成功空结果，读取错误返回 `{error:{code,message}}`。完整业务与 16 个设置入口的对应关系见 [Agent 读取覆盖](agent-read-coverage.md)。
+Agent 使用 `system_read` 和 `system_write` 操作工作台。先调用 `system_read({operation: "capabilities", args: []})` 获取分页操作目录（支持 `domain`、`group`、`scope`、`write`、`query` 筛选）；有 `nextCursor` 时保持筛选继续读取。再用 `capabilities.describe([operationName])`（或最多 10 个名称的数组）查询单项输入 schema、示例、公共输出、范围、限制及续读方式。目录区分 `available` 与 `allowed`；参数校验失败时 `invalid-input` 会返回具体字段路径、允许形态与用法示例；业务失败不会转换为成功空结果，读取错误返回 `{error:{code,message}}`。完整业务与设置入口的对应关系见 [Agent 读取覆盖](agent-read-coverage.md)。
 
-工作台全局写操作复用“完全权限”，不增加第二套权限开关。`system_write` 仅在有效权限为完全权限的普通任务下开放；Worker、Host 与 codemode 嵌套调用都校验同一要求。Plan、本地只读、工作区内修改模式不能借此输入终端命令、改 Host 配置或操作客户端网页。只读工具仍可查询 Host 的内置资源，包括终端输出。内置读取、工作区写入、完全权限三类工具要求集中在 [agent-access.ts](../packages/contracts/src/agent-access.ts)。
+工作台全局写操作复用“完全权限”，不增加第二套权限开关。`system_write` 仅在有效权限为完全权限的普通任务下开放；Worker、Host 与 codemode 嵌套调用都校验同一要求。Plan、本地只读、工作区内修改模式不能借此输入终端命令、改 Host 配置。只读工具仍可查询 Host 的内置资源，包括终端输出。内置读取、工作区写入、完全权限三类工具要求集中在 [agent-access.ts](../packages/contracts/src/agent-access.ts)。
 
 `write`、`edit`、`image_gen` 与 `manage_service` 的启停至少要求工作区修改；本地文件写入、命令和受管服务统一使用 AccessSandbox。Plan 覆盖会话选择并按本地只读执行；计划、可视化与聊天元数据由固定 Host 入口保存，不接受任意落盘路径。权限越界只返回原因，不自动重试提权。受限会话不导入插件 Agent 或连接 MCP；`mcp.get` 只读取 Host 配置摘要。
 
 ## 操作目录
 
-按域查询 `browser` 的 `page` 组或 `computer` 时，第一页的 `guidance` 提供操作指引，翻页不重复。Codemode 中 `await tools.system_read({operation,args})` 直接得到公开 JSON 值或图片块，可先筛选、汇总再返回。原先对成功结果调用 `JSON.parse` 的脚本应移除这一步。图片用 `image()` 展示，超长结果按 `continuation` 续读，返回的 JSON 文本片段仍需拼合解析。失败抛出带错误信息的异常。`system_write` 保留原返回方式。
+按域查询 `computer` 时，第一页的 `guidance` 提供操作指引，翻页不重复。Codemode 中 `await tools.system_read({operation,args})` 直接得到公开 JSON 值或图片块，可先筛选、汇总再返回。原先对成功结果调用 `JSON.parse` 的脚本应移除这一步。图片用 `image()` 展示，超长结果按 `continuation` 续读，返回的 JSON 文本片段仍需拼合解析。失败抛出带错误信息的异常。`system_write` 保留原返回方式。
 
 以运行时 `capabilities` 为准，目录按修订分页，默认 50 项、最多 100 项。`args` 按参数顺序传数组，省略的会话目标默认为当前执行根会话。显式 `SessionRef` 使用 `{hostId, sessionId}`，项目工作区可使用 `{hostId, projectId}`。不能传界面选择或路径冒充身份。
 
-按主题查阅[终端](#终端)、[定时任务](#定时任务)、[后台活动的生命周期](host-api.md#agent-项目服务)、[项目与会话](#项目与会话管理)和 [Desktop 网页](#desktop-网页)。例如用 `system_read({operation: "capabilities", args: [{domain: "terminal"}]})` 查终端操作，再用 `system_read({operation: "capabilities.describe", args: ["terminal.read"]})` 查参数。下表列出其他能力的读写条件。
+按主题查阅[终端](#终端)、[定时任务](#定时任务)、[后台活动的生命周期](host-api.md#agent-项目服务)和[项目与会话](#项目与会话管理)。例如用 `system_read({operation: "capabilities", args: [{domain: "terminal"}]})` 查终端操作，再用 `system_read({operation: "capabilities.describe", args: ["terminal.read"]})` 查参数。下表列出其他能力的读写条件。
 
 | 能力         | 读取                                                                        | 修改                                                                                              |
 | ------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 图像素材     | `images.list`、`images.get`、`images.read`                                  | `images.import`、`images.rename`、`images.remove`；生成沿用 `image_gen`                           |
 | 可视化       | `visualizations.list`、`visualizations.read`、`visualizations.previewState` | `visualizations.export`；创建与保存版本沿用 `save_visualization`                                  |
 | 上下文窗口   | `contextWindow.list`、`get`、`item`、`reply`、`piece`、`image`              | 只读；默认摘要，正文和图片显式分页读取                                                            |
 | 文件         | `files.list`、`read`、`preview`、`search`                                   | `files.write`，需文件修订                                                                         |
@@ -163,103 +162,6 @@ Agent 不能删除当前执行根会话或其所属项目，避免工具执行�
 - `memory.forget([memoryId,revision])` 删除条目并撤销关联旧来源，保留原始聊天。已获准发出的上下文无法撤回。
 
 Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 另包含 `configure/create/update/remove/clear/stop/retry`，带修订及幂等键；记忆服务回执仅保留最近 256 条，不是永久防重放。完整范围、自动学习条件与费用见 [记忆](memory.md)。
-
-### Desktop 网页
-
-网页属于发起对话的 Desktop 和明确会话。读取、等待、控制台与网络观测复用已加载的标签，默认静默保留前台焦点。能力目录按客户端实际支持报告 `available`，Web 入口的 Desktop 网页操作不可用。新增操作由 Desktop 与所连 Host 协商注册。写入（含 `browser.evaluate` 与 `browser.fetch`）需要普通任务和完全权限，默认开启，无需额外浏览器开关。
-
-任务范围是该次执行在[协作档案](browser.md#聊天协作)中的网页。Host 和客户端须支持 `browser-agent-tasks` 对应的任务操作，旧端互连仅开放兼容的读取。Host 绑定执行身份，Swarm 成员分别持有自己的任务，不能抢占其他任务控制中的网页。`browser.open` 默认后台开页，需向用户展示时调用 `browser.activate`。
-
-| 操作                                               | 参数                                                      | 返回与行为                                                                                                                                                                          |
-| -------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `browser.list`                                     | `[]`                                                      | 列出会话的标签。`selected` 表示会话选中的网页标签，`visible` 表示网页当前显示在面板内。兼容字段 `active` 仍标记前台标签。                                                           |
-| `browser.read`                                     | `[tabId,options?]`                                        | `auto` 优先读取当前已挂载的 DOM，超预算时读取视口。支持 `full`、`viewport`、`subtree`、`tree`、`json`，以及输出 Markdown 的 `mode: 'article'`。                                     |
-| `browser.query`                                    | `[tabId, target, {limit?,interactiveOnly?}?]`             | 按 `css`、`role`、`text` 检索匹配元素（支持 `within` 限定作用域，`text` 默认提升到最近可交互祖先并去重）并返回 `elementId`、`selector` 与坐标（默认最多 20 条，上限 50）。          |
-| `browser.extract`                                  | `[tabId,{itemCss,fields,root?,limit?,offset?}]`           | 字段可用子 CSS 选择器字符串，或 `{css?,attr?,all?}`。`{attr:"text"}` 读取当前项文本。结果的 `fieldDiagnostics` 按当前页统计 `unmatched` 和 `empty`。                                |
-| `browser.waitFor`                                  | `[tabId,{kind,...,timeoutMs?}]`                           | 默认等待 10 秒，上限 45 秒。旧的对象包裹和三项写法仍可使用。                                                                                                                        |
-| `browser.screenshot`                               | `[tabId,{documentId?,target?,fullPage?,fullElement?}?]`   | 返回 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。整页模式暂时隐藏视口固定控件，并将 sticky 元素放回文档位置。                                                                   |
-| `browser.console.list` / `network.list`            | `[tabId,query?]`                                          | 分页读取已捕获的控制台或脱敏网络日志。主动中止带 canceled: true。failedOnly 保留请求错误和 HTTP 4xx/5xx。                                                                           |
-| `browser.open` / `navigate`                        | `[url,opts?]` / `[tabId,url,opts?]`                       | 打开或导航网页，默认等 domcontentloaded。支持 {waitUntil,timeoutMs,waitFor,readAfter}。                                                                                             |
-| `browser.back` / `forward` / `reload` / `activate` | `[tabId,opts?]` / `[tabId]`                               | 历史导航或刷新返回 `navigated`、`previousDocumentId`，支持 `waitFor` 和 `readAfter`。`activate` 将标签切到前台。                                                                    |
-| `browser.keepAlive`                                | `[tabId, enabled]`                                        | 开启或关闭标签的持久后台常驻。常驻标签关闭后台节流并保留离屏视图，前台保持当前网页与焦点。                                                                                          |
-| `browser.click` / `dblclick` / `hover` / `drag`    | `[tabId,documentId,target,...]`                           | 支持元素 ID、CSS、角色、文本及可见视口内的 CSS 坐标。悬停会在短预算内观察新出现的菜单和控件。点击、双击和悬停可传 `waitFor`、`readAfter`。                                          |
-| `browser.input` / `paste`                          | `[tabId,documentId,target,...]`                           | 输入模式接受 replace / append / type，粘贴可携带 HTML。支持 waitFor 和 readAfter，保留系统剪贴板。                                                                                  |
-| `browser.press`                                    | `[tabId,documentId,targetOrNull,key,opts?]`               | 发送按键或组合键，可在后台标签使用。回执可报告焦点、活动选项、弹层、页面变化与目标等待结果。                                                                                        |
-| `browser.select`                                   | `[tabId,documentId,target,selection,opts?]`               | 接受 {value}、{label}、{index} 或选项数组（[] 清空多选）。支持 waitFor 和 readAfter。                                                                                               |
-| `browser.scroll`                                   | `[tabId,documentId,deltaOrOptions]`                       | 支持数字 `deltaY` 或 `{deltaX?,deltaY?,target?,to?}`。默认滚动主文档，选择器可定位内部容器，返回实际滚动偏移。坐标目标发送一次真实滚轮事件。                                        |
-| `browser.scrollIntoView`                           | `[tabId,documentId,target,{block?,inline?}?]`             | 将主文档或同源子帧内的元素滚到视口。默认纵向居中，返回目标矩形、视口相交状态和主文档滚动偏移。                                                                                      |
-| `browser.closeOverlay`                             | `[tabId,documentId,overlayId,{timeoutMs?,readAfter?}?]`   | 用 `overlays[].id` 指定弹层。尝试关闭并报告 `closed`、`already-closed` 或 `still-open`，同时返回 `attempts`。                                                                       |
-| `browser.dialog`                                   | `[tabId, "accept"\|"dismiss", promptText?]`               | 处理当前网页挂起的 `alert`/`confirm`/`prompt`/`beforeunload` 原生弹窗。                                                                                                             |
-| `browser.upload`                                   | `[tabId, documentId, target, paths]`                      | 将工作区内合法相对路径文件（单文件 <= 16 MiB，总计 <= 32 MiB，最多 10 个）注入 `<input type="file">` 或触发的文件选择器。                                                           |
-| `browser.downloads.saveToWorkspace`                | `[downloadId, relativePath]`                              | 将已完成的下载产物（<= 16 MiB）安全保存到当前工作区相对路径，不暴露宿主机下载目录。                                                                                                 |
-| `browser.batch`                                    | `[tabId,steps,{stopOnError?,readAfter?}?]`                | 顺序执行最多 20 步。用匹配成功的 `{op:"waitFor",condition,timeoutMs?}` 或显式导航步骤确认新文档后继续操作。默认在失败时停止。用 `capabilities.describe` 的 `summary` 查看常用步骤。 |
-| `browser.setViewport`                              | `[tabId,{width,height,deviceScaleFactor?,mobile?}\|null]` | 对单个标签临时指定 240 至 2560 的视口宽高和 1 至 3 的像素比（默认 1）。mobile:true 启用移动页面布局；null 恢复跟随面板。                                                            |
-| `browser.find`                                     | `[tabId,documentId,text,{next?,forward?}?]`               | 原生页内查找，返回 matches 和 active。next:true 继续查找，forward:false 向前查找。空字符串清除高亮。                                                                                |
-| `browser.selectText`                               | `[tabId,documentId,target]`                               | 选中主文档或同源帧内的页面文字并返回最多 4000 字符，保留系统剪贴板。                                                                                                                |
-| `browser.evaluate` / `fetch`                       | `[tabId, documentId, ...]`                                | `evaluate` 限 5 秒且返回纯 JSON <= 32 KiB，`fetch` 过滤 `set-cookie` 并截断正文至 32K 字符。                                                                                        |
-| `browser.taskStatus`                               | `[]`                                                      | 只读本次执行的状态（idle、active、handoff、stopped）、受控 tabIds 和临时 temporaryTabIds。                                                                                          |
-| `browser.handOff`                                  | `[tabId, {reason, actionHint?}]`                          | 登录、验证码、2FA 或权限确认时提示人工接管，等待用户明确交还。成功返回 handedOff、resumed 和 tabId，随后重新读取网页。                                                              |
-| `browser.finishTask`                               | `[{keepTabIds?:string[]}?]`                               | 结束本轮浏览任务，返回 keptTabIds 和 closedTabIds。默认保留最后活动页，传空数组可清理全部未受保护的临时页。用户页和人工接管过的页保留。                                             |
-
-使用 `capabilities.describe(["browser.batch", {format: "summary"}])` 读取常用步骤、等待写法和示例。完整 schema 可用 `format: "schema"`，超长输出按回执的 `continuation` 续读。
-
-延迟跳转和异步结果可通过三种入口使用同一份 `condition`。
-
-```js
-// 单独等待
-[tabId, { ...condition, timeoutMs }]
-// click、hover、press 等操作的最后一个参数
-{ waitFor: { ...condition, timeoutMs }, readAfter: { format: 'tree' } }
-// browser.batch 的一步
-{ op: 'waitFor', condition, timeoutMs }
-```
-
-`system_write` 中点击链接后等待正文挂载的完整调用如下。
-
-```json
-{
-  "operation": "browser.click",
-  "args": [
-    "tab-1",
-    123,
-    { "role": "link", "name": "文稿" },
-    {
-      "waitFor": { "kind": "selector", "target": { "css": "main article" }, "state": "attached", "timeoutMs": 5000 },
-      "readAfter": { "format": "tree" }
-    }
-  ]
-}
-```
-
-独立调用使用 `status`，操作内使用 `wait.status`。`matched` 表示指定条件已满足，`timed-out` 或 `interrupted` 附当前文档和等待预算的结果。操作回执同时报告 `delivery`、`effect`、`navigated` 和 `wait`。`delivered_verified` 表示观察到焦点、选项、弹层等变化或导航。确认异步跳转可显式传入目标 URL 等待。需要确认其他业务结果时，请等待对应的控件或文字。等待超时后先读取当前网页。
-
-请求 `readAfter` 时，默认在最多约 950 毫秒内观察主内容、220 毫秒的内容 DOM 安静间隔和可见浮层的有限动画。`readAfter.settle` 报告 `settled`、`timed-out` 或 `skipped`，即时读取可传 `{settle: false}`。达到稳定预算时仍尽力返回快照。`documentProgress` 描述主文档导航阶段。`contentState` 描述采样时可见的主内容状态，观察不足时返回 `unknown`。`contentSignals` 也可报告 DOM 活动、动画和已捕获的后台 Fetch/XHR。
-
-普通点击先观察约 450 毫秒来发现延迟的站内路由，明确链接和会触发导航的 Enter 可用约 3 秒。识别到同站路由数据请求时，观察可延长至约 6 秒。导航或路由请求仍在等待时，回执附上 `navigationPending`。操作前后的可见 CSS 视口有变化时，`viewportChange` 给出两个矩形。搜索结果导航后可同时返回新 URL、当前焦点和仍显示的 `overlays`。
-
-`blocksPage` 表示弹层阻挡正文，`blockingEvidence` 给出模态语义、主内容被设为不可用或实际命中遮挡等依据。`coveredContentRatio` 是命中采样估算的可见主内容遮挡比例。用 `browser.closeOverlay` 传入当前弹层 ID，按返回状态确认是否关闭。工具会根据弹层尝试关闭控件、Escape、可命中的遮罩或关联触发器，并报告尝试顺序。`backdropPoint` 只在识别到关联遮罩且命中后返回。
-
-文章模式优先读主内容中的文章，带上能识别的标题、署名、发布日期、标签和摘要。传入 `root` 时读取该范围。可用 `maxChars` 控制单次 Markdown 长度（1 至 40000，默认 40000），沿用原选项并传 `nextCursor` 续读。若已读前缀发生变化，需要从文章开头重新读取。单篇最多处理 200000 个字符，超长文章可按 `root` 读取指定部分。
-
-点击遇到遮挡时，`error.details.blocker` 给出实际命中元素的 ID、标签和可用的定位信息。如果命中的是固定栏内的子元素，`positionedAncestor` 会单独给出最近的固定或粘性祖先。可用 `browser.scrollIntoView` 将目标滚入视口，再重试点击。网站在滚动时主动隐藏顶部导航的场景，可用 `browser.scroll` 的 `{to: "top"}` 恢复导航后重新定位。
-
-- `{kind: 'url', url, match?}` 等提交后的网址。默认匹配来源和路径，`match: 'exact'` 同时匹配查询串和片段。接受 HTTP(S) 地址或 `about:blank`。
-- `{kind: 'domStable', quietMs?}` 等主内容和浮层的 DOM 变更与可见浮层的有限动画平息。间隔 100 至 5000 毫秒，默认 400。
-- `{kind: 'selector', documentId?, target, state}` 按选择器观察可见状态。
-- `{kind: 'element', documentId?, role, name, state}` 按角色和规范化名称精确匹配。
-- `{kind: 'text', documentId?, text, state}` 匹配已渲染文字和当前显示的输入框占位符。搜索输入后占位符可能消失，判断弹层是否关闭时可按弹层选择器等待或读取 `closeOverlay` 的状态。
-- `{kind: 'ready'}` 等主文档停止加载。
-- `{kind: 'loadState', state}` 等 `domcontentloaded` 或 `load`。
-- `{kind: 'networkIdle', idleMs?}` 等网络静止（100 至 5000 毫秒，默认 500），忽略 WebSocket、SSE 等长连接。
-- `{kind: 'download', since?}` 等浏览器下载完成。
-
-DOM 条件的 `visible` 接受位于首屏以外的已渲染目标，`inViewport` 要求与当前视口相交，`hidden` 表示当前没有已渲染的匹配项。选择器还可用 `attached` 和 `detached` 观察挂载与移除。等待新页面时可省略 `documentId` 并使用 CSS、角色或文本。显式指定 `documentId` 时限制在该文档内，换页后单独调用返回 `stale-cursor`，操作内等待报告中断原因。输入控件的密码、隐藏项、文件路径和明确标记的验证码值从投影中排除。
-
-用户点击「接管」或 Agent 请求人工处理时，本机所有聊天与 Swarm 成员共用的协作档案暂停浏览器工具读写，在途的后续输入、排队操作与读回会中断。可用 `browser.taskStatus` 查看本次执行的状态，持有接管页的执行可用 `browser.handOff` 等待交还。所有人工接管都结束后才恢复网页访问，需重新读取并确认账号。停止或超时后不可自动重试，已发出的请求和网页内运行的脚本可能仍会生效。
-
-同一文档中，节点及其操作身份未变时复用元素 ID。换文档、控件被替换或引用失效后重新读取。阅读模式在 `markdown` 返回正文，可用 `root` 指定范围。
-
-截图可省略 `documentId`，由工具绑定调用时的文档。默认使用视口坐标，可从 `frames[].id` 读取子帧，再用控件 ID 截取可见部分。`fullPage: true` 或 `{target, fullElement: true}` 使用文档坐标并保留当前滚动位置。长截图采集已布局的网页画面，内部滚动容器与子帧仍按网页布局裁切。长截图限制为单边 32768 像素、面积 2400 万像素和 PNG 8 MiB。浏览器生成的原始尺寸记录在 `meta.imageSize`，进入对话的图像可能按当前模型的输入限制缩小。需要检查细节时可用 `fullElement` 截取单个区块。
 
 ## 本机电脑操控
 

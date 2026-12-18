@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Copy, Ellipsis, FolderOpen, GitFork, Info, Pencil, Pin, PinOff } from 'lucide-react'
+import { ArrowUpRight, Copy, Ellipsis, FolderOpen, GitFork, Info, Pencil, Pin, PinOff, Search } from 'lucide-react'
 import type { ProjectApp } from '@pi-meme/contracts/desktop'
 import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
 import { useSidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
@@ -38,9 +38,15 @@ export function AppHeader({
   forkedFrom,
   onOpenForkSource,
   workspaceTabs,
+  back,
+  forward,
+  onSearch,
 }: {
   workspaceTabs?: (menu: ReactNode) => ReactNode
   nativeWindow: boolean
+  back?: { label: string; onClick: () => void; disabled?: boolean }
+  forward?: { label: string; onClick: () => void; disabled?: boolean }
+  onSearch?: () => void
   canOpenProject: boolean
   loadProjectApps: () => Promise<ProjectApp[]>
   sidebar: WorkspaceSidebarState
@@ -217,10 +223,23 @@ export function AppHeader({
 
   return (
     <div className="flex h-full min-w-0 w-full items-center justify-between window-drag select-none bg-transparent">
-      {/* 分区 1：左顶栏（宽度 = 50px AppRail + var(--workspace-sidebar-width)，与下方左侧栏精确对齐） */}
+      {/* 分区 1：左顶栏（宽度 = var(--workspace-sidebar-width)，与下方常驻左侧栏精确对齐） */}
       <PageHeaderSidebar open={sidebar.open}>
-        <PageHeaderNavigation nativeWindow={nativeWindow} />
-        <SidebarToggle sidebar={sidebar} />
+        <PageHeaderNavigation nativeWindow={nativeWindow} back={back} forward={forward} />
+        <div className="no-drag flex items-center gap-0.5">
+          {onSearch && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="搜索聊天"
+              onClick={onSearch}
+              className="size-7 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <Search className="size-3.5" />
+            </Button>
+          )}
+          <SidebarToggle sidebar={sidebar} />
+        </div>
       </PageHeaderSidebar>
 
       {/* 分区 2：中间顶栏（flex-1，与下方主会话画布精确对齐） */}

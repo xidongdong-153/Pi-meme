@@ -1,5 +1,5 @@
 ---
-description: '模型与 MCP 配置、图片与资料空间、指令、凭据、快捷键和权限边界'
+description: '模型与 MCP 配置、图片生成、指令、凭据、快捷键和权限边界'
 status: implemented
 paths:
   - 'packages/host/src/data-root.ts'
@@ -24,9 +24,6 @@ paths:
   - 'packages/memory/src/server/state.ts'
   - 'packages/models/**'
   - 'packages/image-generation/**'
-  - 'packages/app-ui/src/materials/**'
-  - 'packages/app-ui/src/images/**'
-  - 'packages/contracts/src/image-library.ts'
   - 'packages/mcp/**'
   - 'packages/permissions/**'
   - 'packages/sandbox-macos/**'
@@ -147,21 +144,9 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 请求最多等待五分钟。失败不自动重试或切换模型，取消只停止本地等待，外部服务可能继续处理或计费。兼容服务须支持配置的参数，不支持时返回错误，不会自动删除参数后重试。
 
-## 资料空间
-
-侧栏「资料空间」汇总已连接 Host 的生成图和上传图片。「全部」展示两种来源，「图像」可在「你的作品」和「已上传」之间切换。可按 Host 筛选，生成图另可按项目筛选；搜索匹配名称和生成提示词，详情支持预览、下载、重命名与继续创作。生成图保留来源会话，上传图属于目标 Host 的全局资料。
-
-从「创建 → 创建图像」选择已连接 Host，应用打开新聊天并准备创作草稿，发送后才调用模型；图像分类页也有「创建图像」按钮。从「创建 → 上传图片」选择文件，或将图片拖入资料空间，可上传 PNG、JPEG、WebP，单张不超过 8 MiB。上传前选择目标 Host，页面逐张显示进度、取消和失败重试；旧 Host 不支持上传时显示升级提示。
-
-首次读取时后台补录普通会话中成功的 `image_gen` 结果，包括历史分支；原图缺失或损坏时显示跳过数量。临时会话、设置页模型测试、普通聊天附件和项目中的其他图片不会自动收录；通过资料空间上传的图片独立入库。
-
-删除来源会话不删除已收录图片，生成图转为「独立素材」，保留项目归属并取消来源跳转。「从资料空间移除」只隐藏索引记录，保留原文件与聊天引用，历史补录不会恢复已移除作品。重命名只修改展示名。远程 Host 离线时结果可能不完整；预览和下载需要连接所属 Host。
-
-界面与创建菜单见 [materials-page.tsx](../packages/app-ui/src/materials/materials-page.tsx) 和 [material-registry.tsx](../packages/app-ui/src/materials/material-registry.tsx)。接口、能力协商和分页见 [HostApi 图像库](host-api.md#图像库)，索引升级与文件生命周期见[资料空间图片](storage.md#资料空间图片)。
-
 ## MCP 配置与授权
 
-从「设置 → Agent → MCP」新增全局服务，或查看当前项目合并后的服务。HTTP 支持自动检测 OAuth、请求头凭据和服务商账号，本地进程支持命令、参数、工作目录和环境变量。「保存并检查」连接所选服务，显示检查时间和工具数量。OAuth 在详情页发起，在客户端浏览器授权，回调到达后自动检查连接。远程 Host 收不到回调时，可在同一详情粘贴完整回调地址。重新登录、取消和退出也在详情页操作。
+从左侧栏「插件 → MCP 服务」新增全局服务，或查看当前项目合并后的服务。HTTP 支持自动检测 OAuth、请求头凭据和服务商账号，本地进程支持命令、参数、工作目录和环境变量。「保存并检查」连接所选服务，显示检查时间和工具数量。OAuth 在详情页发起，在客户端浏览器授权，回调到达后自动检查连接。远程 Host 收不到回调时，可在同一详情粘贴完整回调地址。重新登录、取消和退出也在详情页操作。
 
 全局服务在 Host 根 `mcp.json` 的 `mcpServers` 中声明。HTTP 的 `url`、Stdio 的 `command`、`args`、`cwd` 和非敏感选项保持可读；设置不把地址或命令替换成“已保存”。设置页保存后，Header、Env 的值和 OAuth `clientSecret` 分别写为 `$PI_MEME_SECRET_MCP_<24位十六进制>`。每个引用绑定服务名、字段和目标：HTTP 按 origin，Stdio 按命令、参数、工作目录；OAuth Client Secret 还区分客户端和授权元数据目标。
 
@@ -173,7 +158,7 @@ MCP 只在完全权限的普通任务中装配。连接目标或凭据字段变�
 
 Host 从数据根读取 `AGENTS.md`（同目录 `AGENTS.override.md` 优先）、`SYSTEM.md`、`APPEND_SYSTEM.md`。当前项目分别读取根目录 AGENTS 文件和 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md`；指令不向祖先扫描。目标须为允许范围内的普通文件，越界或指向 Host 私有文件的链接不会被采用，正文不再当成文件名读取。
 
-界面从“设置 → Agent → 指令”编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。Host 和项目 AGENTS 可组合，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。管理页只保存 Host 指令，携带读取修订；项目指令只读。具体优先级与写入边界见 [context-files.ts](../packages/pi-runtime/src/sdk/context-files.ts) 和 [instructions.ts](../packages/settings/src/server/instructions.ts)。
+界面从「插件 → 技能与规则」编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。Host 和项目 AGENTS 可组合，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。管理页只保存 Host 指令，携带读取修订；项目指令只读。具体优先级与写入边界见 [context-files.ts](../packages/pi-runtime/src/sdk/context-files.ts) 和 [instructions.ts](../packages/settings/src/server/instructions.ts)。
 
 技能由 Host 从内置、项目 `.pi`、项目 `.agents`、Host 用户、原生 Pi、用户通用 `.agents` 和 App 插件七类来源发现。原生 Pi 和通用资源只读复用，不导入其设置、凭据、包或裸扩展。扫描范围、覆盖与软链接卸载见[七种技能来源](skills-and-extensions.md#七种技能来源)。
 
@@ -189,7 +174,7 @@ Desktop 正常关窗、退出、受控重新加载和存储维护前等待外观
 
 用户主题保存在 根 `themes/`，App 主题由插件的 `resources.themes/assets` 分发。主题保持 JSON，背景图来自包内素材，不执行 JavaScript 或任意 CSS；字段和范围见 [结构化主题](plugins.md#结构化主题)。
 
-内置默认深色主题定义在 [themes.ts](../packages/settings/src/shared/themes.ts)，当前采用沉墨哑光色板（底色 `#0e0f11` / `#141619` / `#1b1e22`，边框 `#272b30`，正文 `#d4d7dc`，辅助文字 `#858b94`，强调色 `#52a896`；主题背景未指定 `overlay` 时默认回退为 `#0e0f11`）。首屏与运行时暗色回退统一维护在 [tokens.css](../packages/ui/src/tokens.css)，同时提供暗色细线 `--surface-hairline` 及按明暗模式区分的输入框底色变量 `--composer-background` / `--composer-background-mobile` 供 [composer.tsx](../packages/chat/src/ui/composer/composer.tsx) 使用。调整默认深色色板时需同步更新桌面窗口与壳层回退（[main.ts](../apps/desktop/src/main/main.ts)、[create-window.ts](../apps/desktop/src/main/window/create-window.ts)、[recovery-page.ts](../apps/desktop/src/main/window/recovery-page.ts)、[browser-guest.ts](../apps/desktop/src/preload/browser-guest.ts)）、Web/PWA 主题色（[index.html](../apps/web/index.html)、[site.webmanifest](../apps/web/public/site.webmanifest)）及终端默认 ANSI 暗色表（[terminal-appearance.ts](../packages/terminal/src/ui/terminal-appearance.ts)）。
+内置默认深色主题定义在 [themes.ts](../packages/settings/src/shared/themes.ts)，当前采用沉墨哑光色板（主画布底色 `#08080a` / 顶栏与左栏壳层 `#15151b` / 浮起控件 `#23242b`，边框 `#2a2b33`，正文 `#d4d7dc`，辅助文字 `#858b94`，强调色 `#52a896`；主题背景未指定 `overlay` 时默认回退为 `#08080a`）。首屏与运行时暗色回退统一维护在 [tokens.css](../packages/ui/src/tokens.css)，同时提供暗色细线 `--surface-hairline` 及按明暗模式区分的输入框底色变量 `--composer-background` / `--composer-background-mobile` 供 [composer.tsx](../packages/chat/src/ui/composer/composer.tsx) 使用。调整默认深色色板时需同步更新桌面窗口与壳层回退（[main.ts](../apps/desktop/src/main/main.ts)、[create-window.ts](../apps/desktop/src/main/window/create-window.ts)、[recovery-page.ts](../apps/desktop/src/main/window/recovery-page.ts)）、Web/PWA 主题色（[index.html](../apps/web/index.html)、[site.webmanifest](../apps/web/public/site.webmanifest)）及终端默认 ANSI 暗色表（[terminal-appearance.ts](../packages/terminal/src/ui/terminal-appearance.ts)）。
 
 进入外观页后，三个字体选择器共用字体列表，代码字体优先显示等宽字体。Desktop 后台读取本机 Host 的字体：macOS 通过系统自带的 `osascript` 调用 AppKit；Windows 通过随包原生程序调用 DirectWrite，读取字体族名、字重、斜体和等宽属性，映射为现有四种样式。列表由 Host 进程内存缓存，读取失败可重试；安装或移除字体后需重启 Host 更新列表。其他 Desktop 系统保持默认字体选项。实现见 [fonts.ts](../packages/settings/src/server/fonts.ts)。
 
@@ -321,10 +306,5 @@ SDK 3 将 `agent/server` 分为 `trusted` 与 `restricted`。可信 Server 是 H
 - **Desktop**：保存在 Electron 用户配置目录下的 `keyboard-shortcuts.json`，由客户端平台接口独立读取与写入。
 - **Web**：保存在当前浏览器来源的 `localStorage`（键名 `pi-meme:shortcuts:v1`），同一来源的标签页之间通过 storage 事件同步。
 - **配置与手册**：
-  - 左下角用户菜单「帮助 → 键盘快捷键」可打开只读快捷键手册并支持搜索。
   - 「设置 → 个人 → 快捷键」支持自定义按键、冲突拦截、取消绑定和恢复默认。
   - 应用级快捷键仅在当前活动聊天界面生效；弹窗、文件编辑器、终端、插件页面输入区域和输入法组字期间不抢占输入。
-
-## 内置浏览器
-
-Desktop 在「设置 → 浏览器」管理链接打开方式、批注截图、网页恢复、下载和网站权限。偏好属于当前电脑，不随远端聊天切换。使用方式、权限和数据归属见[内置浏览器](browser.md)。

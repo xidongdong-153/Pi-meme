@@ -1,13 +1,13 @@
 :root {
   /* 沉墨哑光（默认暗色回退） */
-  --color-background: #0e0f11;
-  --color-surface: #141619;
-  --color-elevated: #1b1e22;
+  --color-background: #08080a;
+  --color-surface: #15151b;
+  --color-elevated: #23242b;
   --color-text: #d4d7dc;
   --color-muted: #858b94;
-  --color-border: #272b30;
+  --color-border: #2a2b33;
   --color-accent: #52a896;
-  --color-accentText: #0e0f11;
+  --color-accentText: #08080a;
   --color-success: #5fa87f;
   --color-error: #d4727a;
 
@@ -26,11 +26,12 @@
   --accent: var(--color-accent);
   --accent-foreground: var(--color-accentText);
   --destructive: var(--color-error);
-  --destructive-foreground: #0e0f11;
+  --destructive-foreground: #08080a;
   --border: var(--color-border);
   --input: var(--color-border);
   --ring: var(--color-accent);
-  --surface-hairline: rgba(212, 215, 220, 0.075);
+  --surface-hairline: rgba(212, 215, 220, 0.08);
+  --content-frame-border: transparent;
   --composer-background: color-mix(in srgb, var(--background), var(--foreground) 7%);
   --composer-background-mobile: color-mix(in srgb, var(--background), var(--foreground) 6%);
   --conversation-user-background: color-mix(in srgb, var(--primary) 14%, var(--color-surface));
@@ -67,6 +68,7 @@
   color-scheme: light;
   --destructive-foreground: #faf9f5;
   --surface-hairline: rgba(29, 32, 30, 0.09);
+  --content-frame-border: var(--surface-hairline);
   --composer-background: color-mix(in srgb, var(--background), var(--foreground) 11%);
   --composer-background-mobile: color-mix(in srgb, var(--background), var(--foreground) 9%);
   --conversation-user-background: color-mix(in srgb, var(--primary) 11%, var(--background));

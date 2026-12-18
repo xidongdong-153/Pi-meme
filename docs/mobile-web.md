@@ -13,7 +13,6 @@ paths:
   - packages/app-ui/src/layout/mobile-work-sheet.tsx
   - packages/app-ui/src/layout/workspace-content.tsx
   - packages/app-ui/src/plugins/customization-page.tsx
-  - packages/app-ui/src/projects/projects-page.tsx
   - packages/app-ui/src/settings/settings-page.tsx
   - packages/app-ui/src/shell/service-ui.ts
   - packages/app-ui/src/shell/services-app.tsx
@@ -77,19 +76,14 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
   - 新聊天首页：留空保持视觉平衡。
 - **断线提示条**：仅连接断开或远程离线时在顶栏下方显示细状态条与「重试」入口。
 
-### 2. 双栏复合侧边抽屉与一级页面
+### 2. 单栏侧边抽屉与一级页面
 
-由 [MobileSessionDrawer](../packages/app-ui/src/layout/mobile-session-drawer.tsx) 实现，总宽 `min(85vw, 336px)`，右侧配合半透明遮罩，支持点击遮罩、关闭按钮、左滑手势或按 `Escape` 关闭，关闭时设置 `inert` 与 `aria-hidden`：
+由 [MobileSessionDrawer](../packages/app-ui/src/layout/mobile-session-drawer.tsx) 实现，总宽 `min(85vw, 320px)`，右侧配合半透明遮罩，支持点击遮罩、关闭按钮、左滑手势或按 `Escape` 关闭，关闭时设置 `inert` 与 `aria-hidden`：
 
-- **左侧 `52px` 应用导航轨**：
-  - 顶部：`PanelLeft` 收起按钮与一级模块入口（`首页`、`资料空间`、`项目`、`定时任务` 含未读蓝点、`插件与技能`）。
-  - 底部：
-    - **用量入口**：点击弹出紧凑浮层展示今日、近 7 日与累计 Token 用量，并可直达设置「用量」页。
-    - **头像菜单**：顶部名片展示头像、名称与连接状态（正常状态下连接状态的唯一展示位置，点击直达「个人资料」）；内嵌「跟随系统 / 浅色 / 深色」三态快切条；下方提供「用量」与「设置」入口。
-- **右侧弹性上下文面板**：
-  - **首页态**：顶部品牌标识、搜索会话与关闭按钮；轻量透明「新聊天」行；复用 `buildSidebarModel` 的「置顶 / 项目 / 最近」分组。单服务与多服务（[services-app.tsx](../packages/app-ui/src/shell/services-app.tsx)）均支持按 `serviceId` 路由的项目快捷「在该项目中新聊天」、项目 `···` 菜单（置顶、重命名）与会话 `···` 菜单（置顶、重命名、会话详情、带确认的删除会话）。首次加载期间展示骨架条。
-  - **设置态**：右栏自动切换为 [SettingsDirectory](../packages/app-ui/src/settings/settings-page.tsx)（含 `autoFocus={false}` 药丸搜索框与分组目录），点选任意分区自动收起抽屉并切换内容。
-  - **工作台一级子页态**：进入「资料空间」「定时任务」「插件与技能」时，页面主内容渲染在 `MobileChatShell` 画布内，页面各自的次级导航直接承载于抽屉右栏，点击导航项后自动收起抽屉；「项目」页（[projects-page.tsx](../packages/app-ui/src/projects/projects-page.tsx)）在移动态隐藏桌面外框与本机目录创建入口。
+- **顶部主导航**：`+ 新聊天`、`定时任务`（含未读蓝点）与 `插件`，底部固定「设置」入口。
+- **中部会话列表**：搜索与复用 `buildSidebarModel` 的「置顶 / 项目 / 最近」分组。单服务与多服务（[services-app.tsx](../packages/app-ui/src/shell/services-app.tsx)）均支持按 `serviceId` 路由的项目快捷「在该项目中新聊天」、项目 `···` 菜单（置顶、重命名）与会话 `···` 菜单（置顶、重命名、会话详情、带确认的删除会话）。首次加载期间展示骨架条。
+- **设置态**：抽屉切换为 [SettingsDirectory](../packages/app-ui/src/settings/settings-page.tsx)（含 `autoFocus={false}` 药丸搜索框与 12 项分组目录），点选任意分区自动收起抽屉并切换内容。
+- **一级子页态**：进入「定时任务」「插件」时，页面主内容直接渲染在 `MobileChatShell` 画布内（均采用全宽单页布局）。
 
 ### 3. 主会话区、全屏阅读与工作区产出 Sheet
 
@@ -111,10 +105,10 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
 - 移动端进入设置后直接在 [MobileChatShell](../packages/app-ui/src/layout/mobile-chat-shell.tsx) 主画布全页渲染，复用 `useAppNavigation` 的设置路由与未保存离开确认；抽屉右栏自动作为设置目录。
 - `[data-mobile-web] .mobile-settings-page` 下通过 [settings.tsx](../packages/ui/src/components/settings.tsx) 原语类名自动扁平化分组细线、放大行高与药丸控件，所有文本输入保持 `16px`。
 - **重点子页适配**：
-  - 隐藏桌面独占的「快捷键」「电脑操控」以及「常规」中的本机目录路径更改、「外观」中的桌面视图切换与打开主题目录；「浏览器」仅在存在可用浏览器平台时显示。
+  - 隐藏桌面独占的「快捷键」「电脑操控」以及「常规」中的本机目录路径更改、「外观」中的桌面视图切换与打开主题目录。
   - 「外观」（[theme-settings.tsx](../packages/settings/src/ui/theme-settings.tsx)）升级为三列等宽预览卡片并将低频项折叠进「高级外观」。
   - 「模型」（[model-config-settings.tsx](../packages/models/src/ui/model-config/model-config-settings.tsx)）升级为全宽两列 Tab 与触控放大按钮。
-  - 「指令」（[instruction-settings.tsx](../packages/settings/src/ui/instruction-settings.tsx)）与「记忆」（[memory-settings.tsx](../packages/memory/src/ui/memory-settings.tsx)）在存在未保存更改时呈现吸底「放弃 / 保存」操作条。
+  - 「指令」（统一在「插件 → 技能与规则」中编辑，[instruction-settings.tsx](../packages/settings/src/ui/instruction-settings.tsx)）与「记忆」（[memory-settings.tsx](../packages/memory/src/ui/memory-settings.tsx)）在存在未保存更改时呈现吸底「放弃 / 保存」操作条。
 
 ## 维护指南
 

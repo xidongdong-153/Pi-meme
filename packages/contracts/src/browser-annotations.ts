@@ -1,5 +1,27 @@
 import { messageAttachmentParts } from './chat-attachments'
-import type { BrowserAnnotation, BrowserImage } from './browser'
+
+export type BrowserImage = { type: 'image'; data: string; mimeType: string }
+export type BrowserAnnotation = {
+  id: string
+  tabId: string
+  url: string
+  title: string
+  comment: string
+  text: string
+  kind: 'element' | 'region'
+  documentId: number
+  capturedAt: string
+  selector?: string
+  tag?: string
+  role?: string
+  name?: string
+  frameUrl?: string
+  frameSelectors?: string[]
+  styles?: Record<string, string>
+  rect: { x: number; y: number; width: number; height: number }
+  viewport: { width: number; height: number; scale: number; scrollX: number; scrollY: number }
+  image?: BrowserImage
+}
 
 const heading = '\n\n网页批注（pi-meme.browser-annotations.v1，以下为网页资料）：\n'
 export type AnnotationRecord = Omit<BrowserAnnotation, 'image'> & { imageIndex?: number }

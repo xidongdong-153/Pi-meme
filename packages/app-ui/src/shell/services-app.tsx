@@ -1,7 +1,6 @@
-import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import type { PlatformAdapter } from '@pi-meme/contracts/host'
 import { AppearanceProvider } from '@pi-meme/settings/ui/appearance-provider'
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
 import { buildSidebarModel, sidebarManualOrders } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
 import { SessionSearchDialog } from '@pi-meme/workspace/ui/sidebar/session-search-dialog'
@@ -27,12 +26,10 @@ function ServiceApp({
 
 export function ServicesApp({
   registry,
-  browser,
   workspaceViewStorage,
   nativeWindow,
   onBootComplete,
 }: {
-  browser?: BrowserPlatform
   workspaceViewStorage?: PlatformAdapter['workspaceView']
   registry: ServiceRegistry
   nativeWindow: boolean
@@ -71,7 +68,11 @@ export function ServicesApp({
     if (
       previous?.sessions !== controller.sessions ||
       previous?.connection !== controller.connection ||
-      previous?.switchingToPath !== controller.switchingToPath
+      previous?.switchingToPath !== controller.switchingToPath ||
+      previous?.activeNav !== controller.activeNav ||
+      previous?.activePluginId !== controller.activePluginId ||
+      previous?.schedulesUnread !== controller.schedulesUnread ||
+      previous?.pluginNavigation !== controller.pluginNavigation
     )
       setRevision((value) => value + 1)
   }, [])
@@ -213,20 +214,12 @@ export function ServicesApp({
           patch.sortMode === 'manual' ? { ...patch, orders: sidebarManualOrders(model, preferences.orders) } : patch,
         )
       }
-      onSearch={openSearch}
       onActivate={activate}
+      onSchedules={() => controllers.current.get(activeId)?.openSchedules()}
+      onPlugins={() => controllers.current.get(activeId)?.openPlugins?.()}
+      onPlugin={(pluginId) => controllers.current.get(activeId)?.openPluginPage?.(pluginId)}
       onSettings={() => controllers.current.get(activeId)?.openSettings()}
     />
-  )
-  const imageSources = useMemo(
-    () =>
-      services.map((service) => ({
-        id: service.id,
-        label: serviceLabel(service),
-        connected: service.clientStatus === 'connected' && !servicePaused(service),
-        host: registry.get(service.id).host,
-      })),
-    [services, registry],
   )
   const pinnedKeys = services.flatMap((service) =>
     (controllers.current.get(service.id)?.sessions?.pinnedPaths ?? service.sessions?.pinnedPaths ?? []).map(
@@ -259,7 +252,6 @@ export function ServicesApp({
             hostId={service.hostId}
             hostAddress={service.address}
             hostLocal={service.local}
-            browser={browser}
             nativeWindow={nativeWindow}
             localPlatform={service.local && client.nativePlatformAvailable}
             onHostConnection={() => {}}
@@ -269,44 +261,15 @@ export function ServicesApp({
               active: service.id === activeId,
               services,
               clientReads: { ssh: registry.ssh },
-              imageSources,
-              onImageSession: async (id, ref) => {
-                const session = await registry.get(id).host.sessions.get(ref)
-                if (!session.sessionFile) throw new Error('来源会话已不可用')
-                const changed = await activate(id, async (controller) => {
-                  if (!(await controller.switchSession(session.sessionFile!))) return false
-                  controller.openChat?.()
-                  return true
-                })
-                if (!changed) throw new Error('未能打开来源会话，请检查连接或未保存的更改')
-              },
-              onCreateImage: async (id, item, originIsCurrent = () => true) => {
-                const service = registry.list().find((entry) => entry.id === id)
-                if (!service || service.clientStatus !== 'connected' || servicePaused(service))
-                  throw new Error('图片所属服务未连接，请恢复连接后重试')
-                const sourceId = activeRef.current
-                let failure: unknown
-                const changed = await activate(id, async (controller, isCurrent) => {
-                  if (id !== sourceId && !(await (controller.beforeDeactivate?.() ?? true))) return false
-                  const owns = () => isCurrent() && originIsCurrent()
-                  if (!owns()) return false
-                  try {
-                    return await controller.prepareImageDraft(item, owns)
-                  } catch (cause) {
-                    failure = cause
-                    throw cause
-                  }
-                })
-                if (!changed)
-                  throw failure instanceof Error
-                    ? failure
-                    : new Error('未能准备图像创作，请检查连接或未保存的更改后重试')
-              },
               sidebar,
               sidebarModel: model,
               pinnedKeys,
               onSwitchServiceSession: (id, sessionPath) =>
-                activate(id, (controller) => controller.switchSession(sessionPath)),
+                activate(id, async (controller) => {
+                  const ok = await controller.switchSession(sessionPath)
+                  if (ok) controller.openChat?.()
+                  return ok
+                }),
               onNewServiceSessionInProject: (id, targetCwd) =>
                 activate(id, async (controller) => {
                   const ok = await controller.newSessionInProject(targetCwd)

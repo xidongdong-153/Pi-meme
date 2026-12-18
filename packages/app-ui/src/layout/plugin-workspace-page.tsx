@@ -1,11 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { HostApi } from '@pi-meme/contracts/app-host'
 import type { UiJsonValue, UiTarget } from '@pi-meme/contracts/plugin-ui-data'
 import { freezeUiValue } from '@pi-meme/contracts/plugin-ui-data'
 import type { RegisteredNavigation, RegisteredPage } from '@pi-meme/plugin-sdk/navigation'
 import { ErrorBoundary } from '@pi-meme/ui/components/error-boundary'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { PageHeader, PageHeaderNavigation } from './page-header'
 import type { AppRoute } from './use-app-navigation'
 import { assertPageParams, pageAvailable } from '../plugins/plugin-ui-extensions'
 
@@ -61,10 +60,6 @@ export function PluginWorkspacePage({
   navigation,
   pages,
   host,
-  nativeWindow,
-  rail,
-  back,
-  forward,
   onOpen,
   onParams,
   onDirty,
@@ -76,10 +71,6 @@ export function PluginWorkspacePage({
   navigation: RegisteredNavigation
   pages: readonly RegisteredPage[]
   host: (signal: AbortSignal) => HostApi
-  nativeWindow: boolean
-  rail: ReactNode
-  back: { label: string; onClick: () => void; disabled?: boolean }
-  forward?: { label: string; onClick: () => void; disabled?: boolean }
   onOpen: (route: PluginRoute) => void
   onParams: (params: UiJsonValue) => void
   onDirty: (dirty: boolean) => void
@@ -90,95 +81,85 @@ export function PluginWorkspacePage({
     <section
       aria-label={`插件页面：${navigation.title}`}
       data-plugin-workspace
-      className="workspace-panes flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-secondary"
+      className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
-      <PageHeader>
-        <PageHeaderNavigation nativeWindow={nativeWindow} back={back} forward={forward} />
-      </PageHeader>
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {rail}
-        <div className="content-frame bg-background">
-          <aside className="w-44 shrink-0 overflow-y-auto border-r border-border bg-card/40 px-2.5 py-5 sm:w-64">
-            <h1 className="px-2.5 text-base font-semibold">{navigation.title}</h1>
-            <nav aria-label={`${navigation.title}菜单`} className="mt-5 space-y-5">
-              {navigation.groups.map((group) => (
-                <section key={group.id}>
-                  {group.title && <h2 className="mb-1 px-2.5 text-xs text-muted-foreground">{group.title}</h2>}
-                  {group.items.map((item) => {
-                    const targetPage = pages.find(
-                      (candidate) => candidate.pluginId === route.pluginId && candidate.id === item.pageId,
-                    )
-                    const available = Boolean(targetPage && pageAvailable(targetPage, route.target))
-                    const unavailableLabel = !targetPage
-                      ? '页面不可用'
-                      : targetPage.scope === 'project'
-                        ? '请先选择项目'
-                        : '请先选择会话'
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        disabled={!available}
-                        aria-current={route.pageId === item.pageId ? 'page' : undefined}
-                        onClick={() => onOpen({ ...route, pageId: item.pageId, params: null })}
-                        className={cn(
-                          'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left text-sm text-muted-foreground enabled:hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
-                          route.pageId === item.pageId && 'bg-secondary font-medium text-foreground',
-                        )}
-                      >
-                        {item.icon && (
-                          <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden [&>svg]:size-4">
-                            {item.icon}
-                          </span>
-                        )}
-                        <span className="min-w-0 [overflow-wrap:anywhere]">
-                          {item.title ?? targetPage?.title ?? item.pageId}
-                          {!available && (
-                            <span className="block text-xs text-muted-foreground">{unavailableLabel}</span>
-                          )}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </section>
-              ))}
-            </nav>
-            <button
-              type="button"
-              onClick={onManage}
-              className="mt-6 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-            >
-              打开插件管理
-            </button>
-          </aside>
-          <div className="min-w-0 flex-1 overflow-hidden">
-            {unavailableReason && (
-              <p role="alert" className="border-b border-border px-6 py-2 text-sm text-destructive">
-                {unavailableReason}
-              </p>
-            )}
-            <ErrorBoundary
-              key={JSON.stringify([
-                page.pluginId,
-                page.generation,
-                page.id,
-                route.target.hostId,
-                route.target.project?.projectId,
-                route.target.session?.sessionId,
-              ])}
-              fallbackTitle={`插件页面渲染失败：${page.title}`}
-            >
-              <PageBody
-                route={route}
-                page={page}
-                host={host}
-                onParams={onParams}
-                onDirty={onDirty}
-                disabled={Boolean(unavailableReason)}
-              />
-            </ErrorBoundary>
-          </div>
-        </div>
+      <aside className="w-44 shrink-0 overflow-y-auto border-r border-border bg-card/40 px-2.5 py-5 sm:w-64">
+        <h1 className="px-2.5 text-base font-semibold">{navigation.title}</h1>
+        <nav aria-label={`${navigation.title}菜单`} className="mt-5 space-y-5">
+          {navigation.groups.map((group) => (
+            <section key={group.id}>
+              {group.title && <h2 className="mb-1 px-2.5 text-xs text-muted-foreground">{group.title}</h2>}
+              {group.items.map((item) => {
+                const targetPage = pages.find(
+                  (candidate) => candidate.pluginId === route.pluginId && candidate.id === item.pageId,
+                )
+                const available = Boolean(targetPage && pageAvailable(targetPage, route.target))
+                const unavailableLabel = !targetPage
+                  ? '页面不可用'
+                  : targetPage.scope === 'project'
+                    ? '请先选择项目'
+                    : '请先选择会话'
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!available}
+                    aria-current={route.pageId === item.pageId ? 'page' : undefined}
+                    onClick={() => onOpen({ ...route, pageId: item.pageId, params: null })}
+                    className={cn(
+                      'flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-1 text-left text-sm text-muted-foreground enabled:hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
+                      route.pageId === item.pageId && 'bg-secondary font-medium text-foreground',
+                    )}
+                  >
+                    {item.icon && (
+                      <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden [&>svg]:size-4">
+                        {item.icon}
+                      </span>
+                    )}
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {item.title ?? targetPage?.title ?? item.pageId}
+                      {!available && <span className="block text-xs text-muted-foreground">{unavailableLabel}</span>}
+                    </span>
+                  </button>
+                )
+              })}
+            </section>
+          ))}
+        </nav>
+        <button
+          type="button"
+          onClick={onManage}
+          className="mt-6 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+        >
+          打开插件管理
+        </button>
+      </aside>
+      <div className="min-w-0 flex-1 overflow-hidden">
+        {unavailableReason && (
+          <p role="alert" className="border-b border-border px-6 py-2 text-sm text-destructive">
+            {unavailableReason}
+          </p>
+        )}
+        <ErrorBoundary
+          key={JSON.stringify([
+            page.pluginId,
+            page.generation,
+            page.id,
+            route.target.hostId,
+            route.target.project?.projectId,
+            route.target.session?.sessionId,
+          ])}
+          fallbackTitle={`插件页面渲染失败：${page.title}`}
+        >
+          <PageBody
+            route={route}
+            page={page}
+            host={host}
+            onParams={onParams}
+            onDirty={onDirty}
+            disabled={Boolean(unavailableReason)}
+          />
+        </ErrorBoundary>
       </div>
     </section>
   )

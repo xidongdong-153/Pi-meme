@@ -413,11 +413,8 @@ export class RemoteServices {
   ) {
     return this.uploadBinary('/api/chat/attachments', id, metadata, body, signal)
   }
-  uploadImage(id: string, metadata: URLSearchParams, body: ReadableStream<Uint8Array> | null, signal?: AbortSignal) {
-    return this.uploadBinary('/api/images/upload', id, metadata, body, signal)
-  }
   private uploadBinary(
-    pathname: '/api/chat/attachments' | '/api/images/upload',
+    pathname: '/api/chat/attachments',
     id: string,
     metadata: URLSearchParams,
     body: ReadableStream<Uint8Array> | null,

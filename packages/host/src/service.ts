@@ -15,8 +15,6 @@ import { memorySystem } from './memory-system'
 import type { MemoryService } from '@pi-meme/memory/server/service'
 import { BackgroundUsageJournal } from '@pi-meme/usage/server/background-usage'
 import { SystemClientBridge } from './system-client-bridge'
-import { ImageLibraryStore } from '@pi-meme/image-generation/server/library-store'
-import { imageLibraryHistory } from './image-library-history'
 import { ContextWindowStore } from '@pi-meme/context-window/server/store'
 import type { ContextWindowAgent } from '@pi-meme/contracts/context-window'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
@@ -45,15 +43,12 @@ import { createAppControl } from './app-control'
 import { createWorkspaceFiles } from './workspace-files'
 import { projectSessionImages } from './session-images'
 import { storeChatAttachment } from './chat-attachments'
-import { storeImageUpload } from './image-uploads'
 import { systemPlugins } from '@pi-meme/plugin-sdk/system-plugins'
 import { TerminalService } from './terminal-service'
 import { createBuiltinModules } from './builtin-modules'
 import { readPiPrompts } from './prompt-templates'
 import { assertExternalPluginId } from '@pi-meme/plugin-sdk/reserved'
-import { assertPublicHostPath } from '@pi-meme/pi-runtime/sdk/private-host-files'
-import { constants } from 'node:fs'
-import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
@@ -83,6 +78,8 @@ import {
   type SessionWindow,
 } from '@pi-meme/contracts/sessions'
 import { PiSessionPool, type ClientView, type RuntimeSdkSession } from '@pi-meme/pi-runtime/session-pool'
+import { createDesktopModelRuntime } from '@pi-meme/pi-runtime/sdk/model-runtime'
+import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
 import { AgentAccessStore } from '@pi-meme/pi-runtime/access-store'
 import {
   createPiRuntimePaths,
@@ -609,40 +606,6 @@ export async function createHost(options: HostOptions = {}) {
       return store
     }
     const canonicalImageDataRoot = await realpath(root)
-    // 只替换已确认的数据根别名；附件目录及内部路径仍由图库严格拒绝符号链接。
-    const imageDataPath = (file: string) => {
-      const resolved = path.resolve(file)
-      const relative = path.relative(root, resolved)
-      return relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
-        ? resolved
-        : path.join(canonicalImageDataRoot, relative)
-    }
-    const imageLibrary = new ImageLibraryStore({
-      hostId,
-      file: imageDataPath(
-        path.join(storagePaths.moduleDirectory(encodeURIComponent('@pi-meme/image-generation')), 'library.json'),
-      ),
-      attachments: path.join(canonicalImageDataRoot, storageLayoutRelativePaths.attachmentsDirectory),
-      existingSessionIds: async () => {
-        const sessions = await appControl!.apiFor('image-library').sessions.list()
-        const existing = await Promise.all(
-          sessions.map(async (item) => {
-            if (!item.sessionFile) return item.sessionId
-            try {
-              return (await stat(item.sessionFile)).isFile() ? item.sessionId : undefined
-            } catch (cause) {
-              if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-              throw cause
-            }
-          }),
-        )
-        return existing.filter((id): id is string => Boolean(id))
-      },
-      history: () => imageLibraryHistory(appControl!.apiFor('image-library'), paths.sessionsDirectory, imageDataPath),
-      onChange: () => {
-        if (!closing) appControl?.publishLive({ type: 'image-library', value: { reason: 'changed' } })
-      },
-    })
     const imageGeneration = new ImageGenerationService(
       new ImageConfigStore(storagePaths.imageGenerationFile, credentials),
       (name, bytes, signal, destinationDirectory) =>
@@ -1061,32 +1024,11 @@ export async function createHost(options: HostOptions = {}) {
                   throw new Error('图片请求来自已结束或过期执行')
               },
             })
-            if (!effectivePaths.temporaryRoot) {
-              try {
-                const source = await appControl!.sessionForRuntime(actor.rootSessionKey)
-                if (!source.temporary) {
-                  const project = source.project
-                    ? await appControl!.apiFor('image-library').projects.get(source.project)
-                    : undefined
-                  await imageLibrary.add({
-                    artifact: result.artifact,
-                    prompt: request.input.prompt,
-                    createdAt: new Date().toISOString(),
-                    session: { hostId, sessionId: source.sessionId },
-                    project: source.project,
-                    projectName: project?.name,
-                  })
-                }
-              } catch {
-                result.retentionWarning = '图片已生成，但未能收录到图像库；稍后打开图像页可重新补录。'
-              }
-            }
             return result
           },
           system: async (request, signal) => {
             const actor = collaboration.goalCaller(session)
-            const controlled = (operation: string) =>
-              operation.startsWith('computer.') || operation.startsWith('browser.')
+            const controlled = (operation: string) => operation.startsWith('computer.')
             const assertActive = (operation = request.operation) => {
               signal.throwIfAborted()
               const current = collaboration.goalCaller(session)
@@ -1206,24 +1148,6 @@ export async function createHost(options: HostOptions = {}) {
                 ? origin.clientId
                 : undefined
             }
-            const maxBrowserFileBytes = 16 * 1024 * 1024
-            const maxBrowserUploadTotalBytes = 32 * 1024 * 1024
-            const resolveBrowserRelative = async (relative: string) => {
-              if (!actor.cwd) throw new SystemReadError('disabled', '当前会话未绑定工作区目录')
-              if (
-                typeof relative !== 'string' ||
-                !relative.trim() ||
-                path.isAbsolute(relative) ||
-                /[\\:\0]/.test(relative) ||
-                relative.split('/').some((part) => !part || part === '.' || part === '..')
-              )
-                throw new SystemReadError('invalid-input', '路径必须是工作区内的合法相对路径')
-              const root = await realpath(actor.cwd)
-              const resolved = path.resolve(root, relative)
-              if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`))
-                throw new SystemReadError('permission-denied', '文件路径越出工作区范围')
-              return { root, resolved }
-            }
             const operations = createSystemOperations({
               api,
               session: ref,
@@ -1243,96 +1167,6 @@ export async function createHost(options: HostOptions = {}) {
                       )
                     },
               results: readResults,
-              browserFiles: {
-                prepareUpload: async (paths) => {
-                  const files: Array<{ name: string; dataBase64: string; size: number }> = []
-                  let total = 0
-                  for (const relative of paths) {
-                    const { root, resolved } = await resolveBrowserRelative(relative)
-                    let realFile: string
-                    try {
-                      realFile = await realpath(resolved)
-                    } catch {
-                      throw new SystemReadError('not-found', `工作区文件不存在：${relative}`)
-                    }
-                    if (realFile !== root && !realFile.startsWith(`${root}${path.sep}`))
-                      throw new SystemReadError('permission-denied', '文件路径越出工作区范围')
-                    assertPublicHostPath(canonicalImageDataRoot, realFile)
-                    const handle = await open(realFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-                    try {
-                      const info = await handle.stat()
-                      if (!info.isFile()) throw new SystemReadError('invalid-input', `只能上传普通文件：${relative}`)
-                      if (info.size > maxBrowserFileBytes)
-                        throw new SystemReadError('invalid-input', `单个上传文件不能超过 16 MiB：${relative}`)
-                      total += info.size
-                      if (total > maxBrowserUploadTotalBytes)
-                        throw new SystemReadError('invalid-input', '单次上传文件总大小不能超过 32 MiB')
-                      const buffer = Buffer.alloc(info.size)
-                      let offset = 0
-                      while (offset < buffer.length) {
-                        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset)
-                        if (!bytesRead) break
-                        offset += bytesRead
-                      }
-                      files.push({
-                        name: path.basename(realFile),
-                        dataBase64: buffer.subarray(0, offset).toString('base64'),
-                        size: offset,
-                      })
-                    } finally {
-                      await handle.close()
-                    }
-                  }
-                  return files
-                },
-                saveDownload: async (relativePath, dataBase64) => {
-                  const { root, resolved } = await resolveBrowserRelative(relativePath)
-                  const bytes = Buffer.from(dataBase64, 'base64')
-                  if (bytes.length > maxBrowserFileBytes)
-                    throw new SystemReadError('invalid-input', '下载文件超过 16 MiB 工作区保存上限')
-                  const targetParent = path.dirname(resolved)
-                  const segments = path.relative(root, targetParent).split(path.sep).filter(Boolean)
-                  let checkDir = root
-                  for (const segment of segments) {
-                    checkDir = path.join(checkDir, segment)
-                    try {
-                      const info = await lstat(checkDir)
-                      if (info.isSymbolicLink()) {
-                        const realSegment = await realpath(checkDir)
-                        if (realSegment !== root && !realSegment.startsWith(`${root}${path.sep}`))
-                          throw new SystemReadError('permission-denied', '目标路径经过的符号链接越出工作区范围')
-                        checkDir = realSegment
-                      } else if (!info.isDirectory()) {
-                        throw new SystemReadError('invalid-input', '目标父路径包含非目录文件')
-                      }
-                    } catch (cause) {
-                      if ((cause as NodeJS.ErrnoException).code === 'ENOENT') break
-                      throw cause
-                    }
-                  }
-                  await mkdir(targetParent, { recursive: true })
-                  const realParent = await realpath(targetParent)
-                  if (realParent !== root && !realParent.startsWith(`${root}${path.sep}`))
-                    throw new SystemReadError('permission-denied', '目标目录越出工作区范围')
-                  const targetPath = path.join(realParent, path.basename(resolved))
-                  assertPublicHostPath(canonicalImageDataRoot, targetPath)
-                  try {
-                    const existing = await lstat(targetPath)
-                    if (existing.isSymbolicLink() || existing.isDirectory())
-                      throw new SystemReadError('invalid-input', '目标路径是符号链接或目录，无法写入')
-                  } catch (cause) {
-                    if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
-                  }
-                  const temporary = `${targetPath}.${randomUUID()}.tmp`
-                  try {
-                    await writeFile(temporary, bytes, { mode: 0o600 })
-                    await rename(temporary, targetPath)
-                  } finally {
-                    await rm(temporary, { force: true })
-                  }
-                  return { savedPath: relativePath, size: bytes.length }
-                },
-              },
               clientUnavailableReason: () => (initiatingClient() ? 'not-supported' : 'disconnected'),
               clientAvailable: (operation) => systemClients.supports(initiatingClient(), operation),
               client: async (operation, args) => {
@@ -1669,11 +1503,7 @@ export async function createHost(options: HostOptions = {}) {
         if (value.event.type === 'agents_update' && systemClients.hasRuns) {
           for (const agent of value.event.agents) {
             if (agent.isPaused || ['completed', 'failed', 'stopped', 'interrupted'].includes(agent.status))
-              systemClients.endRun(
-                agent.sessionKey,
-                agent.runId,
-                agent.status !== 'completed' || Boolean(agent.isPaused),
-              )
+              systemClients.endRun(agent.sessionKey, agent.runId)
           }
         }
         if (value.agentId && value.agentId === value.rootAgentId && value.sessionKey)
@@ -1744,7 +1574,7 @@ export async function createHost(options: HostOptions = {}) {
         await collaboration.adoptFork(source, pi.readSessionBinding(key), agentIds)
       },
       settled: async (key, event) => {
-        systemClients.endRun(key, event.runId, Boolean(event.aborted))
+        systemClients.endRun(key, event.runId)
         await bindRoot(key)
         await collaboration.rootSettled(key, event)
       },
@@ -2285,6 +2115,42 @@ export async function createHost(options: HostOptions = {}) {
       'host.schedules': {
         hostId,
         onError: (cause: unknown) => emit('error', { generation: 0, message: `定时任务处理失败：${String(cause)}` }),
+        draftComplete: async ({
+          system,
+          prompt,
+          maxTokens,
+          signal,
+        }: {
+          system: string
+          prompt: string
+          maxTokens: number
+          signal?: AbortSignal
+        }) => {
+          signal?.throwIfAborted()
+          const runtime = await createDesktopModelRuntime(await loadPiSdk(), paths.agentDir, credentials)
+          const available = runtime.getAvailableSnapshot()
+          const configured = await readConfiguredModelDefaults(paths.agentDir)
+          const selected = configured.model
+          const matched =
+            selected && available.some((entry) => entry.provider === selected.provider && entry.id === selected.id)
+              ? runtime.getModel(selected.provider, selected.id)
+              : undefined
+          const fallback = available[0] ? runtime.getModel(available[0].provider, available[0].id) : undefined
+          const model = matched ?? fallback
+          if (!model) throw new Error('未配置可用模型，请先在「设置 -> 模型」中配置默认模型')
+          const result = await runtime.completeSimple(
+            model,
+            {
+              systemPrompt: system,
+              messages: [{ role: 'user', content: prompt, timestamp: Date.now() }],
+              tools: [],
+            },
+            { signal, maxTokens: Math.min(maxTokens, model.maxTokens || maxTokens), temperature: 0, reasoning: 'low' },
+          )
+          const text = result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('')
+          if (!text.trim() && result.errorMessage) throw new Error(result.errorMessage)
+          return text
+        },
       },
       'host.resources': { store: resources, getCwd: () => pi.cwd, hostId },
       'host.image-generation': imageGeneration,
@@ -2720,17 +2586,6 @@ export async function createHost(options: HostOptions = {}) {
       contextWindow: contextWindows,
       visualizations: (key) => visualizationStore(temporaryPathsBySessionKey.get(key)?.temporaryRoot),
       models: { list: () => modelService.list() },
-      imageLibrary: {
-        list: (input) => imageLibrary.list(input),
-        get: (id) => imageLibrary.get(id),
-        read: (id) => imageLibrary.read(id),
-        import: async (input, idempotencyKey) => {
-          if (!input || typeof input.path !== 'string') throw new Error('图片导入路径无效')
-          return (await imageLibrary.importFile(imageDataPath(input.path), input.name, idempotencyKey)).item
-        },
-        rename: (id, name) => imageLibrary.rename(id, name),
-        remove: (id) => imageLibrary.remove(id),
-      },
       imageGeneration: {
         getConfig: () => imageGeneration.config.snapshot(),
         saveModel: (input) => imageGeneration.config.save(input),
@@ -2826,7 +2681,6 @@ export async function createHost(options: HostOptions = {}) {
         await memory!.invalidateSessions(ids, { permanent: true })
         await attentionStore.removeSessions(ids)
         await contextWindows.deleteSessions(ids)
-        await imageLibrary.detachSessions(ids)
         await terminal.closeSessions(ids)
         for (const subscribers of listeners.values())
           for (const subscriber of subscribers)
@@ -3068,28 +2922,6 @@ export async function createHost(options: HostOptions = {}) {
       ),
       flushCredentials: () =>
         (credentials as SecureCredentialStorage & { flush?: () => Promise<void> }).flush?.() ?? Promise.resolve(),
-      async uploadImage(
-        metadata: { clientId: string; hostId: string; name: string; idempotencyKey: string },
-        body: import('node:stream').Readable,
-        signal?: AbortSignal,
-      ) {
-        if (closing) throw new Error('服务正在退出，操作未接纳')
-        if (!metadata.clientId || metadata.clientId.length > 128) throw new Error('客户端标识无效')
-        if (metadata.hostId !== hostId) throw new Error('服务身份不匹配')
-        const clientId = metadata.clientId
-        clientRequests.set(clientId, (clientRequests.get(clientId) ?? 0) + 1)
-        const pending = storeImageUpload(root, imageLibrary, metadata, body, signal)
-        inflight.add(pending)
-        try {
-          return await pending
-        } finally {
-          inflight.delete(pending)
-          const count = (clientRequests.get(clientId) ?? 1) - 1
-          if (count) clientRequests.set(clientId, count)
-          else clientRequests.delete(clientId)
-          if (!closing) scheduleClientRelease(clientId)
-        }
-      },
       async uploadAttachment(
         metadata: { clientId: string; hostId: string; sessionKey: string; name: string },
         body: import('node:stream').Readable,
@@ -3528,7 +3360,6 @@ export async function createHost(options: HostOptions = {}) {
           await pi.stopAndWait()
           await Promise.allSettled(inflight)
           await activities.dispose()
-          await imageLibrary.dispose()
           await appControl!.dispose()
           unsubscribeGoals()
           await sessions.flush()

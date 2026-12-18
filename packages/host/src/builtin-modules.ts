@@ -1,7 +1,6 @@
 import * as memory from '@pi-meme/memory/server/entry'
 import * as visualize from '@pi-meme/visualize/server/entry'
 import * as contextWindow from '@pi-meme/context-window/server/entry'
-import * as browser from '@pi-meme/browser/server/entry'
 import * as schedules from '@pi-meme/schedules/server/entry'
 import * as goals from '@pi-meme/goals/server/entry'
 import path from 'node:path'
@@ -36,7 +35,6 @@ const modules = [
   memory,
   contextWindow,
   visualize,
-  browser,
   schedules,
   goals,
   chat,

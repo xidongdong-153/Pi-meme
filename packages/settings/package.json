@@ -9,6 +9,7 @@
     "./server/instructions": "./src/server/instructions.ts",
     "./ui/settings-page": "./src/ui/settings-page.tsx",
     "./ui/general-settings": "./src/ui/general-settings.tsx",
+    "./ui/instruction-settings": "./src/ui/instruction-settings.tsx",
     "./ui/storage-settings": "./src/ui/storage-settings.tsx",
     "./ui/skills-settings": "./src/ui/skills-settings.tsx",
     "./ui/theme-settings": "./src/ui/theme-settings.tsx",

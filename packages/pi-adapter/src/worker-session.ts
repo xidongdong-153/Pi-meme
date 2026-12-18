@@ -329,12 +329,7 @@ export function createWorkerSession(
                 const computer =
                   request.kind === 'system' && typeof operation === 'string' && operation.startsWith('computer.')
                 const failure = cause instanceof SystemReadError ? cause : undefined
-                const browserFailure =
-                  request.kind === 'system' &&
-                  typeof operation === 'string' &&
-                  operation.startsWith('browser.') &&
-                  failure !== undefined
-                const structured = read || computer || browserFailure
+                const structured = read || computer
                 send({
                   hostReply: request.id,
                   error: structured

@@ -1,22 +1,6 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react'
-import {
-  Bot,
-  Copy,
-  Download,
-  ExternalLink,
-  Globe,
   Grid2X2,
-  Hand,
-  History,
   Layers,
   LoaderCircle,
   MessageCircle,
@@ -24,12 +8,9 @@ import {
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
-  Pin,
-  PinOff,
   Plus,
-  RefreshCw,
   Search,
-  Settings,
+  Sparkles,
   X,
 } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -37,31 +18,24 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@pi-meme/ui/components/ui/context-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import { BrowserFavicon, BrowserOmnibox } from '@pi-meme/browser/ui/browser-omnibox'
-import { isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
-import type { BrowserPageControl, BrowserPlatform, BrowserSnapshot, BrowserTab } from '@pi-meme/contracts/browser'
 import type { UiContributionProps, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
-import type { RegisteredNavigation } from '@pi-meme/plugin-sdk/navigation'
-import { AppRail } from './app-rail'
-import { PageHeader } from './page-header'
+import { PageHeader, PageHeaderNavigation, PageHeaderSidebar } from './page-header'
 import type { SidebarLayout } from './use-sidebar-layout'
 import {
+  SidebarToggle,
   useSidebarContainer,
   useWorkspaceSidebar,
   WorkspaceSidebar,
   type WorkspaceSidebarState,
 } from './workspace-sidebar'
-import type { UserProfile } from '../settings/user-profile'
 import { useShortcutHandlers } from '../shortcuts/shortcut-provider'
 import {
   closePanel,
@@ -81,23 +55,12 @@ import { usePaneMotion } from './pane-motion'
 import { ResizeHandle } from './resize-handle'
 import type { WorkspaceView } from './use-workspace-view'
 
-const emptyBrowserPanels: string[] = []
-const emptyBrowserTabs: BrowserTab[] = []
 const tabIconClassName =
   'flex size-3.5 shrink-0 items-center justify-center [&_img]:size-3.5 [&_img]:object-contain [&_svg]:size-3.5'
 
 export function WorkspacePanels({
   panels,
-  onOpenWebPage,
-  browserPlatform,
-  browserTabs = emptyBrowserTabs,
-  browserControls,
-  browserTasks,
-  onBrowser,
-  onKeepPage,
-  onBrowserSettings,
   onClosePanel,
-  browserPanelIds = emptyBrowserPanels,
   chatAnnotationCount = 0,
   focusComposerRequest,
   activity,
@@ -119,23 +82,18 @@ export function WorkspacePanels({
   sidebar,
   sidebarLayout,
   visible = true,
+  activeView = 'chat',
+  subpage,
+  subpageHeader,
+  nativeWindow = false,
+  back,
+  forward,
+  onSearch,
   workspaceView,
   header,
-  profile,
-  profileLoading,
-  onSettings,
-  onUsage,
-  onAccount,
-  onNewSession,
   onPlugins,
-  onProjects,
-  onMaterials,
-  onSchedules,
-  schedulesUnread,
-  pluginNavigation,
-  onPlugin,
+  onNewSession,
   shortcutEnabled = true,
-  onShortcutHelp,
   sideChat,
   sideChatActive,
   closingPanelIds,
@@ -145,16 +103,7 @@ export function WorkspacePanels({
   onChatVisibilityChange,
   children,
 }: {
-  onOpenWebPage?: (url: string) => void
-  browserPlatform?: BrowserPlatform
-  browserTabs?: BrowserTab[]
-  browserControls?: ReadonlyMap<string, BrowserPageControl>
-  browserTasks?: ReactNode
-  onBrowser?: () => void
-  onKeepPage?: (url: string) => void
-  onBrowserSettings?: (section?: 'general' | 'history' | 'downloads' | 'clear') => void
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
-  browserPanelIds?: string[]
   chatAnnotationCount?: number
   focusComposerRequest?: number
   panels: UiPanel[]
@@ -182,23 +131,18 @@ export function WorkspacePanels({
   sidebar: ReactNode
   sidebarLayout: SidebarLayout
   visible?: boolean
+  activeView?: 'chat' | 'subpage'
+  subpage?: ReactNode
+  subpageHeader?: ReactNode
+  nativeWindow?: boolean
+  back?: { label: string; onClick: () => void; disabled?: boolean }
+  forward?: { label: string; onClick: () => void; disabled?: boolean }
+  onSearch?: () => void
   workspaceView: WorkspaceView
   header: (sidebar: WorkspaceSidebarState, workspaceTabs?: (menu?: ReactNode) => ReactNode) => ReactNode
-  profile: UserProfile
-  profileLoading: boolean
-  onSettings?: () => void
-  onUsage?: () => void
-  onAccount?: () => void
   onNewSession?: () => void
   onPlugins?: () => void
-  onMaterials?: () => void
-  onProjects?: () => void
-  onSchedules?: () => void
-  schedulesUnread?: boolean
-  pluginNavigation?: readonly RegisteredNavigation[]
-  onPlugin?: (entry: RegisteredNavigation) => void
   shortcutEnabled?: boolean
-  onShortcutHelp?: () => void
   sideChat?: ReactNode
   sideChatActive?: boolean
   closingPanelIds?: string[]
@@ -245,7 +189,6 @@ export function WorkspacePanels({
     }))
   }, [])
   const [search, setSearch] = useState('')
-  const [browserSnapshot, setBrowserSnapshot] = useState<BrowserSnapshot>()
   const [openError, setOpenError] = useState('')
   const openRevision = useRef(0)
   const handledRequest = useRef<number | undefined>(undefined)
@@ -299,29 +242,6 @@ export function WorkspacePanels({
   const setLayout = useCallback((update: (value: PanelLayoutState) => PanelLayoutState) => {
     updateState((value) => ({ ...value, inherited: false, layout: update(value.layout) }))
   }, [])
-  useEffect(() => {
-    if (!browserPlatform) {
-      setBrowserSnapshot(undefined)
-      return
-    }
-    let cancelled = false
-    const refresh = () => {
-      void browserPlatform
-        .snapshot()
-        .then((value) => {
-          if (!cancelled) setBrowserSnapshot(value)
-        })
-        .catch(() => {})
-    }
-    refresh()
-    const release = browserPlatform.onEvent((event) => {
-      if (event.type === 'changed') refresh()
-    })
-    return () => {
-      cancelled = true
-      release()
-    }
-  }, [browserPlatform])
   const { container, width: containerWidth } = useSidebarContainer()
   const launcherFocus = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
@@ -429,13 +349,14 @@ export function WorkspacePanels({
   const active = tabs.includes(layout.active) ? layout.active : tabs[0]
   const selected = available.find((panel) => panel.id === active)
   const activeTool = toolActive && tabs.includes(layout.active)
-  const showTool = unified && activeTool
+  const isSubpage = activeView === 'subpage'
+  const showTool = !isSubpage && unified && activeTool
   useEffect(() => {
-    onChatVisibilityChange?.(!showTool)
+    onChatVisibilityChange?.(!isSubpage && !showTool)
     return () => onChatVisibilityChange?.(false)
-  }, [showTool, onChatVisibilityChange])
+  }, [isSubpage, showTool, onChatVisibilityChange])
   const toolsVisible =
-    (unified ? showTool : layout.open) && !selected && active !== sideChatTabId && props.visible !== false
+    !isSubpage && (unified ? showTool : layout.open) && !selected && active !== sideChatTabId && props.visible !== false
   useEffect(() => {
     const update = () => onToolsVisibilityChange?.(toolsVisible && !document.hidden)
     update()
@@ -445,7 +366,7 @@ export function WorkspacePanels({
       onToolsVisibilityChange?.(false)
     }
   }, [toolsVisible, onToolsVisibilityChange])
-  const sideChatVisible = active === sideChatTabId && (unified ? showTool : layout.open)
+  const sideChatVisible = !isSubpage && active === sideChatTabId && (unified ? showTool : layout.open)
   useEffect(() => {
     onSideChatVisibilityChange?.(sideChatVisible)
   }, [sideChatVisible, onSideChatVisibilityChange])
@@ -453,10 +374,8 @@ export function WorkspacePanels({
     setToolActive(id !== 'chat')
     if (id !== 'chat') setLayout((value) => ({ ...value, active: id }))
   }
-  const controlledPage = (id: string) =>
-    id.startsWith('builtin:browser:') ? browserControls?.get(id.slice(16)) : undefined
   const closeTab = (id: string) => {
-    if (isClosingTab(id) || controlledPage(id)) return
+    if (isClosingTab(id)) return
     const restoreFocus = tabList.current?.contains(document.activeElement)
 
     const finalize = () => {
@@ -531,18 +450,8 @@ export function WorkspacePanels({
   const rightWidth = Math.min(layout.width, maxWidth)
   const bothPanesFit = containerWidth - sidebarWidth >= 480 + 280
   useEffect(() => {
-    if (visible && !unified && layout.open && sidebarOpen && !bothPanesFit) onSidebar(false, sidebarWidth)
-  }, [visible, layout.open, sidebarOpen, bothPanesFit, sidebarWidth, onSidebar, unified])
-  const browserIdsKey = browserPanelIds.join(',')
-  useEffect(() => {
-    if (!browserPanelIds.length) return
-    setLayout((value) => {
-      const missing = browserPanelIds.filter((id) => !value.tabs.includes(id))
-      return missing.length
-        ? { ...value, tabs: [...value.tabs, ...missing], active: value.active || missing[0] }
-        : value
-    })
-  }, [browserIdsKey, storageKey, setLayout])
+    if (visible && !isSubpage && !unified && layout.open && sidebarOpen && !bothPanesFit) onSidebar(false, sidebarWidth)
+  }, [visible, isSubpage, layout.open, sidebarOpen, bothPanesFit, sidebarWidth, onSidebar, unified])
   const pendingFocus = useRef(false)
   useEffect(() => {
     if (!focusComposerRequest) return
@@ -550,25 +459,26 @@ export function WorkspacePanels({
     if (unified && showTool) setToolActive(false)
   }, [focusComposerRequest])
   useEffect(() => {
-    if (!pendingFocus.current || (unified && showTool)) return
+    if (!pendingFocus.current || isSubpage || (unified && showTool)) return
     pendingFocus.current = false
     onFocusComposer?.()
-  }, [focusComposerRequest, unified, showTool, onFocusComposer])
+  }, [focusComposerRequest, isSubpage, unified, showTool, onFocusComposer])
   const changeSidebar = useCallback(
     (open: boolean, width: number) => {
-      if (!unified && open && containerWidth - width < 480 + 280) setLayout((value) => ({ ...value, open: false }))
+      if (!isSubpage && !unified && open && containerWidth - width < 480 + 280)
+        setLayout((value) => ({ ...value, open: false }))
       onSidebar(open, width)
     },
-    [unified, containerWidth, onSidebar, setLayout],
+    [isSubpage, unified, containerWidth, onSidebar, setLayout],
   )
   const workspaceSidebar = useWorkspaceSidebar({
     layout: { ...sidebarLayout, change: changeSidebar },
     containerWidth,
     visible,
-    shortcutEnabled,
+    shortcutEnabled: shortcutEnabled || isSubpage,
   })
-  const { pane: leftPane, flyout } = workspaceSidebar
-  const rightPane = usePaneMotion(layout.open || unified, rightWidth, workspaceSidebar.reducedMotion)
+  const { pane: leftPane } = workspaceSidebar
+  const rightPane = usePaneMotion(!isSubpage && (layout.open || unified), rightWidth, workspaceSidebar.reducedMotion)
   const containerRef = useRef(containerWidth)
   // 只在窗口尺寸变化时取消过渡。折叠左栏也会改变右栏上限，不能因此把左栏宽度动画关掉。
   useLayoutEffect(() => {
@@ -596,7 +506,7 @@ export function WorkspacePanels({
           }
         : undefined,
     },
-    shortcutEnabled,
+    shortcutEnabled && !isSubpage,
   )
   const handleOpenSideChat = () => {
     onOpenSideChat?.()
@@ -605,34 +515,11 @@ export function WorkspacePanels({
 
   const normalizedSearch = search.trim().toLocaleLowerCase()
   const matchesSearch = (title: string) => title.toLocaleLowerCase().includes(normalizedSearch)
-  const webHeroEnabled = Boolean(browserPlatform && onOpenWebPage)
-  const sideChatLauncherVisible = Boolean(onOpenSideChat) && (webHeroEnabled || matchesSearch('侧边聊天'))
+  const sideChatLauncherVisible = Boolean(onOpenSideChat) && matchesSearch('侧边聊天')
   const visiblePanels = available.filter(
     (panel) => panel.id !== sideChatTabId && resolvePanelAvailability(panel, props.target, dataFacts).launcherVisible,
   )
-  const filtered = webHeroEnabled ? visiblePanels : visiblePanels.filter((panel) => matchesSearch(panel.title))
-  const launcherTools = useMemo(
-    () => [
-      ...(onOpenSideChat ? [{ id: sideChatTabId, title: '侧边聊天', icon: <MessageSquarePlus /> }] : []),
-      ...visiblePanels.map((panel) => ({ id: panel.id, title: panel.title, icon: panel.icon })),
-    ],
-    [onOpenSideChat, visiblePanels],
-  )
-  const frequentSites = useMemo(() => {
-    if (!webHeroEnabled || !browserSnapshot?.history.length) return []
-    const now = Date.now()
-    return [...browserSnapshot.history]
-      .sort((a, b) => {
-        const localA = isLocalBrowserUrl(a.url) ? 25 : 0
-        const localB = isLocalBrowserUrl(b.url) ? 25 : 0
-        const ageA = Math.max(1, (now - Date.parse(a.visitedAt)) / 3_600_000)
-        const ageB = Math.max(1, (now - Date.parse(b.visitedAt)) / 3_600_000)
-        const scoreA = localA + (a.visitCount ?? 1) * 8 + 60 / ageA
-        const scoreB = localB + (b.visitCount ?? 1) * 8 + 60 / ageB
-        return scoreB - scoreA
-      })
-      .slice(0, 6)
-  }, [webHeroEnabled, browserSnapshot?.history])
+  const filtered = visiblePanels.filter((panel) => matchesSearch(panel.title))
   const toolErrors = [
     ...new Set([
       ...Object.values(errors),
@@ -644,7 +531,7 @@ export function WorkspacePanels({
   const overscroll = leftPane.overscroll ? 'sidebar' : rightPane.overscroll ? 'right' : undefined
   const shellStyle = {
     '--workspace-sidebar-width': `${leftPane.presented}px`,
-    '--workspace-right-width': `${rightPane.presented}px`,
+    '--workspace-right-width': isSubpage ? '0px' : `${rightPane.presented}px`,
   } as CSSProperties
 
   const renderTabs = (menu?: ReactNode) => (
@@ -705,10 +592,6 @@ export function WorkspacePanels({
           const isSideChat = id === sideChatTabId
           const directory = id === 'builtin:terminal' ? terminalCwd : undefined
           const title = directory || (isSideChat ? (panel?.title ?? '侧边聊天') : (panel?.title ?? '新标签页'))
-          const browserTab = id.startsWith('builtin:browser:')
-          const browserId = browserTab ? id.slice(16) : undefined
-          const browserTabItem = browserId ? browserTabs.find((item) => item.id === browserId) : undefined
-          const control = controlledPage(id)
           const closing = isClosingTab(id)
           const icon = panel?.icon ?? (isSideChat ? <MessageSquarePlus /> : <Grid2X2 />)
           const tabChip = (
@@ -720,7 +603,7 @@ export function WorkspacePanels({
                   closeTab(id)
                 }
               }}
-              className={`group flex min-w-0 shrink-0 items-center ${browserTab ? 'rounded-xl border border-transparent' : 'rounded-md'} ${active === id && (!unified || showTool) ? (browserTab ? 'border-border/60 bg-secondary/80 text-foreground shadow-xs' : 'bg-background/80 text-foreground shadow-xs') : 'text-muted-foreground hover:bg-background/40'}`}
+              className={`group flex min-w-0 shrink-0 items-center rounded-md ${active === id && (!unified || showTool) ? 'bg-background/80 text-foreground shadow-xs' : 'text-muted-foreground hover:bg-background/40'}`}
             >
               <button
                 type="button"
@@ -730,32 +613,19 @@ export function WorkspacePanels({
                 aria-controls="right-tool-content"
                 tabIndex={active === id && (!unified || showTool) ? 0 : -1}
                 onClick={() => selectTab(id)}
-                className={`flex h-7 min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs ${browserTab || directory ? 'min-w-28 max-w-56' : unified ? 'min-w-20 max-w-36' : ''}`}
+                className={`flex h-7 min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs ${directory ? 'min-w-28 max-w-56' : unified ? 'min-w-20 max-w-36' : ''}`}
               >
                 <span aria-hidden="true" className={tabIconClassName}>
                   {icon}
                 </span>
                 <span className={`${directory ? 'max-w-48' : 'max-w-28'} min-w-0 truncate`}>{title}</span>
-                {control &&
-                  ('reason' in control ? (
-                    <Hand className="size-3 shrink-0 text-primary" aria-label="你正在操作" />
-                  ) : (
-                    <Bot
-                      className="size-3 shrink-0 text-primary"
-                      aria-label={`${control.agentName || 'Agent'} 正在操作`}
-                    />
-                  ))}
-                {browserTabItem?.keepAlive ? (
-                  <Pin aria-label="后台常驻运行中" className="size-2.5 shrink-0 text-primary" />
-                ) : null}
               </button>
               <button
                 type="button"
                 aria-label={closing ? `正在关闭标签页：${title}` : `关闭标签页：${title}`}
-                disabled={closing || !!control}
-                aria-description={control ? '请先停止浏览器任务' : undefined}
+                disabled={closing}
                 aria-busy={closing || undefined}
-                className={`mr-1 inline-flex items-center rounded p-1 text-muted-foreground transition-opacity duration-200 ease-out hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed ${closing ? 'opacity-100 pointer-events-auto text-muted-foreground/60' : browserTab ? 'opacity-70 hover:opacity-100' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'}`}
+                className={`mr-1 inline-flex items-center rounded p-1 text-muted-foreground transition-opacity duration-200 ease-out hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed ${closing ? 'opacity-100 pointer-events-auto text-muted-foreground/60' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'}`}
                 onClick={(event) => {
                   event.stopPropagation()
                   closeTab(id)
@@ -765,92 +635,13 @@ export function WorkspacePanels({
               </button>
             </div>
           )
-          if (!browserId) {
-            if (!directory) return tabChip
-            return (
-              <ContextMenu key={id}>
-                <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
-                <ContextMenuContent className="max-w-72">
-                  <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{directory}</p>
-                  <ContextMenuItem onSelect={() => closeTab(id)}>关闭标签页</ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-            )
-          }
-          const hasWebUrl = Boolean(browserTabItem?.url && browserTabItem.url !== 'about:blank')
+          if (!directory) return tabChip
           return (
             <ContextMenu key={id}>
               <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
               <ContextMenuContent className="max-w-72">
-                <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{title}</p>
-                <ContextMenuItem
-                  disabled={!!control && 'active' in control}
-                  onSelect={() => void browserPlatform?.command(browserId, { type: 'reload' })}
-                >
-                  <RefreshCw />
-                  重新加载
-                </ContextMenuItem>
-                <ContextMenuItem
-                  disabled={!!control && 'active' in control}
-                  onSelect={() => {
-                    if (!browserPlatform) return
-                    const ensure = browserTabItem
-                      ? browserPlatform.create(browserTabItem.owner, browserId, browserTabItem.url)
-                      : Promise.resolve()
-                    void ensure
-                      .then(() =>
-                        browserPlatform.command(browserId, {
-                          type: 'keep-alive',
-                          enabled: !browserTabItem?.keepAlive,
-                        }),
-                      )
-                      .catch(() => {})
-                  }}
-                >
-                  {browserTabItem?.keepAlive ? <PinOff /> : <Pin />}
-                  {browserTabItem?.keepAlive ? '取消后台常驻' : '后台常驻运行'}
-                </ContextMenuItem>
-                <ContextMenuItem
-                  disabled={!hasWebUrl}
-                  onSelect={() => {
-                    if (browserTabItem?.url) void navigator.clipboard.writeText(browserTabItem.url)
-                  }}
-                >
-                  <Copy />
-                  复制网址
-                </ContextMenuItem>
-                <ContextMenuItem
-                  disabled={!hasWebUrl}
-                  onSelect={() => void browserPlatform?.command(browserId, { type: 'external' })}
-                >
-                  <ExternalLink />
-                  在系统浏览器打开
-                </ContextMenuItem>
-                {onKeepPage && (
-                  <ContextMenuItem
-                    disabled={!hasWebUrl}
-                    onSelect={() => {
-                      if (browserTabItem?.url) onKeepPage(browserTabItem.url)
-                    }}
-                  >
-                    <Globe />
-                    在个人工作台打开网址
-                  </ContextMenuItem>
-                )}
-                <ContextMenuSeparator />
-                <ContextMenuItem disabled={!!control} onSelect={() => closeTab(id)}>
-                  关闭标签页
-                </ContextMenuItem>
-                <ContextMenuItem
-                  disabled={!tabs.some((other) => other !== id && !controlledPage(other))}
-                  onSelect={() => {
-                    for (const other of tabs) {
-                      if (other !== id) closeTab(other)
-                    }
-                  }}
-                >
-                  关闭其他标签页
-                </ContextMenuItem>
+                <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{directory}</p>
+                <ContextMenuItem onSelect={() => closeTab(id)}>关闭标签页</ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
           )
@@ -868,116 +659,120 @@ export function WorkspacePanels({
 
   return (
     <div
-      data-view={unified ? 'unified' : 'split'}
+      data-view={!isSubpage && unified ? 'unified' : 'split'}
       data-motion={directMotion ? 'direct' : 'slide'}
       data-pane-sidebar={sidebarOpen ? 'open' : 'closed'}
-      data-pane-right={unified || layout.open ? 'open' : 'closed'}
+      data-pane-right={!isSubpage && (unified || layout.open) ? 'open' : 'closed'}
       data-overscroll={overscroll}
       style={shellStyle}
-      className="workspace-panes flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-secondary"
+      className="workspace-panes flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[var(--color-surface)]"
     >
-      {/* 顶部栏：位于最外层外框中，与最左侧 ICON 栏同底色 */}
       <PageHeader>
-        <div className="workspace-main-header flex h-full min-w-0 overflow-hidden bg-transparent window-drag">
-          {header(workspaceSidebar, unified ? renderTabs : undefined)}
-        </div>
-        {!unified && rightPane.mounted && (
-          <div
-            className="right-pane relative flex h-full shrink-0 overflow-hidden bg-transparent window-drag"
-            style={{ width: 'var(--workspace-right-width)' }}
-            data-testid="right-panel-header"
-          >
-            {/* 与下方右侧栏左边缘严格对齐的短竖向分割线，折叠时隐藏 */}
-            {layout.open && <div className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-px bg-border shrink-0" />}
-            {/* 内容靠右钉住。栏宽拉开时从左侧露出，而不是等宽度到位后整组冒出来。 */}
-            <div
-              className="pane-clip flex h-full w-full items-center justify-between pl-3 pr-2"
-              style={{ width: rightPane.dragging ? '100%' : rightWidth }}
-            >
-              {renderTabs()}
-            </div>
+        {isSubpage ? (
+          <div className="flex h-full min-w-0 flex-1 items-center overflow-hidden bg-transparent window-drag">
+            <PageHeaderSidebar open={sidebarOpen}>
+              <PageHeaderNavigation nativeWindow={nativeWindow} back={back} forward={forward} />
+              <div className="no-drag flex items-center gap-0.5">
+                {onSearch && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="搜索聊天"
+                    onClick={onSearch}
+                    className="size-7 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <Search className="size-3.5" />
+                  </Button>
+                )}
+                <SidebarToggle sidebar={workspaceSidebar} />
+              </div>
+            </PageHeaderSidebar>
+            <div className="flex h-full min-w-0 flex-1 items-center pl-4 pr-3">{subpageHeader}</div>
           </div>
-        )}
-        <div className="absolute inset-y-0 right-3 z-10 flex items-center no-drag">
-          <HeaderButton label={unified ? '退出完整视图' : '进入完整视图'} pressed={unified} onClick={toggleFullView}>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              style={{ width: 14, height: 14 }}
-            >
-              <path d={unified ? 'M14 3v7h7M3 14h7v7' : 'M14 3h7v7M3 14v7h7'} />
-            </svg>
-          </HeaderButton>
-          {!unified && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={toggleRight}
-              aria-label={rightSidebarLabel}
-              aria-description={activity?.count ? `本会话有 ${activity.count} 个活动服务` : undefined}
-              aria-expanded={layout.open}
-              aria-controls="workspace-right-sidebar"
-              className="relative size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-            >
-              {layout.open ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
-              {activity?.count ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-1 -top-1 min-w-3.5 rounded-full bg-primary px-0.5 text-[9px] leading-3.5 text-primary-foreground tabular-nums"
+        ) : (
+          <>
+            <div className="workspace-main-header flex h-full min-w-0 overflow-hidden bg-transparent window-drag">
+              {header(workspaceSidebar, unified ? renderTabs : undefined)}
+            </div>
+            {!unified && rightPane.mounted && (
+              <div
+                className="right-pane relative flex h-full shrink-0 overflow-hidden bg-transparent window-drag"
+                style={{ width: 'var(--workspace-right-width)' }}
+                data-testid="right-panel-header"
+              >
+                {/* 与下方右侧栏左边缘严格对齐的短竖向分割线，折叠时隐藏 */}
+                {layout.open && (
+                  <div className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-px bg-[var(--surface-hairline)] shrink-0" />
+                )}
+                {/* 内容靠右钉住。栏宽拉开时从左侧露出，而不是等宽度到位后整组冒出来。 */}
+                <div
+                  className="pane-clip flex h-full w-full items-center justify-between pl-3 pr-2"
+                  style={{ width: rightPane.dragging ? '100%' : rightWidth }}
                 >
-                  {activity.count}
-                </span>
-              ) : null}
-            </Button>
-          )}
-        </div>
+                  {renderTabs()}
+                </div>
+              </div>
+            )}
+            <div className="absolute inset-y-0 right-3 z-10 flex items-center no-drag">
+              <HeaderButton
+                label={unified ? '退出完整视图' : '进入完整视图'}
+                pressed={unified}
+                onClick={toggleFullView}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{ width: 14, height: 14 }}
+                >
+                  <path d={unified ? 'M14 3v7h7M3 14h7v7' : 'M14 3h7v7M3 14v7h7'} />
+                </svg>
+              </HeaderButton>
+              {!unified && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={toggleRight}
+                  aria-label={rightSidebarLabel}
+                  aria-description={activity?.count ? `本会话有 ${activity.count} 个活动服务` : undefined}
+                  aria-expanded={layout.open}
+                  aria-controls="workspace-right-sidebar"
+                  className="relative size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  {layout.open ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
+                  {activity?.count ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-1 -top-1 min-w-3.5 rounded-full bg-primary px-0.5 text-[9px] leading-3.5 text-primary-foreground tabular-nums"
+                    >
+                      {activity.count}
+                    </span>
+                  ) : null}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
       </PageHeader>
 
-      {/* 顶部栏下方：最左侧为 AppRail，右侧为圈起来的圆角内容框体 */}
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {/* 最左侧：AppRail（与顶部外框同色） */}
-        <AppRail
-          profile={profile}
-          profileLoading={profileLoading}
-          pluginNavigation={pluginNavigation}
-          onPlugin={onPlugin}
-          homeActive
-          onHome={() => {
-            // 首页入口开新会话，浮层里旧的会话列表不必继续悬在正文上。
-            flyout.close()
-            onNewSession?.()
-          }}
-          sidebarFlyout={flyout.control ? { entry: 'home', control: flyout.control } : undefined}
-          onProjects={onProjects}
-          onBrowser={onBrowser}
-          browserTasks={browserTasks}
-          onMaterials={onMaterials}
-          onSchedules={onSchedules}
-          schedulesUnread={schedulesUnread}
-          onPlugins={onPlugins}
-          onSettings={onSettings}
-          onUsage={onUsage}
-          onAccount={onAccount}
-          onShortcutHelp={onShortcutHelp}
-        />
-
-        {/* 内容部分：被有圆角框体圈起来的 3 部分容器（四角全圆角，右侧与底部留外框边距，复刻 Codex 设计） */}
-        <div ref={container} className="content-frame relative bg-background">
-          <WorkspaceSidebar sidebar={workspaceSidebar} label="会话导航">
-            {sidebar}
-          </WorkspaceSidebar>
+      {/* 顶部栏下方：单一常驻左侧栏 + 右侧圆角主画布 */}
+      <div ref={container} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <WorkspaceSidebar sidebar={workspaceSidebar} label="会话导航">
+          {sidebar}
+        </WorkspaceSidebar>
+        <div className="content-frame relative bg-background">
+          {isSubpage && subpage}
           <div
             id="chat-workspace"
-            role={unified ? 'tabpanel' : undefined}
-            aria-labelledby={unified ? 'workspace-chat-tab' : undefined}
-            aria-hidden={showTool}
-            inert={showTool}
-            style={{ display: showTool ? 'none' : undefined }}
+            role={!isSubpage && unified ? 'tabpanel' : undefined}
+            aria-labelledby={!isSubpage && unified ? 'workspace-chat-tab' : undefined}
+            aria-hidden={isSubpage || showTool}
+            inert={isSubpage || showTool}
+            style={{ display: isSubpage || showTool ? 'none' : undefined }}
             className="theme-workspace flex min-h-0 min-w-0 flex-1 flex-col bg-background"
           >
             {children}
@@ -987,7 +782,7 @@ export function WorkspacePanels({
             style={{
               width: unified ? undefined : 'var(--workspace-right-width)',
               flex: unified ? 1 : undefined,
-              display: !rightPane.mounted || (unified && !showTool) ? 'none' : undefined,
+              display: isSubpage || !rightPane.mounted || (unified && !showTool) ? 'none' : undefined,
               borderLeft: unified ? 'none' : undefined,
             }}
           >
@@ -1062,69 +857,38 @@ export function WorkspacePanels({
                   <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 @min-[40rem]:px-8 @min-[40rem]:pt-[14vh]">
                     <div className="mx-auto w-full max-w-2xl space-y-6">
                       <div>
-                        {webHeroEnabled ? (
-                          <BrowserOmnibox
-                            variant="hero"
-                            platform={browserPlatform}
-                            value={search}
-                            onChange={setSearch}
-                            searchEngine={browserSnapshot?.settings.search}
-                            searchSuggestionsEnabled={browserSnapshot?.settings.searchSuggestions !== false}
-                            history={browserSnapshot?.history}
-                            searchQueries={browserSnapshot?.searchQueries}
-                            openTabs={browserTabs}
-                            tools={launcherTools}
-                            placeholder="输入网址、搜索或打开工具"
-                            autoFocus
-                            onSubmitUrl={(input) => {
-                              setSearch('')
-                              onOpenWebPage?.(input)
-                            }}
-                            onSwitchTab={(tabId) => {
-                              setSearch('')
-                              open(`builtin:browser:${tabId}`)
-                            }}
-                            onSelectTool={(toolId) => {
-                              setSearch('')
-                              if (toolId === sideChatTabId) handleOpenSideChat()
-                              else open(toolId, 'launcher')
-                            }}
-                            onRemoveSearchQuery={(query) => void browserPlatform?.searchQuery({ remove: query })}
-                          />
-                        ) : (
-                          <form
-                            onSubmit={(event) => {
-                              event.preventDefault()
-                              const firstId = sideChatLauncherVisible ? sideChatTabId : filtered[0]?.id
-                              if (!firstId) return
-                              setSearch('')
-                              if (firstId === sideChatTabId) handleOpenSideChat()
-                              else open(firstId, 'launcher')
-                            }}
-                          >
-                            <label className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full border border-border/60 bg-secondary/55 px-4 text-sm text-muted-foreground shadow-xs focus-within:border-ring/60 focus-within:bg-secondary/80">
-                              <Search className="size-4 shrink-0 text-muted-foreground" />
-                              <input
-                                autoFocus
-                                aria-label="查找工具和插件"
-                                placeholder="查找工具和插件"
-                                value={search}
-                                onChange={(event) => setSearch(event.target.value)}
-                                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-                              />
-                              {search ? (
-                                <button
-                                  type="button"
-                                  aria-label="清空输入"
-                                  onClick={() => setSearch('')}
-                                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
-                                >
-                                  <X className="size-3" />
-                                </button>
-                              ) : null}
-                            </label>
-                          </form>
-                        )}
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            const firstId = sideChatLauncherVisible ? sideChatTabId : filtered[0]?.id
+                            if (!firstId) return
+                            setSearch('')
+                            if (firstId === sideChatTabId) handleOpenSideChat()
+                            else open(firstId, 'launcher')
+                          }}
+                        >
+                          <label className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full border border-border/60 bg-secondary/55 px-4 text-sm text-muted-foreground shadow-xs focus-within:border-ring/60 focus-within:bg-secondary/80">
+                            <Search className="size-4 shrink-0 text-muted-foreground" />
+                            <input
+                              autoFocus
+                              aria-label="查找工具和插件"
+                              placeholder="查找工具和插件"
+                              value={search}
+                              onChange={(event) => setSearch(event.target.value)}
+                              className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                            />
+                            {search ? (
+                              <button
+                                type="button"
+                                aria-label="清空输入"
+                                onClick={() => setSearch('')}
+                                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
+                              >
+                                <X className="size-3" />
+                              </button>
+                            ) : null}
+                          </label>
+                        </form>
                       </div>
 
                       <div>
@@ -1143,30 +907,13 @@ export function WorkspacePanels({
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" side="bottom" className="w-44">
                               <DropdownMenuItem disabled={!onNewSession} onSelect={onNewSession}>
-                                <Globe />
+                                <Sparkles />
                                 新会话
                               </DropdownMenuItem>
                               <DropdownMenuItem disabled={!onPlugins} onSelect={onPlugins}>
                                 <Layers />
                                 扩展中心
                               </DropdownMenuItem>
-                              {onBrowserSettings ? (
-                                <>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem onSelect={() => onBrowserSettings('history')}>
-                                    <History />
-                                    历史记录
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={() => onBrowserSettings('downloads')}>
-                                    <Download />
-                                    下载记录
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={() => onBrowserSettings('general')}>
-                                    <Settings />
-                                    浏览器设置
-                                  </DropdownMenuItem>
-                                </>
-                              ) : null}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
@@ -1209,56 +956,6 @@ export function WorkspacePanels({
                           </p>
                         )}
                       </div>
-
-                      {frequentSites.length > 0 ? (
-                        <div>
-                          <h2 className="mb-2.5 text-xs font-medium text-muted-foreground">常访与最近</h2>
-                          <div className="grid grid-cols-1 gap-2 @min-[28rem]:grid-cols-2 @min-[42rem]:grid-cols-3">
-                            {frequentSites.map((item) => {
-                              const host = (() => {
-                                try {
-                                  return new URL(item.url).host
-                                } catch {
-                                  return item.url
-                                }
-                              })()
-                              return (
-                                <div
-                                  key={item.id}
-                                  className="group relative flex min-w-0 items-center rounded-xl border border-border/40 bg-secondary/35 transition-colors hover:bg-secondary/65"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenWebPage?.(item.url)}
-                                    className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 pr-8 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl cursor-pointer"
-                                  >
-                                    <BrowserFavicon src={item.favicon} className="size-4 shrink-0" />
-                                    <div className="min-w-0 flex-1">
-                                      <p className="truncate text-xs font-medium text-foreground">
-                                        {item.title || host}
-                                      </p>
-                                      <p className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                                        {item.url}
-                                      </p>
-                                    </div>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`移除常访记录：${item.title || host}`}
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      void browserPlatform?.history(item.id)
-                                    }}
-                                    className="absolute right-1.5 inline-flex size-5 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-background/70 hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
-                                  >
-                                    <X className="size-3" />
-                                  </button>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      ) : null}
 
                       {toolErrors.length > 0 && (
                         <div role="alert" className="mt-3 flex items-start gap-2 text-xs text-destructive">

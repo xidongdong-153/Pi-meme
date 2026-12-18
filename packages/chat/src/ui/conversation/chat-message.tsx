@@ -1,9 +1,9 @@
-import type { BrowserAnnotation } from '@pi-meme/contracts/browser'
 import {
   annotationEmptyComment,
   annotationSourceLabel,
   annotationTargetLabel,
   parseAnnotations,
+  type BrowserAnnotation,
 } from '@pi-meme/contracts/browser-annotations'
 import { UserMessageContent } from './user-message-content'
 import { userMessageBubbleClassName } from './user-message-bubble'

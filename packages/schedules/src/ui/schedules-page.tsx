@@ -9,7 +9,6 @@ import {
   Clock,
   FileText,
   Folder,
-  ListFilter,
   ListChecks,
   Loader2,
   MoreHorizontal,
@@ -18,25 +17,33 @@ import {
   Plus,
   Search,
   Settings2,
+  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react'
 import type { AppProject, HostApi, SessionRef } from '@pi-meme/contracts/app-host'
-import type { ScheduleConfiguration, ScheduledTask, ScheduleRun } from '@pi-meme/contracts/schedules'
+import type {
+  ScheduleConfiguration,
+  ScheduleDraftResult,
+  ScheduledTask,
+  ScheduleRun,
+} from '@pi-meme/contracts/schedules'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { RevealContent } from '@pi-meme/ui/components/reveal-content'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import {
   DropdownMenu,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { Input } from '@pi-meme/ui/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
+import { Textarea } from '@pi-meme/ui/components/ui/textarea'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { describeRule, formatScheduleTime } from '../shared/rules'
 import type { useSchedules } from './use-schedules'
@@ -103,6 +110,11 @@ const thinkingLevelLabels: Record<ScheduleConfiguration['thinkingLevel'], string
   xhigh: '极高',
   max: '最大',
 }
+const taskStatusLabels: Record<ScheduledTask['status'], string> = {
+  active: '活跃',
+  paused: '已暂停',
+  completed: '已结束',
+}
 const running = (run?: ScheduleRun) => run?.status === 'running' || run?.status === 'starting'
 const mutation = () => ({ idempotencyKey: crypto.randomUUID() })
 
@@ -118,7 +130,6 @@ export function SchedulesPage({
   renderModelPicker,
   renderAccessSelector,
   onOpenSession,
-  renderLayout,
 }: {
   host: HostApi
   state: ReturnType<typeof useSchedules>
@@ -131,14 +142,21 @@ export function SchedulesPage({
   renderModelPicker: ScheduleModelPicker
   renderAccessSelector: ScheduleModelPicker
   onOpenSession: (ref: SessionRef) => Promise<void>
-  renderLayout: (panes: { sidebar: ReactNode; content: ReactNode }) => ReactNode
 }) {
   const { tasks, connected, supported, loading } = state
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const disclosureId = useId()
-  const [collapsed, setCollapsed] = useState(new Set<string>())
-  const [dialog, setDialog] = useState<{ task?: ScheduledTask; template?: (typeof templates)[number] }>()
+  const [dialog, setDialog] = useState<{
+    task?: ScheduledTask
+    template?: (typeof templates)[number]
+    draft?: ScheduleDraftResult
+  }>()
+  const [promptOpen, setPromptOpen] = useState(false)
+  const [draftPrompt, setDraftPrompt] = useState('')
+  const [draftProjectId, setDraftProjectId] = useState('none')
+  const [draftLoading, setDraftLoading] = useState(false)
+  const [draftError, setDraftError] = useState('')
   const [deleting, setDeleting] = useState<ScheduledTask>()
   const [projects, setProjects] = useState<AppProject[]>([])
   const [records, setRecords] = useState<Record<string, ScheduleRun[]>>({})
@@ -154,6 +172,8 @@ export function SchedulesPage({
   selectedRef.current = selected
   const disabled = !connected || supported !== true
   const runs = selected ? (records[selected.taskId] ?? []) : []
+  const availableProjects = projects.filter((project) => !project.unavailable)
+
   useEffect(() => {
     if (!connected || supported !== true) return
     let active = true
@@ -169,6 +189,7 @@ export function SchedulesPage({
       active = false
     }
   }, [host, connected, supported])
+
   const lastRunSignature = JSON.stringify([selected?.lastRun, selected?.activeRun])
   useEffect(() => {
     if (!selectedId || disabled) return
@@ -196,6 +217,7 @@ export function SchedulesPage({
       epoch.current++
     }
   }, [host, selectedId, disabled, lastRunSignature, selected?.unreadCount])
+
   async function action(key: string, work: () => Promise<unknown>) {
     if (pendingActions.current.has(key)) return
     pendingActions.current.add(key)
@@ -211,6 +233,7 @@ export function SchedulesPage({
       setPending(new Set(pendingActions.current))
     }
   }
+
   async function read(task: ScheduledTask, run: ScheduleRun) {
     if (!run.unread || disabled) return
     await host.schedules.markRead(task, run.runId, mutation())
@@ -222,542 +245,628 @@ export function SchedulesPage({
     }))
     await state.refresh()
   }
+
+  async function generateDraft() {
+    if (draftLoading) return
+    if (!draftPrompt.trim()) {
+      setDraftError('请先输入你想自动执行的任务内容和触发时间')
+      return
+    }
+    setDraftLoading(true)
+    setDraftError('')
+    try {
+      const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+      const result = await host.schedules.draftFromPrompt({
+        prompt: draftPrompt.trim(),
+        timeZone,
+        ...(draftProjectId !== 'none' ? { projectId: draftProjectId } : {}),
+      })
+      setPromptOpen(false)
+      setDraftPrompt('')
+      setDialog({ draft: result })
+    } catch (cause) {
+      setDraftError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setDraftLoading(false)
+    }
+  }
+
   const search = query.trim().toLocaleLowerCase()
-  const visible = tasks.filter(
-    (task) =>
-      (filter === 'all' || task.status === filter) &&
-      (!search || `${task.name}\n${task.prompt}`.toLocaleLowerCase().includes(search)),
-  )
-  const sidebar = (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex h-14 shrink-0 items-center justify-between px-5">
-        <h1 className="text-base font-semibold">定时任务</h1>
-        <div className="flex items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="筛选任务" className="size-7 text-muted-foreground">
-                <ListFilter className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="bottom">
-              <p className="px-2.5 py-2 text-xs text-muted-foreground">任务状态</p>
-              <DropdownMenuRadioGroup value={filter} onValueChange={setFilter}>
-                {[
-                  ['all', '全部任务'],
-                  ['active', '活跃'],
-                  ['paused', '已暂停'],
-                  ['completed', '已结束'],
-                ].map(([value, label]) => (
-                  <DropdownMenuRadioItem key={value} value={value}>
-                    {label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="搜索任务"
-            className="size-7 text-muted-foreground"
-            onClick={() => document.getElementById(`${disclosureId}-search`)?.focus()}
-          >
-            <Search className="size-4" />
-          </Button>
-        </div>
-      </div>
-      <div className="px-4 pb-3">{location}</div>
-      <div className="mx-3 mb-3 flex items-center gap-1">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setDialog({})}
-          className="flex h-10 flex-1 items-center gap-2 rounded-xl px-3 text-sm text-foreground transition-colors hover:bg-secondary/80 disabled:opacity-40"
-        >
-          <Plus className="size-4 text-muted-foreground" />
-          新建任务
-        </button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="从模板新建任务" disabled={disabled}>
-              <ChevronDown className="size-4 text-muted-foreground" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {templates.map((template) => (
-              <DropdownMenuItem key={template.name} onSelect={() => setDialog({ template })}>
-                <template.icon className="size-4" />
-                {template.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <div className="px-4 pb-3">
-        <Input
-          id={`${disclosureId}-search`}
-          aria-label="搜索定时任务"
-          placeholder="搜索任务"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="h-8 rounded-lg border-border/50 bg-transparent text-xs shadow-none"
-        />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-5" aria-busy={loading}>
-        {(['active', 'paused', 'completed'] as const).map((status) => {
-          const items = visible
-            .filter((task) => task.status === status)
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          if (!items.length) return null
-          const closed = collapsed.has(status)
-          return (
-            <div key={status} className="mb-3">
-              <button
-                type="button"
-                aria-expanded={!closed}
-                aria-controls={`${disclosureId}-${status}`}
-                onClick={() =>
-                  setCollapsed((values) => {
-                    const next = new Set(values)
-                    if (next.has(status)) next.delete(status)
-                    else next.add(status)
-                    return next
-                  })
-                }
-                className="flex h-8 items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground"
+  const visible = [...tasks]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .filter(
+      (task) =>
+        (filter === 'all' || task.status === filter) &&
+        (!search || `${task.name}\n${task.prompt}`.toLocaleLowerCase().includes(search)),
+    )
+
+  return (
+    <>
+      <div className="theme-workspace flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+        <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col space-y-6 px-6 py-8">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-semibold tracking-tight">定时任务</h1>
+              {location}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() => {
+                  setDraftError('')
+                  setPromptOpen(true)
+                }}
               >
-                {status === 'active' ? '活跃' : status === 'paused' ? '已暂停' : '已结束'}
-                <ChevronDown
-                  aria-hidden="true"
-                  className={cn(
-                    'size-3 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-                    closed && '-rotate-90',
-                  )}
-                />
-                <span className="ml-1 text-muted-foreground/50">
-                  <CrossfadeText>{String(items.length)}</CrossfadeText>
-                </span>
-              </button>
-              <RevealContent id={`${disclosureId}-${status}`} ready={!closed}>
-                {items.map((task) => (
-                  <button
-                    type="button"
-                    key={task.taskId}
-                    onClick={() => onSelect(task.taskId)}
-                    aria-current={selectedId === task.taskId ? 'page' : undefined}
-                    className={cn(
-                      'group mb-1 flex w-full items-start gap-2 rounded-xl px-3 py-3 text-left transition-colors hover:bg-secondary/70',
-                      selectedId === task.taskId && 'bg-secondary',
-                    )}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium">{task.name}</span>
-                        {task.unreadCount > 0 && (
-                          <span
-                            aria-label={`${task.unreadCount} 条未读运行记录`}
-                            className="size-1.5 shrink-0 rounded-full bg-blue-500"
-                          />
-                        )}
-                      </div>
-                      <p className="mt-1 truncate text-xs text-muted-foreground">
-                        {running(task.activeRun)
-                          ? '正在运行'
-                          : task.status === 'paused'
-                            ? '已暂停'
-                            : task.nextRunAt
-                              ? `${formatScheduleTime(task.nextRunAt, task.rule.timeZone)} · ${describeRule(task.rule)}`
-                              : describeRule(task.rule)}
-                      </p>
-                      {task.lastRun && !running(task.activeRun) && (
-                        <p
-                          className={cn(
-                            'mt-1 truncate text-[11px] text-muted-foreground/65',
-                            task.lastRun.status === 'failed' && 'text-destructive/80',
-                          )}
-                        >
-                          最近{statusLabels[task.lastRun.status]}
-                        </p>
-                      )}
-                    </div>
-                    {running(task.activeRun) ? (
-                      <Loader2 className="mt-1 size-3.5 shrink-0 animate-spin text-muted-foreground" />
-                    ) : task.lastRun?.status === 'failed' ? (
-                      <CircleAlert className="mt-1 size-3.5 shrink-0 text-destructive" />
-                    ) : null}
-                  </button>
-                ))}
-              </RevealContent>
+                <Sparkles className="size-3.5" />
+                用对话创建
+              </Button>
+              <div className="flex items-center">
+                <Button size="sm" disabled={disabled} className="rounded-r-none" onClick={() => setDialog({})}>
+                  <Plus className="size-3.5" />
+                  新建
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size="sm"
+                      disabled={disabled}
+                      aria-label="从模板新建任务"
+                      className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                    >
+                      <ChevronDown className="size-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {templates.map((template) => (
+                      <DropdownMenuItem key={template.name} onSelect={() => setDialog({ template })}>
+                        <template.icon className="size-4" />
+                        {template.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
-          )
-        })}
-        {!visible.length && (loading || search || filter !== 'all') && (
-          <p className="px-3 py-6 text-xs text-muted-foreground">
-            <CrossfadeText>{loading ? '正在读取任务…' : '没有匹配的任务'}</CrossfadeText>
-          </p>
-        )}
-      </div>
-    </div>
-  )
-  const content = (
-    <div className="theme-workspace flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <RevealContent ready={Boolean(error || state.error || !connected || supported === false)}>
-        <div
-          role="alert"
-          className="m-5 flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/40 px-4 py-3 text-sm"
-        >
-          <CircleAlert className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 break-words">
-            <CrossfadeText>
-              {!connected
-                ? '连接已断开，恢复连接后可继续管理任务。'
-                : supported === false
-                  ? '当前版本不支持定时任务，请更新后重试。'
-                  : error || state.error || ''}
-            </CrossfadeText>
-          </span>
-          {connected && supported !== false && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setError('')
-                void state.refresh()
-              }}
+          </div>
+
+          <RevealContent ready={Boolean(error || state.error || !connected || supported === false)}>
+            <div
+              role="alert"
+              className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/40 px-4 py-3 text-sm"
             >
-              重试
-            </Button>
-          )}
-        </div>
-      </RevealContent>
-      {selected ? (
-        <>
-          <div className="flex shrink-0 items-center gap-3 border-b border-border/50 px-5 py-4 sm:px-8">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary">
-              <Clock className="size-4 text-muted-foreground" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="truncate text-sm font-semibold">{selected.name}</h2>
-              <span className="text-xs text-muted-foreground">
+              <CircleAlert className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 break-words">
                 <CrossfadeText>
-                  {selected.status === 'active' ? '活跃' : selected.status === 'paused' ? '已暂停' : '已结束'}
+                  {!connected
+                    ? '连接已断开，恢复连接后可继续管理任务。'
+                    : supported === false
+                      ? '当前版本不支持定时任务，请更新后重试。'
+                      : error || state.error || ''}
                 </CrossfadeText>
               </span>
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="任务操作">
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" side="bottom">
-                <DropdownMenuItem disabled={disabled} onClick={() => setDialog({ task: selected })}>
-                  <Settings2 className="size-4" />
-                  编辑任务
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={disabled || running(selected.activeRun)}
-                  onClick={() => setDeleting(selected)}
-                  className="text-destructive"
+              {connected && supported !== false && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setError('')
+                    void state.refresh()
+                  }}
                 >
-                  <Trash2 className="size-4" />
-                  删除任务
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-[880px] px-5 py-8 sm:px-10 sm:py-10">
-              <div className="mb-8 flex flex-wrap items-start justify-between gap-5">
-                <div>
-                  <p className="mb-2 text-xs text-muted-foreground">下次运行</p>
-                  <p className="text-xl font-medium tracking-tight">
-                    <CrossfadeText>
-                      {selected.status === 'paused'
-                        ? '任务已暂停'
-                        : selected.nextRunAt
-                          ? formatScheduleTime(selected.nextRunAt, selected.rule.timeZone)
-                          : '暂无后续安排'}
-                    </CrossfadeText>
-                  </p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {describeRule(selected.rule)} · {selected.rule.timeZone}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={disabled || pending.has('edit')}
-                    onClick={() => setDialog({ task: selected })}
-                  >
-                    <Settings2 className="size-3.5" />
-                    编辑
-                  </Button>
-                  {selected.status !== 'completed' && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="rounded-full"
-                      disabled={disabled || pending.has('toggle')}
-                      onClick={() =>
-                        void action('toggle', () =>
-                          selected.status === 'active'
-                            ? host.schedules.pause(selected, mutation())
-                            : host.schedules.resume(selected, mutation()),
-                        )
-                      }
-                    >
-                      {pending.has('toggle') ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : selected.status === 'active' ? (
-                        <Pause className="size-3.5" />
-                      ) : (
-                        <Play className="size-3.5" />
-                      )}
-                      {selected.status === 'active' ? '暂停' : '恢复'}
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    className="rounded-full"
-                    disabled={disabled || pending.has('run') || pending.has('stop')}
-                    onClick={() =>
-                      void action(running(selected.activeRun) ? 'stop' : 'run', () =>
-                        running(selected.activeRun)
-                          ? host.schedules.stopRun(selected, mutation())
-                          : host.schedules.runNow(selected, mutation()),
-                      )
-                    }
-                  >
-                    {pending.has('run') || pending.has('stop') ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : running(selected.activeRun) ? (
-                      <Square className="size-3.5" />
-                    ) : (
-                      <Play className="size-3.5" />
-                    )}
-                    {running(selected.activeRun) ? '停止本次运行' : '立即运行'}
-                  </Button>
-                </div>
-              </div>
-              {selected.error && (
-                <div className="mb-6 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm">
-                  <p>{selected.error}</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={disabled || pending.has('reset')}
-                    className="mt-3"
-                    onClick={() => void action('reset', () => host.schedules.resetSession(selected, mutation()))}
-                  >
-                    重新建立专属聊天
-                  </Button>
-                </div>
+                  重试
+                </Button>
               )}
-              <div className="rounded-[20px] border border-border/60 bg-secondary/15 px-5 py-5 sm:px-6">
-                <h3 className="text-xs font-medium text-muted-foreground">执行说明</h3>
-                <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 select-text">{selected.prompt}</p>
-                <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-border/50 pt-4 text-xs text-muted-foreground">
-                  <span>
-                    {selected.project
-                      ? (projects.find((project) => project.projectId === selected.project?.projectId)?.name ??
-                        '项目不可用')
-                      : '独立工作目录'}
-                  </span>
-                  <span>{selected.newSessionEachRun ? '每次开启新聊天' : '持续使用专属聊天'}</span>
-                  <span>{selected.configuration.model.name ?? selected.configuration.model.id}</span>
-                  <span>
-                    {selected.notification === 'all'
-                      ? '每次完成提醒'
-                      : selected.notification === 'failures'
-                        ? '仅失败时提醒'
-                        : '通知已关闭'}
-                  </span>
-                </div>
+            </div>
+          </RevealContent>
+
+          {tasks.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative min-w-52 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id={`${disclosureId}-search`}
+                  aria-label="搜索定时任务"
+                  placeholder="搜索定时任务…"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  className="h-9 rounded-lg border-border/60 bg-secondary/30 pl-9 text-sm shadow-none"
+                />
               </div>
-              <div className="mb-4 mt-9 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">运行记录</h3>
-                <span className="text-xs text-muted-foreground">{recordsLoading ? '正在更新…' : '按运行时间排序'}</span>
-              </div>
-              <div className="space-y-3">
-                {runs.map((run) => (
-                  <div key={run.runId} className="overflow-hidden rounded-2xl border border-border/60">
-                    <button
-                      type="button"
-                      aria-expanded={expanded.has(run.runId)}
-                      aria-controls={`${disclosureId}-${run.runId}`}
-                      onClick={() => {
-                        setExpanded((values) => {
-                          const next = new Set(values)
-                          if (next.has(run.runId)) next.delete(run.runId)
-                          else next.add(run.runId)
-                          return next
-                        })
-                        if (!expanded.has(run.runId)) void read(selected, run).catch((cause) => setError(String(cause)))
-                      }}
-                      className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-secondary/25"
-                    >
-                      <RunIcon run={run} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 text-sm">
-                          <span>{formatScheduleTime(run.startedAt, selected.rule.timeZone)}</span>
-                          {run.unread && <span className="size-1.5 rounded-full bg-blue-500" />}
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {run.trigger === 'manual' ? '手动运行' : '定时运行'}
-                          {run.finishedAt &&
-                            ` · ${Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000))} 秒`}
-                          {run.missedCount && run.missedCount > 1 ? ` · 合并 ${run.missedCount} 次错过` : ''}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          'shrink-0 rounded-full bg-secondary px-2.5 py-1 text-[11px] text-muted-foreground',
-                          run.status === 'failed' && 'bg-destructive/10 text-destructive',
-                        )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
+                    {filter === 'all' ? '全部状态' : taskStatusLabels[filter as ScheduledTask['status']]}
+                    <ChevronDown className="size-3.5 text-muted-foreground" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuRadioGroup value={filter} onValueChange={setFilter}>
+                    {[
+                      ['all', '全部状态'],
+                      ['active', '活跃'],
+                      ['paused', '已暂停'],
+                      ['completed', '已结束'],
+                    ].map(([value, label]) => (
+                      <DropdownMenuRadioItem key={value} value={value}>
+                        {label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+
+          {visible.length > 0 ? (
+            <div className="space-y-3" aria-busy={loading}>
+              {visible.map((task) => {
+                const isSelected = selected?.taskId === task.taskId
+                const isRunning = running(task.activeRun)
+                const taskRuns = isSelected ? runs : []
+                return (
+                  <div
+                    key={task.taskId}
+                    className={cn(
+                      'overflow-hidden rounded-2xl border border-border/60 bg-card/40 transition-colors',
+                      isSelected && 'border-border bg-card/70',
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+                      <button
+                        type="button"
+                        aria-expanded={isSelected}
+                        onClick={() => onSelect(isSelected ? undefined : task.taskId)}
+                        className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
                       >
-                        {run.needsInput ? '需要处理' : statusLabels[run.status]}
-                      </span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={cn(
-                          'size-3.5 shrink-0 text-muted-foreground transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-                          expanded.has(run.runId) && 'rotate-180',
-                        )}
-                      />
-                    </button>
-                    <div
-                      id={`${disclosureId}-${run.runId}`}
-                      aria-hidden={!expanded.has(run.runId)}
-                      inert={!expanded.has(run.runId)}
-                      className={cn(
-                        'grid transition-[grid-template-rows,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-                        expanded.has(run.runId) ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-                      )}
-                    >
-                      <div className="min-h-0 overflow-hidden">
-                        <div className="border-t border-border/50 bg-secondary/10 px-5 py-4">
-                          {run.error && (
-                            <p
-                              className={cn(
-                                'mb-3 whitespace-pre-wrap break-words text-sm leading-6 select-text',
-                                run.status === 'failed' ? 'text-destructive' : 'text-muted-foreground',
-                              )}
-                            >
-                              {run.error}
-                            </p>
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary/80">
+                          {isRunning ? (
+                            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                          ) : task.lastRun?.status === 'failed' ? (
+                            <CircleAlert className="size-4 text-destructive" />
+                          ) : (
+                            <Clock className="size-4 text-muted-foreground" />
                           )}
-                          <p className="text-xs leading-6 text-muted-foreground">
-                            {run.configuration.model.name ?? run.configuration.model.id} ·{' '}
-                            {thinkingLevelLabels[run.configuration.thinkingLevel]}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-sm font-medium">{task.name}</span>
+                            {task.unreadCount > 0 && (
+                              <span
+                                aria-label={`${task.unreadCount} 条未读运行记录`}
+                                className="size-1.5 shrink-0 rounded-full bg-blue-500"
+                              />
+                            )}
+                            <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">
+                              {taskStatusLabels[task.status]}
+                            </span>
+                            {task.lastRun && !isRunning && (
+                              <span
+                                className={cn(
+                                  'text-[11px] text-muted-foreground/75',
+                                  task.lastRun.status === 'failed' && 'text-destructive',
+                                )}
+                              >
+                                最近{statusLabels[task.lastRun.status]}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 truncate text-xs text-muted-foreground">
+                            {isRunning
+                              ? '正在运行'
+                              : task.status === 'paused'
+                                ? `${describeRule(task.rule)} · 已暂停`
+                                : task.nextRunAt
+                                  ? `下次 ${formatScheduleTime(task.nextRunAt, task.rule.timeZone)} · ${describeRule(task.rule)}`
+                                  : describeRule(task.rule)}
                           </p>
-                          <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground select-text">
-                            {run.prompt}
-                          </p>
-                          {run.session && (
+                        </div>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={cn(
+                            'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
+                            isSelected && 'rotate-180',
+                          )}
+                        />
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 rounded-full px-3 text-xs"
+                          disabled={disabled || pending.has(`run:${task.taskId}`) || pending.has(`stop:${task.taskId}`)}
+                          onClick={() =>
+                            void action(isRunning ? `stop:${task.taskId}` : `run:${task.taskId}`, () =>
+                              isRunning
+                                ? host.schedules.stopRun(task, mutation())
+                                : host.schedules.runNow(task, mutation()),
+                            )
+                          }
+                        >
+                          {pending.has(`run:${task.taskId}`) || pending.has(`stop:${task.taskId}`) ? (
+                            <Loader2 className="size-3 animate-spin" />
+                          ) : isRunning ? (
+                            <Square className="size-3" />
+                          ) : (
+                            <Play className="size-3" />
+                          )}
+                          {isRunning ? '停止' : '立即运行'}
+                        </Button>
+                        {task.status !== 'completed' && (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={task.status === 'active' ? '暂停任务' : '恢复任务'}
+                            disabled={disabled || pending.has(`toggle:${task.taskId}`)}
+                            onClick={() =>
+                              void action(`toggle:${task.taskId}`, () =>
+                                task.status === 'active'
+                                  ? host.schedules.pause(task, mutation())
+                                  : host.schedules.resume(task, mutation()),
+                              )
+                            }
+                          >
+                            {task.status === 'active' ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                          </Button>
+                        )}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" aria-label={`管理「${task.name}」`}>
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem disabled={disabled} onSelect={() => setDialog({ task })}>
+                              <Settings2 className="size-4" />
+                              编辑任务
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              disabled={disabled || isRunning}
+                              onSelect={() => setDeleting(task)}
+                              className="text-destructive"
+                            >
+                              <Trash2 className="size-4" />
+                              删除任务
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </div>
+
+                    {isSelected && (
+                      <div className="border-t border-border/50 bg-secondary/15 px-5 py-5 space-y-5">
+                        {task.error && (
+                          <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm">
+                            <p>{task.error}</p>
                             <Button
                               variant="outline"
                               size="sm"
-                              disabled={disabled || pending.has(run.runId)}
-                              className="mt-4 rounded-full"
+                              disabled={disabled || pending.has('reset')}
+                              className="mt-3"
+                              onClick={() => void action('reset', () => host.schedules.resetSession(task, mutation()))}
+                            >
+                              重新建立专属聊天
+                            </Button>
+                          </div>
+                        )}
+                        <div className="rounded-xl border border-border/60 bg-background/60 p-4">
+                          <h2 className="text-xs font-medium text-muted-foreground">执行说明</h2>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 select-text">
+                            {task.prompt}
+                          </p>
+                          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 border-t border-border/50 pt-3 text-xs text-muted-foreground">
+                            <span>
+                              {task.project
+                                ? (projects.find((project) => project.projectId === task.project?.projectId)?.name ??
+                                  '项目不可用')
+                                : '独立工作目录'}
+                            </span>
+                            <span>{task.newSessionEachRun ? '每次开启新聊天' : '持续使用专属聊天'}</span>
+                            <span>{task.configuration.model.name ?? task.configuration.model.id}</span>
+                            <span>{task.rule.timeZone}</span>
+                            <span>
+                              {task.notification === 'all'
+                                ? '每次完成提醒'
+                                : task.notification === 'failures'
+                                  ? '仅失败时提醒'
+                                  : '通知已关闭'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-3 flex items-center justify-between">
+                            <h2 className="text-xs font-medium text-muted-foreground">运行记录</h2>
+                            <span className="text-xs text-muted-foreground">
+                              {recordsLoading ? '正在更新…' : '按运行时间排序'}
+                            </span>
+                          </div>
+                          <div className="space-y-2.5">
+                            {taskRuns.map((run) => (
+                              <div
+                                key={run.runId}
+                                className="overflow-hidden rounded-xl border border-border/60 bg-background/50"
+                              >
+                                <button
+                                  type="button"
+                                  aria-expanded={expanded.has(run.runId)}
+                                  aria-controls={`${disclosureId}-${run.runId}`}
+                                  onClick={() => {
+                                    setExpanded((values) => {
+                                      const next = new Set(values)
+                                      if (next.has(run.runId)) next.delete(run.runId)
+                                      else next.add(run.runId)
+                                      return next
+                                    })
+                                    if (!expanded.has(run.runId))
+                                      void read(task, run).catch((cause) => setError(String(cause)))
+                                  }}
+                                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/25"
+                                >
+                                  <RunIcon run={run} />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 text-sm">
+                                      <span>{formatScheduleTime(run.startedAt, task.rule.timeZone)}</span>
+                                      {run.unread && <span className="size-1.5 rounded-full bg-blue-500" />}
+                                    </div>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                      {run.trigger === 'manual' ? '手动运行' : '定时运行'}
+                                      {run.finishedAt &&
+                                        ` · ${Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000))} 秒`}
+                                      {run.missedCount && run.missedCount > 1
+                                        ? ` · 合并 ${run.missedCount} 次错过`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={cn(
+                                      'shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] text-muted-foreground',
+                                      run.status === 'failed' && 'bg-destructive/10 text-destructive',
+                                    )}
+                                  >
+                                    {run.needsInput ? '需要处理' : statusLabels[run.status]}
+                                  </span>
+                                  <ChevronDown
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'size-3.5 shrink-0 text-muted-foreground transition-transform duration-200',
+                                      expanded.has(run.runId) && 'rotate-180',
+                                    )}
+                                  />
+                                </button>
+                                <div
+                                  id={`${disclosureId}-${run.runId}`}
+                                  aria-hidden={!expanded.has(run.runId)}
+                                  inert={!expanded.has(run.runId)}
+                                  className={cn(
+                                    'grid transition-[grid-template-rows,opacity] duration-200',
+                                    expanded.has(run.runId)
+                                      ? 'grid-rows-[1fr] opacity-100'
+                                      : 'grid-rows-[0fr] opacity-0',
+                                  )}
+                                >
+                                  <div className="min-h-0 overflow-hidden">
+                                    <div className="border-t border-border/50 bg-secondary/10 px-4 py-3.5">
+                                      {run.error && (
+                                        <p
+                                          className={cn(
+                                            'mb-2.5 whitespace-pre-wrap break-words text-sm leading-6 select-text',
+                                            run.status === 'failed' ? 'text-destructive' : 'text-muted-foreground',
+                                          )}
+                                        >
+                                          {run.error}
+                                        </p>
+                                      )}
+                                      <p className="text-xs leading-6 text-muted-foreground">
+                                        {run.configuration.model.name ?? run.configuration.model.id} ·{' '}
+                                        {thinkingLevelLabels[run.configuration.thinkingLevel]}
+                                      </p>
+                                      <p className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground select-text">
+                                        {run.prompt}
+                                      </p>
+                                      {run.session && (
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          disabled={disabled || pending.has(run.runId)}
+                                          className="mt-3 rounded-full"
+                                          onClick={() =>
+                                            void action(run.runId, async () => {
+                                              await read(task, run)
+                                              await onOpenSession(run.session!)
+                                            })
+                                          }
+                                        >
+                                          {run.needsInput ? '打开聊天处理请求' : '打开聊天'}
+                                          <ArrowUpRight className="size-3.5" />
+                                        </Button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          {!taskRuns.length && (
+                            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border/60 py-8 text-center">
+                              <Clock className="size-5 text-muted-foreground/50" />
+                              <p className="text-xs text-muted-foreground">
+                                <CrossfadeText>{recordsLoading ? '正在读取运行记录…' : '还没有运行记录'}</CrossfadeText>
+                              </p>
+                            </div>
+                          )}
+                          {hasMore[task.taskId] && (
+                            <Button
+                              variant="ghost"
+                              className="mt-3 w-full text-xs text-muted-foreground"
+                              disabled={disabled || pending.has('more')}
                               onClick={() =>
-                                void action(run.runId, async () => {
-                                  await read(selected, run)
-                                  await onOpenSession(run.session!)
+                                void action('more', async () => {
+                                  const result = await host.schedules.runs(task, { offset: taskRuns.length, limit: 50 })
+                                  setRecords((values) => ({
+                                    ...values,
+                                    [task.taskId]: [...(values[task.taskId] ?? []), ...result],
+                                  }))
+                                  setHasMore((values) => ({ ...values, [task.taskId]: result.length === 50 }))
                                 })
                               }
                             >
-                              {run.needsInput ? '打开聊天处理请求' : '打开聊天'}
-                              <ArrowUpRight className="size-3.5" />
+                              <CrossfadeText reserve={['加载更多记录', '正在读取…']}>
+                                {pending.has('more') ? '正在读取…' : '加载更多记录'}
+                              </CrossfadeText>
                             </Button>
                           )}
                         </div>
                       </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="space-y-8 py-4">
+              {loading || search || filter !== 'all' ? (
+                <div className="rounded-2xl border border-dashed border-border/60 py-14 text-center text-sm text-muted-foreground">
+                  <CrossfadeText>{loading ? '正在读取任务…' : '没有匹配的定时任务'}</CrossfadeText>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-2xl border border-border/60 bg-card/30 px-6 py-10 text-center">
+                    <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-secondary/80">
+                      <Clock className="size-6 text-foreground/80" strokeWidth={1.5} />
+                    </div>
+                    <h2 className="text-base font-medium">还没有定时任务</h2>
+                    <p className="mx-auto mt-2 max-w-md text-xs leading-6 text-muted-foreground">
+                      按固定频率或指定时间运行提示词，例如每天早间整理昨日代码变更或每周依赖审计。
+                    </p>
+                    <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                      <Button
+                        size="sm"
+                        disabled={disabled}
+                        onClick={() => {
+                          setDraftError('')
+                          setPromptOpen(true)
+                        }}
+                      >
+                        <Sparkles className="size-3.5" />
+                        用对话创建
+                      </Button>
+                      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setDialog({})}>
+                        <Plus className="size-3.5" />
+                        手动新建
+                      </Button>
                     </div>
                   </div>
-                ))}
-              </div>
-              {!runs.length && (
-                <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border/60 py-12 text-center">
-                  <Clock className="size-6 text-muted-foreground/50" />
-                  <p className="text-sm text-muted-foreground">
-                    <CrossfadeText>{recordsLoading ? '正在读取运行记录…' : '还没有运行记录'}</CrossfadeText>
-                  </p>
-                  <p className="px-5 text-xs text-muted-foreground/60">任务会按安排运行，也可以点击「立即运行」。</p>
-                </div>
-              )}
-              {hasMore[selected.taskId] && (
-                <Button
-                  variant="ghost"
-                  className="mt-4 w-full text-xs text-muted-foreground"
-                  disabled={disabled || pending.has('more')}
-                  onClick={() =>
-                    void action('more', async () => {
-                      const result = await host.schedules.runs(selected, { offset: runs.length, limit: 50 })
-                      setRecords((values) => ({
-                        ...values,
-                        [selected.taskId]: [...(values[selected.taskId] ?? []), ...result],
-                      }))
-                      setHasMore((values) => ({ ...values, [selected.taskId]: result.length === 50 }))
-                    })
-                  }
-                >
-                  <CrossfadeText reserve={['加载更多记录', '正在读取…']}>
-                    {pending.has('more') ? '正在读取…' : '加载更多记录'}
-                  </CrossfadeText>
-                </Button>
-              )}
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className="flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto px-7 py-12">
-          <div className="w-full max-w-[660px] pb-8">
-            <div className="mb-10 text-center">
-              <div className="mx-auto mb-5 flex size-14 items-center justify-center rounded-[18px] bg-secondary/75">
-                <Clock className="size-7 text-foreground/80" strokeWidth={1.5} />
-              </div>
-              <h2 className="text-xl font-semibold tracking-tight">安排任务</h2>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                把需要重复处理的事交给 Pi，按你的时间安排运行。
-              </p>
-            </div>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {templates.map((template) => (
-                <button
-                  type="button"
-                  key={template.name}
-                  disabled={disabled}
-                  onClick={() => setDialog({ template })}
-                  className="group flex min-h-28 items-center gap-4 rounded-[20px] border border-border/60 bg-transparent px-5 py-5 text-left transition-colors hover:border-border hover:bg-secondary/30 disabled:opacity-40 lg:last:odd:col-span-2"
-                >
-                  <template.icon
-                    className="size-5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                    strokeWidth={1.5}
-                  />
-                  <div>
-                    <h3 className="text-sm font-medium">{template.name}</h3>
-                    <p className="mt-2 text-xs leading-6 text-muted-foreground">{template.description}</p>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {templates.map((template) => (
+                      <button
+                        type="button"
+                        key={template.name}
+                        disabled={disabled}
+                        onClick={() => setDialog({ template })}
+                        className="group flex items-start gap-3.5 rounded-2xl border border-border/60 bg-transparent px-5 py-4 text-left transition-colors hover:border-border hover:bg-secondary/30 disabled:opacity-40 md:last:odd:col-span-2"
+                      >
+                        <template.icon
+                          className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                          strokeWidth={1.5}
+                        />
+                        <div>
+                          <h3 className="text-sm font-medium">{template.name}</h3>
+                          <p className="mt-1 text-xs leading-5 text-muted-foreground">{template.description}</p>
+                        </div>
+                      </button>
+                    ))}
                   </div>
-                </button>
-              ))}
+                </>
+              )}
             </div>
-            <p className="mt-6 text-center text-xs text-muted-foreground/55">从一个示例开始，或在左侧新建任务</p>
-          </div>
+          )}
         </div>
-      )}
-    </div>
-  )
-  return (
-    <>
-      {renderLayout({ sidebar, content })}
+      </div>
+
+      <Dialog
+        open={promptOpen}
+        onOpenChange={(open) => {
+          if (!open && !draftLoading) setPromptOpen(false)
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-lg rounded-2xl">
+          <DialogTitle className="flex items-center gap-2 text-lg">
+            <Sparkles className="size-4 text-muted-foreground" />
+            用对话创建定时任务
+          </DialogTitle>
+          <DialogDescription>用自然语言描述你想让 Pi 定期做的事，生成结构化草稿后由你确认创建。</DialogDescription>
+          <form
+            className="space-y-4 pt-1"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void generateDraft()
+            }}
+          >
+            <div className="space-y-1.5">
+              <label htmlFor={`${disclosureId}-draft-prompt`} className="text-xs font-medium text-muted-foreground">
+                任务描述与执行时间
+              </label>
+              <Textarea
+                id={`${disclosureId}-draft-prompt`}
+                rows={4}
+                autoFocus
+                placeholder="例如：每个工作日早上 9 点检查项目里的待办事项和最近一次提交，给我一份简洁汇总。"
+                value={draftPrompt}
+                onChange={(event) => {
+                  setDraftPrompt(event.target.value)
+                  if (draftError) setDraftError('')
+                }}
+                className="resize-none rounded-xl"
+              />
+            </div>
+            {availableProjects.length > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-muted-foreground">关联项目（可选）</span>
+                <Select value={draftProjectId} onValueChange={setDraftProjectId}>
+                  <SelectTrigger aria-label="关联项目" className="h-8 w-52 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end">
+                    <SelectItem value="none">自动识别或独立工作目录</SelectItem>
+                    {availableProjects.map((project) => (
+                      <SelectItem key={project.projectId} value={project.projectId}>
+                        {project.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {draftError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+              >
+                {draftError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" disabled={draftLoading} onClick={() => setPromptOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={draftLoading}>
+                {draftLoading && <Loader2 className="size-3.5 animate-spin" />}
+                生成任务草稿
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {dialog && (
         <TaskDialog
           task={dialog.task}
           template={dialog.template}
+          draft={dialog.draft}
           projects={projects}
           defaults={defaults}
           locationLabel={locationLabel}
@@ -774,6 +883,7 @@ export function SchedulesPage({
           }}
         />
       )}
+
       {deleting && (
         <Dialog
           open

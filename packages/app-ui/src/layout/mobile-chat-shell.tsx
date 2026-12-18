@@ -59,11 +59,9 @@ export function MobileChatShell({
   onNavigatePrimary,
   subpageTitle,
   subpageContent,
-  customDrawerPanel,
   settingsOpen = false,
   settingsSection = 'general',
   settingsSaving = false,
-  showBrowserSettings = false,
   onOpenSettings,
   onCloseSettings,
   settingsContent,
@@ -110,11 +108,9 @@ export function MobileChatShell({
   onNavigatePrimary?: (nav: MobilePrimaryNav) => void
   subpageTitle?: string
   subpageContent?: ReactNode
-  customDrawerPanel?: { title: string; content: ReactNode }
   settingsOpen?: boolean
   settingsSection?: SettingsSection
   settingsSaving?: boolean
-  showBrowserSettings?: boolean
   onOpenSettings?: (section: SettingsSection) => void
   onCloseSettings?: () => void
   settingsContent?: ReactNode
@@ -421,11 +417,9 @@ export function MobileChatShell({
         activeNav={activeNav}
         schedulesUnread={schedulesUnread}
         onNavigatePrimary={onNavigatePrimary}
-        customDrawerPanel={customDrawerPanel}
         settingsOpen={settingsOpen}
         settingsSection={settingsSection}
         settingsSaving={settingsSaving}
-        showBrowserSettings={showBrowserSettings}
         onOpenSettings={onOpenSettings}
         onGoHome={onCloseSettings}
       />

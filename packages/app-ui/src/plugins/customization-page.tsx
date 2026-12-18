@@ -1,122 +1,166 @@
-import { useState, type ReactNode } from 'react'
-import { BookOpen, Puzzle } from 'lucide-react'
-import type { UiPluginDescriptor } from '@pi-meme/plugin-sdk/ui'
-import { isReservedPluginId } from '@pi-meme/plugin-sdk/reserved'
-import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, ChevronRight, Plug, Puzzle, Search, Sparkles, X } from 'lucide-react'
+import { Input } from '@pi-meme/ui/components/ui/input'
+import { RevealContent } from '@pi-meme/ui/components/reveal-content'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { SidebarWorkspace } from '../layout/sidebar-workspace'
-import type { SidebarFlyoutControl } from '../layout/sidebar-flyout'
-import type { SidebarLayout } from '../layout/use-sidebar-layout'
-import { PluginIcon } from '../settings/plugin-page'
+
+export type CustomizationSectionId = 'plugins' | 'skills' | 'mcp'
 
 export function CustomizationPage({
-  plugins,
-  nativeWindow,
-  rail,
-  sidebarLayout,
-  onDismiss,
-  renderContent,
-  renderLayout,
+  initialSection = 'plugins',
+  pluginsCount,
+  skillsCount,
+  mcpCount,
+  renderPlugins,
+  renderSkillsAndRules,
+  renderMcp,
 }: {
-  plugins: UiPluginDescriptor[]
-  nativeWindow: boolean
-  rail: (flyout: SidebarFlyoutControl | undefined) => ReactNode
-  sidebarLayout: SidebarLayout
-  onDismiss: () => void
-  renderContent: (
-    section: 'plugins' | 'skills',
-    selection: { id?: string; onChange: (id?: string) => void },
-  ) => ReactNode
-  renderLayout?: (parts: { sidebar: ReactNode; content: ReactNode }) => ReactNode
+  initialSection?: CustomizationSectionId
+  pluginsCount?: number
+  skillsCount?: number
+  mcpCount?: number
+  renderPlugins: (query: string) => ReactNode
+  renderSkillsAndRules: (query: string) => ReactNode
+  renderMcp: (query: string) => ReactNode
 }) {
-  const [section, setSection] = useState<'plugins' | 'skills'>('plugins')
-  const [selectedPlugin, setSelectedPlugin] = useState<string>()
-  const installed = plugins.filter((plugin) => !plugin.builtin && !isReservedPluginId(plugin.id))
+  const baseId = useId()
+  const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState<Record<CustomizationSectionId, boolean>>({
+    plugins: true,
+    skills: initialSection === 'skills',
+    mcp: initialSection === 'mcp',
+  })
 
-  const sidebar = (
-    <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-5">
-      <h2 className="px-2.5 text-base font-semibold tracking-tight">自定义</h2>
-      <nav aria-label="自定义分类" className="mt-5 space-y-1">
-        {(
-          [
-            { id: 'plugins', label: '插件', icon: Puzzle },
-            { id: 'skills', label: '技能', icon: BookOpen },
-          ] as const
-        ).map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={section === id && !selectedPlugin ? 'page' : undefined}
-            aria-controls="customization-content"
-            onClick={() => {
-              setSection(id)
-              setSelectedPlugin(undefined)
-            }}
-            className={cn(
-              'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              section === id && !selectedPlugin
-                ? 'bg-secondary font-medium'
-                : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground',
+  const sectionRefs = useRef<Record<CustomizationSectionId, HTMLElement | null>>({
+    plugins: null,
+    skills: null,
+    mcp: null,
+  })
+
+  useEffect(() => {
+    setExpanded((previous) => (previous[initialSection] ? previous : { ...previous, [initialSection]: true }))
+    if (initialSection !== 'plugins') {
+      sectionRefs.current[initialSection]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }
+  }, [initialSection])
+
+  const searching = query.trim().length > 0
+  const toggle = (id: CustomizationSectionId) => setExpanded((previous) => ({ ...previous, [id]: !previous[id] }))
+
+  const sections: Array<{
+    id: CustomizationSectionId
+    title: string
+    count?: number
+    icon: typeof Puzzle
+    content: ReactNode
+  }> = [
+    {
+      id: 'plugins',
+      title: '插件',
+      count: pluginsCount,
+      icon: Puzzle,
+      content: renderPlugins(query),
+    },
+    {
+      id: 'skills',
+      title: '技能与规则',
+      count: skillsCount,
+      icon: Sparkles,
+      content: renderSkillsAndRules(query),
+    },
+    {
+      id: 'mcp',
+      title: 'MCP 服务',
+      count: mcpCount,
+      icon: Plug,
+      content: renderMcp(query),
+    },
+  ]
+
+  return (
+    <div className="theme-workspace flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-background">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col space-y-6 px-6 py-8">
+        <header className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight">插件</h1>
+              <p className="mt-1 text-xs text-muted-foreground">
+                统一管理已安装插件、技能、用户与系统指令，以及 MCP 服务。
+              </p>
+            </div>
+          </div>
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label="搜索插件、技能与规则、MCP 服务"
+              placeholder="搜索插件、技能与规则、MCP 服务…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="h-10 rounded-xl border-border/60 bg-secondary/35 pl-10 pr-9 text-sm shadow-none focus-visible:bg-secondary/50"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => setQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
             )}
-          >
-            <Icon aria-hidden="true" className="size-4 shrink-0" />
-            {label}
-          </button>
-        ))}
-      </nav>
-      <section aria-label="已安装插件" className="mt-7">
-        <h3 className="mb-2 px-2.5 text-xs font-medium text-muted-foreground">已安装</h3>
-        <div className="space-y-0.5">
-          {installed.map((plugin) => (
-            <button
-              key={plugin.id}
-              type="button"
-              aria-label={`打开插件：${plugin.display?.name ?? plugin.id}`}
-              aria-current={section === 'plugins' && selectedPlugin === plugin.id ? 'page' : undefined}
-              aria-controls="customization-content"
-              onClick={() => {
-                setSection('plugins')
-                setSelectedPlugin(plugin.id)
-              }}
-              className={cn(
-                'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                section === 'plugins' && selectedPlugin === plugin.id && 'bg-secondary',
-              )}
-            >
-              <PluginIcon plugin={plugin} compact className="size-4 rounded-sm" />
-              <span className="truncate">{plugin.display?.name ?? plugin.id}</span>
-            </button>
-          ))}
-          {!installed.length && (
-            <p className="px-2.5 text-xs text-muted-foreground">
-              <CrossfadeText>暂无已安装插件</CrossfadeText>
-            </p>
-          )}
+          </div>
+        </header>
+
+        <div className="space-y-4 pb-8">
+          {sections.map(({ id, title, count, icon: Icon, content }) => {
+            const open = searching || expanded[id]
+            const panelId = `${baseId}-${id}`
+            return (
+              <section
+                key={id}
+                ref={(node) => {
+                  sectionRefs.current[id] = node
+                }}
+                aria-labelledby={`${panelId}-heading`}
+                className="overflow-hidden rounded-2xl border border-border/60 bg-card/30"
+              >
+                <button
+                  type="button"
+                  id={`${panelId}-heading`}
+                  aria-expanded={open}
+                  aria-controls={panelId}
+                  onClick={() => toggle(id)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-secondary/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    open && 'border-b border-border/50',
+                  )}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+                    <span className="text-sm font-semibold">{title}</span>
+                    {count !== undefined && (
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+                        {count}
+                      </span>
+                    )}
+                  </span>
+                  {open ? (
+                    <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+                  )}
+                </button>
+                <RevealContent id={panelId} ready={open}>
+                  <div className="px-5 py-5">{content}</div>
+                </RevealContent>
+              </section>
+            )
+          })}
         </div>
-      </section>
-    </div>
-  )
-  const content = (
-    <div
-      id="customization-content"
-      className="theme-workspace min-w-0 flex-1 overflow-y-auto bg-background px-4 py-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-8 lg:px-12 lg:py-12"
-    >
-      <div className="mx-auto max-w-6xl">
-        {renderContent(section, { id: selectedPlugin, onChange: setSelectedPlugin })}
       </div>
     </div>
-  )
-  if (renderLayout) return <>{renderLayout({ sidebar, content })}</>
-  return (
-    <SidebarWorkspace
-      label="插件与技能页面"
-      sidebarLabel="插件与技能导航"
-      layout={sidebarLayout}
-      navigation={{ nativeWindow, back: { label: '返回聊天', onClick: onDismiss } }}
-      rail={rail}
-      sidebar={sidebar}
-    >
-      {content}
-    </SidebarWorkspace>
   )
 }

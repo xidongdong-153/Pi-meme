@@ -1,5 +1,4 @@
-import type { BrowserAnnotation } from '@pi-meme/contracts/browser'
-import { annotationText, parseAnnotations } from '@pi-meme/contracts/browser-annotations'
+import { annotationText, parseAnnotations, type BrowserAnnotation } from '@pi-meme/contracts/browser-annotations'
 import type { ChatFileUpload, ChatUploadedFile } from '@pi-meme/contracts/chat-attachments'
 import type { PiImage } from '@pi-meme/contracts/pi'
 import { attachmentReferencesHeading } from '../model/message-attachments'

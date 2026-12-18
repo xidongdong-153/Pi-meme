@@ -6,7 +6,7 @@ import { Hono, type Context } from 'hono'
 import { compress } from 'hono/compress'
 import { upgradeWebSocket, type HttpBindings } from '@hono/node-server'
 import { WebSocket } from 'ws'
-import { maxImagePreviewBytes, type HostControlRequest, type EventSubscription } from '@pi-meme/contracts/app-host'
+import type { HostControlRequest, EventSubscription } from '@pi-meme/contracts/app-host'
 import { MAX_CHAT_ATTACHMENT_BYTES } from '@pi-meme/contracts/chat-attachments'
 import { isHostRpcRequest, type HostRpcRequest } from '@pi-meme/contracts/host'
 import type { SshConnectionInput } from '@pi-meme/contracts/ssh-connections'
@@ -19,7 +19,6 @@ import type { createTransportAuth } from './transport-auth'
 import type { ServerOptions } from './server'
 import { frontendMime, serveFrontend } from './frontend'
 import { ChatAttachmentTooLargeError } from './chat-attachments'
-import { ImageUploadTooLargeError } from './image-uploads'
 import { createLinkPreviewLoader } from './link-preview'
 import { previewLinkedFile } from './workspace-files'
 import { visualizationPreviewPath, visualizationPreviewResponse } from '@pi-meme/visualize/server/preview-page'
@@ -154,21 +153,6 @@ function registerRpc(app: Hono<TransportEnv>, { host, remotes, auth }: Transport
   const loadLinkPreview = createLinkPreviewLoader()
   app.use('/api/rpc', compress())
   app.use('/api/control', compress())
-  app.post('/api/images/upload', async (c) => {
-    if (Number(c.req.header('Content-Length')) > maxImagePreviewBytes) throw new ImageUploadTooLargeError()
-    const query = c.get('url').searchParams
-    const result = await host.uploadImage(
-      {
-        clientId: query.get('clientId') ?? '',
-        hostId: query.get('hostId') ?? '',
-        name: query.get('name') ?? '',
-        idempotencyKey: query.get('idempotencyKey') ?? '',
-      },
-      c.req.raw.body ? Readable.fromWeb(c.req.raw.body as import('node:stream/web').ReadableStream) : Readable.from([]),
-      c.req.raw.signal,
-    )
-    return reply(200, { hostId: host.hostId, result })
-  })
   app.post('/api/chat/attachments', async (c) => {
     if (Number(c.req.header('Content-Length')) > MAX_CHAT_ATTACHMENT_BYTES) throw new ChatAttachmentTooLargeError()
     const query = c.get('url').searchParams
@@ -190,8 +174,6 @@ function registerRpc(app: Hono<TransportEnv>, { host, remotes, auth }: Transport
   app.post('/api/rpc', async (c) => {
     const value = await jsonBody(c.req.raw, true)
     if (!isHostRpcRequest(value)) throw new Error('请求参数无效')
-    if (value.method.startsWith('browser:') && !auth.localRequest(c.env.incoming))
-      return reply(403, { error: '内置浏览器仅允许在本机服务调用' })
     if (value.hostId && value.hostId !== host.hostId) throw new Error('请求服务身份不匹配')
     if (value.method === 'host:running-session-count') {
       if (!auth.localRequest(c.env.incoming)) return reply(403, { error: '退出状态只允许在本机读取' })
@@ -340,14 +322,9 @@ function registerResources(app: Hono<TransportEnv>, { host, remotes }: Transport
   app.all('/api/services/:id/api/*', async (c, next) => {
     const remote = c.get('url').pathname.match(/^\/api\/services\/([a-f0-9]{24})(\/api\/.*)$/)
     if (!remote) return next()
-    const binaryUpload =
-      c.req.method === 'POST' && (remote[2] === '/api/chat/attachments' || remote[2] === '/api/images/upload')
-    if (remote[2] === '/api/images/upload' && Number(c.req.header('Content-Length')) > maxImagePreviewBytes)
-      throw new ImageUploadTooLargeError()
+    const binaryUpload = c.req.method === 'POST' && remote[2] === '/api/chat/attachments'
     const upstream = binaryUpload
-      ? remote[2] === '/api/images/upload'
-        ? await remotes.uploadImage(remote[1], c.get('url').searchParams, c.req.raw.body, c.req.raw.signal)
-        : await remotes.uploadAttachment(remote[1], c.get('url').searchParams, c.req.raw.body, c.req.raw.signal)
+      ? await remotes.uploadAttachment(remote[1], c.get('url').searchParams, c.req.raw.body, c.req.raw.signal)
       : await remotes.request(
           remote[1],
           remote[2],
@@ -395,7 +372,7 @@ export function createTransportApp(services: TransportServices) {
   const { host, auth, options } = services
   const app = new Hono<TransportEnv>({ getPath: (request) => new URL(request.url).pathname })
   app.onError((cause) =>
-    reply(cause instanceof ChatAttachmentTooLargeError || cause instanceof ImageUploadTooLargeError ? 413 : 400, {
+    reply(cause instanceof ChatAttachmentTooLargeError ? 413 : 400, {
       error: cause.message,
     }),
   )

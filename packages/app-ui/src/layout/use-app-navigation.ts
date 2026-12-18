@@ -5,11 +5,8 @@ import type { SettingsSection } from '../settings/settings-page'
 
 export type AppRoute =
   | { kind: 'chat' }
-  | { kind: 'projects' }
-  | { kind: 'browser' }
-  | { kind: 'materials'; section: 'all' | 'images'; image?: { hostId: string; id: string; serviceId: string } }
   | { kind: 'schedules'; taskId?: string }
-  | { kind: 'customization'; section?: 'plugins' | 'skills'; selectedId?: string }
+  | { kind: 'customization'; section?: 'plugins' | 'skills' | 'mcp'; selectedId?: string }
   | { kind: 'plugin'; pluginId: string; pageId: string; target: UiTarget; params: UiJsonValue }
 export type AppNavigationState = { route: AppRoute; past: AppRoute[]; future: AppRoute[] }
 export type AppNavigationAction =

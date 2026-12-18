@@ -7,12 +7,10 @@ paths:
   - 'packages/contracts/src/model-config.ts'
   - 'packages/models/src/server/model-service.ts'
   - 'packages/contracts/src/image-generation.ts'
-  - 'packages/contracts/src/image-library.ts'
   - 'packages/contracts/src/git-review.ts'
   - 'packages/contracts/src/git-availability.ts'
   - 'packages/contracts/src/turn-changes.ts'
   - 'packages/host/src/transport-app.ts'
-  - 'packages/host/src/image-uploads.ts'
   - 'packages/client/src/host-client.ts'
   - 'packages/contracts/src/goal.ts'
   - 'packages/contracts/src/plugin-ui-data.ts'
@@ -44,7 +42,6 @@ paths:
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `capabilities()`           | Host 身份、功能及可选文件操作能力                                                                                                                           |
 | `models`                   | `list`，查询当前 Host 可用模型，仅读取                                                                                                                      |
-| `imageLibrary`             | `list`、`get`、`read`、`import`、`rename`、`remove`；二进制传输客户端另提供可选 `upload`                                                                    |
 | `imageGeneration`          | `getConfig`、`saveModel`、`deleteModel`、`setDefault`、`test`，图片模型配置与显式生图测试                                                                   |
 | `plugins`                  | `getDefaultAgentPlugins`、`setDefaultAgentPlugins`                                                                                                          |
 | `projects`                 | `list`、`get`、`register`、`create`、`rename`、`setPinned`、`deletePreview`、`delete`                                                                       |
@@ -57,7 +54,7 @@ paths:
 | [`swarm`](#swarm-蜂群协作) | `get`、`read`、`create`、`post`、`manage`、`memberHistory`                                                                                                  |
 | `agents`                   | `list`、`get`、`stop`                                                                                                                                       |
 | `goals`                    | `get`、`start`、`edit`、`pause`、`resume`、`clear`                                                                                                          |
-| `schedules`                | `list`、`get`、`create`、`update`、`pause`、`resume`、`delete`、`runNow`、`stopRun`、`runs`、`markRead`、`resetSession`                                     |
+| `schedules`                | `list`、`get`、`create`、`update`、`pause`、`resume`、`delete`、`runNow`、`stopRun`、`runs`、`markRead`、`resetSession`、`draftFromPrompt`                  |
 | `activities`               | `list`、`logs`、`stop`，查看和停止 Agent 启动的项目服务                                                                                                     |
 | `plans`                    | `list`，读取已保存计划                                                                                                                                      |
 | `events`                   | `read`、`subscribe`                                                                                                                                         |
@@ -331,38 +328,3 @@ Host 声明 `swarm-task-retry` 时，`manage` 的 `{ action: 'retry', taskId, de
 ## 会话上下文窗口
 
 `capabilities().features` 包含 `context-window` 时提供可选的 `contextWindow`。`list/get` 读取真实请求摘要，`item/reply` 返回正文索引元数据，`piece/image` 显式读取分页文本或受限内联位图。首个参数使用主会话的 `SessionRef`，可附 `agentId` 查看指定 Swarm 成员。主会话的 `list` 响应以兼容字段 `subagents` 返回具有快照的成员。所有读取复用根会话的临时会话授权及删除校验。`context-window` 控制事件只携带请求 ID 和修订，客户端重新读取摘要，不在事件中传输正文。读取、缓存未知值、容量来源和归档限制见[会话上下文窗口](context-window.md)，契约见[context-window.ts](../packages/contracts/src/context-window.ts)。
-
-## 图像库
-
-`capabilities().features` 包含 `image-library` 时提供 `imageLibrary`；`image-library-upload` 表示支持上传来源、联合条目协议与来源筛选。类型见 [image-library.ts](../packages/contracts/src/image-library.ts)，用户入口见[配置与安全](configuration.md#资料空间)，保存位置见[数据目录与存储](storage.md)。
-
-生成条目为 `origin: 'generated'`，保留 PNG、提示词、模型、生成/编辑方式和来源会话，可带项目及 `sourceStatus: 'detached'`。上传条目为 `origin: 'uploaded'`，支持 PNG、JPEG、WebP，不携带生成提示词、模型或来源会话。两者共享 ID、Host、名称、时间、尺寸和真实 `mimeType`。
-
-| 操作                            | 参数与行为                                                                                                           |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `list(input?)`                  | `input = {origin?,projectId?,query?,cursor?,limit?}`；返回 `items/projects/scan/nextCursor`，默认 40 项、最多 100 项 |
-| `get(id)`                       | 读取未移除条目的元数据，不读取图片正文                                                                               |
-| `read(id)`                      | 返回 `{dataUrl,size}`，保留真实 MIME；原图须位于该 Host 附件目录、无符号链接且最多 8 MiB，不依赖来源会话仍存在       |
-| `import({path,name?}, options)` | 将该 Host 附件目录内已有的真实图片登记为上传素材，不复制文件；不接受任意工作区路径、URL 或客户端本机路径             |
-| `upload(input)`                 | 可选的客户端二进制传输，返回上传条目；参数见下文，不走 JSON RPC                                                      |
-| `rename(id, name, options)`     | 保存 1～120 字符的单行展示名                                                                                         |
-| `remove(id, options)`           | 持久保存移除标记，保留原始附件与聊天；不进入回收站                                                                   |
-
-`origin` 可为 `all`、`generated`、`uploaded`，**省略时只返回生成图**，保留旧客户端语义。来源筛选先于分页；`projectId: 'standalone'` 只匹配无项目的生成图，其他项目 ID 也只匹配生成条目，上传素材不属于项目。`query` 匹配名称及生成图的提示词。改变来源、项目或查询时重新开始分页。`import/rename/remove` 使用 `MutationOptions` 幂等键。
-
-### 二进制上传与兼容
-
-浏览器客户端在支持 `image-library-upload` 且存在 `imageLibrary.upload` 时调用 `upload({name,data,idempotencyKey,signal?,onProgress?})`，`data` 为 `Blob`，进度回调接收 `(loaded,total)` 字节数。Node 客户端与直接 Server HostApi 不自动注入上传传输；调用方可实现下列已认证 HTTP 请求：
-
-```http
-POST /api/images/upload?hostId=example-host&clientId=example-client&name=example.jpg&idempotencyKey=upload-42
-Content-Type: application/octet-stream
-
-<原始图片字节>
-```
-
-查询参数通过 URL 编码传递；`hostId` 必须匹配接收 Host，`clientId` 和 `idempotencyKey` 为 1～128 字符，幂等键不接受控制字符。请求沿用 Host 的认证与来源检查，不是 multipart、base64 或 JSON。图片须为非空 PNG、JPEG 或 WebP，原始字节最多 8 MiB；Host 按实际内容校验 MIME 与尺寸，不信任扩展名。成功返回 `{hostId,result: ImageLibraryItem}`。同一客户端重试同一上传保留原键；同键不同图片内容或名称会被拒绝。实现见 [HTTP 路由](../packages/host/src/transport-app.ts)、[上传入库](../packages/host/src/image-uploads.ts) 和[客户端传输](../packages/client/src/host-client.ts)。
-
-缺少 `image-library` 时不调用该组；仅有 `image-library`、缺少 `image-library-upload` 时只使用旧生成图库，不发送 `origin`、`get/import/upload` 等新增协议。旧条目可能没有 `origin/mimeType`，兼容读取按生成 PNG 处理；上传页须提示升级，不把不支持当成空图库。Agent 导入另走 [Host 内置工具](host-system-tools.md#图像素材)的权限校验。
-
-收录、重命名、移除和历史补录结束发送 `image-library` 实时事件。客户端收到事件或重连后重新读取列表；事件不包含图片数据。

@@ -11,14 +11,13 @@ import { AppUpdateSettings } from './app-update-settings'
 import { ThemeSettings } from './theme-settings'
 import type { AppearanceSaveStatus } from './appearance-save'
 import { GeneralSettings } from './general-settings'
-import { InstructionSettings } from './instruction-settings'
 import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { SettingsCard, SettingsGroup, settingsControlClassName } from '@pi-meme/ui/components/settings'
 
 export type SettingsPageProps = {
   mobile?: boolean
-  section: 'about' | 'appearance' | 'general' | 'instructions'
+  section: 'about' | 'appearance' | 'general'
   snapshot: SettingsSnapshot | null
   piVersion?: string
   desktopUpdates?: SettingsBridge['desktopUpdates']
@@ -27,13 +26,8 @@ export type SettingsPageProps = {
   hostLocal: boolean
   hostConnected: boolean
   error: string
-  bridge: Pick<SettingsBridge, 'getInstructions' | 'saveInstruction' | 'getStorageInfo' | 'storage' | 'appUpdates'> &
-    Pick<ModelsBridge, 'reconnectModels'>
+  bridge: Pick<SettingsBridge, 'getStorageInfo' | 'storage' | 'appUpdates'> & Pick<ModelsBridge, 'reconnectModels'>
   onBeforeRestart: () => Promise<void>
-  cwd: string
-  busy: boolean
-  onDirty: (dirty: boolean) => void
-  onSaving: (saving: boolean) => void
   onMaintaining: (maintaining: boolean) => void
   accessSettings: ReactNode
   onEditor: (value: GeneralSessionSettings) => void
@@ -63,10 +57,6 @@ export function SettingsPage({
   hostConnected,
   error,
   bridge,
-  cwd,
-  busy,
-  onDirty,
-  onSaving,
   onMaintaining,
   accessSettings,
   onEditor,
@@ -75,16 +65,7 @@ export function SettingsPage({
 }: SettingsPageProps) {
   return (
     <div className="space-y-6">
-      {section === 'instructions' ? (
-        <InstructionSettings
-          mobile={mobile}
-          bridge={bridge}
-          cwd={cwd}
-          busy={busy}
-          onDirty={onDirty}
-          onSaving={onSaving}
-        />
-      ) : section === 'general' ? (
+      {section === 'general' ? (
         <GeneralSettings
           mobile={mobile}
           accessSettings={accessSettings}

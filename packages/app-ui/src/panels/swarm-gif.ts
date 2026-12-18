@@ -24,8 +24,8 @@ type GifFrame = { scene: GraphScene; title: string; caption: string; delay: numb
 type GifAvatars = ReadonlyMap<string, HTMLImageElement | undefined>
 
 const graphColors: Record<GraphColor, string> = {
-  paper: '#0e0f11',
-  panel: '#141619',
+  paper: '#08080a',
+  panel: '#15151b',
   ink: '#d4d7dc',
   muted: '#858b94',
   line: '#494e58',

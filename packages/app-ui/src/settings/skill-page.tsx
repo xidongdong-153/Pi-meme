@@ -73,6 +73,8 @@ export function SkillPage({
   onChanged,
   view = 'settings',
   onSettings,
+  searchQuery,
+  embedded = false,
 }: {
   client: ResourceClient
   cwd?: string
@@ -84,11 +86,14 @@ export function SkillPage({
   onChanged: () => Promise<void>
   view?: 'settings' | 'catalog'
   onSettings?: () => void
+  searchQuery?: string
+  embedded?: boolean
 }) {
   const listId = useId()
   const [result, setResult] = useState<{ client: ResourceClient; cwd?: string; catalog: ResourceCatalog }>()
   const catalog = result?.client === client && result.cwd === cwd ? result.catalog : undefined
   const [query, setQuery] = useState('')
+  const activeQuery = searchQuery ?? query
   const [category, setCategory] = useState<'personal' | 'system'>('personal')
   const [selected, setSelected] = useState<string>()
   const [scope, setScope] = useState<'host' | 'project'>('host')
@@ -165,7 +170,7 @@ export function SkillPage({
   const matchesQuery = (item: ResourceItem) =>
     `${item.name} ${item.displayName ?? ''} ${item.description ?? ''} ${item.owner.name ?? ''} ${skillOriginLabels[item.origin]}`
       .toLowerCase()
-      .includes(query.trim().toLowerCase())
+      .includes(activeQuery.trim().toLowerCase())
   const filtered = (category === 'system' ? system : personal).filter(matchesQuery)
   const installed = items.filter(matchesQuery)
   const activePolicy = current && (scope === 'host' ? current.hostPolicy : current.projectPolicy)
@@ -457,11 +462,12 @@ export function SkillPage({
       ) : (
         <>
           <IntegrationHeader
-            query={query}
+            query={activeQuery}
             onQuery={setQuery}
+            hideSearch={searchQuery !== undefined}
             searchLabel="搜索技能"
-            title={view === 'catalog' ? '技能' : undefined}
-            description={view === 'catalog' ? '通过技能，为聊天添加专门的工作方法。' : undefined}
+            title={!embedded && view === 'catalog' ? '技能' : undefined}
+            description={!embedded && view === 'catalog' ? '通过技能，为聊天添加专门的工作方法。' : undefined}
             actions={
               <>
                 <Button
@@ -474,7 +480,7 @@ export function SkillPage({
                 >
                   <RefreshCw className={cn(refreshing && 'animate-spin')} />
                 </Button>
-                {settingsButton}
+                {!embedded && settingsButton}
                 {view === 'settings' && (
                   <Button
                     className={settingsControlClassName}
@@ -651,7 +657,11 @@ export function SkillPage({
               {!filtered.length && (
                 <p role="status" className="text-xs text-muted-foreground">
                   <CrossfadeText>
-                    {query.trim() ? '没有匹配的技能。' : category === 'system' ? '没有系统技能。' : '没有个人技能。'}
+                    {activeQuery.trim()
+                      ? '没有匹配的技能。'
+                      : category === 'system'
+                        ? '没有系统技能。'
+                        : '没有个人技能。'}
                   </CrossfadeText>
                 </p>
               )}

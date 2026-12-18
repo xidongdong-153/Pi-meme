@@ -23,7 +23,7 @@ export function watchTerminalAppearance(terminal: Terminal, fit: () => void) {
         cursor: accent,
         cursorAccent: background,
         selectionBackground: `${accent}66`,
-        black: light ? '#2c322f' : '#272b30',
+        black: light ? '#2c322f' : '#2a2b33',
         red: light ? '#b9313d' : '#d4727a',
         green: light ? '#23734d' : '#5fa87f',
         yellow: light ? '#9a6518' : '#deb868',

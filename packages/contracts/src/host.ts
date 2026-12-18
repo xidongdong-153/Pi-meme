@@ -1,4 +1,3 @@
-import type { BrowserPlatform } from './browser'
 import type { Connection, DesktopError, DesktopEvent, ProjectApp } from './desktop'
 import type { Theme } from './settings'
 import type { DesktopStorageAdapter } from './storage'
@@ -127,7 +126,6 @@ export type PlatformPrepareRequest = {
 export interface PlatformAdapter {
   desktopUpdates?: import('./app-update').AppUpdateReader
   computer?: import('./computer-use').ComputerPlatform
-  browser?: BrowserPlatform
   lifecycle?: {
     onPrepare: (handler: (request: PlatformPrepareRequest) => Promise<void>) => () => void
     onCancel: (listener: (request: PlatformPrepareRequest) => void) => () => void

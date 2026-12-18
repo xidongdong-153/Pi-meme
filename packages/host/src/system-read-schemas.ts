@@ -39,7 +39,6 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
       'resources.list',
       'commands.list',
       'appearance.get',
-      'browser.list',
       'host.capabilities',
       'memory.status',
     ].includes(name)
@@ -79,17 +78,6 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
   if (name === 'memory.sources') return tuple([text(), record(page)], 1)
   if (name === 'schedules.get') return tuple([ref('taskId')], 1)
   if (name === 'schedules.runs') return tuple([ref('taskId'), record({ offset: integer(), limit: integer(200, 1) })], 1)
-  if (name === 'images.list')
-    return tuple([
-      record({
-        origin: { enum: ['all', 'generated', 'uploaded'] },
-        projectId: text(),
-        query: text(500),
-        cursor: text(4096),
-        limit: integer(100, 1),
-      }),
-    ])
-  if (['images.get', 'images.read'].includes(name)) return tuple([text()], 1)
   if (name === 'visualizations.read') return tuple([visualizationRefSchema, session], 1)
   if (name === 'files.list') return tuple([text(4096, 0), workspace])
   if (['files.read', 'files.preview'].includes(name)) return tuple([text(4096), workspace], 1)

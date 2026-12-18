@@ -131,7 +131,7 @@ export function WorkspaceSidebar({
       className={cn(
         'flex min-h-0 min-w-0 shrink-0 flex-col',
         docked
-          ? 'sidebar-pane relative border-r border-border/60'
+          ? 'sidebar-pane relative'
           : 'absolute inset-y-2 left-2 z-30 overflow-hidden rounded-xl border border-border bg-card shadow-md data-[state=closed]:pointer-events-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:fill-mode-forwards duration-150 motion-reduce:animate-none',
       )}
       style={{
@@ -143,7 +143,10 @@ export function WorkspaceSidebar({
       <aside
         id={contentId}
         aria-label={label}
-        className="appearance-sidebar flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-card/40"
+        className={cn(
+          'appearance-sidebar flex min-h-0 w-full flex-1 flex-col overflow-hidden',
+          docked ? 'bg-transparent' : 'bg-card/40',
+        )}
       >
         <div
           className="pane-clip flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"

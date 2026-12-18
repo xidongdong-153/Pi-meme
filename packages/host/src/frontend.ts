@@ -45,11 +45,13 @@ export async function serveFrontend(requestPath: string, options: { staticDirect
           .map((match) => `'sha256-${createHash('sha256').update(match[1]).digest('base64')}'`)
           .join(' ')
       : ''
+  const scriptSources = [`'self'`, `'wasm-unsafe-eval'`, ...(hashes ? [hashes] : [])].join(' ')
   return new Response(new Uint8Array(data), {
     headers: {
       'Content-Type': frontendMime[path.extname(target)] ?? 'application/octet-stream',
+      'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': `default-src 'self'; script-src 'self' ${hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.itch.zone; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'`,
+      'Content-Security-Policy': `default-src 'self'; script-src ${scriptSources}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.itch.zone; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'`,
     },
   })
 }

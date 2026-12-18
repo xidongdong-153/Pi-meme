@@ -1,10 +1,10 @@
 import { SidebarMenus, type SidebarMenuBridge } from './sidebar-menus'
 import type { SettingsBridge, WorkspaceBridge, WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
-import { useMemo, useState } from 'react'
-import { ChevronDown, Plus, Search, SquarePen } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Clock, LayoutGrid, Plus, Puzzle, Settings } from 'lucide-react'
 import type { PiSessionsSnapshot } from '@pi-meme/contracts/sessions'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { BrandMark } from '@pi-meme/ui/components/brand-mark'
+import { cn } from '@pi-meme/ui/lib/utils'
 import { buildSidebarModel, sidebarManualOrders } from './sidebar-model'
 import { SidebarPreferencesMenu } from './sidebar-controls'
 import { SessionSearchDialog } from './session-search-dialog'
@@ -47,12 +47,19 @@ export type SidebarProps = {
   onMarkUnread?: (sessionPath: string) => void
   onPrefetchSession: (sessionPath: string) => void
   onSettings: () => void
+  activeNav?: 'chat' | 'schedules' | 'customization' | 'plugin'
+  activePluginId?: string
+  schedulesUnread?: boolean
+  onSchedules?: () => void
+  onPlugins?: () => void
+  pluginNavigation?: ReadonlyArray<{ pluginId: string; title: string; icon?: ReactNode }>
+  onPlugin?: (pluginId: string) => void
 }
 
 export function Sidebar({
   canOpenProject,
   serviceId = 'local',
-  searchEnabled = true,
+  searchEnabled: _searchEnabled = true,
   searchOpen: controlledSearchOpen,
   onSearchOpenChange,
   searchShortcutLabel,
@@ -79,6 +86,13 @@ export function Sidebar({
   onMarkUnread,
   onPrefetchSession,
   onSettings,
+  activeNav = 'chat',
+  activePluginId,
+  schedulesUnread = false,
+  onSchedules,
+  onPlugins,
+  pluginNavigation = [],
+  onPlugin,
 }: SidebarProps) {
   // 切换中使用乐观路径，否则使用实际路径
   const effectiveActivePath = switchingToPath ?? activeSessionPath
@@ -176,44 +190,74 @@ export function Sidebar({
       onChanged={onMenuChanged}
       onDeleted={onMenuDeleted}
     >
-      <aside
-        className="appearance-sidebar flex h-full w-full flex-col bg-card/60 backdrop-blur-md select-none shrink-0"
-        aria-label="侧边栏"
-      >
-        {/* 侧边栏顶部品牌与搜索 */}
-        <div className="flex h-10 items-center justify-between pl-5 pr-[calc(var(--scrollbar-size)+0.5rem)] shrink-0">
-          <button
-            type="button"
-            onClick={onDirectory}
-            aria-label="切换项目目录"
-            className="flex items-center gap-2 rounded-md py-1 text-xs font-semibold text-foreground/90 hover:bg-secondary/60 transition-colors cursor-pointer"
-          >
-            <BrandMark size={20} />
-            <span>Pi meme</span>
-            <ChevronDown className="size-3 text-muted-foreground/60" />
-          </button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="搜索聊天"
-            disabled={!searchEnabled}
-            onClick={() => setSearchOpen(true)}
-            className="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <Search className="size-3.5" />
-          </Button>
-        </div>
-
-        {/* 新聊天入口 */}
-        <div className="px-3 py-1.5">
+      <aside className="flex h-full w-full flex-col bg-transparent select-none shrink-0" aria-label="侧边栏">
+        {/* 顶部主导航（对齐 Antigravity 单侧栏风格） */}
+        <div className="shrink-0 space-y-1 px-3 pt-2 pb-1.5">
           <button
             type="button"
             onClick={onNewSession}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-xs font-medium text-foreground transition-colors duration-200 ease-out hover:bg-secondary/70 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left group"
+            className="flex h-8 w-full items-center gap-2 rounded-lg border border-border/50 bg-secondary/75 px-2.5 text-left text-xs font-medium text-foreground transition-colors duration-150 ease-out hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer group"
           >
-            <SquarePen className="size-4 text-foreground/80 shrink-0 group-hover:text-primary transition-colors" />
+            <Plus className="size-3.5 shrink-0 text-foreground/85 transition-colors group-hover:text-primary" />
             <span>新聊天</span>
           </button>
+          {onSchedules && (
+            <button
+              type="button"
+              aria-current={activeNav === 'schedules' ? 'page' : undefined}
+              onClick={onSchedules}
+              className={cn(
+                'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                activeNav === 'schedules'
+                  ? 'bg-secondary font-medium text-foreground'
+                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+              )}
+            >
+              <Clock className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">定时任务</span>
+              {schedulesUnread && (
+                <span aria-label="有未读结果" className="size-1.5 shrink-0 rounded-full bg-blue-500" />
+              )}
+            </button>
+          )}
+          {onPlugins && (
+            <button
+              type="button"
+              aria-current={activeNav === 'customization' ? 'page' : undefined}
+              onClick={onPlugins}
+              className={cn(
+                'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                activeNav === 'customization'
+                  ? 'bg-secondary font-medium text-foreground'
+                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+              )}
+            >
+              <LayoutGrid className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">插件</span>
+            </button>
+          )}
+          {pluginNavigation.map((entry) => {
+            const current = activeNav === 'plugin' && activePluginId === entry.pluginId
+            return (
+              <button
+                key={entry.pluginId}
+                type="button"
+                aria-current={current ? 'page' : undefined}
+                onClick={() => onPlugin?.(entry.pluginId)}
+                className={cn(
+                  'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                  current
+                    ? 'bg-secondary font-medium text-foreground'
+                    : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                )}
+              >
+                <span className="flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5">
+                  {entry.icon ?? <Puzzle className="size-3.5" />}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+              </button>
+            )
+          })}
         </div>
 
         {/* 滚动区域：未连接占位 vs 置顶、项目与最近列表 */}
@@ -325,6 +369,19 @@ export function Sidebar({
               />
             </div>
           )}
+        </div>
+
+        {/* 底部固定设置入口 */}
+        <div className="shrink-0 px-3 py-2">
+          <button
+            type="button"
+            data-settings-trigger=""
+            onClick={onSettings}
+            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs text-muted-foreground transition-colors duration-150 ease-out hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <Settings className="size-3.5 shrink-0" />
+            <span>设置</span>
+          </button>
         </div>
       </aside>
       <SessionSearchDialog

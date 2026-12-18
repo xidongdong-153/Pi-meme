@@ -42,24 +42,6 @@ function clientInputSchema(name: string, parameters: string): Record<string, unk
         additionalProperties: false,
       },
     }
-  if (name === 'browser.annotations.get')
-    return {
-      type: 'array',
-      minItems: 1,
-      maxItems: 2,
-      prefixItems: [
-        { type: 'string', minLength: 1, maxLength: 128 },
-        {
-          ...pageSchema,
-          properties: {
-            offset: { type: 'integer', minimum: 0 },
-            limit: { type: 'integer', minimum: 1, maximum: 20000 },
-            revision: { type: 'string' },
-          },
-        },
-      ],
-      items: false,
-    }
   if (parameters.includes('offset')) return { type: 'array', maxItems: 1, items: pageSchema }
   if (name === 'client.panels')
     return {
@@ -93,24 +75,6 @@ export const clientReadDefinitions: readonly SystemOperation[] = [
     '[{ref,revision,offset?,limit?}]',
   ],
   ['composer.processing', '读取明确输入框的发送前处理状态，不执行处理器', '[{ref,revision}]'],
-  ['browser.workspace', '读取当前执行会话的浏览器工作区摘要，不恢复或保存', '[]'],
-  ['browser.annotations.list', '分页读取当前执行会话的网页批注摘要', '[{offset?,limit?}?]'],
-  [
-    'browser.annotations.get',
-    '分页读取当前执行会话明确网页批注的 JSON 正文，不附带截图',
-    '[annotationId,{offset?,limit?,revision?}?]',
-  ],
-  ['browser.annotations.image', '显式读取当前执行会话的网页批注截图', '[annotationId]'],
-  ['browser.settings.get', '读取本地浏览器设置摘要，不返回下载目录路径', '[]'],
-  [
-    'browser.history.list',
-    '分页读取本地浏览器档案中的地址、标题和访问时间，省略网站图标',
-    '[{query?,offset?,limit?}?]',
-  ],
-  ['browser.downloads.list', '分页读取本地浏览器档案的下载状态，不返回本机路径', '[{query?,offset?,limit?}?]'],
-  ['browser.downloads.get', '读取明确下载状态，不打开文件或返回本机路径', '[downloadId]'],
-  ['browser.permissions.list', '分页读取本地浏览器档案的网站权限', '[{query?,offset?,limit?}?]'],
-  ['browser.data.status', '读取本地浏览器档案的数据统计，不读取 Cookie 或网站存储正文', '[]'],
   ['themes.list', '分页读取外观 Host 的主题目录摘要', '[{offset?,limit?}?]'],
   ['themes.get', '读取外观 Host 的明确主题', '[themeId]'],
   ['appearance.effective', '读取发起客户端的实际外观、系统偏好与修订', '[]'],
@@ -137,16 +101,11 @@ export const clientReadDefinitions: readonly SystemOperation[] = [
   write: false,
   scope: 'client',
   domain: name.split('.')[0],
-  ...(name.startsWith('browser.') ? { group: 'profile' } : {}),
   inputSchema: clientInputSchema(name, parameters),
   outputSchema: { type: ['object', 'array'] },
   limits: { textBytes: 49152, maxPageSize: 100 },
 }))
 export const systemClientReadDefinitions = clientReadDefinitions
-
-export const browserClientReadNames = clientReadDefinitions
-  .filter((definition) => definition.name.startsWith('browser.'))
-  .map((definition) => definition.name)
 
 /** URLs in metadata must not disclose query credentials, fragments, or userinfo. */
 export function systemMetadataUrl(value: string): string {

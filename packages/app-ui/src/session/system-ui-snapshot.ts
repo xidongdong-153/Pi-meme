@@ -42,8 +42,6 @@ function routeMetadata(route: SystemUiSources['route']) {
       return { kind: route.kind, section: route.section }
     case 'plugin':
       return { kind: route.kind, pluginId: route.pluginId, pageId: route.pageId, target: route.target }
-    case 'materials':
-      return { kind: route.kind, section: route.section }
     case 'schedules':
       return { kind: route.kind, taskId: route.taskId }
     default:
@@ -143,16 +141,13 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
       session: { hostId: target.hostId, sessionId: target.sessionId },
       source: live ? 'live' : saved ? 'saved' : 'unavailable',
       layout,
-      // Web titles are page content. Only browser.list can check the current task's access.
-      panels: source.panels
-        .filter(({ id }) => !id.startsWith('builtin:browser:') || layout?.tabs.includes(id))
-        .map(({ id, title, scope, location, generation }) => ({
-          id,
-          title: id.startsWith('builtin:browser:') ? '网页' : title,
-          scope,
-          location,
-          generation,
-        })),
+      panels: source.panels.map(({ id, title, scope, location, generation }) => ({
+        id,
+        title,
+        scope,
+        location,
+        generation,
+      })),
     }
   }
   if (operation === 'composer.status') {
@@ -295,7 +290,6 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
     const adapter = platform()
     return {
       platform: adapter ? 'desktop' : 'web',
-      browser: Boolean(adapter?.browser),
       directoryPicker: Boolean(adapter?.chooseDirectory),
       projectApps: Boolean(adapter?.getProjectApps),
       openPath: Boolean(adapter?.openPath),

@@ -56,14 +56,8 @@ export async function relocateStorage(oldRoot: string, root: string) {
     addCwd(header.cwd)
   }
 
-  const libraryFile = path.join(
-    storageLayoutRelativePaths.modulesDirectory,
-    encodeURIComponent('@pi-meme/image-generation'),
-    'library.json',
-  )
   const documents = new Map<string, RecordValue>()
   for (const name of [
-    libraryFile,
     storageLayoutRelativePaths.projectsFile,
     storageLayoutRelativePaths.uiStateFile,
     storageLayoutRelativePaths.controlSnapshotFile,
@@ -182,9 +176,6 @@ export async function relocateStorage(oldRoot: string, root: string) {
         }),
       )
   }
-
-  const library = documents.get(libraryFile)
-  for (const entry of records(library?.records)) fields(entry, ['path'])
 
   const resources = documents.get(storageLayoutRelativePaths.resourcesFile)
   for (const entry of records(resources?.imports)) fields(entry, ['directory', 'sourcePath'])

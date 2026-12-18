@@ -25,7 +25,6 @@ paths:
   - 'packages/activities/**'
   - 'packages/memory/**'
   - 'packages/visualize/**'
-  - 'packages/browser/**'
   - 'packages/schedules/**'
   - 'packages/image-generation/**'
   - 'packages/sandbox-macos/**'
@@ -139,11 +138,10 @@ stateDiagram-v2
 | `workspace`                                           | [项目、会话摘要索引与侧栏](../packages/workspace/src/)                                                                                       |
 | `history`                                             | [Pi JSONL 查询、导出和分支树](../packages/history/src/)                                                                                      |
 | `models`                                              | [模型配置、发现、默认选择和上下文用量](../packages/models/src/)                                                                              |
-| `image-generation`                                    | [图片模型配置、生图、编辑与图像素材库](../packages/image-generation/src/)                                                                    |
+| `image-generation`                                    | [图片模型配置、生图与编辑](../packages/image-generation/src/)                                                                                |
 | `memory`                                              | [项目与通用记忆、来源管理和自动学习](../packages/memory/src/)                                                                                |
 | `visualize`                                           | [可视化版本、分支引用与预览运行时](../packages/visualize/src/)                                                                               |
-| `browser`                                             | [内置网页工具的 Host 与客户端协作](../packages/browser/src/)                                                                                 |
-| `schedules`                                           | [定时任务、执行调度与运行记录](../packages/schedules/src/)                                                                                   |
+| `schedules`                                           | [定时任务、自然语言草稿与运行记录](../packages/schedules/src/)                                                                               |
 | `context-window`                                      | [实际请求采集、分类估算、正文保留和上下文卡片](../packages/context-window/src/)                                                              |
 | `settings`                                            | [偏好、外观、主题和指令](../packages/settings/src/)                                                                                          |
 | `resources`                                           | [技能导入、策略、编辑与资源快照](../packages/resources/src/)                                                                                 |
@@ -166,9 +164,9 @@ Agent 项目服务由 [activities](../packages/activities/src/server/service.ts)
 
 ## 界面组合
 
-[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组；具体配置含义见[配置与安全](configuration.md)。技能与插件各有独立页面，[创建向导](skills-and-extensions.md)将对应系统技能放入新聊天草稿。
+[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组提供 12 项设置；具体配置含义见[配置与安全](configuration.md)。插件、技能与规则及 MCP 服务收口到左侧栏“插件”统一页面中分折叠区块管理，[创建向导](skills-and-extensions.md)将对应系统技能放入新聊天草稿。
 
-首页聊天保留置顶、项目、最近列表。插件可新增自己的活动栏入口、分组菜单与中央业务页；返回首页恢复原聊天，切页不终止任务、PTY 或项目服务。页面路由捕获同 Host 目标，不修改后台聊天选择；仅当前插件页挂载。工具面板位置仍只允许 `right`，分栏模式在当前聊天右侧打开可关闭标签页；完整视图由应用将当前会话与工具合并为顶栏标签，工具独占内容区，聊天保持挂载；标签和宽度按 Host、会话保存。活动工具仅在当前会话存在受管服务时出现在工具目录；停止最后一个服务后，已经打开的标签保留结果，关闭、切换或刷新后不恢复空标签。关闭标签不会停止服务。六类 render 槽为 `composer`、`composer-actions`、`tool-card`、`message`、`status`、`settings`；四类消息统一动作使用 `messageActions.register`。输入框 API 复用唯一草稿与提交守卫，发送前处理逐项授权；响应式投影直接订阅 ChatStream，元数据与正文分开订阅。
+首页左侧栏常驻显示 `+ 新聊天`、`定时任务`、`插件`、已置顶与分组项目/会话列表及底部 `设置`；当外部插件通过 `navigation.register` 注册页面时，在 `插件` 下方及插件卡片中同时提供入口。返回首页恢复原聊天，切页不终止任务、PTY 或项目服务。页面路由捕获同 Host 目标，不修改后台聊天选择；仅当前插件页挂载。工具面板位置仍只允许 `right`，分栏模式在当前聊天右侧打开可关闭标签页；完整视图由应用将当前会话与工具合并为顶栏标签，工具独占内容区，聊天保持挂载；标签和宽度按 Host、会话保存。活动工具仅在当前会话存在受管服务时出现在工具目录；停止最后一个服务后，已经打开的标签保留结果，关闭、切换或刷新后不恢复空标签。关闭标签不会停止服务。六类 render 槽为 `composer`、`composer-actions`、`tool-card`、`message`、`status`、`settings`；四类消息统一动作使用 `messageActions.register`。输入框 API 复用唯一草稿与提交守卫，发送前处理逐项授权；响应式投影直接订阅 ChatStream，元数据与正文分开订阅。
 
 源码见 [workspace-panels.tsx](../packages/app-ui/src/layout/workspace-panels.tsx)、[plugin-workspace-page.tsx](../packages/app-ui/src/layout/plugin-workspace-page.tsx)、[use-app-navigation.ts](../packages/app-ui/src/layout/use-app-navigation.ts)、[UI 契约](../packages/plugin-sdk/src/ui.ts)。插件不能替换内置导航、管理页面或聊天实现。
 
@@ -178,7 +176,7 @@ Agent 项目服务由 [activities](../packages/activities/src/server/service.ts)
 
 [PlatformAdapter](../packages/contracts/src/host.ts) 提供本机文件选择、连接配置、文件管理器/编辑器启动和主题导入导出等平台操作；Electron preload 只连接平台 channel。Remote 目录查询、会话和插件安装经 Host，不把远程路径交给本机文件选择器。
 
-“在…打开”只在 macOS Desktop 的本机项目菜单中显示；Web（包括 localhost Host）和远程项目隐藏入口，不查询本机应用。判断使用服务的本机属性与客户端 `nativePlatformAvailable`，不能只看 `service.local`。顶栏、侧栏和项目页共用此限制，侧栏的“复制项目路径”不受影响。
+“在…打开”只在 macOS Desktop 的本机项目菜单中显示；Web（包括 localhost Host）和远程项目隐藏入口，不查询本机应用。判断使用服务的本机属性与客户端 `nativePlatformAvailable`，不能只看 `service.local`。顶栏与侧栏共用此限制，侧栏的“复制项目路径”不受影响。
 
 [应用发现与打开](../apps/desktop/src/main/project-apps.ts) 在 Desktop 主进程通过 AppKit `NSWorkspace` 按 bundle ID 查询 VS Code、Cursor、Zed、Windsurf、Sublime Text，以及 IntelliJ IDEA、WebStorm、PyCharm、GoLand、PhpStorm、RubyMine、CLion、Rider、RustRover。只返回已安装且实际存在的候选应用，同产品的不同 edition 合并；不扫描磁盘、不依赖编辑器 CLI，也不保证识别未注册的便携应用。每次展开菜单刷新，进行中的查询合并，不永久缓存。
 

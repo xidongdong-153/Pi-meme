@@ -3,7 +3,7 @@ description: '前端切换、等待反馈与动效风格，适用于后续新增
 status: implemented
 paths:
   - packages/app-ui/src/layout/use-navigation-motion.ts
-  - packages/app-ui/src/layout/app-rail.tsx
+  - packages/app-ui/src/layout/workspace-panels.tsx
   - packages/app-ui/src/layout/page-header.tsx
   - packages/ui/src/components/ui/popover.tsx
   - packages/ui/src/components/fade-content.tsx
@@ -29,23 +29,21 @@ Pi-meme 面向长时间使用聊天、项目和工具面板完成开发任务的
 
 ## 会话状态与工具保留
 
-会话、资料空间、定时任务、插件与技能共用左侧栏的开合与宽度，由客户端外层统一管理，同一窗口内跨页面、会话与 Host 共享，并保存到客户端本地存储；切换页面、会话、进入新聊天和删除会话不重置这些布局偏好。窄窗口空间不足时自动收起左栏，点击顶栏展开按钮以浮层打开，不挤压正文。
+会话共用唯一常驻左侧栏的开合与宽度，由客户端外层统一管理，同一窗口内跨页面（聊天、定时任务、插件中心、外部插件页面）与 Host 共享，并保存到客户端本地存储；切换页面、会话、进入新聊天和删除会话不重置这些布局偏好。窄窗口空间不足时自动收起左栏，点击顶栏展开按钮以浮层打开，不挤压正文。
 
 完整视图／分栏模式可在“设置 → 外观 → 布局”中切换，也可使用聊天顶栏按钮或快捷键。完整视图下，右上角只显示“退出完整视图”，退出后恢复右侧栏开关。Desktop 将上次选择保存在 Electron 用户配置目录的 `workspace-view.json`，Web 按浏览器来源保存在本地。
 
-这些侧栏复用 [WorkspaceSidebar](../packages/app-ui/src/layout/workspace-sidebar.tsx) 的固定栏、浮层、拖拽与折叠按钮。折叠后悬停当前页面的导航轨入口可临时查看；键盘聚焦入口后按右方向键打开，Escape 关闭并返回入口。浮层不改变保存的开合与宽度，关闭及退场时立即设置 `inert` 和 `aria-hidden`，同一份内容保留表单与滚动位置，不重复挂载列表。
-
-新增有列表或分类侧栏的内置页面，优先组合 [SidebarWorkspace](../packages/app-ui/src/layout/sidebar-workspace.tsx)，传入客户端 `SidebarLayout`、导航、侧栏内容和正文；业务包可通过 `renderLayout` 交给组合根装配，避免反向依赖 `app-ui`。复杂工作区可直接组合 `useWorkspaceSidebar`、`WorkspaceSidebar` 和 `SidebarToggle`。业务页面不再单独声明侧栏宽度或用响应式类隐藏侧栏；常驻但不可见的工作区必须传入 `visible={false}`，暂停自动折叠与快捷键。
+左栏由 [WorkspaceSidebar](../packages/app-ui/src/layout/workspace-sidebar.tsx) 装配固定栏、浮层、拖拽与折叠按钮，内置页面（`定时任务`、`插件` 与外部插件页）直接挂在 [WorkspacePanels](../packages/app-ui/src/layout/workspace-panels.tsx) 的主内容区内，与左侧全局导航（`+ 新聊天`、`定时任务`、`插件`、会话与目录列表、底部 `设置`）共享同一壳层。浮层不改变保存的开合与宽度，关闭及退场时立即设置 `inert` 和 `aria-hidden`，保留滚动位置与表单状态。
 
 右栏开合、宽度、工具标签、活动标签以及完整视图中显示聊天或工具的选择按 Host 与稳定会话 ID 保存。新聊天使用独立草稿身份，分栏时右栏默认关闭，不继承上一会话；草稿创建为正式会话后迁移右栏状态。不同设备各自保留布局。外观由窗口内唯一所有者通过外观 Host 保存到 `app.json`；Desktop 多服务界面切换 Host 时继续使用客户端本地 Host 的外观，独立 Web 使用连接入口的 Host。
 
 外观修改立即预览，只有 Host 落盘确认后显示“已保存”。读取失败、保存失败和冲突保留可操作的错误与重试入口，不用旧响应覆盖新预览。切换主题保留显式字体与字形；临时预览、系统明暗变化和字体枚举不写配置。其他客户端的外观事件与重新连接只重新读取，未确认修改按冲突规则处理。
 
-Desktop 正常关窗、退出、受控重新加载和存储维护使用同一准备屏障，保存期间暂时停止新的外观编辑。失败、超时或取消离开后恢复编辑；超时显示保存尚未确认，不能直接宣称保存失败或成功。普通关闭可明确选择放弃本次未确认修改；维护失败时保留 Host，不提供绕过保存的选项。原有文件、聊天、浏览器、插件页和指令离开守卫继续有效；外观保存成功不能替它们放行。独立 Web 的未确认修改使用浏览器原生离开提示，强关和崩溃不保证保存。
+Desktop 正常关窗、退出、受控重新加载和存储维护使用同一准备屏障，保存期间暂时停止新的外观编辑。失败、超时或取消离开后恢复编辑；超时显示保存尚未确认，不能直接宣称保存失败或成功。普通关闭可明确选择放弃本次未确认修改；维护失败时保留 Host，不提供绕过保存的选项。原有文件、聊天、插件页和指令离开守卫继续有效；外观保存成功不能替它们放行。独立 Web 的未确认修改使用浏览器原生离开提示，强关和崩溃不保证保存。
 
-切换会话或收起右栏时，已打开的工具保留实例和 DOM；隐藏视图不接收键盘输入，不抢焦点。刷新界面后恢复布局与文件标签，并重新附着仍存活的 Host 终端和 Desktop 网页。Host 重启不恢复终端进程；Desktop 进程重启不承诺恢复未提交的网页表单。
+切换会话或收起右栏时，已打开的工具保留实例和 DOM；隐藏视图不接收键盘输入，不抢焦点。刷新界面后恢复布局与文件标签，并重新附着仍存活的 Host 终端。Host 重启不恢复终端进程。
 
-工具目录根据会话数据提供入口。上下文窗口要求正式会话记录，以及主会话或其成员已有真实主请求摘要。变更入口需要工作区修改或当前分支的轮次差异。计划、活动、来源、可视化和会话树分别依赖自己的内容。用户可用 `/swarm` 准备协作目标，再从工具目录或成员状态行打开 Swarm。文件、终端、网页和侧边聊天可直接打开。文件与网页实例在工具目录中按未打开项展示。
+工具目录根据会话数据提供入口。上下文窗口要求正式会话记录，以及主会话或其成员已有真实主请求摘要。变更入口需要工作区修改或当前分支的轮次差异。计划、活动、来源、可视化和会话树分别依赖自己的内容。用户可用 `/swarm` 准备协作目标，再从工具目录或成员状态行打开 Swarm。文件、终端和侧边聊天可直接打开，文件实例在工具目录中按未打开项展示。
 
 入口显隐和标签保留独立：数据归零只隐藏新入口，已打开或恢复的标签继续存在，内容更新为空态；加载、断线和读取失败保留同一目标最后确认的内容并显示必要错误与重试。首次未知不显示内容型入口，不能把失败当成空数据。确认插件卸载、撤权或代次替换时清理相关实例和订阅，不清理其他会话的普通保留视图。
 
@@ -89,8 +87,7 @@ Host 在切换前校验分支、工作区改动、任务与活动服务；同一
 ## 实现入口与接入范围
 
 - 页面顶栏复用 [PageHeader 和 PageHeaderNavigation](../packages/app-ui/src/layout/page-header.tsx)。顶栏高度、交通灯留白和导航按钮样式只在该文件维护。页面操作通过子组件组合，交互区域标记 `no-drag`。
-- 一级导航：[use-navigation-motion.ts](../packages/app-ui/src/layout/use-navigation-motion.ts) 在首页、资料空间、项目、定时任务、插件与技能及不同插件之间切换时，对可见 `.content-frame` 的直接子内容做淡入；不改变导航状态和页面生命周期。
-- 导航选中底色：[AppRail](../packages/app-ui/src/layout/app-rail.tsx) 使用 `.app-rail-entry`；样式在 [global.css](../packages/app-ui/src/global.css)。
+- 一级导航：[use-navigation-motion.ts](../packages/app-ui/src/layout/use-navigation-motion.ts) 在聊天、定时任务、统一 `插件` 中心及外部插件页面之间切换时，对可见 `.content-frame` 的直接子内容做淡入；不改变导航状态和页面生命周期。
 - 局部内容入场：[FadeContent](../packages/ui/src/components/fade-content.tsx) 使用 `.ui-content-enter`，用于右侧栏 Tab 和启动画面。仅在原本就需要挂载的新内容上使用；不要包裹已有页面后再通过更换 `key` 重播动画。
 - [设置弹框](../packages/app-ui/src/settings/settings-page.tsx) 覆盖在当前工作区上，打开、切换分类和关闭均保留底层页面与导航历史。宽屏使用可搜索的分类侧栏，窄屏从顶部选择分类。分类标题立即显示，依赖配置的操作在读取完成后启用。
 - 动态文字：[CrossfadeText](../packages/ui/src/components/crossfade-text.tsx) 将新值立即提交，旧文字仅作短暂的视觉过渡并从辅助技术中隐藏。有限的可能文案可以用 `reserve` 预留尺寸；输入框不替换实例、不为重播动效更换 `key`。

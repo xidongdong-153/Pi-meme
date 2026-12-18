@@ -1,18 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import {
-  Globe,
   Monitor,
-  BookOpen,
   ChartNoAxesCombined,
-  Circle,
   Info,
   Image,
   Keyboard,
-  Network,
   Brain,
   Palette,
-  Plug,
-  ScrollText,
   Search,
   Server,
   Settings,
@@ -33,15 +27,6 @@ import {
 } from '@pi-meme/ui/components/ui/select'
 import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
-
-function PluginSettingsIcon({ className, strokeWidth }: { className?: string; strokeWidth?: number }) {
-  return (
-    <span className={cn('relative', className)} aria-hidden="true">
-      <Circle className="size-full" strokeWidth={strokeWidth} />
-      <Plug className="absolute inset-[18.75%] size-[62.5%] -rotate-45" strokeWidth={strokeWidth} />
-    </span>
-  )
-}
 
 export const SETTINGS_GROUPS = [
   {
@@ -76,27 +61,12 @@ export const SETTINGS_GROUPS = [
       { id: 'models', label: '模型', icon: Sparkles, description: '连接服务商并选择默认模型。' },
       { id: 'image-generation', label: '图片生成', icon: Image, description: '配置生成和编辑图片使用的服务与模型。' },
       { id: 'subagents', label: 'Swarm', icon: Users, description: '设置 Swarm 成员默认使用的模型和思考强度。' },
-      { id: 'instructions', label: '指令', icon: ScrollText, description: '编辑用户指令和系统提示词。' },
       { id: 'memory', label: '记忆', icon: Brain, description: '启停记忆与自动学习，管理项目和通用记忆。' },
-      { id: 'skills', label: '技能', icon: BookOpen, description: '导入、创建和编辑技能，设置设备或项目的调用方式。' },
-      {
-        id: 'plugins',
-        label: '插件',
-        icon: PluginSettingsIcon,
-        description: '安装和更新 App 插件，查看能力并启停或卸载。',
-      },
-      { id: 'mcp', label: 'MCP', icon: Network, description: '管理 MCP 服务和授权。' },
     ],
   },
   {
     label: '系统',
     sections: [
-      {
-        id: 'browser',
-        label: '浏览器',
-        icon: Globe,
-        description: '管理此电脑的内置浏览器、网页批注、下载和网站权限。',
-      },
       { id: 'computer', label: '电脑操控', icon: Monitor, description: '管理此电脑的应用访问与系统权限。' },
       { id: 'host', label: '远程', icon: Server, description: '管理 HTTPS 和 SSH 远程连接，查看状态或暂停 SSH 通道。' },
       { id: 'about', label: '关于', icon: Info, description: '查看 Pi meme 和 Pi 运行时版本，检查应用更新。' },
@@ -110,14 +80,12 @@ const sections = SETTINGS_GROUPS.flatMap<Section>((group) => group.sections)
 
 const MOBILE_HIDDEN_SECTIONS: ReadonlySet<SettingsSection> = new Set(['shortcuts', 'computer'])
 
-export function isMobileSettingsSectionAvailable(sectionId: SettingsSection, showBrowser = false): boolean {
-  if (MOBILE_HIDDEN_SECTIONS.has(sectionId)) return false
-  if (sectionId === 'browser' && !showBrowser) return false
-  return true
+export function isMobileSettingsSectionAvailable(sectionId: SettingsSection): boolean {
+  return !MOBILE_HIDDEN_SECTIONS.has(sectionId)
 }
 
-export function resolveMobileSettingsSection(sectionId: SettingsSection, showBrowser = false): SettingsSection {
-  return isMobileSettingsSectionAvailable(sectionId, showBrowser) ? sectionId : 'general'
+export function resolveMobileSettingsSection(sectionId: SettingsSection): SettingsSection {
+  return isMobileSettingsSectionAvailable(sectionId) ? sectionId : 'general'
 }
 
 export function getSettingsSection(sectionId: SettingsSection): Section {
@@ -135,11 +103,9 @@ export function SettingsDirectory({
   saving,
   onNavigate,
   mobile = false,
-  showBrowser = true,
   className,
 }: SettingsNavigationProps & {
   mobile?: boolean
-  showBrowser?: boolean
   className?: string
 }) {
   const [query, setQuery] = useState('')
@@ -147,7 +113,7 @@ export function SettingsDirectory({
   const visibleGroups = SETTINGS_GROUPS.map((group) => ({
     ...group,
     sections: group.sections.filter((entry) => {
-      if (mobile && !isMobileSettingsSectionAvailable(entry.id, showBrowser)) return false
+      if (mobile && !isMobileSettingsSectionAvailable(entry.id)) return false
       return `${entry.label} ${entry.description} ${entry.id}`.toLowerCase().includes(search)
     }),
   })).filter((group) => group.sections.length > 0)

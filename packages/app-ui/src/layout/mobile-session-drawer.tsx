@@ -1,27 +1,21 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
-  Circle,
   Clock,
   Ellipsis,
   Folder,
-  Gauge,
-  Home,
   Info,
-  LibraryBig,
+  LayoutGrid,
   Loader2,
-  Monitor,
-  Moon,
-  PanelLeft,
   Pencil,
   Pin,
   PinOff,
-  Plug,
+  Plus,
   Search,
   Settings,
   SquarePen,
-  Sun,
   Trash2,
   X,
 } from 'lucide-react'
@@ -46,7 +40,6 @@ import {
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { Input } from '@pi-meme/ui/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { buildSidebarModel, SidebarEntry, SidebarProjectEntry } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
 import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
@@ -56,25 +49,7 @@ import { SettingsDirectory, type SettingsSection } from '../settings/settings-pa
 import type { UserProfile } from '../settings/user-profile'
 
 export type MobileDrawerModel = ReturnType<typeof buildSidebarModel>
-export type MobilePrimaryNav = 'chat' | 'materials' | 'projects' | 'schedules' | 'customization'
-
-const APPEARANCE_MODES: readonly { mode: AppearanceMode; label: string; icon: typeof Monitor }[] = [
-  { mode: 'system', label: '系统', icon: Monitor },
-  { mode: 'light', label: '浅色', icon: Sun },
-  { mode: 'dark', label: '深色', icon: Moon },
-]
-
-function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}K`
-  return String(tokens)
-}
-
-function summarizeUsage(snapshot: UsageStatsSnapshot) {
-  const todayTokens = snapshot.daily.find((item) => item.date === snapshot.today)?.tokens ?? 0
-  const recent7 = snapshot.daily.slice(-7).reduce((sum, item) => sum + item.tokens, 0)
-  return { todayTokens, recent7, totalTokens: snapshot.totalTokens }
-}
+export type MobilePrimaryNav = 'chat' | 'schedules' | 'customization'
 
 type DrawerDialogState =
   | { kind: 'rename-session'; serviceId: string; session: PiSessionSummary }
@@ -93,12 +68,6 @@ export function MobileSessionDrawer({
   activeSessionPath,
   activeProjectCwd,
   disconnectedServiceIds,
-  connectionStatus,
-  connected,
-  profile,
-  profileLoading,
-  appearanceMode,
-  onChangeAppearanceMode,
   pinnedKeys = [],
   multiServiceActions = false,
   onNewSession,
@@ -109,15 +78,12 @@ export function MobileSessionDrawer({
   onRenameSession,
   onDeleteSession,
   onRenameProject,
-  loadUsageStats,
   activeNav = 'chat',
   schedulesUnread = false,
   onNavigatePrimary,
-  customDrawerPanel,
   settingsOpen = false,
   settingsSection = 'general',
   settingsSaving = false,
-  showBrowserSettings = false,
   onOpenSettings,
   onGoHome,
 }: {
@@ -130,11 +96,11 @@ export function MobileSessionDrawer({
   activeSessionPath?: string
   activeProjectCwd?: string
   disconnectedServiceIds?: ReadonlySet<string>
-  connectionStatus: string
-  connected: boolean
-  profile: UserProfile
-  profileLoading: boolean
-  appearanceMode: AppearanceMode
+  connectionStatus?: string
+  connected?: boolean
+  profile?: UserProfile
+  profileLoading?: boolean
+  appearanceMode?: AppearanceMode
   onChangeAppearanceMode?: (mode: AppearanceMode) => void
   pinnedKeys?: readonly string[]
   multiServiceActions?: boolean
@@ -150,11 +116,9 @@ export function MobileSessionDrawer({
   activeNav?: MobilePrimaryNav
   schedulesUnread?: boolean
   onNavigatePrimary?: (nav: MobilePrimaryNav) => void
-  customDrawerPanel?: { title: string; content: ReactNode }
   settingsOpen?: boolean
   settingsSection?: SettingsSection
   settingsSaving?: boolean
-  showBrowserSettings?: boolean
   onOpenSettings?: (section: SettingsSection) => void
   onGoHome?: () => void
 }) {
@@ -165,11 +129,6 @@ export function MobileSessionDrawer({
   const [expandedLimits, setExpandedLimits] = useState<Set<string>>(() => new Set())
   const [showAllProjects, setShowAllProjects] = useState(false)
   const [recentsLimit, setRecentsLimit] = useState(12)
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
-  const [usageOpen, setUsageOpen] = useState(false)
-  const [usageSnapshot, setUsageSnapshot] = useState<UsageStatsSnapshot | null>(null)
-  const [usageLoading, setUsageLoading] = useState(false)
-  const [usageError, setUsageError] = useState('')
   const [dialog, setDialog] = useState<DrawerDialogState | null>(null)
   const [dialogInput, setDialogInput] = useState('')
   const [dialogBusy, setDialogBusy] = useState(false)
@@ -197,11 +156,7 @@ export function MobileSessionDrawer({
   }, [activeProjectKey])
 
   useEffect(() => {
-    if (!open) {
-      setProfileMenuOpen(false)
-      setUsageOpen(false)
-      return
-    }
+    if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented && !dialog) {
         event.preventDefault()
@@ -216,24 +171,6 @@ export function MobileSessionDrawer({
     if (!open) return
     closeButtonRef.current?.focus({ preventScroll: true })
   }, [open])
-
-  const openUsagePopover = (next: boolean) => {
-    setUsageOpen(next)
-    if (!next || !loadUsageStats) return
-    setUsageLoading(true)
-    setUsageError('')
-    void loadUsageStats()
-      .then((snapshot) => setUsageSnapshot(snapshot))
-      .catch((cause) => setUsageError(cause instanceof Error ? cause.message : String(cause)))
-      .finally(() => setUsageLoading(false))
-  }
-
-  const navigateSettings = (section: SettingsSection) => {
-    setProfileMenuOpen(false)
-    setUsageOpen(false)
-    onClose()
-    onOpenSettings?.(section)
-  }
 
   const openRenameSession = (serviceId: string, session: PiSessionSummary) => {
     setDialogInput(formatSessionTitle(session))
@@ -564,35 +501,6 @@ export function MobileSessionDrawer({
       isSessionActive(entry.serviceId, entry.session),
   )
 
-  const usageSummary = usageSnapshot ? summarizeUsage(usageSnapshot) : null
-
-  const railNavEntries: readonly {
-    id: MobilePrimaryNav
-    label: string
-    icon: ReactNode
-    unread?: boolean
-  }[] = [
-    { id: 'chat', label: '首页', icon: <Home className="size-[18px]" /> },
-    { id: 'materials', label: '资料空间', icon: <LibraryBig className="size-[18px]" /> },
-    { id: 'projects', label: '项目', icon: <Folder className="size-[18px]" /> },
-    {
-      id: 'schedules',
-      label: schedulesUnread ? '定时任务，有未读结果' : '定时任务',
-      icon: <Clock className="size-[18px]" />,
-      unread: schedulesUnread,
-    },
-    {
-      id: 'customization',
-      label: '插件与技能',
-      icon: (
-        <span className="relative size-[18px]" aria-hidden="true">
-          <Circle className="size-[18px]" />
-          <Plug className="absolute inset-[3.5px] size-[11px] -rotate-45" />
-        </span>
-      ),
-    },
-  ]
-
   return (
     <>
       <div
@@ -606,263 +514,33 @@ export function MobileSessionDrawer({
         {/* 遮罩层 */}
         <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-black/50 backdrop-blur-[1px]" />
 
-        {/* 双栏滑出复合抽屉：52px 应用导航轨 + 上下文次级面板 */}
+        {/* 单栏抽屉（对齐桌面端单一常驻左侧栏） */}
         <aside
           role="dialog"
           aria-modal="true"
           aria-label={settingsOpen ? '设置导航' : '应用导航与会话列表'}
           className={cn(
-            'relative z-10 flex h-full w-[min(85vw,336px)] max-w-full border-r border-border/70 bg-popover text-popover-foreground shadow-2xl transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+            'relative z-10 flex h-full w-[min(85vw,320px)] max-w-full flex-col border-r border-border/70 bg-popover text-popover-foreground shadow-2xl transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
             open ? 'translate-x-0' : '-translate-x-full',
           )}
         >
-          {/* 左侧 52px 应用导航轨（L1 托底层） */}
-          <nav
-            aria-label="应用导航"
-            className="flex w-[52px] shrink-0 flex-col items-center justify-between border-r border-border/50 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] select-none"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 5.5%)' }}
-          >
-            <div className="flex flex-col items-center gap-2">
-              <button
-                type="button"
-                aria-label="收起侧边栏"
-                onClick={onClose}
-                className="inline-flex size-9 items-center justify-center rounded-xl text-foreground/80 transition-colors active:bg-secondary"
-              >
-                <PanelLeft className="size-[18px]" />
-              </button>
-
-              {railNavEntries.map((entry) => {
-                const active = !settingsOpen && activeNav === entry.id
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    aria-label={entry.label}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => {
-                      if (entry.id === 'chat') {
-                        if (settingsOpen) onGoHome?.()
-                        else if (activeNav !== 'chat') onNavigatePrimary?.('chat')
-                      } else {
-                        onNavigatePrimary?.(entry.id)
-                        if (entry.id === 'projects') onClose()
-                      }
-                    }}
-                    className={cn(
-                      'relative inline-flex size-9 items-center justify-center rounded-full transition-colors active:scale-95',
-                      active
-                        ? 'bg-secondary text-foreground shadow-2xs'
-                        : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
-                    )}
-                  >
-                    {entry.icon}
-                    {entry.unread && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute right-1.5 top-1.5 size-2 rounded-full bg-blue-500 ring-2 ring-background"
-                      />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-
-            {/* 底部固定区：用量浮层 + 个人头像菜单 */}
-            <div className="flex flex-col items-center gap-2">
-              {onOpenSettings && (
-                <Popover open={usageOpen} onOpenChange={openUsagePopover}>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="查看用量"
-                      className={cn(
-                        'inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground active:bg-secondary',
-                        usageOpen && 'bg-secondary text-foreground',
-                      )}
-                    >
-                      <Gauge className="size-[18px]" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    side="top"
-                    align="start"
-                    sideOffset={10}
-                    className="w-[244px] max-w-[calc(100vw-32px)] space-y-2.5 rounded-2xl border-border/80 bg-popover p-3.5 text-sm shadow-xl"
-                  >
-                    <div className="text-xs font-medium text-muted-foreground">Token 用量概览</div>
-                    {usageLoading && !usageSummary ? (
-                      <div className="space-y-2 py-1">
-                        <div className="h-4 w-3/4 animate-pulse rounded bg-secondary/70" />
-                        <div className="h-4 w-1/2 animate-pulse rounded bg-secondary/70" />
-                      </div>
-                    ) : usageError ? (
-                      <p className="text-xs text-muted-foreground">{usageError}</p>
-                    ) : usageSummary ? (
-                      <dl className="space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <dt className="text-muted-foreground">今日用量</dt>
-                          <dd className="font-mono font-medium tabular-nums text-foreground">
-                            {formatCompactTokens(usageSummary.todayTokens)}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <dt className="text-muted-foreground">近 7 日</dt>
-                          <dd className="font-mono font-medium tabular-nums text-foreground">
-                            {formatCompactTokens(usageSummary.recent7)}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <dt className="text-muted-foreground">累计总量</dt>
-                          <dd className="font-mono font-medium tabular-nums text-foreground">
-                            {formatCompactTokens(usageSummary.totalTokens)}
-                          </dd>
-                        </div>
-                      </dl>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">暂无用量记录</p>
-                    )}
-                    <div className="border-t border-border/50 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => navigateSettings('profile')}
-                        className="flex min-h-[38px] w-full items-center justify-between rounded-xl px-2 text-xs font-medium text-foreground transition-colors active:bg-secondary"
-                      >
-                        <span>查看详细用量</span>
-                        <ChevronRight className="size-3.5 text-muted-foreground" />
-                      </button>
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              )}
-
-              <Popover open={profileMenuOpen} onOpenChange={setProfileMenuOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="打开个人资料与设置菜单"
-                    className="inline-flex size-9 items-center justify-center rounded-full transition-transform active:scale-95"
-                  >
-                    <span className="flex size-8 items-center justify-center overflow-hidden rounded-full bg-[#e8a838] text-xs font-bold text-neutral-900 shadow-xs">
-                      {profileLoading ? (
-                        <span className="size-full animate-pulse rounded-full bg-muted" />
-                      ) : profile.avatarUrl ? (
-                        <img
-                          src={profile.avatarUrl}
-                          alt={profile.name}
-                          className="size-full rounded-full object-cover"
-                        />
-                      ) : (
-                        profile.avatarText
-                      )}
-                    </span>
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  side="top"
-                  align="start"
-                  sideOffset={10}
-                  className="w-[252px] max-w-[calc(100vw-32px)] space-y-1.5 rounded-2xl border-border/80 bg-popover p-1.5 text-sm shadow-xl"
-                >
-                  {/* 顶部名片：唯一连接状态承载点 */}
-                  <button
-                    type="button"
-                    onClick={() => navigateSettings('account')}
-                    className="flex min-h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors active:bg-secondary"
-                  >
-                    <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#e8a838] text-xs font-bold text-neutral-900">
-                      {profileLoading ? (
-                        <span className="size-full animate-pulse rounded-full bg-muted" />
-                      ) : profile.avatarUrl ? (
-                        <img
-                          src={profile.avatarUrl}
-                          alt={profile.name}
-                          className="size-full rounded-full object-cover"
-                        />
-                      ) : (
-                        profile.avatarText
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-foreground">
-                        {profileLoading ? '加载中…' : profile.name}
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'size-1.5 shrink-0 rounded-full',
-                            connected ? 'bg-emerald-500' : 'bg-amber-500',
-                          )}
-                        />
-                        <span className="truncate">{connectionStatus}</span>
-                      </span>
-                    </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                  </button>
-
-                  {/* 嵌入式外观三态快切条 */}
-                  {onChangeAppearanceMode && (
-                    <div
-                      role="group"
-                      aria-label="外观模式快切"
-                      className="grid grid-cols-3 gap-1 rounded-xl bg-secondary/55 p-1"
-                    >
-                      {APPEARANCE_MODES.map(({ mode, label, icon: Icon }) => {
-                        const selected = appearanceMode === mode
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => onChangeAppearanceMode(mode)}
-                            className={cn(
-                              'flex h-8 items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors',
-                              selected
-                                ? 'bg-background text-foreground shadow-2xs'
-                                : 'text-muted-foreground active:text-foreground',
-                            )}
-                          >
-                            <Icon className="size-3.5 shrink-0" />
-                            <span>{label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-
-                  {onOpenSettings && (
-                    <>
-                      <div className="my-1 h-px bg-border/60" />
-                      <button
-                        type="button"
-                        onClick={() => navigateSettings('profile')}
-                        className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
-                      >
-                        <Gauge className="size-4 text-muted-foreground" />
-                        <span>用量</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigateSettings('general')}
-                        className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
-                      >
-                        <Settings className="size-4 text-muted-foreground" />
-                        <span>设置</span>
-                      </button>
-                    </>
-                  )}
-                </PopoverContent>
-              </Popover>
-            </div>
-          </nav>
-
-          {/* 右侧弹性上下文面板 */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {settingsOpen && onOpenSettings ? (
               <>
                 <div className="flex shrink-0 items-center justify-between px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-                  <h2 className="pl-1 text-base font-semibold tracking-tight text-foreground">设置</h2>
+                  <div className="flex items-center gap-1">
+                    {onGoHome && (
+                      <button
+                        type="button"
+                        aria-label="返回会话列表"
+                        onClick={onGoHome}
+                        className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors active:bg-secondary active:text-foreground"
+                      >
+                        <ChevronLeft className="size-[18px]" />
+                      </button>
+                    )}
+                    <h2 className="pl-1 text-base font-semibold tracking-tight text-foreground">设置</h2>
+                  </div>
                   <button
                     ref={closeButtonRef}
                     type="button"
@@ -875,7 +553,6 @@ export function MobileSessionDrawer({
                 </div>
                 <SettingsDirectory
                   mobile
-                  showBrowser={showBrowserSettings}
                   sectionId={settingsSection}
                   saving={settingsSaving}
                   onNavigate={(section) => {
@@ -884,37 +561,9 @@ export function MobileSessionDrawer({
                   }}
                 />
               </>
-            ) : customDrawerPanel ? (
-              <>
-                <div className="flex shrink-0 items-center justify-between px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-                  <h2 className="pl-1 text-base font-semibold tracking-tight text-foreground">
-                    {customDrawerPanel.title}
-                  </h2>
-                  <button
-                    ref={closeButtonRef}
-                    type="button"
-                    aria-label="关闭侧边栏"
-                    onClick={onClose}
-                    className="inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors active:bg-secondary active:text-foreground"
-                  >
-                    <X className="size-[18px]" />
-                  </button>
-                </div>
-                <div
-                  className="flex min-h-0 flex-1 flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
-                  onClick={(event) => {
-                    const target = event.target instanceof Element ? event.target : null
-                    if (target?.closest('button, a') && !target.closest('[data-keep-drawer-open]')) {
-                      onClose()
-                    }
-                  }}
-                >
-                  {customDrawerPanel.content}
-                </div>
-              </>
             ) : (
               <>
-                {/* 首页抽屉顶栏 */}
+                {/* 抽屉顶栏 */}
                 <div className="flex shrink-0 items-center justify-between px-3 pb-1.5 pt-[max(0.5rem,env(safe-area-inset-top))]">
                   <div className="flex items-center gap-2 pl-1">
                     <BrandMark size={18} />
@@ -946,23 +595,64 @@ export function MobileSessionDrawer({
                   </div>
                 </div>
 
-                {/* 轻量透明「新聊天」入口 */}
-                <div className="shrink-0 px-2 pt-1 pb-1">
+                {/* 顶部主导航 */}
+                <div className="shrink-0 space-y-1 px-3 pt-1 pb-2">
                   <button
                     type="button"
                     onClick={() => {
                       onClose()
                       onNewSession()
                     }}
-                    className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-[15px] font-medium text-foreground transition-colors hover:bg-secondary/50 active:bg-secondary"
+                    className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl border border-border/50 bg-secondary/75 px-3 text-[15px] font-medium text-foreground transition-colors hover:bg-secondary active:bg-secondary"
                   >
-                    <SquarePen className="size-[18px] shrink-0 text-foreground/80" />
+                    <Plus className="size-[18px] shrink-0 text-foreground/85" />
                     <span>新聊天</span>
                   </button>
+                  {onNavigatePrimary && (
+                    <>
+                      <button
+                        type="button"
+                        aria-current={activeNav === 'schedules' ? 'page' : undefined}
+                        onClick={() => {
+                          onClose()
+                          onNavigatePrimary('schedules')
+                        }}
+                        className={cn(
+                          'flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-[15px] transition-colors',
+                          activeNav === 'schedules'
+                            ? 'bg-secondary font-medium text-foreground'
+                            : 'text-muted-foreground active:bg-secondary/70 active:text-foreground',
+                        )}
+                      >
+                        <Clock className="size-[18px] shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">定时任务</span>
+                        {schedulesUnread && (
+                          <span aria-label="有未读结果" className="size-2 shrink-0 rounded-full bg-blue-500" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-current={activeNav === 'customization' ? 'page' : undefined}
+                        onClick={() => {
+                          onClose()
+                          onNavigatePrimary('customization')
+                        }}
+                        className={cn(
+                          'flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-[15px] transition-colors',
+                          activeNav === 'customization'
+                            ? 'bg-secondary font-medium text-foreground'
+                            : 'text-muted-foreground active:bg-secondary/70 active:text-foreground',
+                        )}
+                      >
+                        <LayoutGrid className="size-[18px] shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">插件</span>
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 {/* 会话与项目滚动区 */}
-                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-y-contain px-2 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-y-contain px-2 pt-1 pb-4">
                   {model.pinned.length > 0 && (
                     <section aria-label="置顶" className="space-y-1">
                       <h2 className="px-3 text-xs font-medium text-muted-foreground">置顶</h2>
@@ -1016,6 +706,23 @@ export function MobileSessionDrawer({
                     )}
                   </section>
                 </div>
+
+                {/* 底部固定设置入口 */}
+                {onOpenSettings && (
+                  <div className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose()
+                        onOpenSettings('general')
+                      }}
+                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-[15px] text-muted-foreground transition-colors active:bg-secondary active:text-foreground"
+                    >
+                      <Settings className="size-[18px] shrink-0" />
+                      <span>设置</span>
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </div>

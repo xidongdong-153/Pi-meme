@@ -16,7 +16,6 @@ export type AppHostTransport = {
     <T>(method: HostControlMutationMethod, args: unknown[], idempotencyKey: string): Promise<T>
   }
   subscribe: (input: EventSubscription, listener: (event: HostControlEvent) => void) => Promise<() => void>
-  uploadImage?: NonNullable<NonNullable<HostApi['imageLibrary']>['upload']>
 }
 export function createAppHostClient(transport: AppHostTransport): HostApi {
   function call<T>(...request: HostControlCall): Promise<T> {
@@ -55,15 +54,6 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
       list: (ref) => call('visualizations.list', [ref]),
       get: (ref, reference) => call('visualizations.get', [ref, reference]),
     },
-    imageLibrary: {
-      list: (input) => call('imageLibrary.list', [input]),
-      get: (id) => call('imageLibrary.get', [id]),
-      read: (id) => call('imageLibrary.read', [id]),
-      import: (input, options) => call('imageLibrary.import', [input], options.idempotencyKey),
-      upload: transport.uploadImage,
-      rename: (id, name, options) => call('imageLibrary.rename', [id, name], options.idempotencyKey),
-      remove: (id, options) => call('imageLibrary.remove', [id], options.idempotencyKey),
-    },
     imageGeneration: {
       getConfig: () => call('imageGeneration.getConfig', []),
       saveModel: (input) => call('imageGeneration.saveModel', [input]),
@@ -84,6 +74,7 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
       runs: (ref, input) => call('schedules.runs', [ref, input]),
       markRead: (ref, runId, options) => call('schedules.markRead', [ref, runId], options.idempotencyKey),
       resetSession: (ref, options) => call('schedules.resetSession', [ref], options.idempotencyKey),
+      draftFromPrompt: (input) => call('schedules.draftFromPrompt', [input]),
     },
     capabilities: () => call('capabilities', []),
     swarm: {

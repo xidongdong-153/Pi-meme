@@ -4,6 +4,7 @@ import type { AppProject } from '@pi-meme/contracts/app-host'
 import {
   projectScheduleConfiguration,
   type ScheduleConfiguration,
+  type ScheduleDraftResult,
   type ScheduledTask,
   type ScheduledTaskInput,
   type ScheduleRule,
@@ -64,6 +65,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 export function TaskDialog({
   task,
   template,
+  draft,
   projects,
   defaults,
   locationLabel,
@@ -81,6 +83,7 @@ export function TaskDialog({
     requiresProject?: boolean
     accessMode?: ScheduleConfiguration['accessMode']
   }
+  draft?: ScheduleDraftResult
   projects: AppProject[]
   defaults: ScheduleConfiguration
   locationLabel: string
@@ -90,9 +93,9 @@ export function TaskDialog({
   onClose: () => void
   onSave: (input: ScheduledTaskInput) => Promise<void>
 }) {
-  const initialRule = task?.rule
-  const [name, setName] = useState(task?.name ?? template?.name ?? '')
-  const [prompt, setPrompt] = useState(task?.prompt ?? template?.prompt ?? '')
+  const initialRule = task?.rule ?? draft?.rule
+  const [name, setName] = useState(task?.name ?? draft?.name ?? template?.name ?? '')
+  const [prompt, setPrompt] = useState(task?.prompt ?? draft?.prompt ?? template?.prompt ?? '')
   const [kind, setKind] = useState<ScheduleRule['kind']>(initialRule?.kind ?? (template?.weekly ? 'weekly' : 'daily'))
   const [time, setTime] = useState(initialRule && 'time' in initialRule ? initialRule.time : '09:00')
   const [timeZone, setTimeZone] = useState(
@@ -127,16 +130,19 @@ export function TaskDialog({
   const [every, setEvery] = useState(String(initialRule?.kind === 'interval' ? initialRule.every : 1))
   const [unit, setUnit] = useState<'minutes' | 'hours'>(initialRule?.kind === 'interval' ? initialRule.unit : 'hours')
   const anchor = initialRule?.kind === 'interval' ? initialRule.anchor : undefined
-  const [projectId, setProjectId] = useState(task?.project?.projectId ?? 'none')
+  const [projectId, setProjectId] = useState(task?.project?.projectId ?? draft?.projectId ?? 'none')
   const advancedId = useId()
   const [advanced, setAdvanced] = useState(false)
-  const [newSessionEachRun, setNewSessionEachRun] = useState(task?.newSessionEachRun ?? true)
+  const [newSessionEachRun, setNewSessionEachRun] = useState(
+    task?.newSessionEachRun ?? draft?.newSessionEachRun ?? true,
+  )
+  const initialAccessMode = draft?.accessMode ?? template?.accessMode
   const [configuration, setConfiguration] = useState<ScheduleConfiguration>(
     () =>
       task?.configuration ??
-      (template?.accessMode ? { ...defaults, accessMode: template.accessMode, agentPlugins: [] } : defaults),
+      (initialAccessMode ? { ...defaults, accessMode: initialAccessMode, agentPlugins: [] } : defaults),
   )
-  const [notification, setNotification] = useState(task?.notification ?? 'all')
+  const [notification, setNotification] = useState(task?.notification ?? draft?.notification ?? 'all')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   function rule(): ScheduleRule {

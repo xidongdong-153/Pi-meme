@@ -34,6 +34,10 @@ export function PluginPage({
   view = 'settings',
   selection,
   onSettings,
+  searchQuery,
+  embedded = false,
+  pluginPageIds,
+  onOpenPluginPage,
 }: {
   client: PluginClient
   plugins: UiPluginDescriptor[]
@@ -45,6 +49,10 @@ export function PluginPage({
   view?: 'settings' | 'catalog'
   selection?: { id?: string; onChange: (id?: string) => void }
   onSettings?: () => void
+  searchQuery?: string
+  embedded?: boolean
+  pluginPageIds?: ReadonlySet<string>
+  onOpenPluginPage?: (pluginId: string) => void
 }) {
   const listId = useId()
   const [category, setCategory] = useState<'personal' | 'system'>('personal')
@@ -59,13 +67,14 @@ export function PluginPage({
   const [savedGrant, setSavedGrant] = useState<{ id: string; policyHash?: string; revision: number }>()
   const editedGrant = useRef<typeof savedGrant>(undefined)
   const uploadRef = useRef<HTMLInputElement>(null)
+  const activeQuery = searchQuery ?? query
   const installed = plugins.filter((plugin) => !plugin.builtin && !isReservedPluginId(plugin.id))
   const catalog = [...installed, ...systemPlugins]
   const detail = catalog.find((plugin) => plugin.id === (selection ? selection.id : selected))
   const filtered = (category === 'system' ? systemPlugins : installed).filter((plugin) =>
     `${plugin.id} ${plugin.display?.name ?? ''} ${plugin.description ?? ''}`
       .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+      .includes(activeQuery.trim().toLowerCase()),
   )
 
   function select(id?: string) {
@@ -293,11 +302,12 @@ export function PluginPage({
       ) : (
         <>
           <IntegrationHeader
-            query={query}
+            query={activeQuery}
             onQuery={setQuery}
+            hideSearch={searchQuery !== undefined}
             searchLabel="搜索插件"
-            title={view === 'catalog' ? '插件' : undefined}
-            description={view === 'catalog' ? '查看已安装的插件，扩展聊天中的工具与功能。' : undefined}
+            title={!embedded && view === 'catalog' ? '插件' : undefined}
+            description={!embedded && view === 'catalog' ? '查看已安装的插件，扩展聊天中的工具与功能。' : undefined}
             actions={
               <>
                 <Button
@@ -310,7 +320,7 @@ export function PluginPage({
                 >
                   <RefreshCw className={cn(refreshing && 'animate-spin')} />
                 </Button>
-                {settingsButton}
+                {!embedded && settingsButton}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button aria-label="添加插件" disabled={busy || creating} className={settingsControlClassName}>
@@ -416,6 +426,17 @@ export function PluginPage({
                         始终启用
                       </span>
                     )}
+                    {pluginPageIds?.has(plugin.id) && plugin.enabled && onOpenPluginPage && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className={cn(settingsControlClassName, 'h-7 shrink-0 px-2.5 text-xs')}
+                        onClick={() => onOpenPluginPage(plugin.id)}
+                      >
+                        打开页面
+                      </Button>
+                    )}
                     {view === 'catalog' ? (
                       !(plugin.builtin && plugin.enabled && plugin.status === 'active') && (
                         <span className="shrink-0 text-xs text-muted-foreground">
@@ -439,7 +460,7 @@ export function PluginPage({
             {!filtered.length && (
               <p role="status" className="text-xs text-muted-foreground">
                 <CrossfadeText>
-                  {query ? '没有匹配的插件。' : category === 'system' ? '没有系统插件。' : '没有个人插件。'}
+                  {activeQuery ? '没有匹配的插件。' : category === 'system' ? '没有系统插件。' : '没有个人插件。'}
                 </CrossfadeText>
               </p>
             )}

@@ -138,12 +138,16 @@ export function McpSettings({
   projectLabel,
   initial,
   renderProvider,
+  searchQuery,
+  embedded = false,
 }: {
   bridge: McpBridge
   sessionKey?: string
   projectLabel?: string
   initial?: McpSettingsLocation
   renderProvider?: (id: string, onConnected: () => void) => ReactNode
+  searchQuery?: string
+  embedded?: boolean
 }) {
   const [scope, setScope] = useState<'global' | 'project'>(sessionKey ? 'project' : 'global')
   const key = scope === 'project' ? sessionKey : undefined
@@ -367,7 +371,8 @@ export function McpSettings({
   const systemErrors = [...new Set([global?.error, ...(catalog?.errors ?? [])].filter((v): v is string => Boolean(v)))]
   const allServices = catalog?.services ?? []
   const enabledCount = allServices.filter((s) => s.enabled).length
-  const normalizedQuery = query.toLowerCase().trim()
+  const activeQuery = searchQuery ?? query
+  const normalizedQuery = activeQuery.toLowerCase().trim()
   const list = normalizedQuery
     ? allServices.filter((s) =>
         [s.name, s.description, s.endpoint].some((v) => v?.toLowerCase().includes(normalizedQuery)),
@@ -487,8 +492,8 @@ export function McpSettings({
 
           {renderNotices()}
 
-          {/* 搜索框（有服务或正在搜索时展示） */}
-          {(allServices.length > 0 || query) && (
+          {/* 搜索框（有服务或正在搜索且未由外层统一搜索时展示） */}
+          {!embedded && searchQuery === undefined && (allServices.length > 0 || query) && (
             <div className="relative">
               <Search
                 aria-hidden="true"

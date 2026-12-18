@@ -111,23 +111,35 @@ export function ResizeHandle({
         side === 'left' ? 'right-0 translate-x-1/2' : 'left-0 -translate-x-1/2',
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border/80 transition-[width,background-color,box-shadow] duration-150',
-          'group-hover:w-0.5 group-hover:bg-primary/70',
-          dragging && 'w-0.5 bg-primary shadow-[0_0_12px_color-mix(in_srgb,var(--primary)_45%,transparent)]',
-        )}
-      />
-      <span
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute top-1/2 left-1/2 h-7 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground/40 opacity-0 transition-[height,background-color,opacity] duration-150',
-          'group-hover:bg-primary group-hover:opacity-100',
-          dragging && 'h-11 bg-primary opacity-100',
-          collapsing && 'h-14',
-        )}
-      />
+      {side === 'left' ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute top-0 bottom-2 left-1/2 w-6 rounded-l-xl border-y-[1.5px] border-l-[1.5px] border-r-0 border-[color-mix(in_srgb,var(--foreground)_34%,transparent)] opacity-0 transition-[opacity,border-color] duration-150 [mask-image:linear-gradient(to_right,black_0%,rgb(0_0_0/0.9)_24%,rgb(0_0_0/0.28)_60%,transparent_100%)] group-hover:opacity-100',
+            dragging && 'border-[color-mix(in_srgb,var(--foreground)_55%,transparent)] opacity-100',
+          )}
+        />
+      ) : (
+        <>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-[width,background-color,box-shadow] duration-150',
+              'group-hover:w-0.5 group-hover:bg-primary/70',
+              dragging && 'w-0.5 bg-primary shadow-[0_0_12px_color-mix(in_srgb,var(--primary)_45%,transparent)]',
+            )}
+          />
+          <span
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute top-1/2 left-1/2 h-7 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground/40 opacity-0 transition-[height,background-color,opacity] duration-150',
+              'group-hover:bg-primary group-hover:opacity-100',
+              dragging && 'h-11 bg-primary opacity-100',
+              collapsing && 'h-14',
+            )}
+          />
+        </>
+      )}
     </div>
   )
 }

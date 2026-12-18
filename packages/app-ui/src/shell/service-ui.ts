@@ -1,5 +1,3 @@
-import type { GalleryImage, ImageLibrarySource } from '../images/image-library-data'
-import type { SessionRef } from '@pi-meme/contracts/app-host'
 import type { HostServiceRegistry } from '@pi-meme/client/service-registry'
 import type { HostClient } from '@pi-meme/client/host-client'
 import type { ReactNode } from 'react'
@@ -12,13 +10,19 @@ import type {
 } from '@pi-meme/contracts/ssh-connections'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
 import type { buildSidebarModel } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
+import type { RegisteredNavigation } from '@pi-meme/plugin-sdk/navigation'
 import type { useAppSession } from '../session/use-app-session'
 
 export type ServiceController = ReturnType<typeof useAppSession> & {
+  activeNav?: 'chat' | 'schedules' | 'customization' | 'plugin'
+  activePluginId?: string
+  schedulesUnread?: boolean
+  pluginNavigation?: readonly RegisteredNavigation[]
   openSettings: () => void
   openSchedules: () => void
+  openPlugins?: () => void
+  openPluginPage?: (pluginId: string) => void
   openChat?: () => void
-  prepareImageDraft: (item?: GalleryImage, isCurrent?: () => boolean) => Promise<boolean>
   assertRestartAllowed: () => void
   assertRemoveAllowed?: () => void
   openProjectDialog?: () => void
@@ -29,9 +33,6 @@ export type ServiceUI = {
   active: boolean
   services: ClientService[]
   clientReads?: { ssh: { capabilities: () => Promise<SshCapabilities>; list: () => Promise<SshConnection[]> } }
-  imageSources?: ImageLibrarySource[]
-  onImageSession?: (serviceId: string, session: SessionRef) => Promise<void>
-  onCreateImage?: (serviceId: string, item?: GalleryImage, isCurrent?: () => boolean) => Promise<void>
   sidebar: ReactNode
   sidebarModel?: ReturnType<typeof buildSidebarModel>
   pinnedKeys?: string[]
