@@ -97,10 +97,10 @@ export function SideChatPanel({
         )}
       </div>
 
-      {/* 底部输入框 Dock：窄栏适配（宽度 >= 280px） */}
+      {/* 底部输入框 Dock：与主聊天输入框共用列宽约束与居中行为 */}
       {composer && (
-        <div inert={closing || Boolean(closeError)} className="shrink-0 bg-background/95 p-2 backdrop-blur-xs">
-          <div className="w-full max-w-full">{composer}</div>
+        <div inert={closing || Boolean(closeError)} className="chat-surface w-full shrink-0 pb-4 pt-1">
+          <div className="chat-content-column">{composer}</div>
         </div>
       )}
     </div>
