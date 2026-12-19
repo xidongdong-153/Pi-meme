@@ -248,16 +248,13 @@ export function Composer({
       <form
         aria-label="消息输入"
         className={cn(
-          'composer @container relative flex flex-col transition-colors duration-120',
+          'composer @container relative flex flex-col',
           mobile
-            ? 'rounded-[26px] border border-[var(--surface-hairline)] px-3.5 pt-3 pb-2 shadow-md'
-            : 'rounded-xl border border-border/75 px-2.5 pt-2 pb-1.5 shadow-xs focus-within:border-ring/60',
+            ? 'composer-mobile rounded-[26px] border border-[var(--surface-hairline)] px-3.5 pt-3 pb-2 shadow-md'
+            : 'rounded-xl border border-border/75 px-2.5 pt-2 pb-1.5 shadow-xs',
           compact && !mobile && 'composer-compact',
-          dragging && 'ring-2 ring-primary/40',
+          dragging && 'composer-dragging ring-2 ring-primary/40',
         )}
-        style={{
-          backgroundColor: mobile ? 'var(--composer-background-mobile)' : 'var(--composer-background)',
-        }}
         onSubmit={(event) => {
           event.preventDefault()
           if (canSubmit && !files.isUploading()) onSend()

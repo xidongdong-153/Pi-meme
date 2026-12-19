@@ -96,7 +96,7 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
       className="w-full py-1 text-sm"
     >
       <form
-        className="composer-inline-editor @container flex w-full flex-col rounded-xl border border-border/75 bg-card/95 p-2.5 shadow-xs transition-colors duration-120 focus-within:border-ring/60"
+        className="composer-inline-editor @container flex w-full flex-col rounded-xl border border-border/75 p-2.5 shadow-xs"
         onSubmit={(event) => {
           event.preventDefault()
           if (canSubmit && !files.isUploading()) editor.onSubmit()

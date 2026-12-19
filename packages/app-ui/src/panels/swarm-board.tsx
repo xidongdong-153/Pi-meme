@@ -544,7 +544,7 @@ export function SwarmBoard({
           }
         }}
       >
-        <div className="swarm-card space-y-1.5 p-2 focus-within:border-ring/50">
+        <div className="swarm-card swarm-composer-card space-y-1.5 p-2">
           {(quotedPost || mentions.length > 0) && (
             <div className="flex flex-wrap gap-1">
               {quotedPost && (

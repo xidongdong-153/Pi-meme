@@ -33,7 +33,11 @@
   --surface-hairline: rgba(212, 215, 220, 0.08);
   --content-frame-border: transparent;
   --composer-background: color-mix(in srgb, var(--background), var(--foreground) 4.5%);
+  --composer-background-focus: color-mix(in srgb, var(--background), var(--foreground) 5.5%);
   --composer-background-mobile: color-mix(in srgb, var(--background), var(--foreground) 6%);
+  --composer-focus-border: var(--border);
+  --composer-focus-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent);
+  --composer-shell-focus-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent);
   --conversation-user-background: color-mix(in srgb, var(--background), var(--foreground) 10%);
   --conversation-user-foreground: var(--foreground);
   --conversation-user-border: transparent;
@@ -71,7 +75,13 @@
   --surface-hairline: rgba(29, 32, 30, 0.09);
   --content-frame-border: var(--surface-hairline);
   --composer-background: color-mix(in srgb, var(--background), var(--foreground) 5%);
+  --composer-background-focus: color-mix(in srgb, var(--background), var(--foreground) 3%);
   --composer-background-mobile: color-mix(in srgb, var(--background), var(--foreground) 9%);
+  --composer-focus-border: var(--border);
+  --composer-focus-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--background) 85%, transparent),
+    0 1px 2px color-mix(in srgb, var(--foreground) 5%, transparent);
+  --composer-shell-focus-shadow: inset 0 1px 0 color-mix(in srgb, var(--background) 85%, transparent);
   --conversation-user-background: color-mix(in srgb, var(--background), var(--foreground) 7%);
   --conversation-user-foreground: var(--foreground);
   --conversation-user-border: transparent;

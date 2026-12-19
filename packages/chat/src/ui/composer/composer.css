@@ -2,6 +2,28 @@
   container-type: inline-size;
 }
 
+.composer,
+.composer-surface,
+.composer-inline-editor {
+  background-color: var(--composer-background);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.composer-mobile {
+  background-color: var(--composer-background-mobile);
+}
+
+.composer:not(.composer-mobile):focus-within,
+.composer-surface:focus-within,
+.composer-inline-editor:focus-within {
+  border-color: var(--composer-focus-border);
+  background-color: var(--composer-background-focus);
+  box-shadow: var(--composer-focus-shadow);
+}
+
 .composer-toolbar {
   font-family: var(--font-ui);
 }
@@ -11,7 +33,7 @@
 }
 
 .composer-workspace-shell:has(.composer:focus-within) {
-  border-color: color-mix(in srgb, var(--ring) 60%, transparent);
+  border-color: color-mix(in srgb, var(--composer-focus-border) 88%, transparent);
 }
 
 .composer-workspace-shell .composer {
@@ -21,7 +43,23 @@
   box-shadow: none;
 }
 
+.composer-workspace-shell .composer:not(.composer-mobile):focus-within {
+  border-top-color: var(--composer-focus-border);
+  background-color: var(--composer-background-focus);
+  box-shadow: var(--composer-shell-focus-shadow);
+}
+
+.composer.composer-dragging,
+.composer.composer-dragging:not(.composer-mobile):focus-within,
+.composer-workspace-shell .composer.composer-dragging,
+.composer-workspace-shell .composer.composer-dragging:not(.composer-mobile):focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion]) .composer,
+  :root:not([data-reduced-motion]) .composer-surface,
+  :root:not([data-reduced-motion]) .composer-inline-editor,
   :root:not([data-reduced-motion]) .composer-workspace-shell {
     transition: none;
   }

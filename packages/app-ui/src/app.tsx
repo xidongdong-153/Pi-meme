@@ -3393,7 +3393,7 @@ function AppContent({
                       value={sideChat.draft}
                       disabled={sideChat.closing || Boolean(sideChat.closeError)}
                       onChange={(event) => setSideChat((value) => ({ ...value, draft: event.target.value }))}
-                      className="min-h-20 w-full resize-none rounded-xl border border-border bg-card p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="composer-surface min-h-20 w-full resize-none rounded-xl border border-border/75 p-3 text-sm outline-none shadow-xs"
                     />
                   }
                 />

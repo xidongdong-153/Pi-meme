@@ -68,6 +68,27 @@ img.swarm-avatar {
   background: var(--card);
 }
 
+.swarm-composer-card {
+  background: var(--composer-background);
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.swarm-composer-card:focus-within {
+  border-color: var(--composer-focus-border);
+  background-color: var(--composer-background-focus);
+  box-shadow: var(--composer-focus-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion]) .swarm-composer-card {
+    transition: none;
+  }
+}
+
 .swarm-goal {
   border-inline-start: 2px solid color-mix(in srgb, var(--primary) 65%, var(--border));
 }
