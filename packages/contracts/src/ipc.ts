@@ -1,6 +1,6 @@
 import { isAccessRevision } from './agent-access'
 import { validateVisualizationContext } from './visualize'
-import { isTaskMode, type MessageOptions, type EditMessageOptions } from './plan'
+import { isTaskMode, type MessageConfiguration, type MessageOptions, type UndoMessageOptions } from './plan'
 import type { SkillReference } from './skills'
 import { isServiceTier, sessionThinkingLevels, type PiImage } from './pi'
 
@@ -179,12 +179,17 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
   }
 }
 
-export function editMessageOptions(value: unknown): EditMessageOptions | undefined {
+export function messageConfiguration(value: unknown): MessageConfiguration | undefined {
   if (value === undefined) return undefined
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('编辑配置无效')
-  const { model, thinkingLevel, serviceTier, ...rest } = value as EditMessageOptions
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).some((key) => !['model', 'thinkingLevel', 'serviceTier'].includes(key))
+  )
+    throw new Error('消息配置无效')
+  const { model, thinkingLevel, serviceTier } = value as MessageConfiguration
   if (serviceTier !== undefined && !isServiceTier(serviceTier)) throw new Error('速度选择无效')
-  const parsed = messageOptions(rest)
   if (model !== undefined) {
     if (!model || typeof model !== 'object' || Array.isArray(model)) throw new Error('模型参数无效')
     text(model.provider)
@@ -192,9 +197,21 @@ export function editMessageOptions(value: unknown): EditMessageOptions | undefin
   }
   if (thinkingLevel !== undefined && !sessionThinkingLevels.includes(thinkingLevel)) throw new Error('思考强度无效')
   return {
-    ...parsed,
     ...(model ? { model: { provider: model.provider, id: model.id } } : {}),
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     ...(serviceTier !== undefined ? { serviceTier } : {}),
   }
+}
+
+export function undoMessageOptions(value: unknown): UndoMessageOptions {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).some((key) => key !== 'revertFiles')
+  )
+    throw new Error('撤销选项无效')
+  const { revertFiles } = value as Partial<UndoMessageOptions>
+  if (typeof revertFiles !== 'boolean') throw new Error('撤销选项无效')
+  return { revertFiles }
 }

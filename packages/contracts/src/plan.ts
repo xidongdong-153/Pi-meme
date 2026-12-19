@@ -44,9 +44,31 @@ export function sameMessageConfiguration(left: MessageConfiguration, right: Mess
     (left.serviceTier ?? 'inherit') === (right.serviceTier ?? 'inherit')
   )
 }
-export type EditMessageOptions = MessageOptions & MessageConfiguration
-/** 覆盖失败时仍返回已取出的队列，供发起编辑的窗口恢复。 */
-export type EditMessageResult = { recoveredInputs: QueuedInput[]; error?: string }
+export interface UndoFileChange {
+  path: string
+  status: 'A' | 'M'
+  insertions: number
+  deletions: number
+}
+
+export interface UndoMessagePreview {
+  entryId: string
+  removedTurnCount: number
+  hasFileChanges: boolean
+  files: UndoFileChange[]
+  canRevertFiles: boolean
+  revertUnavailableReason?: string
+}
+
+export interface UndoMessageOptions {
+  revertFiles: boolean
+}
+
+export interface UndoMessageResult {
+  recoveredInputs: QueuedInput[]
+  revertedFiles: boolean
+  error?: string
+}
 export type QueuedInput = {
   sourceClientId?: string
   visualization?: import('./visualize').VisualizationMessageContext

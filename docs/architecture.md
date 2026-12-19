@@ -121,7 +121,7 @@ stateDiagram-v2
 | 会话权限         | `PiSessionPool.commitExecutionPolicy` 提交权限与任务模式。首次恢复从存储读取，修改前校验执行状态、沙箱和客户端提供的 `accessRevision`    | 权限和任务模式在同一回执、事件和快照中使用同一修订。Plan 的有效权限由共享规则计算。新会话默认值由 `SettingsStore` 按变更字段保存。[权限规则](../packages/contracts/src/agent-access.ts) · [会话权限存储](../packages/pi-runtime/src/access-store.ts)                            |
 | 远端连接         | SSH 由 `SshConnections.transition` 推进，HTTPS 由 `RemoteServices.httpsStatus` 接纳当前登记和当前结果。Host 发布 `status` 和 SSH `phase` | `HostServiceRegistry` 单独记录本窗口的 `clientStatus`。一个窗口离线时，其他窗口仍能读取 Host 对远端的观察。[SSH 连接](../packages/host/src/ssh-connections.ts) · [远端服务](../packages/host/src/remote-services.ts) · [客户端连接](../packages/client/src/service-registry.ts) |
 
-前端从 Host 的权限回执和事件更新所选会话。方案面板和聊天卡片读取同一份聊天状态投影，编辑历史时按编辑点保留可见方案。[方案投影](../packages/chat/src/ui/model/plan-view.ts)
+前端从 Host 的权限回执和事件更新所选会话。方案面板和聊天卡片读取同一份聊天状态投影，撤销历史后按保留分支同步可见方案。[方案投影](../packages/chat/src/ui/model/plan-view.ts)
 
 接口同步从契约开始。HTTP 接收方先验证 RPC 信封，客户端在使用回执前检查 Host 和请求标识。Host 与 Worker 共用启动参数、命令和回执定义，接收端检查权限、任务模式与暂停修订。缺少新阶段字段的旧 Host 使用既有执行标志投影，历史会话沿用原生条目。[RPC 契约](../packages/contracts/src/host.ts) · [Worker 协议](../packages/pi-adapter/src/worker-protocol.ts)
 

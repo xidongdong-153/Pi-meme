@@ -1,10 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Connection } from '@pi-meme/contracts/desktop'
-import type { MessageEditorState } from '@pi-meme/chat/ui/conversation/inline-message-editor'
 import { ErrorBoundary } from '@pi-meme/ui/components/error-boundary'
 import { BrandMark } from '@pi-meme/ui/components/brand-mark'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import type { PiMessage } from '@pi-meme/contracts/pi'
 
 export function WorkspaceContent({
   mobile = false,
@@ -36,14 +34,11 @@ export function WorkspaceContent({
   active?: boolean
   composer: ReactNode
   conversation: ReactNode
-  canEditMessages: boolean
-  onEditMessage: (message: PiMessage) => void
   onForkReply: (timestamp: number) => void
   onCopyError: (message: string) => void
   onSettings: () => void
   onSelectProject?: (trigger?: HTMLElement) => void
   projectSelectorOpen?: boolean
-  editor?: MessageEditorState
   notice: ReactNode
   children: ReactNode
   mobile?: boolean

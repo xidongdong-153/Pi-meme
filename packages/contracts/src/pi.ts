@@ -401,6 +401,7 @@ type PiCoreEvent =
   | { type: 'stop_update'; stopped: boolean }
   | { type: 'skill_usage_update'; usages: BranchSkillUsage[] }
   | { type: 'turn_changes_update'; entryId: string; revision: string }
+  | { type: 'history_rewound' }
   | { type: 'session_saved'; sessionFile: string }
   | { type: 'session_info_changed'; name?: string }
   | { type: 'service_tier_update'; modelServiceTiers?: ModelServiceTiers }

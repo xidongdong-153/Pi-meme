@@ -21,8 +21,9 @@ import type {
   PlanCheckpoint,
   PlanEvent,
   TaskMode,
-  EditMessageOptions,
-  EditMessageResult,
+  UndoMessageOptions,
+  UndoMessagePreview,
+  UndoMessageResult,
 } from './plan'
 import type { UsageStatsSnapshot } from './usage'
 import type { AgentAccessEvent, AgentAccessMode, SessionExecutionPolicy } from './agent-access'
@@ -98,7 +99,6 @@ export type Connection = {
   taskMode?: TaskMode
   accessRevision?: number
   accessChanging?: boolean
-  editPhase?: 'stopping' | 'sending'
   restrictedAccessSupported?: boolean
   restrictedAccessReason?: string
   restrictedPluginRuntimeSupported?: boolean
@@ -347,14 +347,8 @@ export interface ChatBridge {
   getProjectFiles: (cwd: string, query: string) => Promise<ProjectFile[]>
   getCommands: () => Promise<PiSlashCommand[]>
   abort: (sessionKey: string) => Promise<void>
-  editAndPrompt: (
-    sessionKey: string,
-    entryId: string,
-    message: string,
-    images?: PiImage[],
-    skills?: SkillReference[],
-    options?: EditMessageOptions,
-  ) => Promise<EditMessageResult>
+  previewUndoMessage: (sessionKey: string, entryId: string) => Promise<UndoMessagePreview>
+  undoMessage: (sessionKey: string, entryId: string, options: UndoMessageOptions) => Promise<UndoMessageResult>
   forkReply: (sessionKey: string, userTimestamp: number) => Promise<SessionSelectionResult>
 }
 

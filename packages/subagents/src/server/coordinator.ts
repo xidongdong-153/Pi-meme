@@ -2834,17 +2834,17 @@ export class HostCollaborationBridge {
       agentMessages: tree.flatMap((entry) => entry.mailbox),
     }
   }
-  async prepareEdit(sessionKey: string) {
+  async prepareUndo(sessionKey: string) {
     await this.ready
     const root = this.root(sessionKey)
     if (this.tree(root).some((record) => this.busy(record) || record.queued.length || record.interactions.length))
-      throw new Error('子任务尚未完成清理，无法覆盖历史')
+      throw new Error('子任务尚未完成清理，无法撤销历史')
   }
   async historyEdited(actualSession: RuntimeSdkSession) {
     await this.ready
     const root = this.callers.get(actualSession)
     if (!root || root.session !== actualSession || root.summary.depth !== 0)
-      throw new Error('历史编辑必须来自已绑定的根会话')
+      throw new Error('历史回退必须来自已绑定的根会话')
     const { entries, leafId } = await actualSession.getEntries()
     const byId = new Map(entries.map((entry) => [entry.id, entry]))
     const retained = new Set<string>()
@@ -2889,7 +2889,7 @@ export class HostCollaborationBridge {
           : !agents.has(record.importedAgentId ?? record.summary.agentId)),
     )
     if (removed.some((record) => this.busy(record) || record.queued.length || record.interactions.length))
-      throw new Error('被覆盖的子任务尚未完成清理')
+      throw new Error('被撤销的子任务尚未完成清理')
     // 先释放 Worker 并删除子会话；失败时保留身份，避免子会话被普通历史列表误收录。
     for (const record of removed) {
       await record.session?.stopAndWait()

@@ -90,7 +90,6 @@ export class PluginComposerController implements ComposerAdapter {
       options.chat.connection.sessionKey,
       options.session?.sessionId,
       options.visible,
-      options.chat.editingEntryId,
       options.chat.editingQueue,
       options.chat.connection.cwd,
     ])
@@ -150,9 +149,6 @@ export class PluginComposerController implements ComposerAdapter {
   }
   private ref(): ComposerRef {
     const { chat, session, hostId } = this.options
-    const edited = chat.chat.messages.find(
-      (message) => message.role === 'user' && message.sourceEntry?.id === chat.editingEntryId,
-    )
     return {
       id: this.id,
       epoch: this.epoch,
@@ -161,18 +157,7 @@ export class PluginComposerController implements ComposerAdapter {
           ? { kind: 'project-draft', draftKey: this.draftKey, hostId, project: session?.project }
           : { kind: 'standalone-draft', draftKey: this.draftKey, hostId },
       ...(session ? { session: { hostId: session.hostId, sessionId: session.sessionId } } : {}),
-      context:
-        chat.editingEntryId !== null && session && edited?.sourceEntry
-          ? {
-              kind: 'edit-message',
-              message: {
-                session: { hostId: session.hostId, sessionId: session.sessionId },
-                entryId: edited.sourceEntry.id,
-              },
-            }
-          : chat.editingQueue
-            ? { kind: 'edit-queue', inputId: chat.editingQueue }
-            : { kind: 'draft' },
+      context: chat.editingQueue ? { kind: 'edit-queue', inputId: chat.editingQueue } : { kind: 'draft' },
     }
   }
   private owns(ref: ComposerRef) {
@@ -205,7 +190,6 @@ export class PluginComposerController implements ComposerAdapter {
   }
   current = (): ComposerView | null => {
     if (!this.options || !this.options.visible) return null
-    if (this.options.chat.editingEntryId !== null && this.ref().context.kind !== 'edit-message') return null
     const source = this.options.chat.composerStore.getSnapshot()
     const processing = this.pipeline.getSnapshot()
     if (

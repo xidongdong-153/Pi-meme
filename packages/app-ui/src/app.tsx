@@ -15,7 +15,7 @@ import { RetainedConversations } from './session/retained-conversations'
 import { HistoryDetails } from './session/history-details'
 import { HistoryMarkdown } from '@pi-meme/history/ui/history-markdown'
 import { MemorySettings } from '@pi-meme/memory/ui/memory-settings'
-import { resolveModelThinkingLevel } from '@pi-meme/contracts/pi'
+import { resolveModelThinkingLevel, type PiMessage } from '@pi-meme/contracts/pi'
 import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sessions'
 import { useSchedules } from '@pi-meme/schedules/ui/use-schedules'
 import { ScheduleLocationSelector } from './shell/schedule-location-selector'
@@ -49,7 +49,8 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react'
-import { Composer, HistoryEditBar } from '@pi-meme/chat/ui/composer/composer'
+import { Composer } from '@pi-meme/chat/ui/composer/composer'
+import { UndoMessageDialog } from '@pi-meme/chat/ui/conversation/undo-message-dialog'
 import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { Sidebar } from '@pi-meme/workspace/ui/sidebar/sidebar'
 import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
@@ -642,12 +643,16 @@ function AppContent({
     [chat.chat.agents, runtimeSessionKey],
   )
   const [toolsVisible, setToolsVisible] = useState(false)
+  const [undoTarget, setUndoTarget] = useState<Extract<PiMessage, { role: 'user' }> | null>(null)
+  useEffect(() => {
+    setUndoTarget(null)
+  }, [chat.connection.sessionKey])
   const gitAvailability = useGitAvailability({
     host,
     session: appSession,
     enabled: active && chatVisible && (toolsVisible || (mobileWeb && mobileWorkSheetOpen)) && !remoteOffline,
     revision: JSON.stringify([chat.refreshToken, chat.chat.historyRevision]),
-    targetKey: JSON.stringify([cwd, chat.connection.generation, chat.editingEntryId, chat.chat.historyRevision]),
+    targetKey: JSON.stringify([cwd, chat.connection.generation, chat.chat.historyRevision]),
     onEvent: bridge.onEvent,
     sessionKey: runtimeSessionKey,
     knownTurns: turnChanges.turns,
@@ -949,14 +954,14 @@ function AppContent({
           instructionsSaving ||
           memorySaving ||
           chat.navigationBusy ||
+          chat.undoing ||
           chat.modelSaving ||
           chat.sendingAttachments.length
         )
           throw new Error('正在保存、提交或切换，请完成后再移除连接')
         if (fileStore.hasDirty() || instructionsDirty || memoryDirty || dirtyPage)
           throw new Error('仍有未保存的文件、设置或插件页面，请先保存或放弃修改后再移除连接')
-        if (chat.hasDraftInput() || chat.editing)
-          throw new Error('仍有未发送的草稿、附件或消息编辑，请先处理后再移除连接')
+        if (chat.hasDraftInput()) throw new Error('仍有未发送的草稿或附件，请先处理后再移除连接')
       },
       openProjectDialog: () => setCreatingProject(true),
       beforeDeactivate,
@@ -1094,7 +1099,6 @@ function AppContent({
   const interaction = chat.extensionDialogs[0]
   const currentPlan = chat.planDocuments[0]
   if (
-    !chat.editing &&
     planRequest &&
     (!currentPlan || planRequest.id !== currentPlan.id || planRequest.sessionKey !== chat.connection.sessionKey)
   )
@@ -1198,12 +1202,7 @@ function AppContent({
     [chat.commands],
   )
   const mobilePlanDisabled =
-    !ready ||
-    chat.inputDisabled ||
-    chat.busy ||
-    chat.editing ||
-    chat.editingQueue !== null ||
-    chat.goal?.status === 'active'
+    !ready || chat.inputDisabled || chat.busy || chat.editingQueue !== null || chat.goal?.status === 'active'
   const swarmStartDisabled = !ready || remoteOffline || chat.inputDisabled || !chat.canStartSwarm
   function prepareSwarm() {
     if (swarmStartDisabled || !chat.activateSwarm()) return
@@ -1381,7 +1380,7 @@ function AppContent({
     onRestoreQueuedInput: chat.restoreQueuedInput,
     sessionKey: chat.connection.sessionKey,
     editorKey: chat.isNewChat ? 'new-chat' : chat.connection.sessionKey,
-    attachmentContextKey: JSON.stringify([chat.editingEntryId, chat.editingQueue]),
+    attachmentContextKey: JSON.stringify([chat.editingQueue]),
     composerStore: chat.composerStore,
     files: chat.composerFiles,
     uploadAttachment: bridge.uploadAttachment,
@@ -1521,10 +1520,7 @@ function AppContent({
 
   const modelFallback = chat.state?.modelFallback
   const showDesktopWorkspaceShell = showWorkspaceSlot && !mobileWeb
-  // 原位置编辑期间，底部输入区只保留说明，避免两个含义不明的输入区。
-  const composer = chat.editing ? (
-    <HistoryEditBar taskControl={chat.taskControl} disabled={composerProps.disabled} compact={composerProps.compact} />
-  ) : (
+  const composer = (
     <div data-testid="composer-area">
       {modelFallback && (
         <p role="status" className="break-words px-3 pb-2 text-xs text-muted-foreground">
@@ -1697,7 +1693,7 @@ function AppContent({
                 key={`${hostId ?? hostAddress}:${currentPlan.id}:${currentPlan.revision}`}
                 document={currentPlan}
                 hostId={hostId ?? hostAddress ?? 'local'}
-                visible={!chat.busy && !chat.navigationBusy && !chat.editing && !interaction}
+                visible={!chat.busy && !chat.navigationBusy && !interaction}
                 draft={chat.planDraft}
                 onDraftChange={chat.setPlanDraft}
                 readOnly={chat.connection.accessMode === 'read-only'}
@@ -1724,40 +1720,6 @@ function AppContent({
       )}
     </div>
   )
-
-  const editor =
-    chat.editing && chat.editingEntryId !== null
-      ? {
-          entryId: chat.editingEntryId,
-          model: composerProps.model,
-          submitting: chat.editSubmitting,
-          taskPending: chat.taskControl?.pending,
-          submissionLabel: chat.connection.editPhase === 'sending' ? '正在重新发送' : '正在停止原任务',
-          composerStore: chat.composerStore,
-          files: chat.composerFiles,
-          sessionKey: chat.connection.sessionKey,
-          uploadAttachment: bridge.uploadAttachment,
-          onError: chat.setError,
-          projectPath: chat.connection.cwd,
-          loadProjectFiles: bridge.getProjectFiles,
-          draft: chat.draft,
-          onDraft: chat.setDraft,
-          selectedSkills: chat.selectedSkills,
-          onSkills: chat.setSelectedSkills,
-          attachments: chat.attachments,
-          onAddImages: (images: (typeof chat.attachments)[number][]) =>
-            chat.setAttachments((value) => [...value, ...images]),
-          onRemoveImage: (id: string) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
-          commands: chat.commands,
-          onOpenCommands: chat.refreshCommands,
-          agentPlugins: agentPluginSelection,
-          mcp: composerProps.mcp,
-          focusVersion: chat.draftFocusVersion,
-          disabled: !ready || chat.inputDisabled,
-          onSubmit: () => void chat.send(),
-          onCancel: chat.cancelEdit,
-        }
-      : undefined
 
   const sidebar = serviceUI?.sidebar ?? (
     <Sidebar
@@ -1900,13 +1862,12 @@ function AppContent({
             onLoadOlder: chat.loadOlderMessages,
             historyLoading: chat.historyLoading,
             historyError: chat.historyError,
-            canEditMessages: !mobileWeb && chat.canEditMessages,
-            canForkReplies: !chat.busy && !chat.navigationBusy && !chat.editing,
-            onEditMessage: chat.editMessage,
+            canUndoMessages: chat.canUndoMessages,
+            canForkReplies: !chat.busy && !chat.navigationBusy,
+            onUndoMessage: setUndoTarget,
             onForkReply: (timestamp) => void chat.forkReply(timestamp),
             onCopyError: chat.setError,
             onOpenAgent: openAgent,
-            editor,
             sessionKey: chat.connection.sessionKey,
             models: chat.models,
             plugins: conversationPlugins,
@@ -1940,8 +1901,6 @@ function AppContent({
           }}
         />
       }
-      canEditMessages={chat.canEditMessages}
-      onEditMessage={chat.editMessage}
       onForkReply={(timestamp) => void chat.forkReply(timestamp)}
       onCopyError={chat.setError}
       onSettings={() => openSettings('general')}
@@ -1954,19 +1913,15 @@ function AppContent({
         }
       }}
       projectSelectorOpen={workspacePickerOpen}
-      editor={editor}
       notice={
-        <>
-          {chat.editing && pluginComposerStatus}
-          <SystemErrorToast>
-            <SystemErrorStack contained items={systemErrorItems} />
-            <ExtensionNotices
-              contained
-              notices={chat.extensionNotices.filter((notice) => notice.type !== 'error')}
-              onDismiss={chat.dismissNotice}
-            />
-          </SystemErrorToast>
-        </>
+        <SystemErrorToast>
+          <SystemErrorStack contained items={systemErrorItems} />
+          <ExtensionNotices
+            contained
+            notices={chat.extensionNotices.filter((notice) => notice.type !== 'error')}
+            onDismiss={chat.dismissNotice}
+          />
+        </SystemErrorToast>
       }
     >
       <ForkNotice
@@ -2363,14 +2318,13 @@ function AppContent({
         chatShortcutsAvailable &&
         !sideChatFocused &&
         !chat.busy &&
-        !chat.editing &&
         !chat.editingQueue &&
         !chat.savingQueue &&
         chat.goal?.status !== 'active'
           ? () => chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')
           : undefined,
       openModelPicker:
-        chatShortcutsAvailable && !sideChatFocused && !chat.modelPickerDisabled && !chat.modelSaving && !chat.editing
+        chatShortcutsAvailable && !sideChatFocused && !chat.modelPickerDisabled && !chat.modelSaving
           ? () => setOpenModelsVersion((version) => version + 1)
           : undefined,
       openFiles:
@@ -3163,6 +3117,18 @@ function AppContent({
             }}
           />
         )}
+        <UndoMessageDialog
+          open={Boolean(undoTarget)}
+          sessionKey={chat.connection.sessionKey ?? ''}
+          message={undoTarget}
+          running={chat.chat.running}
+          previewUndoMessage={chat.previewUndoMessage}
+          onConfirm={chat.undoMessage}
+          onAfterConfirm={chat.focusDraft}
+          onOpenChange={(open) => {
+            if (!open) setUndoTarget(null)
+          }}
+        />
       </main>
     </PluginRenderers>
   ) : null
@@ -3384,9 +3350,7 @@ function AppContent({
             closingPanelIds={sideChat.closing ? [sideChatTabId] : undefined}
             focusComposerRequest={composerFocusRequest}
             onFocusComposer={
-              !sideChatFocused && !chat.inputDisabled && !chat.editing
-                ? () => chat.composerStore.editor?.focus()
-                : undefined
+              !sideChatFocused && !chat.inputDisabled ? () => chat.composerStore.editor?.focus() : undefined
             }
             shortcutEnabled={chatVisible && chatShortcutsAvailable}
             panels={panels}
@@ -3579,6 +3543,18 @@ function AppContent({
             }}
           />
         )}
+        <UndoMessageDialog
+          open={Boolean(undoTarget)}
+          sessionKey={chat.connection.sessionKey ?? ''}
+          message={undoTarget}
+          running={chat.chat.running}
+          previewUndoMessage={chat.previewUndoMessage}
+          onConfirm={chat.undoMessage}
+          onAfterConfirm={chat.focusDraft}
+          onOpenChange={(open) => {
+            if (!open) setUndoTarget(null)
+          }}
+        />
       </main>
     </PluginRenderers>
   )

@@ -197,8 +197,8 @@ const ReadOnlyConversation = memo(
           loadImage={loadImage}
           readOnly
           agentOnly
-          canEditMessages={false}
-          onEditMessage={noop}
+          canUndoMessages={false}
+          onUndoMessage={noop}
           onForkReply={noop}
           onCopyError={setCopyError}
           onOpenAgent={openRelatedAgent}

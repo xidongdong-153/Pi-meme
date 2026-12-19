@@ -235,7 +235,7 @@ context.composer.beforeSend.register({
 })
 ```
 
-处理器接收捕获的候选输入副本，可 `pass`、`replace` 或 `block`，不直接修改真实草稿。默认只处理普通消息，历史和队列编辑需显式声明 `intents`。附件只能选择、移除或重排当前已有 ready 引用，不能在处理器中上传 Blob、添加附件或构造路径。执行顺序为 `order → pluginId → hookId`。
+处理器接收捕获的候选输入副本，可 `pass`、`replace` 或 `block`，不直接修改真实草稿。默认只处理普通消息，队列编辑需显式声明 `intents`。附件只能选择、移除或重排当前已有 ready 引用，不能在处理器中上传 Blob、添加附件或构造路径。执行顺序为 `order → pluginId → hookId`。
 
 单处理器超时 10 秒，整次处理 30 秒。异常、超时和 block 都停止发送，输入区提供重试、查看草稿、仅本次跳过；跳过不改变长期授权。用户改稿、切页、切目标、变更权限或授权代次时取消旧处理，不补发迟到结果。原生发送与 SDK 提交共用 guard；普通运行中发送仍使用原有 followUp 语义。同线程 UI 死循环不能靠 Promise 超时隔离。
 

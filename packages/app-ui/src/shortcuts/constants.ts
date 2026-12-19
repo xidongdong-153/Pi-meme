@@ -141,7 +141,7 @@ export const READONLY_EDITING_SHORTCUTS: ReadonlyEditingShortcut[] = [
     id: 'dismiss',
     title: '关闭补全或取消编辑',
     keybinding: 'Escape',
-    description: '关闭补全列表或退出历史消息编辑，不清空输入草稿',
+    description: '关闭补全列表或取消排队消息编辑，不清空输入草稿',
   },
   {
     id: 'save-file',

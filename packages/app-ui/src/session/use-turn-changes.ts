@@ -87,6 +87,7 @@ export function useTurnChanges(
       if (value.sessionKey !== sessionKey) return
       const event = value.event
       if (event.type === 'turn_changes_update') dirty.add(event.entryId)
+      else if (event.type === 'history_rewound') all = true
       else if (event.type === 'agent_settled') {
         const latest = allIds.at(-1)
         if (latest) dirty.add(latest)

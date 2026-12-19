@@ -104,10 +104,6 @@ export function ServicesApp({
     }
     const transaction = ++navigation.current
     return (async () => {
-      if (source?.editing) {
-        await source.cancelEdit()
-        source.setError('')
-      }
       if (transaction !== navigation.current) return false
       return source?.beforeDeactivate?.() ?? true
     })()

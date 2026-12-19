@@ -36,9 +36,9 @@ function ChatMessageContent({
   live = false,
   pending = false,
   className,
-  onEdit,
-  canEdit,
-  editUnavailable,
+  onUndo,
+  canUndo,
+  undoUnavailable,
   onCopyError,
   plugins,
 }: {
@@ -48,9 +48,9 @@ function ChatMessageContent({
   live?: boolean
   pending?: boolean
   className?: string
-  onEdit?: (message: PiMessage) => void
-  canEdit?: boolean
-  editUnavailable?: string
+  onUndo?: (message: Extract<PiMessage, { role: 'user' }>) => void
+  canUndo?: boolean
+  undoUnavailable?: string
   onCopyError?: (message: string) => void
   plugins?: readonly UserMessagePluginInfo[]
 }) {
@@ -189,9 +189,9 @@ function ChatMessageContent({
               onCopy={() => navigator.clipboard.writeText(displayedText)}
               onCopyError={onCopyError}
               canCopy={Boolean(displayedText.trim())}
-              onEdit={onEdit ? () => onEdit(message) : undefined}
-              canEdit={Boolean(canEdit && message.sourceEntry)}
-              unavailableReason={message.sourceEntry ? editUnavailable : '找不到此消息的历史记录，无法编辑'}
+              onUndo={onUndo ? () => onUndo(message) : undefined}
+              canUndo={Boolean(canUndo && message.sourceEntry)}
+              unavailableReason={message.sourceEntry ? undoUnavailable : '找不到此消息的历史记录，无法撤销'}
             />
             <PluginMessageActions
               role="user"

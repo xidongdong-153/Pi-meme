@@ -237,6 +237,7 @@ export function applyEvent(
         ? state
         : { ...state, agentMessages: [...(state.agentMessages ?? []), event.message] }
     case 'turn_changes_update':
+    case 'history_rewound':
     case 'session_saved':
     case 'session_info_changed':
     case 'service_tier_update':

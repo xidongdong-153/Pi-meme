@@ -88,7 +88,7 @@ export function ComposerEditor({
   editing?: boolean
   mobile?: boolean
   placeholder?: string
-  /** Escape 未被命令补全或队列清空消费时触发，例如取消历史消息编辑。 */
+  /** Escape 未被命令补全或队列清空消费时触发，例如取消排队消息编辑。 */
   onEscape?: () => void
 }) {
   const positions = useRef({ sessionKey, draft, offsets: new Map<string, number>() })

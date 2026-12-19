@@ -191,8 +191,7 @@ export class ComposerDrafts {
         composer.goalDraft ||
         composer.attachments.length ||
         composer.selectedSkills.length ||
-        composer.pluginMentions?.length ||
-        composer.editing,
+        composer.pluginMentions?.length,
     ) || [...this.pending.values()].some((pending) => pending.size > 0)
 
   hasUnstoredInput = () => {
@@ -225,9 +224,9 @@ export class ComposerDrafts {
     const key = this.key(sessionKey)
     if (!key) return
     const current = this.values.get(sessionKey)
-    // 历史消息和队列编辑不替换普通草稿；图片只在当前窗口内保留。
-    let composer = current?.editing?.restore ?? current
-    const planDraft = current?.planDraft ?? composer?.planDraft
+    // 队列编辑不替换普通草稿；图片只在当前窗口内保留。
+    let composer = current
+    const planDraft = current?.planDraft
     if (!composer?.draft && !composer?.pluginMentions?.length)
       composer = this.pending.get(sessionKey)?.values().next().value ?? composer
     try {

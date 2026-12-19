@@ -1,4 +1,4 @@
-import { Check, Copy, Ellipsis, GitFork, Pencil } from 'lucide-react'
+import { Check, Copy, Ellipsis, GitFork, Undo2 } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import {
   DropdownMenu,
@@ -16,27 +16,29 @@ const mobileActionClassName =
 export function MessageActions({
   mobile = false,
   onCopy,
-  onEdit,
+  onUndo,
   onFork,
   onCopyError,
   canCopy = true,
-  canEdit = true,
+  canUndo = true,
   canFork = true,
   unavailableReason = '当前会话暂时无法执行此操作',
 }: {
   mobile?: boolean
   onCopy: () => Promise<void>
-  onEdit?: () => void
+  onUndo?: () => void
   onFork?: () => void
   onCopyError?: (message: string) => void
   canCopy?: boolean
-  canEdit?: boolean
+  canUndo?: boolean
   canFork?: boolean
   unavailableReason?: string
 }) {
   const [copied, setCopied] = useState(false)
   const unavailableId = useId()
-  const unavailable = Boolean((onEdit && !canEdit) || (onFork && !canFork))
+  const undoTooltipId = useId()
+  const forkUnavailable = Boolean(onFork && !canFork)
+  const mobileUnavailable = Boolean((onUndo && !canUndo) || forkUnavailable)
 
   useEffect(() => {
     if (!copied) return
@@ -71,7 +73,7 @@ export function MessageActions({
     return (
       <div className="flex items-center gap-0.5 text-muted-foreground/80">
         {copyButton}
-        {(onFork || onEdit) && (
+        {(onFork || onUndo) && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" aria-label="更多消息操作" className={mobileActionClassName}>
@@ -82,17 +84,17 @@ export function MessageActions({
               side="top"
               align="start"
               sideOffset={6}
-              aria-describedby={unavailable ? unavailableId : undefined}
+              aria-describedby={mobileUnavailable ? unavailableId : undefined}
               className="w-44 rounded-xl p-1"
             >
-              {onEdit && (
+              {onUndo && (
                 <DropdownMenuItem
-                  disabled={!canEdit}
-                  onSelect={onEdit}
+                  disabled={!canUndo}
+                  onSelect={onUndo}
                   className="min-h-[40px] gap-2.5 rounded-lg text-sm"
                 >
-                  <Pencil className="size-4" />
-                  <span>编辑消息</span>
+                  <Undo2 className="size-4" />
+                  <span>撤销到此处</span>
                 </DropdownMenuItem>
               )}
               {onFork && (
@@ -105,7 +107,7 @@ export function MessageActions({
                   <span>从此处分叉</span>
                 </DropdownMenuItem>
               )}
-              {unavailable && (
+              {mobileUnavailable && (
                 <p id={unavailableId} className="px-2.5 py-1.5 text-xs text-muted-foreground">
                   {unavailableReason}
                 </p>
@@ -120,17 +122,34 @@ export function MessageActions({
   return (
     <div className="flex min-w-0 items-center gap-1 text-muted-foreground/70">
       {copyButton}
-      {onEdit && (
-        <button
-          type="button"
-          aria-label="编辑消息"
-          aria-disabled={!canEdit || undefined}
-          aria-describedby={canEdit ? undefined : unavailableId}
-          onClick={canEdit ? onEdit : undefined}
-          className={cn(desktopActionClassName, 'w-7')}
-        >
-          <Pencil className="size-4" />
-        </button>
+      {onUndo && (
+        <span className="relative inline-flex">
+          <button
+            type="button"
+            aria-label="撤销到此处"
+            aria-disabled={!canUndo || undefined}
+            aria-describedby={undoTooltipId}
+            onClick={canUndo ? onUndo : undefined}
+            className={cn('peer', desktopActionClassName, 'w-7')}
+          >
+            <Undo2 className="size-4" />
+          </button>
+          <span
+            id={undoTooltipId}
+            role="tooltip"
+            className={cn(
+              'pointer-events-none absolute bottom-full z-30 mb-1.5 px-2.5 py-1 text-[11px] font-medium shadow-md',
+              'bg-foreground text-background',
+              'opacity-0 scale-95 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none [[data-reduced-motion="true"]_&]:transition-none',
+              'peer-hover:opacity-100 peer-hover:scale-100 peer-focus-visible:opacity-100 peer-focus-visible:scale-100',
+              canUndo
+                ? 'left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full leading-none'
+                : 'right-0 max-w-56 rounded-lg text-center leading-snug whitespace-normal',
+            )}
+          >
+            {canUndo ? '撤销到此处' : unavailableReason}
+          </span>
+        </span>
       )}
       {onFork && (
         <button
@@ -144,7 +163,7 @@ export function MessageActions({
           <GitFork className="size-4" />
         </button>
       )}
-      {unavailable && (
+      {forkUnavailable && (
         <span
           id={unavailableId}
           aria-hidden="true"

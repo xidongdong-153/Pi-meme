@@ -4,8 +4,9 @@ import type {
   PromptReceipt,
   QueuedInput,
   TaskMode,
-  EditMessageOptions,
-  EditMessageResult,
+  UndoMessageOptions,
+  UndoMessagePreview,
+  UndoMessageResult,
 } from '@pi-meme/contracts/plan'
 import type { AgentAccessMode, SessionExecutionPolicy } from '@pi-meme/contracts/agent-access'
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
@@ -51,14 +52,8 @@ export interface PiRuntime {
   getActiveSession: () => { sessionFile?: string; sessionId?: string }
   newSession: () => Promise<SessionSelectionResult>
   switchSession: (path: string, window?: SessionWindow) => Promise<SessionSelectionResult>
-  editAndPrompt: (
-    sessionKey: string,
-    entryId: string,
-    message: string,
-    images?: PiImage[],
-    skills?: SkillReference[],
-    options?: EditMessageOptions,
-  ) => Promise<EditMessageResult>
+  previewUndoMessage: (sessionKey: string, entryId: string) => Promise<UndoMessagePreview>
+  undoMessage: (sessionKey: string, entryId: string, options: UndoMessageOptions) => Promise<UndoMessageResult>
   forkReply: (sessionKey: string, userTimestamp: number) => Promise<SessionSelectionResult>
   idle: <T>(action: () => Promise<T>, allowDisconnected?: boolean) => Promise<T>
   prompt: (

@@ -35,7 +35,7 @@ import { isLiveServiceActivity } from '@pi-meme/contracts/service-activity'
 import { parseGoalCommand, type GoalRun } from '@pi-meme/contracts/goal'
 import { messageOptions as parseMessageOptions } from '@pi-meme/contracts/ipc'
 import type { PromptReceipt } from '@pi-meme/contracts/plan'
-import { parseSwarmCommand, swarmGoalLimit } from '@pi-meme/contracts/swarm'
+import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
 import { PluginManager, type PluginDescriptor } from '@pi-meme/plugin-runtime/manager'
 import { fileURLToPath } from 'node:url'
 import { createHostCollaborationBridge } from './collaboration-bridge'
@@ -157,7 +157,7 @@ const sessionWrites = new Set([
   'pi:set-thinking-level',
   'pi:set-service-tier',
   'pi:extension-ui-response',
-  'pi:edit-and-prompt',
+  'pi:undo-message',
   'pi:fork-reply',
   'git:switch-branch',
   'git:create-branch',
@@ -175,6 +175,7 @@ const reads = new Set([
   'host:services:list',
   'host:connections:list',
   'pi:snapshot',
+  'pi:preview-undo',
   'pi:prompt-result',
   'temporary-session:get',
   'pi:agents',
@@ -1489,6 +1490,22 @@ export async function createHost(options: HostOptions = {}) {
           emit('sessions-changed')
       },
     })
+    const withFileUndo = async (cwd: string, operation: () => Promise<void>, excludeUndoSessionKey?: string) => {
+      const directory = await realpath(cwd)
+      await serializeGit(directory, async () => {
+        assertCheckoutAvailable(directory)
+        checkoutGates.add(directory)
+        try {
+          pi.assertCheckoutIdle(() => true, excludeUndoSessionKey)
+          collaboration.assertCheckoutIdle(() => true)
+          activityBridge.assertIdle(directory)
+          await operation()
+        } finally {
+          checkoutGates.delete(directory)
+        }
+      })
+    }
+    pi.configureFileUndo(withFileUndo)
     const bindRoot = async (key: string, ref?: SessionRef) => collaboration.bindRoot(pi.readSessionBinding(key), ref)
     pi.configureCollaboration({
       activityBySession: () => collaboration.activityBySession(),
@@ -1528,18 +1545,10 @@ export async function createHost(options: HostOptions = {}) {
         await collaboration.setSessionMode(key, mode)
       },
       decorateEvent: (key, event) => collaboration.decorateRootEvent(key, event),
-      beforePrompt: async (key, { message, editEntryId }) => {
+      beforePrompt: async (key) => {
         await bindRoot(key)
-        // 普通 Swarm 由 sessions.submit 建队。历史重发必须等旧轮次清理、权限校验后再更新目标。
-        const swarm = editEntryId && parseSwarmCommand(message)
-        if (!swarm) return
-        if (settings.settings.subagentsEnabled === false) throw new Error('请先在设置中启用 Swarm 工具')
-        const clientId = pluginClient.getStore()
-        if (!clientId) throw new Error('缺少 Swarm 发起客户端')
-        const { hostId, sessionId } = await appControl!.sessionForRuntime(key)
-        await collaboration.ensureSwarm(key, { hostId, sessionId }, swarm, { clientId, idempotencyKey: randomUUID() })
       },
-      beforeEdit: (key) => collaboration.prepareEdit(key),
+      beforeUndo: (key) => collaboration.prepareUndo(key),
       beforeFork: (key, agentIds) => collaboration.prepareFork(key, agentIds),
       forked: async (source, key, agentIds) => {
         await collaboration.adoptFork(source, pi.readSessionBinding(key), agentIds)
@@ -2570,21 +2579,7 @@ export async function createHost(options: HostOptions = {}) {
         },
       },
       schedules,
-      withFileUndo: async (cwd, operation) => {
-        const directory = await realpath(cwd)
-        await serializeGit(directory, async () => {
-          assertCheckoutAvailable(directory)
-          checkoutGates.add(directory)
-          try {
-            pi.assertCheckoutIdle(() => true)
-            collaboration.assertCheckoutIdle(() => true)
-            activityBridge.assertIdle(directory)
-            await operation()
-          } finally {
-            checkoutGates.delete(directory)
-          }
-        })
-      },
+      withFileUndo: (cwd, operation) => withFileUndo(cwd, operation),
       hostId,
       root,
       controlPaths: storagePaths,
@@ -3028,7 +3023,7 @@ export async function createHost(options: HostOptions = {}) {
                 checkSessionAuthorization(request.args[0], request.clientId)
               }
             }
-            if (request.method === 'pi:agents') {
+            if (request.method === 'pi:agents' || request.method === 'pi:preview-undo') {
               if (typeof request.args[0] === 'string') {
                 checkSessionAuthorization(request.args[0], request.clientId)
               }
@@ -3076,25 +3071,12 @@ export async function createHost(options: HostOptions = {}) {
                 const command =
                   sendsMessage && typeof request.args[1] === 'string' ? parseGoalCommand(request.args[1]) : undefined
                 const swarm = sendsMessage && typeof request.args[1] === 'string' && parseSwarmCommand(request.args[1])
-                const messageOptions = sendsMessage
-                  ? request.args[4]
-                  : request.method === 'pi:edit-and-prompt'
-                    ? request.args[5]
-                    : undefined
+                const messageOptions = sendsMessage ? request.args[4] : undefined
                 const accessRevision =
                   messageOptions && typeof messageOptions === 'object' && 'accessRevision' in messageOptions
                     ? messageOptions.accessRevision
                     : undefined
-                if (key && (command || request.method === 'pi:edit-and-prompt'))
-                  pi.assertExecutionPolicyRevision(key, accessRevision)
-                if (request.method === 'pi:edit-and-prompt' && typeof request.args[2] === 'string') {
-                  const edited = parseSwarmCommand(request.args[2])
-                  if (edited) {
-                    if (settings.settings.subagentsEnabled === false) throw new Error('请先在设置中启用 Swarm 工具')
-                    if (!edited.goal || edited.goal.length > swarmGoalLimit)
-                      throw new Error(`Swarm 目标必须为 1–${swarmGoalLimit} 字符`)
-                  }
-                }
+                if (key && command) pi.assertExecutionPolicyRevision(key, accessRevision)
                 let result: unknown
                 if (swarm) {
                   if (request.method !== 'pi:prompt' || !request.sessionId || key !== request.sessionId)
@@ -3144,7 +3126,7 @@ export async function createHost(options: HostOptions = {}) {
                       .goals[method](ref, goal, { idempotencyKey: request.requestId })
                   }
                 } else {
-                  if (key && ['pi:edit-and-prompt', 'pi:fork-reply'].includes(request.method)) {
+                  if (key && ['pi:undo-message', 'pi:fork-reply'].includes(request.method)) {
                     const ref = await appControl!.sessionForRuntime(key)
                     pi.assertExecutionPolicyRevision(key, accessRevision)
                     const goal = goals.get(ref)

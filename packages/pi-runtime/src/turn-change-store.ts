@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { TurnChanges, TurnChangeFile, TurnChangeSummary } from '@pi-meme/contracts/turn-changes'
+import type { UndoFileChange } from '@pi-meme/contracts/plan'
 import type { GitReviewFileContent } from '@pi-meme/contracts/git-review'
 import { loadPiSdk } from './sdk/load'
 import { generateFilePatch } from './file-patch'
@@ -293,4 +294,142 @@ export async function undoTurnChanges(sessionFile: string, entryId: string, cwd:
       throw new Error('撤销未完成，部分文件恢复失败，请检查工作区')
     throw cause
   }
+}
+
+type MergedRangeFile = {
+  path: string
+  target: string
+  initialBefore: string | null
+  latestAfter: string
+}
+
+async function mergeTurnChangesRange(sessionFile: string, entryIds: readonly string[]) {
+  const turns = await Promise.all(entryIds.map((entryId) => readTurn(sessionFile, entryId)))
+  const merged = new Map<string, MergedRangeFile>()
+  let unavailableReason: string | undefined
+  for (const turn of turns) {
+    if (!turn || turn.undone) continue
+    if (turn.undoUnavailable && !unavailableReason) unavailableReason = turn.undoUnavailable
+    for (const file of turn.files) {
+      const existing = merged.get(file.target)
+      if (existing) {
+        if (existing.latestAfter !== file.before && !unavailableReason)
+          unavailableReason = `文件在轮次间被其他操作修改，无法回退：${file.path}`
+        existing.latestAfter = file.after
+        existing.path = file.path
+      } else {
+        merged.set(file.target, {
+          path: file.path,
+          target: file.target,
+          initialBefore: file.before,
+          latestAfter: file.after,
+        })
+      }
+    }
+  }
+  const files = [...merged.values()].filter((file) => file.initialBefore !== file.latestAfter)
+  return { files, unavailableReason }
+}
+
+async function verifyRangeFilesOnDisk(files: readonly MergedRangeFile[], cwd: string, fullAccess: boolean) {
+  if (!files.length) return undefined
+  const root = await realpath(cwd)
+  for (const file of files) {
+    const target = await realpath(file.target).catch(() => '')
+    const relative = path.relative(root, target)
+    if (target !== file.target) return `文件路径已变化，无法回退：${file.path}`
+    const info = await lstat(file.target).catch(() => undefined)
+    if (!info?.isFile()) return `文件不存在或不再是普通文件，无法回退：${file.path}`
+    if (!fullAccess && (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)))
+      return `当前权限不允许回退工作区外的文件：${file.path}`
+    const current = await readFile(file.target).catch(() => undefined)
+    if (!current || !current.equals(Buffer.from(file.latestAfter, 'base64')))
+      return `文件已有后续修改，无法回退：${file.path}`
+  }
+  return undefined
+}
+
+export async function previewUndoTurnChangesRange(
+  sessionFile: string,
+  entryIds: readonly string[],
+  cwd: string,
+  fullAccess: boolean,
+): Promise<{
+  hasFileChanges: boolean
+  files: UndoFileChange[]
+  canRevertFiles: boolean
+  revertUnavailableReason?: string
+}> {
+  const { files: merged, unavailableReason } = await mergeTurnChangesRange(sessionFile, entryIds)
+  if (!merged.length) return { hasFileChanges: false, files: [], canRevertFiles: true }
+  const files: UndoFileChange[] = []
+  for (const file of merged) {
+    const diff = await fileChanges({
+      path: file.path,
+      target: file.target,
+      before: file.initialBefore,
+      after: file.latestAfter,
+    })
+    files.push({
+      path: diff.path,
+      status: file.initialBefore === null ? 'A' : 'M',
+      insertions: diff.insertions,
+      deletions: diff.deletions,
+    })
+  }
+  const diskReason = unavailableReason ?? (await verifyRangeFilesOnDisk(merged, cwd, fullAccess))
+  if (diskReason)
+    return {
+      hasFileChanges: true,
+      files,
+      canRevertFiles: false,
+      revertUnavailableReason: diskReason,
+    }
+  return { hasFileChanges: true, files, canRevertFiles: true }
+}
+
+/** 先校验整组多轮文件变更，再原子恢复；中途失败尽力回滚已处理文件。 */
+export async function undoTurnChangesRange(
+  sessionFile: string,
+  entryIds: readonly string[],
+  cwd: string,
+  fullAccess: boolean,
+): Promise<boolean> {
+  const { files, unavailableReason } = await mergeTurnChangesRange(sessionFile, entryIds)
+  if (!files.length) return false
+  if (unavailableReason) throw new Error(unavailableReason)
+  const diskReason = await verifyRangeFilesOnDisk(files, cwd, fullAccess)
+  if (diskReason) throw new Error(diskReason)
+  const restored: MergedRangeFile[] = []
+  try {
+    for (const file of files) {
+      if (file.initialBefore === null) await unlink(file.target)
+      else await writeFile(file.target, Buffer.from(file.initialBefore, 'base64'))
+      restored.push(file)
+    }
+    return true
+  } catch (cause) {
+    const rollback = await Promise.allSettled(
+      restored.map((file) => writeFile(file.target, Buffer.from(file.latestAfter, 'base64'))),
+    )
+    if (rollback.some((result) => result.status === 'rejected'))
+      throw new Error('文件回退未完成，部分文件恢复失败，请检查工作区')
+    throw cause
+  }
+}
+
+export async function removeTurnChanges(sessionFile: string, entryIds: readonly string[]): Promise<void> {
+  await Promise.all(
+    entryIds.map(async (entryId) => {
+      const file = location(sessionFile, entryId)
+      const old = cache.get(file)
+      if (old) {
+        cacheBytes -= old.bytes
+        cache.delete(file)
+      }
+      await unlink(file).catch((cause: NodeJS.ErrnoException) => {
+        if (cause.code !== 'ENOENT') throw cause
+      })
+    }),
+  )
 }

@@ -29,8 +29,7 @@
 }
 
 /* 桌面专属输入作用域，彻底隔离移动端 (<768px) */
-.composer-dock,
-.composer-inline-editor {
+.composer-dock {
   --chat-body-size: max(12px, calc(var(--text-ui) - 1px));
   --text-xs: max(11px, 0.75rem);
   --text-sm: var(--chat-body-size);

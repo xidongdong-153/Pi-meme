@@ -6,8 +6,9 @@ import {
   type MessageOptions,
   type PromptReceipt,
   type MessageConfiguration,
-  type EditMessageOptions,
-  type EditMessageResult,
+  type UndoMessageOptions,
+  type UndoMessagePreview,
+  type UndoMessageResult,
   type QueuedInput,
 } from '@pi-meme/contracts/plan'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -76,7 +77,13 @@ import { SdkSession } from './sdk/session'
 import { recoveryMessage } from './sdk/recovery'
 import { getPiVersion, loadPiSdk } from './sdk/load'
 import type { ModelRestore, PiRuntime } from './runtime'
-import { invalidateSessionHistory, readSessionHistory, type SessionHistoryData } from './session-history'
+import {
+  invalidateSessionHistory,
+  readSessionBranchUserEntries,
+  readSessionHistory,
+  type SessionHistoryData,
+} from './session-history'
+import { previewUndoTurnChangesRange, removeTurnChanges, undoTurnChangesRange } from './turn-change-store'
 import { markHistoryAppend, removeHistoryIndexes } from './session-history-index'
 import { projectSessionWindow, projectSessionDetails } from '@pi-meme/contracts/session-window'
 import { projectBranchEntries } from './session-tree-entries'
@@ -224,8 +231,8 @@ export type CollaborationLifecycle = {
   beforePolicyChange?: (sessionKey: string, access: AgentAccessMode, mode: TaskMode) => Promise<void>
   beforeExecution?: (sessionKey: string, access: AgentAccessMode, mode: TaskMode) => Promise<void>
   decorateEvent?: (sessionKey: string, event: DesktopEvent) => DesktopEvent
-  beforePrompt: (sessionKey: string, input: { mode: TaskMode; message: string; editEntryId?: string }) => Promise<void>
-  beforeEdit?: (sessionKey: string) => Promise<void>
+  beforePrompt: (sessionKey: string, input: { mode: TaskMode; message: string }) => Promise<void>
+  beforeUndo?: (sessionKey: string) => Promise<void>
   beforeFork?: (sessionKey: string, agentIds: readonly string[]) => Promise<void>
   forked?: (sourceSessionKey: string, forkedSessionKey: string, agentIds: readonly string[]) => Promise<void>
   settled: (sessionKey: string, event: { aborted?: boolean; runId?: string }) => void | Promise<void>
@@ -233,7 +240,7 @@ export type CollaborationLifecycle = {
   stop: (sessionKey: string) => void | Promise<void>
 }
 export class PiSessionPool implements PiRuntime {
-  private edits = new Map<string, 'stopping' | 'sending'>()
+  private undos = new Set<string>()
   private aborts = new Map<string, Promise<void>>()
   private goalSessions = new Set<string>()
   goalStopStamp(key: string) {
@@ -288,6 +295,7 @@ export class PiSessionPool implements PiRuntime {
     return (
       !!record &&
       !this.changing &&
+      !this.undos.has(key) &&
       !record.running &&
       !record.pendingPrompt &&
       !record.starting &&
@@ -313,6 +321,12 @@ export class PiSessionPool implements PiRuntime {
   configureCheckoutGate(assertAvailable: (cwd: string) => void) {
     this.checkoutGate = assertAvailable
   }
+  private fileUndo?: (cwd: string, operation: () => Promise<void>, excludeUndoSessionKey?: string) => Promise<void>
+  configureFileUndo(
+    run: (cwd: string, operation: () => Promise<void>, excludeUndoSessionKey?: string) => Promise<void>,
+  ) {
+    this.fileUndo = run
+  }
   assertMaintenanceIdle() {
     this.assertCheckoutIdle(() => true)
     if (
@@ -322,9 +336,9 @@ export class PiSessionPool implements PiRuntime {
     )
       throw new Error('仍有暂停或整理中的会话，请先处理后再维护存储')
   }
-  assertCheckoutIdle(matches: (cwd: string) => boolean) {
+  assertCheckoutIdle(matches: (cwd: string) => boolean, excludeUndoSessionKey?: string) {
     const records = [...this.sessions.values()].filter((record) => matches(record.cwd))
-    this.assertMutable(records)
+    this.assertMutable(records, excludeUndoSessionKey)
     if (
       records.some(
         (record) =>
@@ -350,6 +364,7 @@ export class PiSessionPool implements PiRuntime {
   }
   async retireSessions(matches: (sessionKey: string) => boolean, ready?: () => Promise<void>) {
     const unsettled = (record: RuntimeSession) =>
+      this.undos.has(record.key) ||
       record.running ||
       record.pendingPrompt ||
       record.starting ||
@@ -533,7 +548,7 @@ export class PiSessionPool implements PiRuntime {
     if (!record) throw new Error('目标会话不存在')
     record.retained = true
   }
-  private assertMutable(records: RuntimeSession[]) {
+  private assertMutable(records: RuntimeSession[], excludeUndoSessionKey?: string) {
     if (
       this.changing ||
       records.some(
@@ -543,6 +558,7 @@ export class PiSessionPool implements PiRuntime {
           record.starting ||
           record.stopping ||
           record.accessChanging ||
+          (this.undos.has(record.key) && record.key !== excludeUndoSessionKey) ||
           record.session.connection().status === 'connecting',
       )
     )
@@ -688,7 +704,11 @@ export class PiSessionPool implements PiRuntime {
       if (
         this.changing ||
         records.some(
-          (record) => record.starting || record.accessChanging || record.session.connection().status === 'connecting',
+          (record) =>
+            record.starting ||
+            record.accessChanging ||
+            this.undos.has(record.key) ||
+            record.session.connection().status === 'connecting',
         )
       )
         throw new Error('目标会话正在初始化或修改配置，请稍后重试')
@@ -879,7 +899,6 @@ export class PiSessionPool implements PiRuntime {
       workspaceKind: this.workspaceOptions?.kind(this.cwd) ?? 'project',
       sessionKey: this.active?.key,
       ...(this.active ? this.executionPolicy(this.active) : { accessMode: this.defaultMode }),
-      editPhase: this.edits.get(this.active?.key),
       accessChanging: this.active?.accessChanging || this.active?.stopping,
       restrictedAccessSupported: this.restrictedAccess?.supported ?? false,
       restrictedAccessReason: this.restrictedAccess?.reason,
@@ -1359,6 +1378,7 @@ export class PiSessionPool implements PiRuntime {
           record !== this.active &&
           !record.temporary &&
           !this.goalSessions.has(record.key) &&
+          !this.undos.has(record.key) &&
           !record.running &&
           !record.state.isPaused &&
           !record.state.queuePaused &&
@@ -1927,12 +1947,12 @@ export class PiSessionPool implements PiRuntime {
     })
   }
   async prepareSwarmRuntime(sessionKey: string, accessRevision?: number) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     this.assertExecutionPolicyRevision(sessionKey, accessRevision)
     if (record.stopping) throw new Error('会话正在停止，请稍后派发 Swarm 任务')
     await this.ensureRuntime(record)
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     if (this.target(sessionKey) !== record || record.stopping)
       throw new Error('会话已更换或停止，请重新派发 Swarm 任务')
     this.assertExecutionPolicyRevision(sessionKey, accessRevision)
@@ -1940,6 +1960,7 @@ export class PiSessionPool implements PiRuntime {
   async idle<T>(action: () => Promise<T>, allowDisconnected = false): Promise<T> {
     if (
       this.changing ||
+      this.undos.size > 0 ||
       this.deletingCwds.size > 0 ||
       this.mutatingPaths.size > 0 ||
       this.titles.writes.size > 0 ||
@@ -2027,7 +2048,7 @@ export class PiSessionPool implements PiRuntime {
     }
     // 读历史可能复用界面已有的运行时；保存的旧配置不能覆盖当前选择。
     if (!record.dormant) return undefined
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     if (!this.isSessionIdle(sessionKey, true) || record.session.connection().status !== 'disconnected')
       throw new Error('只能为未启动且空闲的会话恢复已保存的权限或模式')
     const previous = { accessMode: record.accessMode, mode: record.state.mode }
@@ -2040,14 +2061,13 @@ export class PiSessionPool implements PiRuntime {
     sessionKey: string,
     policy: { accessMode?: AgentAccessMode; mode?: TaskMode },
     expectedRevision?: number,
-    editEntryId?: string,
   ) {
     if (policy.accessMode !== undefined && !isAgentAccessMode(policy.accessMode)) throw new Error('Agent 访问权限无效')
     if (policy.mode !== undefined && policy.mode !== 'default' && policy.mode !== 'plan')
       throw new Error('会话模式无效')
     const record = this.target(sessionKey)
     await record.accessReady
-    if (!editEntryId) this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     if (this.target(sessionKey) !== record) throw new Error('目标会话已关闭，请重新打开后操作')
     this.assertExecutionPolicyRevision(sessionKey, expectedRevision)
     const access = policy.accessMode ?? record.accessMode
@@ -2106,60 +2126,174 @@ export class PiSessionPool implements PiRuntime {
       this.notify.connection(this.withSession(record.key, () => this.connection()))
     }
   }
-  async editAndPrompt(
-    sessionKey: string,
-    entryId: string,
-    message: string,
-    images?: PiImage[],
-    skills: SkillReference[] = [],
-    options?: EditMessageOptions,
-  ): Promise<EditMessageResult> {
-    this.assertNotEditing(sessionKey)
+  async previewUndoMessage(sessionKey: string, entryId: string): Promise<UndoMessagePreview> {
+    const record = this.sessions.get(sessionKey)
+    if (!record) throw new Error('目标会话已关闭，请重新打开后操作')
+    await record.accessReady
+    let branchUserIds: string[] = []
+    if (!record.dormant && record.session.connection().status === 'ready') {
+      const { entries, leafId } = await record.session.getEntries()
+      branchUserIds = activePath(entries, leafId)
+        .filter((entry) => messageEntry(entry) && entry.message.role === 'user')
+        .map((entry) => entry.id)
+    } else if (record.sessionFile) {
+      const branch = await readSessionBranchUserEntries(record.sessionFile, this.historyCache(record))
+      branchUserIds = branch.entryIds
+    }
+    const targetIndex = branchUserIds.indexOf(entryId)
+    if (targetIndex === -1) throw new Error('找不到这条用户消息，请刷新会话后重试')
+    const removedUserEntryIds = branchUserIds.slice(targetIndex)
+    const removedTurnCount = removedUserEntryIds.length
+    if (!record.sessionFile) {
+      return {
+        entryId,
+        removedTurnCount,
+        hasFileChanges: false,
+        files: [],
+        canRevertFiles: true,
+      }
+    }
+    const preview = await previewUndoTurnChangesRange(
+      record.sessionFile,
+      removedUserEntryIds,
+      record.cwd,
+      record.accessMode === 'full-access',
+    )
+    if (preview.hasFileChanges && record.accessMode === 'read-only') {
+      return {
+        entryId,
+        removedTurnCount,
+        hasFileChanges: true,
+        files: preview.files,
+        canRevertFiles: false,
+        revertUnavailableReason: '当前为只读权限，无法回退文件更改',
+      }
+    }
+    return {
+      entryId,
+      removedTurnCount,
+      ...preview,
+    }
+  }
+  async undoMessage(sessionKey: string, entryId: string, options: UndoMessageOptions): Promise<UndoMessageResult> {
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
-    this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
-    this.edits.set(sessionKey, 'stopping')
-    this.notify.connection(this.withSession(sessionKey, () => this.connection()))
+    this.undos.add(sessionKey)
     const recoveredInputs: QueuedInput[] = []
+    let revertedFiles = false
     try {
-      if (this.changing) throw new Error('会话正在切换，请稍后编辑')
+      if (this.changing) throw new Error('会话正在切换，请稍后撤销')
+      await record.accessReady
       await this.ensureRuntime(record)
-      await record.session.validateMessageEdit(entryId, message, options)
-      this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
+      const initial = await record.session.getEntries()
+      const hasTarget = activePath(initial.entries, initial.leafId).some(
+        (entry) => entry.id === entryId && messageEntry(entry) && entry.message.role === 'user',
+      )
+      if (!hasTarget) throw new Error('找不到这条用户消息，请刷新会话后重试')
       await this.pause(sessionKey)
       const queued = await record.session.clearQueue()
       recoveredInputs.push(...queued.steering, ...queued.followUp)
       await this.abort(sessionKey)
       this.target(sessionKey)
-      await this.collaboration?.beforeEdit?.(sessionKey)
-      this.edits.set(sessionKey, 'sending')
-      this.notify.connection(this.withSession(sessionKey, () => this.connection()))
-      await this.prompt(sessionKey, message, images, skills, options, undefined, entryId)
-      const { entries } = await record.session.getEntries()
-      const first = entries.find((entry) => messageEntry(entry) && entry.message.role === 'user')
-      if (first && messageEntry(first) && first.message.role === 'user') {
-        const content = first.message.content
-        record.firstMessage =
-          typeof content === 'string'
-            ? content
-            : content
-                .filter((part) => part.type === 'text')
-                .map((part) => part.text)
-                .join('\n')
-        this.notify.sessionsChanged()
+      await this.collaboration?.beforeUndo?.(sessionKey)
+      const { entries, leafId } = await record.session.getEntries()
+      const branchUserIds = activePath(entries, leafId)
+        .filter((entry) => messageEntry(entry) && entry.message.role === 'user')
+        .map((entry) => entry.id)
+      const targetIndex = branchUserIds.indexOf(entryId)
+      if (targetIndex === -1) throw new Error('找不到这条用户消息，请刷新会话后重试')
+      const removedUserEntryIds = branchUserIds.slice(targetIndex)
+
+      if (options.revertFiles && record.sessionFile) {
+        const preview = await previewUndoTurnChangesRange(
+          record.sessionFile,
+          removedUserEntryIds,
+          record.cwd,
+          record.accessMode === 'full-access',
+        )
+        if (preview.hasFileChanges) {
+          if (record.accessMode === 'read-only') throw new Error('当前为只读权限，无法回退文件更改')
+          if (!this.fileUndo) throw new Error('当前服务不支持回退文件变更')
+          const sessionFile = record.sessionFile
+          await this.fileUndo(
+            record.cwd,
+            async () => {
+              revertedFiles = await undoTurnChangesRange(
+                sessionFile,
+                removedUserEntryIds,
+                record.cwd,
+                record.accessMode === 'full-access',
+              )
+            },
+            sessionKey,
+          )
+        }
       }
-      return { recoveredInputs }
+
+      const rewound = await record.session.rewindBeforeUserMessage(entryId)
+      const sessionFile = rewound.sessionFile || record.sessionFile
+      if (sessionFile) await removeTurnChanges(sessionFile, rewound.removedUserEntryIds)
+
+      record.liveEvents = []
+      record.tools.clear()
+      record.queue = undefined
+      record.error = undefined
+      record.modelFailure = undefined
+      record.state = {
+        ...record.state,
+        isPaused: false,
+        queuePaused: false,
+        stopped: false,
+        runIntervals: [],
+        pauseIntervals: [],
+        retry: undefined,
+        compactionError: undefined,
+        composerHint: undefined,
+      }
+      await this.captureSnapshot(record)
+
+      const { entries: afterEntries, leafId: afterLeaf } = await record.session.getEntries()
+      const remainingFirst = activePath(afterEntries, afterLeaf).find(
+        (entry): entry is Extract<PiSessionEntry, { type: 'message' }> =>
+          messageEntry(entry) && entry.message.role === 'user',
+      )
+      if (remainingFirst && remainingFirst.message.role === 'user') {
+        record.firstMessage = titleUserText(remainingFirst.message) || undefined
+      } else {
+        record.firstMessage = undefined
+        record.retained = true
+        record.totalMessages = 0
+        record.completedAt = null
+        record.messages = []
+        record.awaitingTitleInput = true
+        this.titles.cancel(sessionFile ?? record.key)
+      }
+      if (sessionFile) invalidateSessionHistory([sessionFile])
+      this.notify.sessionsChanged(
+        record.temporary || !sessionFile ? undefined : { paths: [sessionFile], kind: 'rewrite' },
+      )
+      this.handleEvent(record, {
+        generation: record.executionGeneration,
+        event: { type: 'turn_changes_update', entryId, revision: randomUUID() },
+      })
+      this.handleEvent(record, {
+        generation: record.executionGeneration,
+        event: { type: 'history_rewound' },
+      })
+      return { recoveredInputs, revertedFiles }
     } catch (cause) {
-      return { recoveredInputs, error: cause instanceof Error ? cause.message : String(cause) }
+      return { recoveredInputs, revertedFiles, error: cause instanceof Error ? cause.message : String(cause) }
     } finally {
-      this.edits.delete(sessionKey)
+      this.undos.delete(sessionKey)
+      this.signalSettled()
       if (this.sessions.has(sessionKey)) this.notify.connection(this.withSession(sessionKey, () => this.connection()))
     }
   }
-  private assertNotEditing(sessionKey: string) {
-    if (this.edits.has(sessionKey)) throw new Error('正在覆盖此会话，请等待完成后重试')
+  private assertNotUndoing(sessionKey: string) {
+    if (this.undos.has(sessionKey)) throw new Error('正在撤销此会话，请等待完成后重试')
   }
   async forkReply(sessionKey: string, userTimestamp: number): Promise<SessionSelectionResult> {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const source = this.target(sessionKey)
     if (source.running || source.pendingPrompt || source.stopping || this.changing)
       throw new Error('会话正在运行，请等待完成后新建会话')
@@ -2249,26 +2383,23 @@ export class PiSessionPool implements PiRuntime {
     message: string,
     images?: PiImage[],
     skills: SkillReference[] = [],
-    options?: EditMessageOptions,
+    options?: MessageOptions,
     goalControl?: GoalControl,
-    editEntryId?: string,
     recoveryEntryId?: string,
   ) {
-    if (!editEntryId) this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     const expectedRevision = options?.accessRevision
     this.assertExecutionPolicyRevision(sessionKey, expectedRevision)
     const requestedMode = expectedRevision === undefined || options?.plan ? options?.mode : undefined
     const mode = requestedMode ?? record.state.mode
     const normalized = options?.plan ? { text: message, mode, commandOnly: false } : normalizePlanMessage(message, mode)
-    if (editEntryId !== undefined && (normalized.commandOnly || builtinCommand(normalized.text)))
-      throw new Error('编辑消息需要重新发送正文，不能执行内置命令')
     if (normalized.commandOnly) {
       await this.setSessionMode(sessionKey, normalized.mode, expectedRevision)
       return
     }
     return this.admitPrompt(record, (revision) =>
-      this.sendPrompt(record, revision, normalized, images, skills, options, goalControl, editEntryId, recoveryEntryId),
+      this.sendPrompt(record, revision, normalized, images, skills, options, goalControl, recoveryEntryId),
     )
   }
   private async sendPrompt(
@@ -2277,9 +2408,8 @@ export class PiSessionPool implements PiRuntime {
     normalized: ReturnType<typeof normalizePlanMessage>,
     images?: PiImage[],
     skills?: SkillReference[],
-    options?: EditMessageOptions,
+    options?: MessageOptions,
     goalControl?: GoalControl,
-    editEntryId?: string,
     recoveryEntryId?: string,
   ) {
     const sessionKey = record.key
@@ -2295,7 +2425,7 @@ export class PiSessionPool implements PiRuntime {
     }
     const { accessRevision: executionRevision, accessMode: executionAccess } = recoveryEntryId
       ? this.executionPolicy(record)
-      : await this.setExecutionPolicy(sessionKey, { mode: normalized.mode }, options?.accessRevision, editEntryId)
+      : await this.setExecutionPolicy(sessionKey, { mode: normalized.mode }, options?.accessRevision)
     await this.collaboration?.beforeExecution?.(sessionKey, executionAccess, normalized.mode)
     this.assertSubmission(record, inputRevision)
     if (
@@ -2312,7 +2442,7 @@ export class PiSessionPool implements PiRuntime {
     try {
       await this.ensureRuntime(record, normalized.mode)
       this.assertSubmission(record, inputRevision)
-      await this.collaboration?.beforePrompt(sessionKey, { mode: normalized.mode, message, editEntryId })
+      await this.collaboration?.beforePrompt(sessionKey, { mode: normalized.mode, message })
       this.assertSubmission(record, inputRevision)
       record.state.activeMode = normalized.mode
       let receipt: PromptReceipt | undefined
@@ -2328,7 +2458,6 @@ export class PiSessionPool implements PiRuntime {
             false,
             true,
             undefined,
-            editEntryId,
             undefined,
             run,
           )
@@ -2381,16 +2510,7 @@ export class PiSessionPool implements PiRuntime {
       throw new Error('当前失败已失效或会话正在运行，请重新读取状态')
     if (recovery.mode !== record.state.mode)
       throw new Error(`恢复任务需要${recovery.mode === 'plan' ? '规划' : '普通'}模式，请先手动切换模式再恢复`)
-    await this.prompt(
-      sessionKey,
-      recoveryMessage,
-      undefined,
-      [],
-      { mode: recovery.mode },
-      undefined,
-      undefined,
-      failureEntryId,
-    )
+    await this.prompt(sessionKey, recoveryMessage, undefined, [], { mode: recovery.mode }, undefined, failureEntryId)
   }
   async continueGoalTask(key: string, message: string, control: GoalControl, configuration?: MessageConfiguration) {
     await this.prompt(key, message, undefined, [], { mode: 'default', ...configuration }, control)
@@ -2409,7 +2529,7 @@ export class PiSessionPool implements PiRuntime {
     skills?: SkillReference[],
     options?: MessageOptions,
   ) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
     const { admission, inputRevision, queueing } = record
@@ -2423,7 +2543,7 @@ export class PiSessionPool implements PiRuntime {
       if (!waiting && !this.isSessionIdle(sessionKey) && record.session.connection().status !== 'ready')
         await this.ensureRuntime(record, options?.accessRevision === undefined ? options?.mode : record.state.mode)
       this.assertSubmission(record, inputRevision)
-      this.assertNotEditing(sessionKey)
+      this.assertNotUndoing(sessionKey)
       this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
       if (!waiting && this.isSessionIdle(sessionKey)) {
         await this.prompt(sessionKey, message, images, skills, options)
@@ -2512,7 +2632,7 @@ export class PiSessionPool implements PiRuntime {
       record.dormant &&
       !record.running &&
       !record.accessChanging &&
-      !this.edits.has(sessionKey) &&
+      !this.undos.has(sessionKey) &&
       record.state.mode === expected.mode &&
       (record.modeRevision ?? 0) === expected.revision
     )
@@ -2576,7 +2696,7 @@ export class PiSessionPool implements PiRuntime {
     }
   }
   async continueStopped(sessionKey: string, configuration?: import('@pi-meme/contracts/plan').MessageConfiguration) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     return this.admitPrompt(record, async (revision) => {
       const run = ++record.run
@@ -2595,19 +2715,19 @@ export class PiSessionPool implements PiRuntime {
     })
   }
   async resume(sessionKey: string) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     if (record.dormant) await this.ensureRuntime(record, record.state.mode)
     return this.collaboration?.resume ? this.collaboration.resume(sessionKey) : record.session.resume()
   }
   async steerQueueInput(sessionKey: string, id: string) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     await record.session.steerQueueInput(id)
     if (record.state.isPaused || record.state.queuePaused) await this.resume(sessionKey)
   }
   deleteQueueInput(sessionKey: string, id: string) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     return this.target(sessionKey).session.deleteQueueInput(id)
   }
   private queueOwner() {
@@ -2616,7 +2736,7 @@ export class PiSessionPool implements PiRuntime {
     return clientId
   }
   beginQueueEdit(sessionKey: string, id: string) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     return this.target(sessionKey).session.beginQueueEdit(id, this.queueOwner())
   }
   updateQueueInput(
@@ -2627,7 +2747,7 @@ export class PiSessionPool implements PiRuntime {
     skills?: SkillReference[],
     options?: MessageOptions,
   ) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     this.assertExecutionPolicyRevision(sessionKey, options?.accessRevision)
     return this.target(sessionKey).session.updateQueueInput(id, message, images, skills, options, this.queueOwner())
   }
@@ -2647,7 +2767,7 @@ export class PiSessionPool implements PiRuntime {
   }
 
   clearQueue(sessionKey: string) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     return this.target(sessionKey).session.clearQueue()
   }
   async setSteeringMode(sessionKey: string, mode: 'all' | 'one-at-a-time') {
@@ -2702,7 +2822,7 @@ export class PiSessionPool implements PiRuntime {
     }
   }
   async setModel(sessionKey: string, model: PiModel) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     if (record.dormant) {
       await record.retiring
@@ -2776,7 +2896,7 @@ export class PiSessionPool implements PiRuntime {
   }
 
   async setServiceTier(sessionKey: string, model: PiModel, tier: ServiceTier) {
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     if (record.dormant) {
       await this.warmMetadata(record)
@@ -2829,7 +2949,7 @@ export class PiSessionPool implements PiRuntime {
 
   async setThinkingLevel(sessionKey: string, level: SessionThinkingLevel) {
     if (!isSessionThinkingLevel(level)) throw new Error('思考强度无效')
-    this.assertNotEditing(sessionKey)
+    this.assertNotUndoing(sessionKey)
     const record = this.target(sessionKey)
     if (record.dormant) {
       await this.warmMetadata(record)

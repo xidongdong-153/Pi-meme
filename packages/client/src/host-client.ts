@@ -1680,12 +1680,8 @@ export class HostClient {
       getProjectFiles: (cwd, query) => rpc('chat:project-files', [cwd, query]),
       getCommands: () => rpc('pi:commands'),
       abort: (key) => rpc('pi:abort', [key], key),
-      editAndPrompt: (key, entryId, message, images, skills, options) =>
-        rpc(
-          'pi:edit-and-prompt',
-          [key, entryId, message, images ?? [], skills ?? [], ...(options === undefined ? [] : [options])],
-          key,
-        ),
+      previewUndoMessage: (key, entryId) => rpc('pi:preview-undo', [key, entryId], key),
+      undoMessage: (key, entryId, options) => rpc('pi:undo-message', [key, entryId, options], key),
       forkReply: (key, timestamp) => this.selection('pi:fork-reply', [key, timestamp], key),
       respondExtensionUI: (key, id, response) => rpc('pi:extension-ui-response', [key, id, response], key),
       getGitEnvironment: (key) => rpc('git:environment', [key], key),

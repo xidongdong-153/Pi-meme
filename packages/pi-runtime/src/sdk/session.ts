@@ -21,7 +21,7 @@ import {
 import type { AgentConversationOrigin, AgentMailboxMessage } from '@pi-meme/contracts/collaboration'
 import { parseSwarmCommand, swarmToolNames } from '@pi-meme/contracts/swarm'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
@@ -76,7 +76,6 @@ import {
   type MessageConfiguration,
   type QueuedInput,
   type TaskMode,
-  type EditMessageOptions,
 } from '@pi-meme/contracts/plan'
 import { randomUUID } from 'node:crypto'
 import { createPlanGuard } from '../extensions/plan-mode'
@@ -295,7 +294,6 @@ export class SdkSession {
   private mode: TaskMode = 'default'
   private activeMode?: TaskMode
   private runtimeMode: TaskMode = 'default'
-  private editingPlanCheckpoints?: PlanCheckpoint[]
   private planReference?: PlanRef
   getPlanReference() {
     return this.planReference
@@ -1527,7 +1525,7 @@ export class SdkSession {
   getPlanCheckpoints(): Promise<PlanCheckpoint[]> {
     return this.call(() => {
       const manager = this.session.sessionManager
-      return this.editingPlanCheckpoints ?? projectBranchPlans(manager.getEntries(), manager.getLeafId())
+      return projectBranchPlans(manager.getEntries(), manager.getLeafId())
     })
   }
 
@@ -1623,7 +1621,7 @@ export class SdkSession {
           thinkingLevels,
           ...cached.value,
           messages: uncommitted ? [...projected, uncommitted] : projected,
-          planCheckpoints: this.editingPlanCheckpoints ?? cached.value.planCheckpoints,
+          planCheckpoints: cached.value.planCheckpoints,
         },
         window,
       ),
@@ -1718,7 +1716,6 @@ export class SdkSession {
       'recovery',
       true,
       undefined,
-      undefined,
       failureEntryId,
       hostSubmission,
     )
@@ -1810,11 +1807,10 @@ export class SdkSession {
     message: string,
     images?: PiImage[],
     skills: SkillReference[] = [],
-    options?: EditMessageOptions,
+    options?: MessageOptions,
     continuation: boolean | 'goal' | 'recovery' | 'stopped' = false,
     preserveMode = false,
     expectedGoal?: GoalControl,
-    editEntryId?: string,
     failureEntryId?: string,
     hostSubmission?: number,
   ) {
@@ -1830,8 +1826,6 @@ export class SdkSession {
       : normalizePlanMessage(message, options?.mode ?? this.mode)
     if (!normalized.commandOnly && (this.changing || this.running))
       throw new Error('Pi 正在运行或切换，请等待完成后重试')
-    if (editEntryId !== undefined && (normalized.commandOnly || builtinCommand(normalized.text)))
-      throw new Error('编辑消息需要重新发送正文，不能执行内置命令')
     if (normalized.commandOnly) {
       await this.setSessionMode(normalized.mode)
       return
@@ -1839,13 +1833,6 @@ export class SdkSession {
     message = normalized.text
     this.queueCancelled = false
     const command = options?.plan ? undefined : builtinCommand(message)
-    const extensionCommand = message.match(/^\/(\S+)/)?.[1]
-    if (
-      editEntryId !== undefined &&
-      extensionCommand &&
-      this.session.extensionRunner.getRegisteredCommands().some((entry) => entry.invocationName === extensionCommand)
-    )
-      throw new Error('编辑消息需要重新发送正文，不能执行扩展命令')
     if (command && (images?.length || skills.length)) throw new Error('内置命令不能附带图片或技能，请移除后重试')
     if (command && this.session.messages.length === 0) throw new Error(freshSessionCommandError(command.name))
     if (command?.name === 'name' && !command.args) throw new Error('请输入会话名称：/name <会话名称>')
@@ -1862,14 +1849,13 @@ export class SdkSession {
     }
     this.preparationMode = normalized.mode
     this.admission = new AbortController()
-    let edit: { commit: () => void; restore: () => void } | undefined
     let recovery: ReturnType<SdkSession['prepareRecovery']> | undefined
     let swarmRecoveryContext: string | undefined
     let planDocument: PlanDocument | undefined
     try {
       if (!continuation) this.planReference = undefined
       if (options?.plan) {
-        if (continuation || editEntryId || !this.policy.resolvePlan) throw new Error('当前入口不支持计划操作')
+        if (continuation || !this.policy.resolvePlan) throw new Error('当前入口不支持计划操作')
         const { intent, reference } = options.plan
         if (normalized.mode !== (intent === 'execute' ? 'default' : 'plan')) throw new Error('计划操作模式不匹配')
         if (intent === 'execute' && this.accessMode === 'read-only') throw new Error('请先选择允许实施的访问权限')
@@ -1920,7 +1906,7 @@ export class SdkSession {
         swarmRecoveryContext = admission?.swarmRecoveryContext
         this.swarmActive = Boolean(admission?.swarmActive || swarmRecoveryContext)
         if (generation !== this.generation || this.queueCancelled) throw new Error('消息发送已取消')
-        if (editEntryId === undefined && (options?.model || options?.thinkingLevel !== undefined)) {
+        if (options?.model || options?.thinkingLevel !== undefined) {
           const model = options.model
           if (model) {
             const selected = this.session.modelRuntime
@@ -1932,27 +1918,6 @@ export class SdkSession {
           }
           if (options.thinkingLevel !== undefined) this.applySessionThinkingLevel(options.thinkingLevel)
           else this.synchronizeUltra(this.session)
-        }
-        if (editEntryId !== undefined) {
-          await this.validateMessageEdit(editEntryId, message, options)
-          const model = options?.model ?? toModel(this.getState().model)
-          const thinking = options?.thinkingLevel ?? this.getState().thinkingLevel
-          this.editingPlanCheckpoints = await this.getPlanCheckpoints()
-          edit = this.prepareUserMessageEdit(editEntryId)
-          if (model) {
-            const selected = this.session.modelRuntime
-              .getAvailableSnapshot()
-              .find((entry) => entry.provider === model.provider && entry.id === model.id)
-            if (!selected) throw new Error('模型已不可用，请重新选择模型')
-            await this.session.setModel(selected)
-            this.modelFallback = undefined
-          }
-          this.applySessionThinkingLevel(thinking, true)
-          // 回退历史后即使运行配置没有变化，也必须记录实际原生档位；ultra 只存于策略 custom entry。
-          this.session.sessionManager.appendThinkingLevelChange(this.session.thinkingLevel)
-          // 旧队列已保存为待恢复输入，新执行不继承队列暂停状态。
-          this.queuePaused = false
-          this.emitPause()
         }
         if (failureEntryId !== undefined) recovery = this.prepareRecovery(failureEntryId)
         const model = toModel(this.session.model)
@@ -1985,9 +1950,8 @@ export class SdkSession {
         const checkpoint = projectBranchPlans(manager.getEntries(), manager.getLeafId()).at(-1)
         if (checkpoint) {
           planDocument = checkpoint.document
-          // 编辑预备分支只读取其自身的方案；提交后再同步 Host 的有效状态。
-          if (!edit && this.policy.syncPlan) planDocument = (await this.syncPlan())?.document
-          if (planDocument && !edit) this.planReference = { id: planDocument.id, revision: planDocument.revision }
+          if (this.policy.syncPlan) planDocument = (await this.syncPlan())?.document
+          if (planDocument) this.planReference = { id: planDocument.id, revision: planDocument.revision }
         }
       }
       if (options?.visualization) {
@@ -2010,8 +1974,6 @@ export class SdkSession {
       this.activityRevision += 1
     } catch (cause) {
       try {
-        edit?.restore()
-        this.editingPlanCheckpoints = undefined
         recovery?.restore()
       } finally {
         this.running = false
@@ -2031,7 +1993,7 @@ export class SdkSession {
     }
     const dispatchActivity = this.activityRevision
     const receipt: (PromptReceipt & { requestId: string }) | undefined =
-      options?.promptRequestId && !continuation && !edit && !command && !options.plan
+      options?.promptRequestId && !continuation && !command && !options.plan
         ? { requestId: options.promptRequestId, entryId: null }
         : undefined
     const pluginMentions = !continuation && !command ? options?.pluginMentions : undefined
@@ -2054,22 +2016,12 @@ export class SdkSession {
             message,
             images,
             continuation,
-            Boolean(edit),
             recovery?.started,
             receipt,
             swarmRecoveryContext,
             pluginMentions,
           )) === 'handled'
       recovery = undefined
-      if (handled && edit) throw new Error('Pi 扩展未发送编辑后的消息，已保留原对话')
-      edit?.commit()
-      const edited = Boolean(edit)
-      edit = undefined
-      this.editingPlanCheckpoints = undefined
-      if (edited) {
-        await this.policy.onHistoryEdited?.()
-        await this.syncPlan(true)
-      }
       if (revision === this.promptRevision) {
         const state = this.getState()
         if (!state.isStreaming && !state.isCompacting && (this.running || command || handled))
@@ -2079,16 +2031,11 @@ export class SdkSession {
     } catch (cause) {
       if (revision !== this.promptRevision) throw cause
       const failedBeforeStart = !command && this.activityRevision === dispatchActivity && this.runtime?.session.isIdle
-      if (edit || recovery) this.changing = true
+      if (recovery) this.changing = true
       try {
-        if (edit) {
-          if (!this.session.isIdle) await this.session.abort()
-          edit.restore()
-          this.editingPlanCheckpoints = undefined
-        }
         recovery?.restore()
       } finally {
-        if (edit || recovery || failedBeforeStart) {
+        if (recovery || failedBeforeStart) {
           this.running = false
           this.activeMode = undefined
           this.changing = false
@@ -2122,7 +2069,6 @@ export class SdkSession {
       true,
       expected,
       undefined,
-      undefined,
       hostSubmission,
     )
   }
@@ -2135,7 +2081,6 @@ export class SdkSession {
     message: string,
     images?: PiImage[],
     continuation: boolean | 'goal' | 'recovery' | 'stopped' = false,
-    waitForUserEntry = false,
     onStarted?: () => void,
     receipt?: PromptReceipt & { requestId: string },
     swarmRecoveryContext?: string,
@@ -2187,7 +2132,7 @@ export class SdkSession {
     return new Promise<'handled' | 'queued' | 'started'>((resolve, reject) => {
       let started = false
       let dispatched = false
-      const waitReceipt = Boolean(waitForUserEntry || receipt)
+      const waitReceipt = Boolean(receipt)
       const trackMentions = Boolean(pluginMentions?.length)
       const unsubscribe =
         waitReceipt || trackMentions
@@ -2196,8 +2141,7 @@ export class SdkSession {
               if ((receipt || (!waitReceipt && trackMentions)) && !dispatched) return
               if (event.type === 'agent_settled') {
                 unsubscribe?.()
-                if (!started && waitReceipt)
-                  reject(new Error(receipt ? '本次发送未生成用户消息' : '编辑后的消息未保存，已保留原对话'))
+                if (!started && waitReceipt) reject(new Error('本次发送未生成用户消息'))
                 return
               }
               if (event.type !== 'message_end' || event.message.role !== 'user') return
@@ -3024,7 +2968,6 @@ export class SdkSession {
       false,
       undefined,
       undefined,
-      undefined,
       hostSubmission,
     )
   }
@@ -3099,110 +3042,144 @@ export class SdkSession {
     return this.call(() => this.currentSessionStats())
   }
 
-  async validateMessageEdit(entryId: string, message: string, options?: EditMessageOptions) {
-    await this.call(async () => {
-      const normalized = normalizePlanMessage(message, options?.mode ?? this.mode)
-      if (normalized.commandOnly || builtinCommand(normalized.text))
-        throw new Error('编辑消息需要重新发送正文，不能执行内置命令')
-      const command = normalized.text.match(/^\/(\S+)/)?.[1]
-      if (
-        command &&
-        this.session.extensionRunner.getRegisteredCommands().some((entry) => entry.invocationName === command)
+  /** 撤销目标用户消息及之后的对话历史，原子写回 JSONL 并刷新运行态。 */
+  async rewindBeforeUserMessage(entryId: string): Promise<{ removedUserEntryIds: string[]; sessionFile: string }> {
+    return this.call(async () => {
+      if (this.changing || this.running || this.pendingSend || !this.session.isIdle)
+        throw new Error('Pi 正在运行或切换，请等待完成后重试')
+      const session = this.session
+      const manager = session.sessionManager
+      const sessionFile = manager.getSessionFile()
+      const branch = manager.getBranch()
+      let index = branch.findIndex(
+        (entry) => entry.type === 'message' && entry.message.role === 'user' && entry.id === entryId,
       )
-        throw new Error('编辑消息需要重新发送正文，不能执行扩展命令')
-      if (
-        !this.session.sessionManager
-          .getBranch()
-          .some((entry) => entry.id === entryId && entry.type === 'message' && entry.message.role === 'user')
-      )
-        throw new Error('找不到这条用户消息，请刷新会话后重试')
-      if (options?.model) {
-        const model = this.session.modelRuntime
-          .getAvailableSnapshot()
-          .find((entry) => entry.provider === options.model!.provider && entry.id === options.model!.id)
-        if (!model) throw new Error('模型已不可用，请重新选择模型')
-        if (!(await this.session.modelRuntime.checkAuth(model.provider))) throw new Error('模型凭据不可用，请重新登录')
-        if (options.serviceTier !== undefined) validateServiceTier(toModel(model), options.serviceTier)
-      } else if (options?.serviceTier !== undefined)
-        validateServiceTier(toModel(this.session.model), options.serviceTier)
-    })
-  }
-
-  /** 编辑只保留目标之前的当前上下文；原记录仅在内存中用于发送预检失败时恢复。 */
-  private prepareUserMessageEdit(entryId: string): { commit: () => void; restore: () => void } {
-    const session = this.session
-    const manager = session.sessionManager
-    const sessionFile = manager.getSessionFile()
-    const branch = manager.getBranch()
-    let index = branch.findIndex(
-      (entry) => entry.type === 'message' && entry.message.role === 'user' && entry.id === entryId,
-    )
-    if (index === -1) throw new Error('找不到这条用户消息，请刷新会话后重试')
-    if (!sessionFile) throw new Error('会话尚未保存，无法编辑消息')
-    const target = branch[index]
-    const timestamp = target.type === 'message' ? target.message.timestamp : undefined
-    const previousModel = session.agent.state.model
-    const previousThinking = session.thinkingLevel
-    const previousFallback = this.modelFallback
-    const original = readFileSync(sessionFile, 'utf8')
-    const previousLeaf = manager.getLeafId()
-    // 显式技能引用在用户 message_end 落盘前写入，编辑时一并移除该消息自己的引用。
-    while (index > 0) {
-      const entry = branch[index - 1]
-      if (entry.type === 'custom_message' && entry.customType === 'pi-meme-plan-context') {
-        index -= 1
-        continue
-      }
-      if (entry.type !== 'custom' || entry.customType !== skillUsageEntry) break
-      const usage = entry.data as Partial<SkillUsage> | undefined
-      if (usage?.source !== 'explicit' || usage.messageTimestamp !== timestamp) break
-      index -= 1
-    }
-    const parentId = branch[index].parentId
-    try {
-      if (parentId) manager.branch(parentId)
-      else manager.resetLeaf()
-      session.refreshContext()
-    } catch (cause) {
-      if (previousLeaf) manager.branch(previousLeaf)
-      else manager.resetLeaf()
-      session.refreshContext()
-      throw cause
-    }
-    const replace = (content: string, leaf?: string | null) => {
-      const temporary = `${sessionFile}.${randomUUID()}.tmp`
-      try {
-        const fd = openSync(temporary, 'wx', 0o600)
-        try {
-          writeFileSync(fd, content)
-          fsyncSync(fd)
-        } finally {
-          closeSync(fd)
+      if (index === -1) throw new Error('找不到这条用户消息，请刷新会话后重试')
+      if (!sessionFile) throw new Error('会话尚未保存，无法撤销消息')
+      const removedUserEntryIds = branch
+        .slice(index)
+        .filter((entry) => entry.type === 'message' && entry.message.role === 'user')
+        .map((entry) => entry.id)
+      const target = branch[index]!
+      const timestamp = target.type === 'message' ? target.message.timestamp : undefined
+      // 显式技能引用与附着上下文在用户消息落盘前写入，撤销时一并移除该消息自己的附加条目。
+      while (index > 0) {
+        const entry = branch[index - 1]!
+        if (
+          entry.type === 'custom_message' &&
+          (entry.customType === 'pi-meme-plan-context' || entry.customType === 'pi-meme-visualization-context')
+        ) {
+          index -= 1
+          continue
         }
-        renameSync(temporary, sessionFile)
-      } finally {
-        rmSync(temporary, { force: true })
+        if (entry.type !== 'custom' || entry.customType !== skillUsageEntry) break
+        const usage = entry.data as Partial<SkillUsage> | undefined
+        if (usage?.source !== 'explicit' || usage.messageTimestamp !== timestamp) break
+        index -= 1
       }
-      manager.setSessionFile(sessionFile)
-      if (leaf) manager.branch(leaf)
-      else if (leaf === null) manager.resetLeaf()
-      session.refreshContext()
-    }
-    return {
-      commit: () => {
+      const parentId = branch[index]!.parentId
+      const previousLeaf = manager.getLeafId()
+      this.changing = true
+      try {
+        try {
+          if (parentId) manager.branch(parentId)
+          else manager.resetLeaf()
+          session.refreshContext()
+        } catch (cause) {
+          if (previousLeaf) manager.branch(previousLeaf)
+          else manager.resetLeaf()
+          session.refreshContext()
+          throw cause
+        }
         const retained = manager.getBranch()
         const info = manager.getEntries().findLast((entry) => entry.type === 'session_info')
         if (info && !retained.some((entry) => entry.id === info.id))
           retained.push({ ...info, parentId: retained.at(-1)?.id ?? null })
-        replace(`${[manager.getHeader(), ...retained].map((entry) => JSON.stringify(entry)).join('\n')}\n`)
-      },
-      restore: () => {
-        session.agent.state.model = previousModel
-        session.agent.state.thinkingLevel = previousThinking
-        this.modelFallback = previousFallback
-        replace(original, previousLeaf)
-      },
-    }
+        const content = `${[manager.getHeader(), ...retained].map((entry) => JSON.stringify(entry)).join('\n')}\n`
+        const temporary = `${sessionFile}.${randomUUID()}.tmp`
+        try {
+          const fd = openSync(temporary, 'wx', 0o600)
+          try {
+            writeFileSync(fd, content)
+            fsyncSync(fd)
+          } finally {
+            closeSync(fd)
+          }
+          renameSync(temporary, sessionFile)
+        } finally {
+          rmSync(temporary, { force: true })
+        }
+        manager.setSessionFile(sessionFile)
+        session.refreshContext()
+        this.cancelPause(false)
+        this.queuePaused = false
+        this.stopped = false
+        this.queueCancelled = false
+        this.viewProjection = undefined
+        this.toolStarts.clear()
+        this.runIntervals = []
+        this.pauseIntervals = []
+        this.retry = undefined
+        this.compactionError = undefined
+        this.planReference = undefined
+        this.goalRun = undefined
+        this.goalInputEntryId = undefined
+        this.goalAccounted.clear()
+        this.swarmActive = false
+        this.swarmRecoveryContext = undefined
+        this.visibleCollaborationMessages.clear()
+        this.clearComposerHint()
+        const rewoundBranch = manager.getBranch()
+        const projection = this.sdk!.buildSessionProjection(rewoundBranch, manager.getLeafId())
+        if (projection.model) {
+          const catalog = session.modelRuntime.getAvailableSnapshot()
+          const matched = catalog.find(
+            (candidate) =>
+              candidate.provider === projection.model!.provider && candidate.id === projection.model!.modelId,
+          )
+          if (matched) {
+            session.agent.state.model = matched
+            this.modelFallback = undefined
+          } else {
+            const currentModel = toModel(session.model)
+            this.modelFallback = {
+              previous: { provider: projection.model.provider, id: projection.model.modelId },
+              replacement: currentModel ? { provider: currentModel.provider, id: currentModel.id } : undefined,
+            }
+          }
+        } else {
+          this.modelFallback = undefined
+        }
+        const activeModel = toModel(session.model)
+        const savedThinking = rewoundBranch.findLast((entry) => entry.type === 'thinking_level_change')
+        const projectedThinking = projectSessionThinkingLevel(
+          rewoundBranch,
+          thinkingLevels.find((level) => level === savedThinking?.thinkingLevel) ?? session.thinkingLevel,
+          this.delegatedTask === undefined,
+        )
+        const resolvedSelection =
+          !activeModel && projectedThinking === 'ultra'
+            ? projectedThinking
+            : resolveSessionThinkingLevel(activeModel, projectedThinking)
+        session.agent.state.thinkingLevel = resolveModelThinkingLevel(activeModel, resolvedSelection)
+        this.activityRevision += 1
+        this.emitPause()
+        this.notify.event({ generation: this.generation, event: { type: 'stop_update', stopped: false } })
+        this.notify.event({
+          generation: this.generation,
+          event: { type: 'skill_usage_update', usages: this.getSkillUsages(session) },
+        })
+        this.notify.event({
+          generation: this.generation,
+          event: { type: 'service_tier_update', modelServiceTiers: branchServiceTiers(rewoundBranch) },
+        })
+        await this.policy.onHistoryEdited?.()
+        await this.syncPlan(true)
+        return { removedUserEntryIds, sessionFile }
+      } finally {
+        this.changing = false
+      }
+    })
   }
 
   async forkAtEntry(entryId: string): Promise<{ cancelled: true } | { cancelled: false; sessionFile: string }> {

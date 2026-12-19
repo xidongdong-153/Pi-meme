@@ -2495,7 +2495,10 @@ export async function createAppControl(options: Options) {
     const observedRun = isRoot ? active.get(session.sessionId) : undefined
     const value = event.value
     const piEvent = event.type === 'event' ? event.value.event : undefined
-    if (isRoot && (!piEvent || ['turn_changes_update', 'agent_settled', 'message_end'].includes(piEvent.type)))
+    if (
+      isRoot &&
+      (!piEvent || ['turn_changes_update', 'agent_settled', 'message_end', 'history_rewound'].includes(piEvent.type))
+    )
       invalidateGitAvailability(session.sessionId)
     const live = piEvent && ['message_update', 'tool_execution_update'].includes(piEvent.type)
     if (live) {
@@ -2541,6 +2544,9 @@ export async function createAppControl(options: Options) {
           session.status = piEvent.aborted ? 'interrupted' : 'idle'
           await sync(session, view)
           await startNext(session, view)
+        }
+        if (isRoot && piEvent?.type === 'history_rewound') {
+          await sync(session, view)
         }
         // 运行时清除空队列暂停标记时，Host 中停止过的提交仍须等待显式恢复。
         if (isRoot && piEvent?.type === 'stop_update' && piEvent.stopped)

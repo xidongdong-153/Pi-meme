@@ -586,10 +586,6 @@ export function useAppSession(
       ...bridge,
       prompt: afterModelSelection(bridge.prompt),
       followUp: afterModelSelection(bridge.followUp),
-      editAndPrompt: async (...args: Parameters<DesktopBridge['editAndPrompt']>) => {
-        await Promise.allSettled([modelSelection.current, thinkingSelection.current, speedSelection.current])
-        return bridge.editAndPrompt(...args)
-      },
     }
   }, [bridge])
   const currentTier = modelServiceTier(state?.model, state?.modelServiceTiers)
@@ -630,8 +626,7 @@ export function useAppSession(
       !preview.current &&
       !current.current.accessChanging &&
       (current.current.status === 'ready' || current.current.status === 'idle') &&
-      (!state?.modelSelectionRequired ||
-        modelIsAvailable(models, (chatRef.current?.editConfiguration ?? chatRef.current?.pendingConfiguration)?.model)),
+      (!state?.modelSelectionRequired || modelIsAvailable(models, chatRef.current?.pendingConfiguration?.model)),
     isSwitching: () => selection.current.current !== null,
     awaitPendingSwitch: async () => {
       await selection.current.pending
@@ -653,13 +648,6 @@ export function useAppSession(
       }
     },
     onError: setError,
-    onBackgroundEdit: (key, composer) => {
-      drafts.set(key, composer)
-      if (key === current.current.sessionKey && !selection.current.current) {
-        chatRef.current?.restoreComposer(composer)
-        void refresh()
-      }
-    },
     onSendStarted: (key, submitted) => {
       const composer = { ...chatRef.current?.captureComposer(), ...submitted }
       const finish = drafts.startSend(key, composer)
@@ -692,7 +680,6 @@ export function useAppSession(
         saved &&
         (saved.draft ||
           saved.planDraft ||
-          saved.editing ||
           saved.goalDraft ||
           saved.pluginMentions?.length ||
           saved.selectedSkills.length ||
@@ -703,7 +690,7 @@ export function useAppSession(
     },
   })
   chatRef.current = chat
-  const draftModel = (chat.editConfiguration ?? chat.pendingConfiguration)?.model
+  const draftModel = chat.pendingConfiguration?.model
   useEffect(() => {
     const model = state?.model
     if (loading || switching || previewing || !model || !draftModel) return
@@ -717,7 +704,7 @@ export function useAppSession(
     state?.thinkingLevel,
     models,
     draftModel,
-    chat.editSubmitting,
+    chat.undoing,
     currentTier,
   ])
   const bindDraftSession = useCallback(
@@ -753,9 +740,7 @@ export function useAppSession(
     chat.pluginAnchors,
     chat.attachments,
     chat.queueMode,
-    chat.editingEntryId,
     chat.pendingConfiguration,
-    chat.editConfiguration,
     chat.recoveredInputs,
     chat.editingQueue,
     chat.mode,
@@ -777,7 +762,7 @@ export function useAppSession(
     sessions,
     hostId,
     !switching && !previewing && !loading ? (connection.sessionFile ?? connection.sessionKey) : undefined,
-    foreground && readVisible && !chat.editing,
+    foreground && readVisible,
     chat.chat.running,
     {
       bridge,
@@ -974,11 +959,11 @@ export function useAppSession(
         if (document) onPlanSavedRef.current?.(document, record.sessionKey)
         return
       }
-      if (event.type === 'agent_settled') chatRef.current?.clearPromptPending()
+      if (event.type === 'agent_settled' || event.type === 'history_rewound') chatRef.current?.clearPromptPending()
       applyCurrent(event)
       chatRef.current?.observePrompt(record.sessionKey, event)
       if (event.type === 'message_end' && event.message.role === 'assistant') void refreshStats()
-      if (event.type === 'agent_settled' || event.type === 'compaction_end') {
+      if (event.type === 'agent_settled' || event.type === 'compaction_end' || event.type === 'history_rewound') {
         setRefreshToken((value) => value + 1)
         void refresh()
       }
@@ -1066,7 +1051,7 @@ export function useAppSession(
       selection.current.current ||
       preview.current ||
       current.current.accessChanging ||
-      chatRef.current?.editSubmitting
+      chatRef.current?.undoing
     )
       throw new Error('当前会话仍在处理操作，请稍后切换分支')
     const owns = () =>
@@ -1096,7 +1081,7 @@ export function useAppSession(
     if (
       actionLock.current ||
       current.current.accessChanging ||
-      chatRef.current?.editSubmitting ||
+      chatRef.current?.undoing ||
       selection.current.current?.replaceable === false
     )
       return false
@@ -1107,7 +1092,7 @@ export function useAppSession(
     const pluginRevision = pluginSynchronization.current.begin()
     const modeRevision = chatRef.current?.captureModeRevision()
     const owns = () => mounted.current && selection.current.owns(transaction)
-    let previousMode = chatRef.current?.mode
+    const previousMode = chatRef.current?.mode
     const previous = displayed.current
     const previousPath = previous.sessionFile ?? previous.sessionKey
     const wasNewChat = newChat.current
@@ -1120,10 +1105,8 @@ export function useAppSession(
     const savedComposer = previous.sessionKey && drafts.get(previous.sessionKey)
     const sourcePreview = preview.current
     if (preview.current && chatRef.current) drafts.set(preview.current.draftKey, chatRef.current.captureComposer())
-    let previousComposer =
-      (replacing || preview.current) && savedComposer && !savedComposer.editing
-        ? savedComposer
-        : chatRef.current?.captureComposer()
+    const previousComposer =
+      (replacing || preview.current) && savedComposer ? savedComposer : chatRef.current?.captureComposer()
     streamEvents.current?.flush()
     const previousView = previous.sessionKey && views.current.get(previous.sessionKey)
     if (previous.sessionKey && previousComposer) drafts.set(previous.sessionKey, previousComposer)
@@ -1238,13 +1221,6 @@ export function useAppSession(
     }
     const pending = (async () => {
       try {
-        if (replaceable && chatRef.current?.editing) {
-          await chatRef.current.cancelEdit()
-          if (!owns()) return
-          previousComposer = chatRef.current?.captureComposer()
-          previousMode = chatRef.current?.mode
-          if (previous.sessionKey && previousComposer) drafts.set(previous.sessionKey, previousComposer)
-        }
         showPreview()
         const result = await work()
         if (!owns()) return
@@ -1404,13 +1380,11 @@ export function useAppSession(
     input: SelectWorkspace,
     { refreshCommands = true, restoreRef }: { refreshCommands?: boolean; restoreRef?: SessionRef } = {},
   ) => {
-    if (actionLock.current || current.current.accessChanging || chatRef.current?.editSubmitting)
-      return Promise.resolve(false)
+    if (actionLock.current || current.current.accessChanging || chatRef.current?.undoing) return Promise.resolve(false)
     if (
       !restoreRef &&
       (current.current.status === 'idle' || current.current.status === 'ready') &&
       newChat.current &&
-      !chat.editing &&
       !selection.current.current &&
       !preview.current &&
       !loading &&
@@ -1447,7 +1421,7 @@ export function useAppSession(
       !expected.sessionKey ||
       !newChat.current ||
       !saved?.active ||
-      chat.editing ||
+      chat.undoing ||
       chat.chat.running ||
       chat.chat.messages.length ||
       chat.pendingPrompts.some((prompt) => prompt.sessionKey === expected.sessionKey)
@@ -1499,7 +1473,7 @@ export function useAppSession(
     return promise
   }
   const selectWorkspace = (input: SelectWorkspace) => {
-    if (chat.editing || actionLock.current || current.current.accessChanging) return Promise.resolve(false)
+    if (chat.undoing || actionLock.current || current.current.accessChanging) return Promise.resolve(false)
     if (
       newChat.current &&
       !preview.current &&
@@ -1511,7 +1485,7 @@ export function useAppSession(
     return createSession(input)
   }
   const chooseDirectory = async () => {
-    if (chat.editing || actionLock.current || selection.current.current || current.current.accessChanging) return false
+    if (chat.undoing || actionLock.current || selection.current.current || current.current.accessChanging) return false
     try {
       const project = await bridge.addProjectDirectory()
       if (!project) return false
@@ -1572,7 +1546,7 @@ export function useAppSession(
     return read
   }, [bridge, connection.sessionKey, connection.generation, switching, previewing, historyRevision])
   const inputDisabled =
-    chat.editSubmitting ||
+    chat.undoing ||
     chat.modeChanging ||
     loading ||
     acting ||
@@ -1582,7 +1556,7 @@ export function useAppSession(
     Boolean(connection.accessChanging) ||
     (Boolean(state?.modelSelectionRequired) && !modelIsAvailable(models, draftModel))
   const modelPickerDisabled =
-    chat.editSubmitting ||
+    chat.undoing ||
     loading ||
     acting ||
     switching ||
@@ -1600,11 +1574,9 @@ export function useAppSession(
     [commands, chat.chat.goalsSupported, swarmSupported],
   )
 
-  const { document: visiblePlan } = projectVisiblePlan(chat.chat, chat.editingEntryId)
+  const { document: visiblePlan } = projectVisiblePlan(chat.chat)
   const visiblePlanDocuments = visiblePlan ? [visiblePlan] : []
-  const draftSettings = Boolean(
-    chat.editing || chat.editingQueue || chat.chat.running || chat.chat.paused || chat.chat.queuePaused,
-  )
+  const draftSettings = Boolean(chat.editingQueue || chat.chat.running || chat.chat.paused || chat.chat.queuePaused)
 
   // A draft selected during a turn can outlive it. An explicit idle selection now saves its model and settings together.
   function saveIdleDraft(update: MessageConfiguration) {
@@ -1651,7 +1623,7 @@ export function useAppSession(
   }
 
   const selectModel = (model: PiModel) => {
-    if (chat.editSubmitting) return Promise.resolve(false)
+    if (chat.undoing) return Promise.resolve(false)
     if (draftSettings) {
       chat.updateConfiguration({
         model,
@@ -1705,7 +1677,7 @@ export function useAppSession(
   }
 
   const selectServiceTier = (tier: ServiceTier) => {
-    if (chat.editSubmitting) return
+    if (chat.undoing) return
     if (draftSettings) {
       chat.updateConfiguration({ serviceTier: tier })
       return
@@ -1744,7 +1716,7 @@ export function useAppSession(
   }
 
   const selectThinkingLevel = (level: SessionThinkingLevel) => {
-    if (chat.editSubmitting) return
+    if (chat.undoing) return
     if (draftSettings) {
       chat.updateConfiguration({ thinkingLevel: level })
       return
@@ -1789,7 +1761,7 @@ export function useAppSession(
   }
 
   const resetModelDefaults = () => {
-    if (chat.editSubmitting) return
+    if (chat.undoing) return
     const resolvedDefault = defaultModel
       ? models.find((m) => m.provider === defaultModel.provider && m.id === defaultModel.id)
       : undefined
@@ -1995,13 +1967,13 @@ export function useAppSession(
     workspaceNotice,
     selectWorkspace,
     navigationDisabledReason:
-      chat.editSubmitting || acting || modelSaving || connection.accessChanging || loading
+      chat.undoing || acting || modelSaving || connection.accessChanging || loading
         ? '正在保存会话或更新配置，请完成后再切换'
         : switching && !selection.current.current?.replaceable
           ? '正在创建分支或切换 Git，请完成后再切换会话'
           : undefined,
-    workspaceDisabledReason: chat.editing
-      ? '请先完成或取消历史消息编辑'
+    workspaceDisabledReason: chat.undoing
+      ? '正在撤销消息，请稍后选择项目'
       : acting || (switching && !newChat.current) || connection.accessChanging || loading
         ? '正在切换会话或更新配置，请稍后选择项目'
         : undefined,
@@ -2076,7 +2048,7 @@ export function useAppSession(
     synchronizing: switching && previewing,
     navigationBusy: acting || switching,
     inputDisabled,
-    canEditMessages: !inputDisabled && !chat.editing && chat.editingQueue === null && !chat.composerFiles.uploading,
+    canUndoMessages: !inputDisabled && !chat.undoing && chat.editingQueue === null && !chat.composerFiles.uploading,
     draftEditable: newChat.current || Boolean(preview.current?.input) || !inputDisabled,
     contentLoading: switching && !previewing,
     loading,
@@ -2101,14 +2073,14 @@ export function useAppSession(
     },
     setAttachments: chat.setAttachments,
     setQueueMode: chat.setQueueMode,
-    editing: chat.editing,
-    editingEntryId: chat.editingEntryId,
-    editSubmitting: chat.editSubmitting,
+    undoing: chat.undoing,
     selectedConfiguration: chat.selectedConfiguration,
     configurationChanged: chat.configurationChanged,
-    editMessage: (message: Parameters<typeof chat.editMessage>[0]) => {
-      chat.editMessage(message)
+    previewUndoMessage: chat.previewUndoMessage,
+    undoMessage: async (...args: Parameters<typeof chat.undoMessage>) => {
+      await chat.undoMessage(...args)
       extensions.focusDraft()
+      setRefreshToken((value) => value + 1)
     },
     cancelEdit: chat.cancelEdit,
     chooseDirectory,

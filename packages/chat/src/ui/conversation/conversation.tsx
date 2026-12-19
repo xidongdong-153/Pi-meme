@@ -3,13 +3,12 @@ import { confirmsPrompt, type PendingPrompt } from '../model/pending-prompts'
 import * as React from 'react'
 import { ArrowDown } from 'lucide-react'
 import type { ChatState, ConversationOutlineEntry, TurnChunk } from '../model/types'
-import type { PiModel } from '@pi-meme/contracts/pi'
+import type { PiMessage, PiModel } from '@pi-meme/contracts/pi'
 import type { PlanDocument } from '@pi-meme/contracts/plan'
 import { indexPlanTools, projectVisiblePlan, visiblePlanToolId } from '../model/plan-view'
 import { ChatMessage } from './chat-message'
 import type { UserMessagePluginInfo } from './user-message-content'
 import { AssistantTurnView } from './assistant-turn'
-import { InlineMessageEditor, type MessageEditorState } from './inline-message-editor'
 import { createConversationTurnProjector } from '../model/conversation-turns'
 import { mainMessage, projectMainConversation } from '../model/conversation-projection'
 import { projectAgentConversation } from '../model/agent-collaboration'
@@ -78,13 +77,12 @@ export const Conversation = React.memo(
     chat: initialChat,
     stream,
     pendingPrompt,
-    canEditMessages,
-    canForkReplies = canEditMessages,
-    onEditMessage,
+    canUndoMessages,
+    canForkReplies = canUndoMessages,
+    onUndoMessage,
     onForkReply,
     onCopyError,
     onOpenAgent,
-    editor,
     sessionKey,
     scrollResetVersion,
     scrollToBottomVersion,
@@ -109,15 +107,13 @@ export const Conversation = React.memo(
     chat: ChatState
     stream?: ChatStream
     pendingPrompt?: PendingPrompt
-    canEditMessages: boolean
+    canUndoMessages: boolean
     canForkReplies?: boolean
-    onEditMessage: (message: Extract<TurnChunk, { type: 'user' }>['message']) => void
+    onUndoMessage: (message: Extract<PiMessage, { role: 'user' }>) => void
     onForkReply: (timestamp: number) => void
     onCopyError: (message: string) => void
     onOpenAgent?: (agentId: string) => void
     plugins?: readonly UserMessagePluginInfo[]
-    /** 正在原位置编辑的用户消息，命中该原生 entry ID时用编辑器替换消息气泡。 */
-    editor?: MessageEditorState
     /** 当前会话标识，用于按会话恢复滚动位置。 */
     sessionKey?: string
     /** 会话选择变化时递增，让保留的面板切回后定位到最新消息。 */
@@ -146,13 +142,11 @@ export const Conversation = React.memo(
       stream?.getViewSnapshot ?? (() => initialChat),
       stream?.getViewSnapshot ?? (() => initialChat),
     )
-    const editUnavailable = editor
-      ? '请先结束当前的消息编辑'
-      : !canEditMessages &&
-          (chat.steering.some((input) => input.editing) || chat.followUp.some((input) => input.editing))
+    const undoUnavailable =
+      !canUndoMessages && (chat.steering.some((input) => input.editing) || chat.followUp.some((input) => input.editing))
         ? '请先保存或取消排队消息的编辑'
         : undefined
-    const forkUnavailable = editor ? editUnavailable : chat.running ? '当前会话正在运行' : undefined
+    const forkUnavailable = chat.running ? '当前会话正在运行' : undefined
     const stableView = React.useMemo(
       () =>
         readOnly
@@ -264,12 +258,11 @@ export const Conversation = React.memo(
         }
       return owners
     }, [turns, progressByUser])
-    const { messages, planState, legacyPlanDocument, planCheckpoints, sessionEntries } = chat
-    const editingEntryId = editor?.entryId
+    const { messages, planState, legacyPlanDocument, planCheckpoints } = chat
     const plansByTool = React.useMemo(() => indexPlanTools({ messages, planCheckpoints }), [messages, planCheckpoints])
     const plan = React.useMemo(
-      () => projectVisiblePlan({ planState, legacyPlanDocument, planCheckpoints, sessionEntries }, editingEntryId),
-      [planState, legacyPlanDocument, planCheckpoints, sessionEntries, editingEntryId],
+      () => projectVisiblePlan({ planState, legacyPlanDocument }),
+      [planState, legacyPlanDocument],
     )
     const currentPlan = plan.document
     const sourceToolId = React.useMemo(
@@ -549,20 +542,16 @@ export const Conversation = React.memo(
                           else userMessageRefs.current.delete(turn.key)
                         }}
                       >
-                        {!readOnly && editor && turn.message.sourceEntry?.id === editor.entryId ? (
-                          <InlineMessageEditor editor={editor} />
-                        ) : (
-                          <ChatMessage
-                            mobile={mobile}
-                            message={turn.message}
-                            pending={turn.message === pendingPrompt?.message}
-                            plugins={plugins}
-                            onEdit={readOnly || mobile ? undefined : onEditMessage}
-                            canEdit={!mobile && canEditMessages}
-                            editUnavailable={canEditMessages ? undefined : editUnavailable}
-                            onCopyError={onCopyError}
-                          />
-                        )}
+                        <ChatMessage
+                          mobile={mobile}
+                          message={turn.message}
+                          pending={turn.message === pendingPrompt?.message}
+                          plugins={plugins}
+                          onUndo={readOnly ? undefined : onUndoMessage}
+                          canUndo={canUndoMessages}
+                          undoUnavailable={canUndoMessages ? undefined : undoUnavailable}
+                          onCopyError={onCopyError}
+                        />
                       </div>
                     )
                   }
@@ -609,12 +598,6 @@ export const Conversation = React.memo(
                   </div>
                 )
               })}
-
-              {!readOnly &&
-                editor &&
-                !turns.some((turn) => turn.type === 'user' && turn.message.sourceEntry?.id === editor.entryId) && (
-                  <InlineMessageEditor editor={editor} />
-                )}
 
               {chat.retry?.kind === 'summary' ? (
                 <ErrorLine

@@ -1,6 +1,5 @@
 import type { ProjectRef, SessionRef } from '@pi-meme/contracts/app-host'
 import type { ClientProcessingAudit } from '@pi-meme/contracts/plan'
-import type { MessageRef } from '@pi-meme/contracts/plugin-ui-data'
 import type { Disposer } from './scope'
 
 export type ComposerRef = {
@@ -10,7 +9,7 @@ export type ComposerRef = {
     | { kind: 'project-draft'; draftKey: string; project?: ProjectRef; hostId?: string }
     | { kind: 'standalone-draft'; draftKey: string; hostId?: string }
   session?: SessionRef
-  context: { kind: 'draft' } | { kind: 'edit-message'; message: MessageRef } | { kind: 'edit-queue'; inputId: string }
+  context: { kind: 'draft' } | { kind: 'edit-queue'; inputId: string }
 }
 export type ComposerInline =
   | { kind: 'text'; text: string }
@@ -26,7 +25,7 @@ export type ComposerAttachmentView = {
   mimeType?: string
   ownerPluginId?: string
 }
-export type ComposerIntent = 'message' | 'edit-message' | 'edit-queue' | 'start-goal'
+export type ComposerIntent = 'message' | 'edit-queue' | 'start-goal'
 export type PreparedComposerInput = {
   document: readonly ComposerInline[]
   attachmentIds: readonly string[]

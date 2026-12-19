@@ -3,8 +3,7 @@
 }
 
 .composer,
-.composer-surface,
-.composer-inline-editor {
+.composer-surface {
   background-color: var(--composer-background);
   transition:
     border-color 120ms ease,
@@ -17,8 +16,7 @@
 }
 
 .composer:not(.composer-mobile):focus-within,
-.composer-surface:focus-within,
-.composer-inline-editor:focus-within {
+.composer-surface:focus-within {
   border-color: var(--composer-focus-border);
   background-color: var(--composer-background-focus);
   box-shadow: var(--composer-focus-shadow);
@@ -59,7 +57,6 @@
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion]) .composer,
   :root:not([data-reduced-motion]) .composer-surface,
-  :root:not([data-reduced-motion]) .composer-inline-editor,
   :root:not([data-reduced-motion]) .composer-workspace-shell {
     transition: none;
   }

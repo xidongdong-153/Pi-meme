@@ -16,7 +16,7 @@ export function ChangeCounts({ insertions, deletions }: Pick<TurnChangeSummary, 
 
 const graphemes = new Intl.Segmenter()
 
-function ChangePath({ path }: { path: string }) {
+export function ChangePath({ path }: { path: string }) {
   const middle = graphemes.segment(path).containing(Math.floor(path.length / 2))?.index ?? 0
   // 前段只取一行能放下的完整字符。后段从左侧省略，路径本身仍按原顺序显示。
   return (

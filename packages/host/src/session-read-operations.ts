@@ -399,7 +399,6 @@ function publicConnection(value: unknown): PublicRecord {
       'status',
       'accessMode',
       'accessChanging',
-      'editPhase',
       'restrictedAccessSupported',
       'restrictedPluginRuntimeSupported',
       'piVersion',

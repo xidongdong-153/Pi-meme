@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom'
 import { Undo2 } from 'lucide-react'
 import type { HostApi } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge } from '@pi-meme/contracts/desktop'
+import type { PiMessage } from '@pi-meme/contracts/pi'
 import type { ResourceClient } from '@pi-meme/client/resource-client'
 import type { UiPluginDescriptor } from '@pi-meme/plugin-sdk/ui'
 import type { RegisteredBeforeSendHook } from '@pi-meme/plugin-sdk/composer'
-import { Composer, HistoryEditBar } from '@pi-meme/chat/ui/composer/composer'
+import { Composer } from '@pi-meme/chat/ui/composer/composer'
 import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
+import { UndoMessageDialog } from '@pi-meme/chat/ui/conversation/undo-message-dialog'
 import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { GoalControl } from '@pi-meme/goals/ui/goal-control'
 import { ExtensionDialog } from '@pi-meme/interaction/ui/extension-dialog'
@@ -107,6 +109,10 @@ export function SideChatSession({
   const [focused, setFocused] = useState(false)
   const [openModelsVersion, setOpenModelsVersion] = useState(0)
   const [dismissedPlan, setDismissedPlan] = useState('')
+  const [undoTarget, setUndoTarget] = useState<Extract<PiMessage, { role: 'user' }> | null>(null)
+  useEffect(() => {
+    setUndoTarget(null)
+  }, [chat.connection.sessionKey])
   const generationMetrics = useMemo(
     () => ({
       subscribe: chat.chatStream.subscribe,
@@ -205,19 +211,11 @@ export function SideChatSession({
         if (!locked && chat.taskControl?.action === 'stop') chat.taskControl.run()
       },
       togglePlanMode: () => {
-        if (
-          !locked &&
-          !chat.busy &&
-          !chat.editing &&
-          !chat.editingQueue &&
-          !chat.savingQueue &&
-          chat.goal?.status !== 'active'
-        )
+        if (!locked && !chat.busy && !chat.editingQueue && !chat.savingQueue && chat.goal?.status !== 'active')
           chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')
       },
       openModelPicker: () => {
-        if (!locked && !chat.modelPickerDisabled && !chat.modelSaving && !chat.editing)
-          setOpenModelsVersion((version) => version + 1)
+        if (!locked && !chat.modelPickerDisabled && !chat.modelSaving) setOpenModelsVersion((version) => version + 1)
       },
       focusComposer: () => {
         if (!locked && !chat.inputDisabled) chat.focusDraft()
@@ -281,7 +279,7 @@ export function SideChatSession({
     recoveredInputs: chat.recoveredInputs,
     onRestoreQueuedInput: chat.restoreQueuedInput,
     sessionKey: chat.connection.sessionKey,
-    attachmentContextKey: JSON.stringify([chat.editingEntryId, chat.editingQueue]),
+    attachmentContextKey: JSON.stringify([chat.editingQueue]),
     composerStore: chat.composerStore,
     files: chat.composerFiles,
     uploadAttachment: bridge.uploadAttachment,
@@ -350,38 +348,6 @@ export function SideChatSession({
     ) : null,
     model,
   }
-  const editor =
-    chat.editing && chat.editingEntryId !== null
-      ? {
-          entryId: chat.editingEntryId,
-          model,
-          submitting: chat.editSubmitting,
-          taskPending: chat.taskControl?.pending,
-          submissionLabel: chat.connection.editPhase === 'sending' ? '正在重新发送' : '正在停止原任务',
-          composerStore: chat.composerStore,
-          files: chat.composerFiles,
-          sessionKey: chat.connection.sessionKey,
-          uploadAttachment: bridge.uploadAttachment,
-          onError: chat.setError,
-          projectPath: chat.connection.cwd,
-          loadProjectFiles: bridge.getProjectFiles,
-          draft: chat.draft,
-          onDraft: chat.setDraft,
-          selectedSkills: chat.selectedSkills,
-          onSkills: chat.setSelectedSkills,
-          attachments: chat.attachments,
-          onAddImages: (images: typeof chat.attachments) => chat.setAttachments((value) => [...value, ...images]),
-          onRemoveImage: (id: string) => chat.setAttachments((value) => value.filter((image) => image.id !== id)),
-          commands: chat.commands,
-          onOpenCommands: chat.refreshCommands,
-          agentPlugins: selection,
-          mcp: composerProps.mcp,
-          focusVersion: chat.draftFocusVersion,
-          disabled: !ready || chat.inputDisabled || locked,
-          onSubmit: () => void chat.send(),
-          onCancel: chat.cancelEdit,
-        }
-      : undefined
   const conversation = (
     <Conversation
       chat={chat.chat}
@@ -391,9 +357,9 @@ export function SideChatSession({
       onLoadOlder={chat.loadOlderMessages}
       historyLoading={chat.historyLoading}
       historyError={chat.historyError}
-      canEditMessages={chat.canEditMessages && !locked}
+      canUndoMessages={chat.canUndoMessages && !locked}
       canForkReplies={false}
-      onEditMessage={chat.editMessage}
+      onUndoMessage={setUndoTarget}
       onForkReply={() => {}}
       onCopyError={chat.setError}
       onOpenAgent={(agentId) => {
@@ -402,7 +368,6 @@ export function SideChatSession({
         setAgentRequest({ sessionKey: chat.connection.sessionKey, agentId, revision })
         setView('swarm')
       }}
-      editor={editor}
       sessionKey={chat.connection.sessionKey}
       models={chat.models}
       plugins={conversationPlugins}
@@ -412,9 +377,7 @@ export function SideChatSession({
       renderPlan={(document) => <PlanCard document={document} onOpen={() => setView('plan')} />}
     />
   )
-  const input = chat.editing ? (
-    <HistoryEditBar taskControl={chat.taskControl} disabled={composerProps.disabled} compact={composerProps.compact} />
-  ) : (
+  const input = (
     <>
       {interaction?.method === 'questions' && (
         <UserInputPanel
@@ -434,7 +397,7 @@ export function SideChatSession({
           persistDismissal={false}
           initiallyDismissed={dismissedPlan === `${currentPlan.id}:${currentPlan.revision}`}
           onDismiss={() => setDismissedPlan(`${currentPlan.id}:${currentPlan.revision}`)}
-          visible={!chat.busy && !chat.navigationBusy && !chat.editing && !interaction && !locked}
+          visible={!chat.busy && !chat.navigationBusy && !interaction && !locked}
           draft={chat.planDraft}
           onDraftChange={chat.setPlanDraft}
           readOnly={chat.connection.accessMode === 'read-only'}
@@ -592,6 +555,18 @@ export function SideChatSession({
               onRespond={chat.answerExtensionDialog}
             />
           )}
+          <UndoMessageDialog
+            open={!locked && Boolean(undoTarget)}
+            sessionKey={chat.connection.sessionKey ?? ''}
+            message={undoTarget}
+            running={chat.chat.running}
+            previewUndoMessage={chat.previewUndoMessage}
+            onConfirm={chat.undoMessage}
+            onAfterConfirm={chat.focusDraft}
+            onOpenChange={(open) => {
+              if (!open) setUndoTarget(null)
+            }}
+          />
         </div>
       </MessageImageLoaderContext>
     </PluginRenderers>,

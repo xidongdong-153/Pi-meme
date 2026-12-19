@@ -364,7 +364,6 @@ function AssistantTurnContent({
               onCopy={() => navigator.clipboard.writeText(turn.finalText)}
               onCopyError={onCopyError}
               canCopy={Boolean(turn.finalText.trim())}
-              canEdit={false}
               onFork={onFork && typeof turn.userTimestamp === 'number' ? () => onFork(turn.userTimestamp!) : undefined}
               canFork={Boolean(canFork && !turn.isLive && typeof turn.userTimestamp === 'number')}
               unavailableReason={forkUnavailable}

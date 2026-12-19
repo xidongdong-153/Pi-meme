@@ -42,8 +42,7 @@ export function RetainedConversations({
         ...old,
         chat: old.sessionKey ? (getCachedChat(old.sessionKey) ?? old.chat) : old.chat,
         stream: undefined,
-        editor: undefined,
-        canEditMessages: false,
+        canUndoMessages: false,
         canForkReplies: false,
       })
     previous.current = key

@@ -10,7 +10,7 @@ import type { ComposerAttachment } from './image-attachment'
 import { useComposerFiles } from './use-composer-files'
 import { ComposerEditor } from './composer-editor'
 import type { ComposerDraftStore } from './composer-state'
-import { ComposerTaskButton, ComposerToolbar } from './composer-toolbar'
+import { ComposerToolbar } from './composer-toolbar'
 import type { TaskControl } from './task-control'
 import { ComposerAttachments } from './composer-attachments'
 import { ComposerQueues } from './composer-queues'
@@ -107,19 +107,6 @@ export type ComposerProps = {
   access: ReactNode
   contextUsage: ReactNode
   onCancelEdit: () => void
-}
-
-export function HistoryEditBar({
-  taskControl,
-  disabled,
-  compact,
-}: Pick<ComposerProps, 'taskControl' | 'disabled' | 'compact'>) {
-  return (
-    <div data-testid="editing-hint" className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-      <span className="flex-1 text-center">正在编辑历史消息</span>
-      <ComposerTaskButton taskControl={taskControl} disabled={disabled} compact={compact} />
-    </div>
-  )
 }
 
 export function Composer({

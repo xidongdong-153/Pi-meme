@@ -2,7 +2,7 @@ import { isAccessRevision } from '@pi-meme/contracts/agent-access'
 import { isTaskMode } from '@pi-meme/contracts/plan'
 import { ProjectFileSearch } from './project-file-search'
 import type { PiRuntime } from '@pi-meme/pi-runtime/runtime'
-import { message, text, messageOptions, editMessageOptions } from '@pi-meme/contracts/ipc'
+import { message, text, messageOptions, messageConfiguration, undoMessageOptions } from '@pi-meme/contracts/ipc'
 
 export type ChatHandlerContext = { pi: PiRuntime; getCwd: () => string }
 
@@ -39,7 +39,7 @@ export function createChatHandlers({ pi, getCwd }: ChatHandlerContext) {
     },
     'pi:continue-stopped': (key: unknown, configuration: unknown) => {
       text(key)
-      return pi.continueStopped(key, editMessageOptions(configuration))
+      return pi.continueStopped(key, messageConfiguration(configuration))
     },
     'pi:recover': (key: unknown, failureEntryId: unknown) => {
       text(key)
@@ -104,25 +104,15 @@ export function createChatHandlers({ pi, getCwd }: ChatHandlerContext) {
       text(sessionKey)
       return pi.abort(sessionKey)
     },
-    'pi:edit-and-prompt': (
-      sessionKey: unknown,
-      entryId: unknown,
-      value: unknown,
-      images: unknown,
-      skills: unknown,
-      options: unknown,
-    ) => {
+    'pi:preview-undo': (sessionKey: unknown, entryId: unknown) => {
       text(sessionKey)
       text(entryId)
-      const parsed = message(value, images, skills)
-      return pi.editAndPrompt(
-        sessionKey,
-        entryId,
-        parsed.text,
-        parsed.images,
-        parsed.skills,
-        editMessageOptions(options),
-      )
+      return pi.previewUndoMessage(sessionKey, entryId)
+    },
+    'pi:undo-message': (sessionKey: unknown, entryId: unknown, options: unknown) => {
+      text(sessionKey)
+      text(entryId)
+      return pi.undoMessage(sessionKey, entryId, undoMessageOptions(options))
     },
     'pi:fork-reply': (sessionKey: unknown, valueTimestamp: unknown) => {
       text(sessionKey)
