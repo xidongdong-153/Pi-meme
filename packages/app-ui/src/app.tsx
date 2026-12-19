@@ -83,7 +83,6 @@ import { ContextUsageRing, getContextUsageDisplay } from '@pi-meme/models/ui/con
 import { ContextWindowTool, useContextWindowApi, useSessionContextRequest } from './panels/context-window-tool'
 import { useSettings } from '@pi-meme/settings/ui/use-settings'
 import { AppearanceProvider, useAppearance, useOptionalAppearance } from '@pi-meme/settings/ui/appearance-provider'
-import { SessionTreePanel } from '@pi-meme/history/ui/session-tree-panel'
 import { PlanPanel } from './panels/plan-panel'
 import { PlanCard } from './panels/plan-card'
 import { PlanDecision } from './panels/plan-decision'
@@ -126,7 +125,6 @@ import {
   PieChart,
   Sparkles,
   TerminalSquare,
-  ListTree,
   NotebookPen,
   GitFork,
   Undo2,
@@ -2237,19 +2235,6 @@ function AppContent({
       location: 'right',
       scope: 'session',
       render: () => <PlanPanel documents={chat.planDocuments} />,
-    },
-    {
-      id: 'builtin:session-tree',
-      requirements: ['historyTree'],
-      title: '会话树',
-      icon: <ListTree />,
-      location: 'right',
-      scope: 'session',
-      render: () => (
-        <HistoryDetails load={chat.loadHistoryDetails}>
-          <SessionTreePanel sessionEntries={chat.chat.sessionEntries} />
-        </HistoryDetails>
-      ),
     },
     {
       id: 'builtin:sources',

@@ -39,8 +39,10 @@ export type PanelsRetiredDetail = {
   panels: Array<{ id: string; generation?: number }>
 }
 
+const retiredPanelIds = new Set(['builtin:session-tree'])
+
 export function isPersistentPanelTab(id: string) {
-  return id !== sideChatTabId
+  return id !== sideChatTabId && !retiredPanelIds.has(id)
 }
 
 export function sanitizePanelLayout(layout: PanelLayoutState): PanelLayoutState {
@@ -95,14 +97,13 @@ export function readPanelLayout(raw: string | null): PanelLayoutState {
   try {
     const value = JSON.parse(raw) as Partial<PanelLayoutState>
     if (value.version !== 2) return initial
+    let droppedRetiredTab = false
     if (Array.isArray(value.tabs)) {
-      const tabs = [
-        ...new Set(
-          value.tabs
-            .filter((id) => typeof id === 'string' && id.length > 0 && isPersistentPanelTab(id))
-            .map(migratePanelId),
-        ),
-      ].slice(0, 32)
+      const migrated = value.tabs
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+        .map(migratePanelId)
+      droppedRetiredTab = migrated.some((id) => retiredPanelIds.has(id))
+      const tabs = [...new Set(migrated.filter(isPersistentPanelTab))].slice(0, 32)
       initial.tabs = tabs
     }
     initial.active =
@@ -111,6 +112,10 @@ export function readPanelLayout(raw: string | null): PanelLayoutState {
         : (initial.tabs[0] ?? '')
     if (typeof value.toolActive === 'boolean') initial.toolActive = value.toolActive
     if (typeof value.open === 'boolean') initial.open = value.open
+    if (droppedRetiredTab && initial.tabs.length === 0) {
+      initial.open = false
+      initial.toolActive = false
+    }
     if (typeof value.width === 'number' && Number.isFinite(value.width))
       initial.width = Math.max(280, Math.min(1200, value.width))
     return initial
