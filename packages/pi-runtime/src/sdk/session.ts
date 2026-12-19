@@ -47,6 +47,7 @@ import type {
   PiSlashCommand,
   PiState,
   SessionThinkingLevel,
+  PiPluginMention,
   ServiceTier,
 } from '@pi-meme/contracts/pi'
 import {
@@ -54,6 +55,7 @@ import {
   freshSessionCommandError,
   isSessionThinkingLevel,
   modelServiceTier,
+  piPluginMentionsEntryType,
   validateServiceTier,
   resolveModelThinkingLevel,
   resolveSessionThinkingLevel,
@@ -320,6 +322,8 @@ export class SdkSession {
   private compactionError?: string
   private pendingSend = false
   private readonly promptRequests = new WeakMap<object, string>()
+  private readonly pendingPluginMentions = new WeakMap<object, readonly PiPluginMention[]>()
+  private nativeSteeringPluginMentions: Array<{ id: string; text: string; mentions: readonly PiPluginMention[] }> = []
   private changing = false
   private preparationMode?: TaskMode
   private delegatedTask?: string
@@ -485,6 +489,7 @@ export class SdkSession {
       this.ownQueue = { steering: [], followUp: [] }
       this.delivering = undefined
       this.nativeQueue = { steering: [], followUp: [] }
+      this.nativeSteeringPluginMentions = []
       this.stopped = false
       this.queuePaused = false
       this.pauseIntervals = []
@@ -1062,6 +1067,23 @@ export class SdkSession {
           manager.appendCustomEntry(promptRequestEntry, { entryId, requestId })
           this.promptRequests.delete(entry.message)
         }
+        let mentions = this.pendingPluginMentions.get(entry.message)
+        if (mentions) this.pendingPluginMentions.delete(entry.message)
+        else if (this.nativeSteeringPluginMentions.length) {
+          const content = entry.message.content
+          const messageText =
+            typeof content === 'string'
+              ? content
+              : Array.isArray(content)
+                ? content
+                    .filter((part) => part.type === 'text')
+                    .map((part) => part.text)
+                    .join('')
+                : ''
+          const index = this.nativeSteeringPluginMentions.findIndex((item) => item.text === messageText)
+          if (index >= 0) mentions = this.nativeSteeringPluginMentions.splice(index, 1)[0]!.mentions
+        }
+        if (mentions?.length) manager.appendCustomEntry(piPluginMentionsEntryType, { entryId, mentions })
       }
       const message = projectStableMessageMetadata(
         manager.getEntries(),
@@ -2012,6 +2034,7 @@ export class SdkSession {
       options?.promptRequestId && !continuation && !edit && !command && !options.plan
         ? { requestId: options.promptRequestId, entryId: null }
         : undefined
+    const pluginMentions = !continuation && !command ? options?.pluginMentions : undefined
     try {
       let handled = false
       if (command?.name === 'compact') {
@@ -2035,6 +2058,7 @@ export class SdkSession {
             recovery?.started,
             receipt,
             swarmRecoveryContext,
+            pluginMentions,
           )) === 'handled'
       recovery = undefined
       if (handled && edit) throw new Error('Pi 扩展未发送编辑后的消息，已保留原对话')
@@ -2115,6 +2139,7 @@ export class SdkSession {
     onStarted?: () => void,
     receipt?: PromptReceipt & { requestId: string },
     swarmRecoveryContext?: string,
+    pluginMentions?: readonly PiPluginMention[],
   ) {
     const generation = this.generation
     await this.ready
@@ -2162,16 +2187,26 @@ export class SdkSession {
     return new Promise<'handled' | 'queued' | 'started'>((resolve, reject) => {
       let started = false
       let dispatched = false
+      const waitReceipt = Boolean(waitForUserEntry || receipt)
+      const trackMentions = Boolean(pluginMentions?.length)
       const unsubscribe =
-        waitForUserEntry || receipt
+        waitReceipt || trackMentions
           ? session.subscribe((event) => {
               // 发送前扩展也能触发独立消息。只认本次预检真正启动后的首条用户输入。
-              if (receipt && !dispatched) return
-              if (event.type === 'agent_settled' && !started) {
+              if ((receipt || (!waitReceipt && trackMentions)) && !dispatched) return
+              if (event.type === 'agent_settled') {
                 unsubscribe?.()
-                reject(new Error(receipt ? '本次发送未生成用户消息' : '编辑后的消息未保存，已保留原对话'))
+                if (!started && waitReceipt)
+                  reject(new Error(receipt ? '本次发送未生成用户消息' : '编辑后的消息未保存，已保留原对话'))
+                return
               }
               if (event.type !== 'message_end' || event.message.role !== 'user') return
+              if (pluginMentions?.length) this.pendingPluginMentions.set(event.message, pluginMentions)
+              if (!waitReceipt) {
+                dispatched = false
+                unsubscribe?.()
+                return
+              }
               if (receipt) {
                 dispatched = false
                 this.promptRequests.set(event.message, receipt.requestId)
@@ -2202,8 +2237,14 @@ export class SdkSession {
           expandPromptTemplates: !parseSwarmCommand(message),
           preflightResult: (disposition) => {
             this.pendingSend = false
-            if ((waitForUserEntry || receipt) && disposition === 'started') {
+            if (waitReceipt && disposition === 'started') {
               dispatched = true
+              return
+            }
+            if (trackMentions && disposition === 'started') {
+              dispatched = true
+              started = true
+              resolve(disposition)
               return
             }
             started = true
@@ -2336,6 +2377,7 @@ export class SdkSession {
       configuration: this.queueConfiguration(options),
       images,
       skills,
+      pluginMentions: options?.pluginMentions,
       clientProcessingAudit: options?.clientProcessingAudit,
       visualization: options?.visualization ? structuredClone(options.visualization) : undefined,
     }
@@ -2358,6 +2400,8 @@ export class SdkSession {
     if (input.clientProcessingAudit?.length) this.persistClientProcessingAudit(input.clientProcessingAudit)
     this.preparedQueueText.set(input.id, prepared)
     this.nativeQueue[kind].push(input)
+    if (input.pluginMentions?.length)
+      this.nativeSteeringPluginMentions.push({ id: input.id, text: prepared, mentions: input.pluginMentions })
     await this.call(() =>
       kind === 'steering'
         ? this.session.steer(prepared, images, { source: 'rpc' })
@@ -2487,6 +2531,7 @@ export class SdkSession {
         configuration: this.queueConfiguration({ ...input.configuration, ...options }),
         images,
         skills,
+        pluginMentions: options?.pluginMentions,
         clientProcessingAudit: options?.clientProcessingAudit,
         visualization: options?.visualization ? structuredClone(options.visualization) : undefined,
         editing: undefined,
@@ -2575,6 +2620,12 @@ export class SdkSession {
           throw new Error('当前任务已结束或取消，排队输入未引导')
         this.preparedQueueText.set(id, prepared)
         this.nativeQueue.steering.push(selected.input)
+        if (selected.input.pluginMentions?.length)
+          this.nativeSteeringPluginMentions.push({
+            id,
+            text: prepared,
+            mentions: selected.input.pluginMentions,
+          })
       })
       await this.call(() => {
         if (
@@ -2591,6 +2642,7 @@ export class SdkSession {
     } catch (cause) {
       await this.withQueueLock(() => {
         this.nativeQueue.steering = this.nativeQueue.steering.filter((value) => value.id !== id)
+        this.nativeSteeringPluginMentions = this.nativeSteeringPluginMentions.filter((value) => value.id !== id)
         this.preparedQueueText.delete(id)
         if (!selected.cancelled) {
           const next = this.ownQueue[selected.kind].findIndex((input) => input.id === selected.nextId)
@@ -2732,6 +2784,7 @@ export class SdkSession {
           mode: selected.input.mode,
           ...selected.input.configuration,
           clientProcessingAudit: selected.input.clientProcessingAudit,
+          pluginMentions: selected.input.pluginMentions,
           visualization: selected.input.visualization,
         },
         false,
@@ -2787,6 +2840,7 @@ export class SdkSession {
       this.queueEdits.clear()
       this.preparedQueueText.clear()
       this.nativeQueue = { steering: [], followUp: [] }
+      this.nativeSteeringPluginMentions = []
       this.ownQueue = { steering: [], followUp: [] }
       this.emitQueue()
       return cleared
@@ -2932,6 +2986,7 @@ export class SdkSession {
       this.ownQueue.steering.unshift(...this.nativeQueue.steering)
       this.ownQueue.followUp.unshift(...this.nativeQueue.followUp)
       this.nativeQueue = { steering: [], followUp: [] }
+      this.nativeSteeringPluginMentions = []
       await this.call(() => this.session.clearQueue())
       this.emitQueue()
       this.emitPause()

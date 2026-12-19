@@ -26,7 +26,7 @@ export function ComposerAnnotationSummary({
   return (
     <Popover open={open && annotations.length > 0} onOpenChange={setOpen}>
       {annotations.length > 0 ? (
-        <div className="group mb-2 inline-flex h-8 w-fit max-w-full self-start items-center rounded-xl border border-border bg-secondary/50 text-xs">
+        <div className="group mb-1.5 inline-flex h-7 w-fit max-w-full self-start items-center rounded-lg border border-border bg-secondary/50 text-xs">
           <PopoverTrigger asChild>
             <button
               type="button"

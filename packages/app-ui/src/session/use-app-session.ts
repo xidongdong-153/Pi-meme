@@ -83,6 +83,7 @@ export function useAppSession(
     onSwarmStarted,
     persistDrafts = true,
     foreground = true,
+    resolvePluginName,
   }: {
     chatEnabled?: boolean
     workspaceEnabled?: boolean
@@ -92,6 +93,7 @@ export function useAppSession(
     onSwarmStarted?: (session: SessionRef) => void
     persistDrafts?: boolean
     foreground?: boolean
+    resolvePluginName?: (id: string) => string | undefined
   } = {},
 ) {
   const foregroundRef = useRef(foreground)
@@ -620,6 +622,7 @@ export function useAppSession(
     configuration: () => activeConfiguration,
     refresh,
     commands,
+    resolvePluginName,
     canSend: () =>
       !loading &&
       !acting &&

@@ -51,5 +51,12 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
     ...restored.attachments,
     ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
   ]
-  return { draft, selectedSkills, attachments, mode: input.mode }
+  const pluginMentions: string[] = []
+  const pluginAnchors: Record<string, number> = {}
+  for (const mention of input.pluginMentions ?? []) {
+    if (pluginMentions.includes(mention.id)) continue
+    pluginMentions.push(mention.id)
+    pluginAnchors[mention.id] = Math.max(0, Math.min(draft.length, mention.offset ?? 0))
+  }
+  return { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, mode: input.mode }
 }

@@ -1,10 +1,12 @@
 import type { SessionEntry, SessionProjection } from '@earendil-works/pi-coding-agent'
 import {
   modelServiceTier,
+  piPluginMentionsEntryType,
   updateModelServiceTier,
   type ModelServiceTiers,
   type PiMessage,
   type PiModel,
+  type PiPluginMention,
 } from '@pi-meme/contracts/pi'
 import { toolOutputReceipt } from '../extensions/tool-output'
 import { readServiceTierEntry } from '../session-service-tier'
@@ -20,6 +22,24 @@ export function readPromptRequest(entry: SessionEntry) {
   const data = entry.data as { entryId?: unknown; requestId?: unknown } | undefined
   if (typeof data?.entryId === 'string' && typeof data.requestId === 'string')
     return { entryId: data.entryId, requestId: data.requestId }
+}
+
+export function readPluginMentions(entry: SessionEntry) {
+  if (entry.type !== 'custom' || entry.customType !== piPluginMentionsEntryType) return
+  const data = entry.data as { entryId?: unknown; mentions?: unknown } | undefined
+  if (typeof data?.entryId !== 'string' || !Array.isArray(data.mentions)) return
+  const mentions: PiPluginMention[] = []
+  for (const item of data.mentions) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const { id, name, offset } = item as Partial<PiPluginMention>
+    if (typeof id !== 'string' || !id || typeof name !== 'string' || !name) continue
+    mentions.push({
+      id,
+      name,
+      ...(typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 ? { offset } : {}),
+    })
+  }
+  if (mentions.length) return { entryId: data.entryId, mentions }
 }
 
 const revisions = new WeakMap<SessionEntry, { original: string; edited: Map<string, string> }>()
@@ -121,6 +141,7 @@ export function projectStableMessageMetadata(
   // Resolve the original user input on its native branch, including model switches and explicit resets.
   const speeds = new Map<string, NonNullable<PiMessage['sourceEntry']>['speed']>()
   const promptRequests = new Map<string, string>()
+  const pluginMentionsByEntry = new Map<string, PiPluginMention[]>()
   let model = initialModel
   let selections: ModelServiceTiers | undefined
   const branch = [...seen].reverse().map((id) => byId.get(id)!)
@@ -131,6 +152,8 @@ export function projectStableMessageMetadata(
     else if (entry.type === 'custom') {
       const receipt = readPromptRequest(entry)
       if (receipt) promptRequests.set(receipt.entryId, receipt.requestId)
+      const mentions = readPluginMentions(entry)
+      if (mentions) pluginMentionsByEntry.set(mentions.entryId, mentions.mentions)
       const data = readServiceTierEntry(entry)
       if (data) selections = updateModelServiceTier(data, data.tier, selections)
     } else if (model && entry.type === 'message' && entry.message.role === 'user')
@@ -142,10 +165,15 @@ export function projectStableMessageMetadata(
     const stable =
       sourceEntry.type === 'custom_message' ||
       (sourceEntry.type === 'message' && ['user', 'assistant', 'toolResult'].includes(sourceEntry.message.role))
+    const pluginMentions =
+      sourceEntry.type === 'message' && sourceEntry.message.role === 'user'
+        ? pluginMentionsByEntry.get(sourceEntry.id)
+        : undefined
     return messages.map((message) =>
       stable
         ? {
             ...(original ? sourceEntry.message : message),
+            ...(pluginMentions?.length ? { pluginMentions } : {}),
             sourceEntry: {
               id: sourceEntry.id,
               type: sourceEntry.type as 'message' | 'custom_message',

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronRight, Maximize2 } from 'lucide-react'
+import { Check, ChevronRight, Copy, Maximize2 } from 'lucide-react'
 import { Button } from './ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
@@ -259,12 +259,23 @@ export function CodeBlock({ code, language = 'text', className, ...props }: Code
 
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
-      <div className={cn('pi-code-block relative my-4 min-w-0 max-w-full font-mono text-sm', className)} {...props}>
-        <div className="pi-code-block-header flex min-h-8 items-center justify-between gap-4 pb-3 pl-4 select-none">
+      <div
+        className={cn(
+          'pi-code-block relative my-3 min-w-0 max-w-full overflow-hidden rounded-[10px] border border-border/70 bg-card/60 font-mono text-sm',
+          className,
+        )}
+        {...props}
+      >
+        <div
+          className={cn(
+            'pi-code-block-header flex min-h-7 items-center justify-between gap-3 border-b px-3 py-1 text-xs select-none transition-colors',
+            open ? 'border-border/50' : 'border-transparent',
+          )}
+        >
           <CollapsibleTrigger asChild>
             <Button
               variant="ghost"
-              className="h-8 min-w-0 justify-start gap-2 rounded-sm px-0 py-1 font-sans text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground"
+              className="h-6 min-w-0 justify-start gap-1.5 rounded-md px-0.5 py-0 font-sans text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground [&_svg]:size-3.5"
               aria-label={open ? '折叠代码块' : '展开代码块'}
             >
               {extension ? (
@@ -276,36 +287,42 @@ export function CodeBlock({ code, language = 'text', className, ...props }: Code
               <ChevronRight
                 aria-hidden="true"
                 className={cn(
-                  'size-3 transition-[rotate] duration-200 ease-out motion-reduce:transition-none',
+                  '!size-3 transition-[rotate] duration-200 ease-out motion-reduce:transition-none',
                   open && 'rotate-90',
                 )}
               />
             </Button>
           </CollapsibleTrigger>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5">
             <Button
               ref={fullscreenTrigger}
               variant="ghost"
               size="xs"
-              className="pi-fullscreen-trigger h-7 shrink-0 border-0 bg-transparent px-1 font-sans text-xs font-normal text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground"
+              className="pi-fullscreen-trigger size-6 shrink-0 rounded-md border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-secondary/70 hover:text-foreground [&_svg]:size-3.5"
               onClick={() => setFullscreen(true)}
               aria-label="全屏查看代码"
+              title="全屏查看代码"
             >
               <Maximize2 aria-hidden="true" className="size-3.5" />
             </Button>
             <Button
               variant="ghost"
               size="xs"
-              className="h-7 shrink-0 border-0 bg-transparent px-1 font-sans text-xs font-normal text-muted-foreground shadow-none hover:bg-transparent hover:text-foreground"
+              className="size-6 shrink-0 rounded-md border-0 bg-transparent p-0 text-muted-foreground shadow-none hover:bg-secondary/70 hover:text-foreground [&_svg]:size-3.5"
               onClick={handleCopy}
               aria-label={copied ? '已复制' : '复制代码'}
+              title={copied ? '已复制' : '复制代码'}
             >
-              {copied ? '已复制' : '复制'}
+              {copied ? (
+                <Check aria-hidden="true" className="size-3.5 text-foreground" />
+              ) : (
+                <Copy aria-hidden="true" className="size-3.5" />
+              )}
             </Button>
           </div>
         </div>
         {!fullscreen && copyState === 'failed' && (
-          <p role="alert" className="px-4 pb-2 font-sans text-xs text-destructive">
+          <p role="alert" className="px-3.5 py-1.5 font-sans text-xs text-destructive">
             复制代码失败，请重试
           </p>
         )}
@@ -316,11 +333,11 @@ export function CodeBlock({ code, language = 'text', className, ...props }: Code
           <CollapsibleContent forceMount aria-hidden={!open} inert={!open} className="min-h-0 overflow-hidden">
             {html ? (
               <div
-                className="pi-code-block-content overflow-auto px-4 pb-2 text-sm leading-[1.75] select-text"
+                className="pi-code-block-content overflow-auto px-3.5 py-2.5 text-sm leading-[1.52] select-text"
                 dangerouslySetInnerHTML={{ __html: html }}
               />
             ) : (
-              <pre className="pi-code-block-content overflow-auto px-4 pb-2 text-sm leading-[1.75] text-foreground select-text font-mono">
+              <pre className="pi-code-block-content overflow-auto px-3.5 py-2.5 font-mono text-sm leading-[1.52] text-foreground select-text">
                 <code>{code}</code>
               </pre>
             )}

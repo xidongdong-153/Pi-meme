@@ -920,6 +920,7 @@ export async function createAppControl(options: Options) {
               model: input.model,
               thinkingLevel: input.thinkingLevel,
               serviceTier: input.serviceTier,
+              pluginMentions: input.pluginMentions,
               visualization: input.visualization,
             })
           else
@@ -937,6 +938,7 @@ export async function createAppControl(options: Options) {
                 thinkingLevel: input.thinkingLevel,
                 serviceTier: input.serviceTier,
                 clientProcessingAudit: input.clientProcessingAudit,
+                pluginMentions: input.pluginMentions,
                 promptRequestId: input.promptRequestId,
               }),
             )

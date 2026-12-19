@@ -11,6 +11,7 @@ export function createSwarmEditorToken(rawText: string): HTMLSpanElement {
     ariaLabel: 'Swarm 模式',
     icon: createEditorTokenImageIcon(builtinCommandIcons.swarm),
     label: 'swarm',
+    tone: 'command',
   })
   token.dataset.swarmToken = rawText
   return token

@@ -63,10 +63,10 @@ export function GoalControl({
           onDraft(undefined)
           onOpen(false)
         }}
-        className="group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-secondary p-1.5 @min-[500px]:px-2 text-xs text-foreground transition-colors hover:bg-secondary/70 cursor-pointer select-none"
+        className="group inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-1.5 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none"
       >
-        <Target className="size-4 group-hover:hidden group-focus-visible:hidden" />
-        <span className="hidden size-4 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
+        <Target className="size-3.5 group-hover:hidden group-focus-visible:hidden" />
+        <span className="hidden size-3.5 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
           <X className="size-3" />
         </span>
       </button>
@@ -89,14 +89,14 @@ export function GoalControl({
     })
   return (
     <Popover open={open} onOpenChange={onOpen}>
-      <div className="@container relative mx-3 -mb-3 flex min-w-0 items-center gap-1 rounded-t-2xl border border-border/70 bg-secondary/70 px-3 pb-4 pt-2">
+      <div className="@container relative mx-2.5 -mb-2 flex min-w-0 items-center gap-1 rounded-t-[10px] border border-border/70 bg-secondary/70 px-2.5 pb-2.5 pt-1.5">
         <PopoverTrigger asChild>
           <button
             type="button"
             aria-label="目标详情"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-0.5 text-left text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Target className="size-4 shrink-0 text-muted-foreground" />
+            <Target className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="shrink-0 font-medium">{labels[goal.status]}的目标</span>
             <span className="truncate text-muted-foreground">{goal.objective}</span>
             <span className="hidden shrink-0 text-muted-foreground @md:inline">{tokens(goal.tokensUsed)} Token</span>
@@ -114,19 +114,19 @@ export function GoalControl({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7 shrink-0 text-muted-foreground"
+          className="size-6 shrink-0 text-muted-foreground"
           aria-label="清除目标"
           disabled={!!pending}
           onClick={() => void apply('clear', () => onAction('clear'))}
         >
-          <Trash2 className="size-4" />
+          <Trash2 className="size-3.5" />
         </Button>
         {goal.status !== 'complete' ? (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 shrink-0 text-muted-foreground"
+            className="size-6 shrink-0 text-muted-foreground"
             aria-label={goal.status === 'active' ? '暂停目标' : '恢复目标'}
             disabled={!!pending || (goal.status !== 'active' && (running || editing))}
             onClick={() =>
@@ -135,18 +135,18 @@ export function GoalControl({
               )
             }
           >
-            {goal.status === 'active' ? <CirclePause className="size-4" /> : <CirclePlay className="size-4" />}
+            {goal.status === 'active' ? <CirclePause className="size-3.5" /> : <CirclePlay className="size-3.5" />}
           </Button>
         ) : null}
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7 shrink-0 text-muted-foreground"
+          className="size-6 shrink-0 text-muted-foreground"
           aria-label="展开目标"
           onClick={() => onOpen(!open)}
         >
-          <Maximize className="size-4" />
+          <Maximize className="size-3.5" />
         </Button>
       </div>
       <PopoverContent side="top" align="start" className="w-[min(28rem,calc(100vw-2rem))] space-y-3">

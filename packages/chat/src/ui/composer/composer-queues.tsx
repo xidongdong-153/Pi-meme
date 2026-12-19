@@ -53,15 +53,15 @@ export function ComposerQueues({
   if (!inputs.length) return null
   const showGuideDescription = inputs.some(({ input, guideDisabled }) => !input.submitted && !guideDisabled)
   const actionClass =
-    'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40'
+    'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40'
   return (
     <div
       aria-label="待处理任务队列"
-      style={{ backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 10%)' }}
-      className="relative mx-3 -mb-2 rounded-t-2xl border border-b-0 border-border/80 pb-2 text-xs"
+      style={{ backgroundColor: 'color-mix(in srgb, var(--composer-background), var(--foreground) 2%)' }}
+      className="relative mx-2.5 -mb-1.5 rounded-t-[10px] border border-b-0 border-border/80 pb-1.5 text-xs"
     >
       {queuePaused && (
-        <div className="flex min-h-9 min-w-0 items-center justify-end border-b border-border/70 px-3 text-muted-foreground">
+        <div className="flex min-h-8 min-w-0 items-center justify-end border-b border-border/70 px-2.5 text-muted-foreground">
           <button
             type="button"
             aria-label="继续队列"
@@ -70,15 +70,15 @@ export function ComposerQueues({
             disabled={disabled}
             onClick={onResumeQueue}
           >
-            <ListVideo className="size-4" aria-hidden="true" />
+            <ListVideo className="size-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
       {inputs.map(({ input, guideReason, guideDisabled }) => {
         const reasonId = `${guideDescriptionId}-${input.id}`
         return (
-          <Collapsible key={input.id} data-queue-id={input.id} className="px-3">
-            <div className="flex min-h-9 min-w-0 items-center gap-2">
+          <Collapsible key={input.id} data-queue-id={input.id} className="px-2.5">
+            <div className="flex min-h-8 min-w-0 items-center gap-2">
               <ListEnd aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
               {input.text ? (
                 <CollapsibleTrigger className="group flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-sm text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">

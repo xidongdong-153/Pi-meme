@@ -251,7 +251,7 @@ export function WorkspaceContent({
           className={
             mobile
               ? 'chat-surface w-full shrink-0 px-3.5 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
-              : 'chat-surface w-full pb-4 pt-1 shrink-0'
+              : 'chat-surface composer-dock w-full pb-3 pt-1 shrink-0'
           }
         >
           <div className={mobile ? 'w-full' : 'chat-content-column'}>{composer}</div>

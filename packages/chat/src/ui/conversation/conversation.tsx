@@ -7,6 +7,7 @@ import type { PiModel } from '@pi-meme/contracts/pi'
 import type { PlanDocument } from '@pi-meme/contracts/plan'
 import { indexPlanTools, projectVisiblePlan, visiblePlanToolId } from '../model/plan-view'
 import { ChatMessage } from './chat-message'
+import type { UserMessagePluginInfo } from './user-message-content'
 import { AssistantTurnView } from './assistant-turn'
 import { InlineMessageEditor, type MessageEditorState } from './inline-message-editor'
 import { createConversationTurnProjector } from '../model/conversation-turns'
@@ -94,6 +95,7 @@ export const Conversation = React.memo(
     agentOnly = false,
     agent,
     models = [],
+    plugins,
     renderPlan,
     onLoadOlder,
     historyLoading = false,
@@ -113,6 +115,7 @@ export const Conversation = React.memo(
     onForkReply: (timestamp: number) => void
     onCopyError: (message: string) => void
     onOpenAgent?: (agentId: string) => void
+    plugins?: readonly UserMessagePluginInfo[]
     /** 正在原位置编辑的用户消息，命中该原生 entry ID时用编辑器替换消息气泡。 */
     editor?: MessageEditorState
     /** 当前会话标识，用于按会话恢复滚动位置。 */
@@ -553,6 +556,7 @@ export const Conversation = React.memo(
                             mobile={mobile}
                             message={turn.message}
                             pending={turn.message === pendingPrompt?.message}
+                            plugins={plugins}
                             onEdit={readOnly || mobile ? undefined : onEditMessage}
                             canEdit={!mobile && canEditMessages}
                             editUnavailable={canEditMessages ? undefined : editUnavailable}

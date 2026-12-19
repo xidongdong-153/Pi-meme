@@ -60,7 +60,7 @@ export function QuestionAnswerRow({
           <dl
             className={cn(
               userMessageBubbleClassName,
-              'min-w-0 max-w-[85%] space-y-4 leading-[var(--conversation-line-height,1.72)] [overflow-wrap:anywhere]',
+              'min-w-0 max-w-[82%] space-y-4 leading-[1.55] [overflow-wrap:anywhere]',
             )}
           >
             {questions.map((question) => (

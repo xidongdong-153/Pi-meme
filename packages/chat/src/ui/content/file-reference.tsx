@@ -1,12 +1,19 @@
 import type { ReactNode } from 'react'
-import { Monitor, Network } from 'lucide-react'
+import { Monitor } from 'lucide-react'
 import { builtinCommandIcons } from '@pi-meme/assets/builtin'
 import { findSwarmCommandTokens } from '@pi-meme/contracts/swarm'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { composerReferences } from '../composer/completion-query'
+import {
+  editorResourceIcon,
+  inlineTokenCommandClassName,
+  inlineTokenIconClassName,
+  inlineTokenLabelClassName,
+  inlineTokenResourceClassName,
+} from '../composer/editor-token-style'
 
-export const fileReferenceClassName = 'inline rounded px-1 py-0.5 bg-blue-400/10 text-blue-400'
-export const fileReferenceIconClassName = 'inline-block size-4 align-[-0.2em] mr-1'
+export const fileReferenceClassName = inlineTokenResourceClassName
+export const fileReferenceIconClassName = inlineTokenIconClassName
 
 export function fileReferenceDetails(path: string) {
   const directory = path.endsWith('/')
@@ -36,12 +43,9 @@ export function FileReferences({ text }: { text: string }) {
     if (item.kind === 'swarm') {
       parts.push(
         text.slice(offset, item.start),
-        <span
-          key={`swarm-${item.start}`}
-          className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium align-middle"
-        >
-          <img src={builtinCommandIcons.swarm} alt="" draggable={false} className="size-3.5 shrink-0 object-contain" />
-          swarm
+        <span key={`swarm-${item.start}`} aria-label="Swarm 模式" className={inlineTokenCommandClassName}>
+          <img src={builtinCommandIcons.swarm} alt="" draggable={false} className={inlineTokenIconClassName} />
+          <span className={inlineTokenLabelClassName}>swarm</span>
         </span>,
       )
       offset = item.end
@@ -49,14 +53,23 @@ export function FileReferences({ text }: { text: string }) {
     }
     const { reference } = item
     if (reference.mcp) {
+      const icon = editorResourceIcon('mcp', reference.mcp)
       parts.push(
         text.slice(offset, reference.start),
-        <span
-          key={reference.start}
-          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium align-middle"
-        >
-          <Network role="img" aria-label="MCP 服务" className="size-3.5 shrink-0" />
-          {reference.mcp}
+        <span key={reference.start} aria-label={icon.ariaLabel} className={inlineTokenResourceClassName}>
+          <svg
+            aria-hidden="true"
+            className={inlineTokenIconClassName}
+            viewBox={icon.viewBox}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={icon.strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d={icon.path} />
+          </svg>
+          <span className={inlineTokenLabelClassName}>{reference.mcp}</span>
         </span>,
       )
       offset = reference.end
@@ -79,9 +92,9 @@ export function FileReferences({ text }: { text: string }) {
     const file = fileReferenceDetails(reference.path)
     parts.push(
       text.slice(offset, reference.start),
-      <span key={reference.start} className={fileReferenceClassName}>
+      <span key={reference.start} aria-label={file.label} className={fileReferenceClassName}>
         <FileIcon path={file.iconPath} directory={file.directory} className={fileReferenceIconClassName} />
-        {reference.path}
+        <span className={inlineTokenLabelClassName}>{reference.path}</span>
       </span>,
     )
     offset = reference.end

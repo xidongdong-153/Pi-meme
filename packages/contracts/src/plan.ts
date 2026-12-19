@@ -2,6 +2,7 @@ import {
   piNestedInteractionEntryType,
   readPiNestedInteractionEntry,
   type PiImage,
+  type PiPluginMention,
   type PiSessionEntry,
   type PiModel,
   type ServiceTier,
@@ -31,6 +32,7 @@ export type MessageOptions = MessageConfiguration & {
   mode?: TaskMode
   plan?: PlanAction
   clientProcessingAudit?: readonly ClientProcessingAudit[]
+  pluginMentions?: readonly PiPluginMention[]
 }
 export type MessageConfiguration = { model?: PiModel; thinkingLevel?: SessionThinkingLevel; serviceTier?: ServiceTier }
 
@@ -58,6 +60,7 @@ export type QueuedInput = {
   clientProcessingAudit?: readonly ClientProcessingAudit[]
   images?: PiImage[]
   skills?: SkillReference[]
+  pluginMentions?: readonly PiPluginMention[]
 }
 const queuedInputKeys: readonly (keyof QueuedInput)[] = [
   'sourceClientId',
@@ -67,6 +70,7 @@ const queuedInputKeys: readonly (keyof QueuedInput)[] = [
   'configuration',
   'images',
   'skills',
+  'pluginMentions',
   'clientProcessingAudit',
   'visualization',
   'editing',

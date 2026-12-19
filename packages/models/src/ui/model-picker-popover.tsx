@@ -466,12 +466,12 @@ export function ModelPickerPopover({
           }
           data-thinking-level={activeLevel}
           className={cn(
-            'model-picker-trigger inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors rounded-full',
+            'model-picker-trigger inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors',
             mobile
-              ? 'h-9 w-auto gap-1.5 px-2.5 text-[13px] font-normal bg-transparent text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
-              : 'bg-secondary/60 hover:bg-secondary text-foreground/90 hover:text-foreground size-7 p-0 @min-[500px]:h-7 @min-[500px]:w-auto @min-[500px]:px-2.5 @min-[500px]:text-xs @min-[500px]:font-normal @min-[500px]:gap-1.5',
+              ? 'h-9 w-auto gap-1.5 rounded-full bg-transparent px-2.5 text-[13px] font-normal text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
+              : 'size-6 rounded-md bg-transparent p-0 text-muted-foreground hover:bg-secondary/60 hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground @min-[500px]:h-6 @min-[500px]:w-auto @min-[500px]:gap-1.5 @min-[500px]:px-1.5 @min-[500px]:text-xs @min-[500px]:font-normal',
             disabled && 'cursor-not-allowed opacity-60',
-            open && 'bg-secondary text-foreground',
+            open && mobile && 'bg-secondary text-foreground',
           )}
         >
           {mobile ? (
@@ -493,7 +493,7 @@ export function ModelPickerPopover({
             <>
               <Brain
                 aria-hidden
-                className="model-picker-trigger-accent size-7 shrink-0 p-1.5 text-foreground/85 @min-[500px]:hidden"
+                className="model-picker-trigger-accent size-6 shrink-0 p-1 text-current @min-[500px]:hidden"
               />
               <div className="hidden min-w-0 max-w-[200px] items-center gap-1.5 @min-[500px]:inline-flex">
                 {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-foreground" />}

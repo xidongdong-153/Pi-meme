@@ -82,8 +82,8 @@ export function ContextUsageRing({
           className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary/60"
         >
           <svg
-            width="18"
-            height="18"
+            width="16"
+            height="16"
             viewBox="0 0 18 18"
             fill="none"
             strokeWidth="2.2"

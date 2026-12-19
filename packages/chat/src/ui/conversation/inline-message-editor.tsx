@@ -96,7 +96,7 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
       className="w-full py-1 text-sm"
     >
       <form
-        className="@container flex w-full flex-col rounded-2xl border border-border/80 bg-card/95 p-3 shadow-sm transition-all focus-within:border-border"
+        className="composer-inline-editor @container flex w-full flex-col rounded-xl border border-border/75 bg-card/95 p-2.5 shadow-xs transition-colors duration-120 focus-within:border-ring/60"
         onSubmit={(event) => {
           event.preventDefault()
           if (canSubmit && !files.isUploading()) editor.onSubmit()
@@ -157,16 +157,16 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
         <p className="mt-2 text-xs text-muted-foreground" role="status">
           {editor.submitting ? editor.submissionLabel : '重新发送会替换这条消息和后续对话。'}
         </p>
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
             disabled={editor.disabled}
             onClick={() => fileInputRef.current?.click()}
             aria-label="添加附件"
             title="添加附件"
-            className="mr-auto inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+            className="mr-auto inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Plus className="size-4" />
+            <Plus className="size-3.5" />
           </button>
           <div className="min-w-0 max-w-[220px]">{editor.model}</div>
           <button
@@ -176,9 +176,9 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
             onClick={cancelEdit}
             aria-label="取消编辑用户消息"
             title="取消编辑"
-            className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+            className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
-            <X className="size-4" aria-hidden="true" />
+            <X className="size-3.5" aria-hidden="true" />
           </button>
           <button
             type="submit"
@@ -187,12 +187,12 @@ export function InlineMessageEditor({ editor }: { editor: MessageEditorState }) 
             aria-label="重新发送编辑后的消息"
             title="重新发送编辑后的消息"
             aria-keyshortcuts="Enter"
-            className="inline-flex size-8 items-center justify-center rounded-full bg-[#2f6bca] text-white transition-colors hover:bg-[#3675d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-foreground/10 disabled:text-muted-foreground disabled:opacity-100"
           >
             {editor.submitting ? (
-              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
             ) : (
-              <Send className="size-4" aria-hidden="true" />
+              <Send className="size-3.5" aria-hidden="true" />
             )}
           </button>
         </div>

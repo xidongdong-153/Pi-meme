@@ -34,7 +34,7 @@ export function FileSuggestions({
     <div
       ref={ref}
       className={cn(
-        'absolute left-0 right-0 z-30 rounded-2xl border border-border/80 bg-popover p-1.5 shadow-xl',
+        'absolute left-0 right-0 z-30 rounded-xl border border-border/80 bg-popover p-1 shadow-lg',
         placement === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2',
       )}
       style={maxHeight ? { maxHeight } : undefined}
@@ -57,7 +57,7 @@ export function FileSuggestions({
               onMouseDown={(event) => event.preventDefault()}
               onClick={onComputer}
               className={cn(
-                'flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-secondary/60',
+                'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary/60',
                 suggestionIndex === 0 && 'bg-secondary',
               )}
             >
@@ -99,7 +99,7 @@ export function FileSuggestions({
                 const name = file.path.slice(file.path.lastIndexOf('/') + 1)
                 const parent = file.path.slice(0, file.path.lastIndexOf('/') + 1)
                 return (
-                  <div key={file.path} className={cn('flex rounded-xl', index === suggestionIndex && 'bg-secondary')}>
+                  <div key={file.path} className={cn('flex rounded-lg', index === suggestionIndex && 'bg-secondary')}>
                     <button
                       id={`composer-option-${index}`}
                       type="button"
@@ -109,7 +109,7 @@ export function FileSuggestions({
                       aria-selected={index === suggestionIndex}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => onComplete(file)}
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-secondary/60"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary/60"
                     >
                       <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
                         {folder ? (
@@ -137,7 +137,7 @@ export function FileSuggestions({
                         aria-label={`进入目录 ${file.path}`}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => onComplete(file, true)}
-                        className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 text-xs text-muted-foreground hover:bg-secondary/60"
+                        className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs text-muted-foreground hover:bg-secondary/60"
                       >
                         {index === suggestionIndex && <span>进入目录 Tab</span>}
                         <ChevronRight className="size-3.5" />

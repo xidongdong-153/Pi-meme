@@ -13,18 +13,27 @@
 @import '@xterm/xterm/css/xterm.css';
 
 .chat-surface {
-  /* 普通文字跟随界面字号，代码保留独立字号设置。 */
-  --text-xs: var(--text-ui);
-  --text-sm: var(--text-ui);
-  --conversation-line-height: 1.72;
-  --conversation-block-gap: 1em;
+  /* 正文字号默认比界面字号收敛 1px（14px -> 13px），随界面字号等比缩放；代码保留独立字号设置。 */
+  --chat-body-size: max(12px, calc(var(--text-ui) - 1px));
+  --text-xs: max(11px, 0.75rem);
+  --text-sm: var(--chat-body-size);
+  --conversation-line-height: 1.62;
+  --conversation-block-gap: 0.85em;
   font-family: var(--font-content);
   font-weight: var(--font-content-weight);
   font-style: var(--font-content-style);
-  font-size: var(--text-ui);
+  font-size: var(--chat-body-size);
   line-height: var(--conversation-line-height);
-  letter-spacing: 0.01em;
+  letter-spacing: normal;
   container-type: inline-size;
+}
+
+/* 桌面专属输入作用域，彻底隔离移动端 (<768px) */
+.composer-dock,
+.composer-inline-editor {
+  --chat-body-size: max(12px, calc(var(--text-ui) - 1px));
+  --text-xs: max(11px, 0.75rem);
+  --text-sm: var(--chat-body-size);
 }
 
 .chat-surface .pi-link-location {
@@ -570,7 +579,7 @@ body {
 [data-mobile-web] [data-message-role='user'] [data-message-body] {
   border-radius: 20px;
   border-top-right-radius: 6px;
-  padding: 10px 14px;
+  padding: 8px 14px;
 }
 
 [data-mobile-web] pre,

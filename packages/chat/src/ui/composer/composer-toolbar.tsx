@@ -38,7 +38,6 @@ const submissions = {
 export function ComposerTaskButton({
   taskControl,
   disabled,
-  compact,
   mobile,
 }: Pick<ComposerToolbarProps, 'taskControl' | 'disabled' | 'mobile' | 'compact'>) {
   if (!taskControl) return null
@@ -54,16 +53,18 @@ export function ComposerTaskButton({
       onClick={taskControl.run}
       className={cn(
         'inline-flex shrink-0 items-center justify-center rounded-full bg-secondary text-foreground transition-colors hover:bg-foreground/15 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45',
-        mobile ? 'size-9' : compact ? 'size-7' : 'size-8',
+        mobile ? 'size-9' : 'size-7',
       )}
     >
       <Icon
         aria-hidden="true"
         className={
           taskControl.pending
-            ? 'size-4 animate-spin'
+            ? cn('animate-spin', mobile ? 'size-4' : 'size-3.5')
             : taskControl.action === 'recover'
-              ? 'size-4'
+              ? mobile
+                ? 'size-4'
+                : 'size-3.5'
               : 'size-3.5 fill-current'
         }
       />
@@ -98,16 +99,23 @@ export function ComposerToolbar({
         title="关闭计划模式"
         disabled={disabled}
         onClick={() => onMode('default')}
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-secondary px-2 text-xs text-foreground transition-colors hover:bg-secondary/70 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-1.5 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
       >
-        <Lightbulb className="size-4" aria-hidden="true" />
+        <Lightbulb className="size-3.5" aria-hidden="true" />
         <X className="size-3 text-muted-foreground" aria-hidden="true" />
       </button>
     ) : null
 
   return (
-    <div className={cn('composer-toolbar mt-2 flex items-center justify-between pt-1 gap-2', !mobile && 'flex-wrap')}>
-      <div className="composer-leading flex min-w-0 flex-wrap items-center gap-1.5">
+    <div
+      className={cn(
+        'composer-toolbar flex items-center justify-between',
+        mobile ? 'mt-2 gap-2 pt-1' : 'mt-1.5 flex-wrap gap-1.5 font-sans tracking-normal @max-[360px]:gap-1',
+      )}
+    >
+      <div
+        className={cn('composer-leading flex min-w-0 flex-wrap items-center gap-1.5', !mobile && '@max-[360px]:gap-1')}
+      >
         {mobile && renderMobilePlusMenu ? (
           <Popover open={plusMenuOpen} onOpenChange={setPlusMenuOpen}>
             <PopoverTrigger asChild>
@@ -160,12 +168,12 @@ export function ComposerToolbar({
             title="添加附件"
             className={cn(
               'inline-flex shrink-0 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/70 transition-colors cursor-pointer select-none',
-              mobile ? 'size-9 rounded-full text-foreground/90 active:bg-secondary' : 'size-7 rounded-lg',
+              mobile ? 'size-9 rounded-full text-foreground/90 active:bg-secondary' : 'size-6 rounded-md',
               compact && !mobile && 'rounded-full text-foreground',
               disabled && 'cursor-not-allowed',
             )}
           >
-            <Plus className={mobile ? 'size-5' : 'size-4'} aria-hidden="true" />
+            <Plus className={mobile ? 'size-5' : 'size-3.5'} aria-hidden="true" />
           </button>
         )}
         {!mobile && !compact && access}
@@ -178,7 +186,10 @@ export function ComposerToolbar({
         )}
       </div>
       <div
-        className={cn('composer-controls ml-auto flex min-w-0 items-center justify-end gap-1.5', !mobile && 'shrink-0')}
+        className={cn(
+          'composer-controls ml-auto flex min-w-0 items-center justify-end gap-1.5',
+          !mobile && 'shrink-0 @max-[360px]:gap-1',
+        )}
       >
         {!mobile && contextUsage ? <div className="composer-context">{contextUsage}</div> : null}
         <div
@@ -199,11 +210,13 @@ export function ComposerToolbar({
           title={label}
           aria-keyshortcuts={!mobile && canSubmit ? 'Enter' : undefined}
           className={cn(
-            'inline-flex shrink-0 items-center justify-center rounded-full bg-[#2f6bca] text-white transition-all shadow-xs cursor-pointer hover:bg-[#3675d8] active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed',
-            mobile ? 'size-9' : compact ? 'size-7' : 'size-8',
+            'inline-flex shrink-0 items-center justify-center rounded-full transition-all shadow-xs cursor-pointer active:scale-95 disabled:cursor-not-allowed',
+            mobile
+              ? 'size-9 bg-[#2f6bca] text-white hover:bg-[#3675d8] disabled:opacity-40'
+              : 'size-7 bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-foreground/10 disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none',
           )}
         >
-          <SubmitIcon aria-hidden="true" className="size-4 stroke-[2.5]" />
+          <SubmitIcon aria-hidden="true" className={mobile ? 'size-4 stroke-[2.5]' : 'size-3.5 stroke-[2.5]'} />
         </button>
       </div>
     </div>

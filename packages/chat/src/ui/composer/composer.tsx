@@ -248,8 +248,10 @@ export function Composer({
       <form
         aria-label="消息输入"
         className={cn(
-          'composer @container relative flex flex-col shadow-md transition-colors',
-          mobile ? 'rounded-[26px] border border-[var(--surface-hairline)] px-3.5 pt-3 pb-2' : 'rounded-[20px] p-3',
+          'composer @container relative flex flex-col transition-colors duration-120',
+          mobile
+            ? 'rounded-[26px] border border-[var(--surface-hairline)] px-3.5 pt-3 pb-2 shadow-md'
+            : 'rounded-xl border border-border/75 px-2.5 pt-2 pb-1.5 shadow-xs focus-within:border-ring/60',
           compact && !mobile && 'composer-compact',
           dragging && 'ring-2 ring-primary/40',
         )}
@@ -290,7 +292,7 @@ export function Composer({
         {!mobile && statusBadges}
 
         {editingQueue && (
-          <div className="mb-2 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3 py-1 text-xs">
+          <div className="mb-1.5 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs">
             <span className="text-foreground">正在编辑排队消息</span>
             <button
               type="button"
@@ -298,9 +300,9 @@ export function Composer({
               onClick={cancelEdit}
               aria-label="取消编辑排队消息"
               title="取消编辑排队消息"
-              className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
+              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
-              <X className="size-4" aria-hidden="true" />
+              <X className="size-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -316,13 +318,13 @@ export function Composer({
               aria-label="恢复排队草稿"
               title="恢复排队草稿"
               disabled={disabled || editingQueue}
-              className="inline-flex size-7 items-center justify-center rounded-full hover:bg-secondary disabled:opacity-40"
+              className="inline-flex size-6 items-center justify-center rounded-md hover:bg-secondary disabled:opacity-40"
               onClick={() => {
                 files.cancel()
                 onRestoreQueuedInput?.(input)
               }}
             >
-              <Undo2 className="size-4" aria-hidden="true" />
+              <Undo2 className="size-3.5" aria-hidden="true" />
             </button>
           </div>
         ))}

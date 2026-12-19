@@ -301,11 +301,24 @@ function AppContent({
   const [composerFocusRequest, setComposerFocusRequest] = useState(0)
   const [agentRequest, setAgentRequest] = useState<{ sessionKey: string; agentId: string; revision: number }>()
   const agentRequestRevision = useRef(0)
+  const conversationPlugins = useMemo(
+    () =>
+      pluginDescriptors.map((plugin) => ({
+        id: plugin.id,
+        name: plugin.display?.name ?? plugin.id,
+        iconUrl: plugin.iconUrl,
+      })),
+    [pluginDescriptors],
+  )
   const chat = useAppSession(bridge, {
     host,
     hostId: hostId ?? hostAddress,
     foreground: serviceUI?.active ?? true,
     onSwarmStarted: openSwarm,
+    resolvePluginName: (id) => {
+      const plugin = pluginDescriptors.find((entry) => entry.id === id)
+      return plugin?.display?.name ?? plugin?.id
+    },
   })
   const [sideChat, setSideChat] = useState<{
     open: boolean
@@ -1509,6 +1522,7 @@ function AppContent({
   }
 
   const modelFallback = chat.state?.modelFallback
+  const showDesktopWorkspaceShell = showWorkspaceSlot && !mobileWeb
   // 原位置编辑期间，底部输入区只保留说明，避免两个含义不明的输入区。
   const composer = chat.editing ? (
     <HistoryEditBar taskControl={chat.taskControl} disabled={composerProps.disabled} compact={composerProps.compact} />
@@ -1540,163 +1554,176 @@ function AppContent({
         </p>
       )}
       <div
-        data-testid="workspace-card"
-        style={
-          showWorkspaceSlot && mobileWeb
-            ? { backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 5.5%)' }
+        className={
+          showDesktopWorkspaceShell
+            ? 'composer-workspace-shell rounded-[14px] border border-border/70 shadow-xs'
             : undefined
         }
-        className={
-          showWorkspaceSlot
-            ? mobileWeb
-              ? 'no-scrollbar relative mx-3.5 -mb-2.5 flex h-11 min-w-0 items-center justify-between gap-1 overflow-x-auto rounded-t-[18px] border border-b-0 border-[var(--surface-hairline)] px-2.5 pb-2.5'
-              : 'relative mx-3 -mb-2 flex h-12 min-w-0 items-center justify-between gap-1 rounded-t-[14px] border border-border/80 bg-card/95 px-1.5 pb-2'
-            : 'hidden'
+        style={
+          showDesktopWorkspaceShell
+            ? { backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 2.5%)' }
+            : undefined
         }
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          {projectSelector}
-          {mobileWeb && (
-            <>
+        <div
+          data-testid="workspace-card"
+          style={
+            showWorkspaceSlot && mobileWeb
+              ? { backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 5.5%)' }
+              : undefined
+          }
+          className={
+            showWorkspaceSlot
+              ? mobileWeb
+                ? 'no-scrollbar relative mx-3.5 -mb-2.5 flex h-11 min-w-0 items-center justify-between gap-1 overflow-x-auto rounded-t-[18px] border border-b-0 border-[var(--surface-hairline)] px-2.5 pb-2.5'
+                : 'flex h-8 min-w-0 items-center justify-between gap-1 px-2'
+              : 'hidden'
+          }
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            {projectSelector}
+            {mobileWeb && (
+              <>
+                <button
+                  type="button"
+                  disabled={mobilePlanDisabled}
+                  aria-pressed={chat.mode === 'plan'}
+                  onClick={() => chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')}
+                  className={
+                    chat.mode === 'plan'
+                      ? 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-primary/15 px-2 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45'
+                      : 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors active:bg-secondary/70 disabled:opacity-45'
+                  }
+                >
+                  <Lightbulb className="size-3.5 shrink-0" />
+                  <span>计划</span>
+                </button>
+                {mobileAccessControl}
+                {mobileSkillCommands.length > 0 && (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className={
+                          chat.selectedSkills.length > 0
+                            ? 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-secondary px-2 text-xs font-medium text-foreground transition-colors active:bg-secondary/70'
+                            : 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors active:bg-secondary/70'
+                        }
+                      >
+                        <Sparkles className="size-3.5 shrink-0" />
+                        <span>{chat.selectedSkills.length > 0 ? `技能 · ${chat.selectedSkills.length}` : '技能'}</span>
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      side="top"
+                      align="end"
+                      sideOffset={8}
+                      className="w-[min(calc(100vw-32px),260px)] max-h-60 overflow-y-auto rounded-2xl border-border/80 bg-popover p-1.5 shadow-xl"
+                    >
+                      <div className="space-y-0.5">
+                        {mobileSkillCommands.map((skill) => {
+                          const selected = chat.selectedSkills.some((item) => item.name === skill.name)
+                          return (
+                            <button
+                              key={skill.name}
+                              type="button"
+                              onClick={() =>
+                                chat.setSelectedSkills(
+                                  selected
+                                    ? chat.selectedSkills.filter((item) => item.name !== skill.name)
+                                    : [...chat.selectedSkills, skill],
+                                )
+                              }
+                              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm text-foreground/90 active:bg-secondary"
+                            >
+                              <span className="truncate">/{skill.name}</span>
+                              {selected && <Check className="size-4 shrink-0 text-primary" />}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </>
+            )}
+            {chat.retryNewChat && (
               <button
                 type="button"
-                disabled={mobilePlanDisabled}
-                aria-pressed={chat.mode === 'plan'}
-                onClick={() => chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')}
-                className={
-                  chat.mode === 'plan'
-                    ? 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-primary/15 px-2 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45'
-                    : 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors active:bg-secondary/70 disabled:opacity-45'
-                }
+                onClick={() => void chat.retryNewChat?.()}
+                className="shrink-0 text-xs text-destructive underline"
               >
-                <Lightbulb className="size-3.5 shrink-0" />
-                <span>计划</span>
+                重试准备项目
               </button>
-              {mobileAccessControl}
-              {mobileSkillCommands.length > 0 && (
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      className={
-                        chat.selectedSkills.length > 0
-                          ? 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-secondary px-2 text-xs font-medium text-foreground transition-colors active:bg-secondary/70'
-                          : 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors active:bg-secondary/70'
-                      }
-                    >
-                      <Sparkles className="size-3.5 shrink-0" />
-                      <span>{chat.selectedSkills.length > 0 ? `技能 · ${chat.selectedSkills.length}` : '技能'}</span>
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    side="top"
-                    align="end"
-                    sideOffset={8}
-                    className="w-[min(calc(100vw-32px),260px)] max-h-60 overflow-y-auto rounded-2xl border-border/80 bg-popover p-1.5 shadow-xl"
-                  >
-                    <div className="space-y-0.5">
-                      {mobileSkillCommands.map((skill) => {
-                        const selected = chat.selectedSkills.some((item) => item.name === skill.name)
-                        return (
-                          <button
-                            key={skill.name}
-                            type="button"
-                            onClick={() =>
-                              chat.setSelectedSkills(
-                                selected
-                                  ? chat.selectedSkills.filter((item) => item.name !== skill.name)
-                                  : [...chat.selectedSkills, skill],
-                              )
-                            }
-                            className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm text-foreground/90 active:bg-secondary"
-                          >
-                            <span className="truncate">/{skill.name}</span>
-                            {selected && <Check className="size-4 shrink-0 text-primary" />}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              )}
-            </>
-          )}
-          {chat.retryNewChat && (
-            <button
-              type="button"
-              onClick={() => void chat.retryNewChat?.()}
-              className="shrink-0 text-xs text-destructive underline"
-            >
-              重试准备项目
-            </button>
-          )}
-          {chat.isNewChat && chat.synchronizing && !chat.workspaceDisabledReason && (
-            <span role="status" className="ui-loading-delayed truncate text-xs text-muted-foreground">
-              正在准备项目…
-            </span>
-          )}
-          {!mobileWeb && serviceUI && (
-            <LocationSelector
-              services={serviceUI.services}
-              serviceId={serviceUI.serviceId}
-              disabledReason={chat.workspaceDisabledReason}
-              onSelect={serviceUI.onLocation}
-              onError={chat.setError}
-            />
-          )}
+            )}
+            {chat.isNewChat && chat.synchronizing && !chat.workspaceDisabledReason && (
+              <span role="status" className="ui-loading-delayed truncate text-xs text-muted-foreground">
+                正在准备项目…
+              </span>
+            )}
+            {!mobileWeb && serviceUI && (
+              <LocationSelector
+                services={serviceUI.services}
+                serviceId={serviceUI.serviceId}
+                disabledReason={chat.workspaceDisabledReason}
+                onSelect={serviceUI.onLocation}
+                onError={chat.setError}
+              />
+            )}
+          </div>
+          {!mobileWeb &&
+            chat.isNewChat &&
+            showWorkspaceSlot &&
+            chat.connection.workspaceKind !== 'standalone' &&
+            chat.connection.cwd && (
+              <GitMenu
+                bridge={bridge}
+                sessionKey={chat.connection.sessionKey}
+                refreshToken={chat.refreshToken}
+                disabledReason={chat.workspaceDisabledReason}
+                onSwitch={chat.switchGitBranch}
+                onCreateBranch={chat.createGitBranch}
+                onCreateWorktree={chat.createGitWorktree}
+                onReview={() => openTool('builtin:git')}
+              />
+            )}
         </div>
-        {!mobileWeb &&
-          chat.isNewChat &&
-          showWorkspaceSlot &&
-          chat.connection.workspaceKind !== 'standalone' &&
-          chat.connection.cwd && (
-            <GitMenu
-              bridge={bridge}
-              sessionKey={chat.connection.sessionKey}
-              refreshToken={chat.refreshToken}
-              disabledReason={chat.workspaceDisabledReason}
-              onSwitch={chat.switchGitBranch}
-              onCreateBranch={chat.createGitBranch}
-              onCreateWorktree={chat.createGitWorktree}
-              onReview={() => openTool('builtin:git')}
+        <div className="relative z-10">
+          {interaction?.method === 'questions' && (
+            <UserInputPanel
+              key={interaction.id}
+              request={interaction}
+              sourceName={interactionSourceName}
+              onRespond={chat.answerExtensionDialog}
+              draft={chat.getQuestionDraft(interaction.id)}
+              onDraft={(draft) => chat.saveQuestionDraft(interaction.id, draft)}
             />
           )}
-      </div>
-      <div className="relative z-10">
-        {interaction?.method === 'questions' && (
-          <UserInputPanel
-            key={interaction.id}
-            request={interaction}
-            sourceName={interactionSourceName}
-            onRespond={chat.answerExtensionDialog}
-            draft={chat.getQuestionDraft(interaction.id)}
-            onDraft={(draft) => chat.saveQuestionDraft(interaction.id, draft)}
-          />
-        )}
-        <MessageImageLoaderContext value={loadConversationImage}>
-          {currentPlan && chat.mode === 'plan' ? (
-            <PlanDecision
-              key={`${hostId ?? hostAddress}:${currentPlan.id}:${currentPlan.revision}`}
-              document={currentPlan}
-              hostId={hostId ?? hostAddress ?? 'local'}
-              visible={!chat.busy && !chat.navigationBusy && !chat.editing && !interaction}
-              draft={chat.planDraft}
-              onDraftChange={chat.setPlanDraft}
-              readOnly={chat.connection.accessMode === 'read-only'}
-              model={composerProps.model}
-              access={composerProps.access}
-              onSubmit={chat.submitPlan}
-              onSkip={(text) => {
-                if (text.trim()) chat.setDraft((draft) => [draft.trimEnd(), text].filter(Boolean).join('\n\n'))
-                chat.focusDraft()
-              }}
-            >
+          <MessageImageLoaderContext value={loadConversationImage}>
+            {currentPlan && chat.mode === 'plan' ? (
+              <PlanDecision
+                key={`${hostId ?? hostAddress}:${currentPlan.id}:${currentPlan.revision}`}
+                document={currentPlan}
+                hostId={hostId ?? hostAddress ?? 'local'}
+                visible={!chat.busy && !chat.navigationBusy && !chat.editing && !interaction}
+                draft={chat.planDraft}
+                onDraftChange={chat.setPlanDraft}
+                readOnly={chat.connection.accessMode === 'read-only'}
+                model={composerProps.model}
+                access={composerProps.access}
+                onSubmit={chat.submitPlan}
+                onSkip={(text) => {
+                  if (text.trim()) chat.setDraft((draft) => [draft.trimEnd(), text].filter(Boolean).join('\n\n'))
+                  chat.focusDraft()
+                }}
+              >
+                <Composer {...composerProps} />
+              </PlanDecision>
+            ) : (
               <Composer {...composerProps} />
-            </PlanDecision>
-          ) : (
-            <Composer {...composerProps} />
-          )}
-        </MessageImageLoaderContext>
+            )}
+          </MessageImageLoaderContext>
+        </div>
       </div>
       {chat.workspaceNotice && (
         <p role="status" className="px-3 text-xs text-muted-foreground">
@@ -1890,6 +1917,7 @@ function AppContent({
             editor,
             sessionKey: chat.connection.sessionKey,
             models: chat.models,
+            plugins: conversationPlugins,
             loadImage: loadConversationImage,
             cwd: appSession?.cwd ?? cwd,
             fileSession: appSession,

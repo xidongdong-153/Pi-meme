@@ -98,7 +98,7 @@ export function ComposerAttachments({
         onChange={onAnnotationChange}
       />
       {otherItems.length > 0 && (
-        <div className="mb-2 flex min-w-0 items-start gap-2 overflow-x-auto pb-1" aria-label="已附加文件">
+        <div className="mb-1.5 flex min-w-0 items-start gap-1.5 overflow-x-auto pb-0.5" aria-label="已附加文件">
           {otherItems.map((attachment) => {
             const progress = 'progress' in attachment ? attachment.progress : undefined
             const imageIndex = images.findIndex((image) => image.id === attachment.id)
@@ -115,7 +115,7 @@ export function ComposerAttachments({
             const oversized = isOversizedImageAttachment(attachment)
             const content = (
               <>
-                <div className="relative flex h-20 shrink-0 items-center justify-center overflow-hidden bg-background/70">
+                <div className="relative flex h-16 shrink-0 items-center justify-center overflow-hidden bg-background/70">
                   {image ? (
                     <img
                       src={imageSource(image)}
@@ -143,9 +143,9 @@ export function ComposerAttachments({
                     </div>
                   )}
                 </div>
-                <div className="flex min-h-7 shrink-0 items-center gap-1.5 bg-background/50 px-2 text-xs">
+                <div className="flex min-h-6 shrink-0 items-center gap-1.5 bg-background/50 px-1.5 text-xs">
                   <FileIcon path={iconPath} className="size-3.5 shrink-0" />
-                  <span className="min-w-0 py-1 [overflow-wrap:anywhere]">{name}</span>
+                  <span className="min-w-0 py-0.5 [overflow-wrap:anywhere]">{name}</span>
                 </div>
               </>
             )
@@ -153,7 +153,7 @@ export function ComposerAttachments({
             return (
               <div
                 key={attachment.id}
-                className="relative w-32 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary/50 shadow-xs"
+                className="relative w-28 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary/50 shadow-xs"
               >
                 {image ? (
                   <button
@@ -171,7 +171,7 @@ export function ComposerAttachments({
                   <div className="flex flex-col">{content}</div>
                 )}
                 {progress !== undefined && (
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex h-20 items-center justify-center bg-black/40">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex h-16 items-center justify-center bg-black/40">
                     <div
                       role="progressbar"
                       aria-label={`上传文件：${name}`}
@@ -179,7 +179,7 @@ export function ComposerAttachments({
                       aria-valuemax={100}
                       aria-valuenow={progress}
                       aria-valuetext={progress === 100 ? '上传完成，正在处理' : `${progress}%`}
-                      className="relative flex size-12 items-center justify-center rounded-full bg-black/60 text-white"
+                      className="relative flex size-10 items-center justify-center rounded-full bg-black/60 text-white"
                     >
                       <svg viewBox="0 0 40 40" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
                         <circle

@@ -29,7 +29,13 @@ import { ComposerDraftStore, type ComposerDraftState } from './composer/composer
 import { useComposerFiles } from './composer/use-composer-files'
 import type { ComposerIntent, ComposerProcessingRecord } from '@pi-meme/plugin-sdk/composer'
 import type { ChatBridge, DesktopEvent, Snapshot } from '@pi-meme/contracts/desktop'
-import { builtinCommand, freshSessionCommandError, type PiEvent, type PiSlashCommand } from '@pi-meme/contracts/pi'
+import {
+  builtinCommand,
+  freshSessionCommandError,
+  type PiEvent,
+  type PiPluginMention,
+  type PiSlashCommand,
+} from '@pi-meme/contracts/pi'
 import { applyEvent as reduceEvent, emptyChat, restoreSnapshot } from './model/state'
 import { messageWithAttachments, type ComposerAttachment as Attachment } from './composer/image-attachment'
 
@@ -115,6 +121,7 @@ export type ChatSessionOptions = {
   bridge: ChatBridge
   configuration?: () => MessageConfiguration
   commands: PiSlashCommand[]
+  resolvePluginName?: (id: string) => string | undefined
   refresh?: () => Promise<void>
   /** 连接就绪且没有互斥操作时返回 true */
   canSend: () => boolean
@@ -782,15 +789,27 @@ export function useChatSession(options: ChatSessionOptions) {
           return false
         }
       }
+      // 插件只处理目标正文。新发和历史重发均保留显式标签，未改写正文时保留标签原位置。
+      const text = swarm ? (draft === swarm.goal ? source.draft : `/swarm ${draft.trim()}`) : normalized.text
+      const trimmedText = text.trim()
+      const mentionIds = swarm ? source.pluginMentions : pluginMentions
+      const mentionAnchors = swarm ? source.pluginAnchors : pluginAnchors
+      const anchorBase = swarm ? (draft === swarm.goal ? source.draft : text) : draft
+      const matchedStart = trimmedText ? anchorBase.indexOf(trimmedText) : -1
+      const leadingShift = matchedStart >= 0 ? matchedStart : anchorBase.length - anchorBase.trimStart().length
+      const submittedPluginMentions: PiPluginMention[] = mentionIds.map((id) => ({
+        id,
+        name: optionsRef.current.resolvePluginName?.(id) ?? id,
+        offset: Math.max(0, Math.min(trimmedText.length, (mentionAnchors[id] ?? 0) - leadingShift)),
+      }))
       const messageOptions = {
         mode: messageMode,
         ...(accessRevision === undefined ? {} : { accessRevision }),
         ...(records.length ? { clientProcessingAudit: records } : {}),
+        ...(submittedPluginMentions.length ? { pluginMentions: submittedPluginMentions } : {}),
         ...(planAction ? { plan: planAction } : {}),
       }
-      // 插件只处理目标正文。新发和历史重发均保留显式标签，未改写正文时保留标签原位置。
-      const text = swarm ? (draft === swarm.goal ? source.draft : `/swarm ${draft.trim()}`) : normalized.text
-      const { message, images } = messageWithAttachments(text.trim(), attachments)
+      const { message, images } = messageWithAttachments(trimmedText, attachments)
       const skills = draft.includes(skillMarker)
         ? selectedSkills.map(({ name, resourceId, resourceRevision }) => ({
             name,
@@ -973,7 +992,7 @@ export function useChatSession(options: ChatSessionOptions) {
         !slashCommand &&
         !extensionCommand &&
         promptReceiptsSupported.current
-          ? outgoing.start(sessionKey, optionsRef.current.sessionId, message, images, skills)
+          ? outgoing.start(sessionKey, optionsRef.current.sessionId, message, images, skills, submittedPluginMentions)
           : undefined
       if (attachments.length > 0) setSendingAttachments((current) => [...current, ...attachments])
       onError('')
@@ -1340,12 +1359,19 @@ export function useChatSession(options: ChatSessionOptions) {
       const sameModel =
         speed && configuration?.model?.provider === speed.provider && configuration.model.id === speed.id
       setEditConfiguration({ ...configuration, ...(sameModel ? { serviceTier: speed.tier } : {}) })
+      const restoredPluginMentions: string[] = []
+      const restoredPluginAnchors: Record<string, number> = {}
+      for (const mention of message.pluginMentions ?? []) {
+        if (restoredPluginMentions.includes(mention.id)) continue
+        restoredPluginMentions.push(mention.id)
+        restoredPluginAnchors[mention.id] = Math.max(0, Math.min(restoredDraft.length, mention.offset ?? 0))
+      }
       composerStore.setSelection(null)
       composerStore.patch({
         draft: restoredDraft,
         selectedSkills: restoredSkills,
-        pluginMentions: [],
-        pluginAnchors: {},
+        pluginMentions: restoredPluginMentions,
+        pluginAnchors: restoredPluginAnchors,
         attachments: [
           ...restoredAnnotations.attachments,
           ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
@@ -1486,10 +1512,13 @@ export function useChatSession(options: ChatSessionOptions) {
         const restored = queuedDraft(input, optionsRef.current.commands)
         queueEdit.current = { id, key, restore: latestComposer.current, mode: previousMode }
         setEditingQueue(id)
-        setDraft(restored.draft)
-        setSelectedSkills(restored.selectedSkills)
-        setPluginMentions([])
-        setAttachments(restored.attachments)
+        composerStore.patch({
+          draft: restored.draft,
+          selectedSkills: restored.selectedSkills,
+          pluginMentions: restored.pluginMentions,
+          pluginAnchors: restored.pluginAnchors,
+          attachments: restored.attachments,
+        })
         setPendingConfiguration(input.configuration)
         changeMode(restored.mode)
       } catch (cause) {
@@ -1523,10 +1552,13 @@ export function useChatSession(options: ChatSessionOptions) {
       return
     }
     const restored = queuedDraft(input, optionsRef.current.commands)
-    setDraft(restored.draft)
-    setSelectedSkills(restored.selectedSkills)
-    setPluginMentions([])
-    setAttachments(restored.attachments)
+    composerStore.patch({
+      draft: restored.draft,
+      selectedSkills: restored.selectedSkills,
+      pluginMentions: restored.pluginMentions,
+      pluginAnchors: restored.pluginAnchors,
+      attachments: restored.attachments,
+    })
     changeMode(restored.mode)
     setPendingConfiguration(input.configuration)
     setRecoveredInputs((value) => value.filter((entry) => entry.id !== input.id))

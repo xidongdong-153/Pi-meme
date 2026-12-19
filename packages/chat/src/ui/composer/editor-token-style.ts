@@ -1,9 +1,25 @@
-export const editorInlineTokenClassName =
-  'inline-flex max-w-full items-center gap-1 align-top rounded-sm px-0.5 text-blue-600 dark:text-blue-400 select-none transition-colors hover:bg-blue-500/10'
+export const inlineTokenBaseClassName =
+  'inline-flex max-w-full items-center gap-[3px] align-middle rounded-sm px-0.5 select-none'
 
-export const editorInlineTokenIconClassName = 'size-4 shrink-0 object-contain'
+export const inlineTokenResourceClassName = `${inlineTokenBaseClassName} font-medium text-[color:var(--chat-token-resource)]`
 
-export const editorInlineTokenLabelClassName = 'min-w-0 [overflow-wrap:anywhere]'
+export const inlineTokenCommandClassName = `${inlineTokenBaseClassName} font-semibold text-foreground`
+
+export const inlineTokenIconClassName = 'size-3.5 shrink-0 object-contain'
+
+export const inlineTokenLabelClassName = 'min-w-0 [overflow-wrap:anywhere]'
+
+const editorInlineTokenHoverClassName = 'transition-colors hover:bg-foreground/6'
+
+export const editorInlineTokenClassName = `${inlineTokenResourceClassName} ${editorInlineTokenHoverClassName}`
+
+export const editorInlineTokenCommandClassName = `${inlineTokenCommandClassName} ${editorInlineTokenHoverClassName}`
+
+export const editorInlineTokenIconClassName = inlineTokenIconClassName
+
+export const editorInlineTokenLabelClassName = inlineTokenLabelClassName
+
+export type InlineTokenTone = 'resource' | 'command'
 
 export function editorResourceIcon(kind: 'skill' | 'plugin' | 'mcp', name: string) {
   return {
@@ -13,7 +29,9 @@ export function editorResourceIcon(kind: 'skill' | 'plugin' | 'mcp', name: strin
     path:
       kind === 'mcp'
         ? 'M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4'
-        : 'M12 3 3 8v10l9 5 9-5V8L12 3Zm0 10 9-5M12 13 3 8m9 5v10M7.5 5.5l9 5',
+        : kind === 'skill'
+          ? 'M18 16l4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16'
+          : 'M12 3 3 8v10l9 5 9-5V8L12 3Zm0 10 9-5M12 13 3 8m9 5v10M7.5 5.5l9 5',
   }
 }
 
@@ -21,14 +39,15 @@ export function createEditorInlineToken(options: {
   ariaLabel: string
   icon: HTMLElement | SVGSVGElement
   label: string
+  tone?: InlineTokenTone
 }): HTMLSpanElement {
   const token = document.createElement('span')
   token.setAttribute('contenteditable', 'false')
   token.setAttribute('aria-label', options.ariaLabel)
-  token.className = editorInlineTokenClassName
+  token.className = options.tone === 'command' ? editorInlineTokenCommandClassName : editorInlineTokenClassName
 
   const text = document.createElement('span')
-  text.className = editorInlineTokenLabelClassName
+  text.className = inlineTokenLabelClassName
   text.textContent = options.label
 
   token.append(options.icon, text)
@@ -40,7 +59,7 @@ export function createEditorTokenImageIcon(src: string): HTMLImageElement {
   icon.src = src
   icon.alt = ''
   icon.draggable = false
-  icon.className = editorInlineTokenIconClassName
+  icon.className = inlineTokenIconClassName
   return icon
 }
 
@@ -60,9 +79,7 @@ export function createEditorTokenSvgIcon(options: {
   }
   svg.setAttribute(
     'class',
-    options.extraClassName
-      ? `${options.extraClassName} ${editorInlineTokenIconClassName}`
-      : editorInlineTokenIconClassName,
+    options.extraClassName ? `${options.extraClassName} ${inlineTokenIconClassName}` : inlineTokenIconClassName,
   )
   svg.setAttribute('aria-hidden', 'true')
   svg.setAttribute('focusable', 'false')

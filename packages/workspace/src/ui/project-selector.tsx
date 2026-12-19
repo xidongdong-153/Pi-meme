@@ -130,11 +130,11 @@ export function ProjectSelector({
             aria-label="选择当前项目"
             disabled={blocked}
             className={cn(
-              'flex min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs text-foreground/85 transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50',
-              mobile ? 'h-8 font-medium' : 'h-7',
+              'flex min-w-0 max-w-full items-center gap-1.5 text-xs text-foreground/85 transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50',
+              mobile ? 'h-8 rounded-lg px-2 font-medium' : 'h-6 rounded-md px-1.5',
             )}
           >
-            <Folder className="size-4 shrink-0" />
+            <Folder className={mobile ? 'size-4 shrink-0' : 'size-3.5 shrink-0'} />
             <span className="truncate">{name}</span>
           </button>
         </PopoverTrigger>

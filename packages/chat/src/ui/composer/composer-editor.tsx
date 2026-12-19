@@ -458,10 +458,10 @@ export function ComposerEditor({
         onCopy={copyFileReferences}
         onCut={copyFileReferences}
         className={cn(
-          'composer-draft w-full overflow-y-auto whitespace-pre-wrap break-words px-2 py-1 text-foreground outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-muted-foreground/70',
+          'composer-draft w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none empty:before:content-[attr(data-placeholder)]',
           mobile
-            ? 'min-h-[30px] max-h-[min(180px,28dvh)] text-base leading-6'
-            : 'min-h-[40px] max-h-[220px] text-sm leading-relaxed',
+            ? 'min-h-[30px] max-h-[min(180px,28dvh)] px-2 py-1 text-base leading-6 empty:before:text-muted-foreground/70'
+            : 'min-h-7 max-h-[200px] px-1 py-0.5 text-sm leading-[1.45] tracking-normal empty:before:text-muted-foreground/65',
           !mobile && hint && 'pr-10',
         )}
       />

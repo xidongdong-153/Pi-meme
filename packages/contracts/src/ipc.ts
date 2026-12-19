@@ -64,6 +64,7 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
           'serviceTier',
           'promptRequestId',
           'accessRevision',
+          'pluginMentions',
         ].includes(key),
     )
   )
@@ -78,6 +79,7 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     serviceTier,
     promptRequestId,
     accessRevision,
+    pluginMentions,
   } = value as MessageOptions
   if (accessRevision !== undefined && !isAccessRevision(accessRevision)) throw new Error('会话权限修订无效')
   if (
@@ -135,6 +137,26 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
       ))
   )
     throw new Error('客户端处理来源记录无效')
+  if (
+    pluginMentions !== undefined &&
+    (!Array.isArray(pluginMentions) ||
+      pluginMentions.length > 64 ||
+      pluginMentions.some(
+        (entry) =>
+          !entry ||
+          typeof entry !== 'object' ||
+          Array.isArray(entry) ||
+          Object.keys(entry).some((key) => !['id', 'name', 'offset'].includes(key)) ||
+          typeof entry.id !== 'string' ||
+          !entry.id.trim() ||
+          entry.id.length > 256 ||
+          typeof entry.name !== 'string' ||
+          !entry.name.trim() ||
+          entry.name.length > 256 ||
+          (entry.offset !== undefined && (!Number.isSafeInteger(entry.offset) || entry.offset < 0)),
+      ))
+  )
+    throw new Error('插件引用参数无效')
   return {
     mode,
     ...(promptRequestId ? { promptRequestId } : {}),
@@ -142,6 +164,15 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     ...(plan ? { plan } : {}),
     ...(visualization ? { visualization: structuredClone(visualization) } : {}),
     ...(clientProcessingAudit === undefined ? {} : { clientProcessingAudit }),
+    ...(pluginMentions?.length
+      ? {
+          pluginMentions: pluginMentions.map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            ...(entry.offset !== undefined ? { offset: entry.offset } : {}),
+          })),
+        }
+      : {}),
     ...(model ? { model: { provider: model.provider, id: model.id } } : {}),
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
     ...(serviceTier !== undefined ? { serviceTier } : {}),

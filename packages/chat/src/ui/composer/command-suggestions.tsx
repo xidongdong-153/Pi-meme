@@ -92,7 +92,7 @@ export function CommandSuggestions({
           if (!disabled) onComplete(item)
         }}
         className={cn(
-          'flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm text-foreground transition-colors cursor-pointer select-none',
+          'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground transition-colors cursor-pointer select-none',
           index === suggestionIndex ? 'bg-secondary font-medium' : 'hover:bg-secondary/60',
           disabled && 'opacity-50 cursor-not-allowed hover:bg-transparent',
         )}
@@ -157,7 +157,7 @@ export function CommandSuggestions({
     <div
       ref={ref}
       className={cn(
-        'absolute left-0 right-0 z-30 overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-popover p-1.5 shadow-xl',
+        'absolute left-0 right-0 z-30 overflow-y-auto overscroll-contain rounded-xl border border-border/80 bg-popover p-1 shadow-lg',
         placement === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2',
       )}
       id="composer-suggestions"

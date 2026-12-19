@@ -7,7 +7,12 @@ import { projectBranchPlans } from '@pi-meme/contracts/plan'
 import type { SessionHistoryData, SessionWindow } from '@pi-meme/contracts/sessions'
 import { projectSessionWindow, projectSessionDetails } from '@pi-meme/contracts/session-window'
 import { loadPiSdk, getPiVersion } from './sdk/load'
-import { projectConversationEntries, projectStableMessageMetadata, readPromptRequest } from './sdk/message-projection'
+import {
+  projectConversationEntries,
+  projectStableMessageMetadata,
+  readPluginMentions,
+  readPromptRequest,
+} from './sdk/message-projection'
 import { projectSessionHistory, computeHistoryStats } from './history-projection'
 import { projectBranchEntries } from './session-tree-entries'
 import { projectBranchAttachments } from './session-attachments'
@@ -17,7 +22,10 @@ type Row = Location & {
   role: PiMessage['role']
   part: number
   edit?: Location
-  metadata: Pick<PiMessage, 'sourceEntry' | 'source' | 'completedAt' | 'nestedInteractions' | 'retryFailures'>
+  metadata: Pick<
+    PiMessage,
+    'sourceEntry' | 'source' | 'completedAt' | 'nestedInteractions' | 'retryFailures' | 'pluginMentions'
+  >
 }
 type Index = {
   version: string
@@ -113,8 +121,9 @@ function canAppendEntry(entry: SessionEntry, added?: ReadonlyMap<string, Locatio
   if (entry.type !== 'custom')
     return ['message', 'model_change', 'thinking_level_change', 'usage', 'session_info'].includes(entry.type)
   const receipt = readPromptRequest(entry)
-  // 单独追加到已索引消息的回执需要重建，以更新旧行的来源数据。
-  return Boolean(receipt && (!added || added.has(receipt.entryId)))
+  if (receipt) return Boolean(!added || added.has(receipt.entryId))
+  const mentions = readPluginMentions(entry)
+  return Boolean(mentions && (!added || added.has(mentions.entryId)))
 }
 
 async function build(file: string, expected: string, version: string): Promise<Index | undefined> {
@@ -151,6 +160,7 @@ async function build(file: string, expected: string, version: string): Promise<I
           ...(message.source ? { source: message.source } : {}),
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
+          ...(message.pluginMentions?.length ? { pluginMentions: message.pluginMentions } : {}),
           ...(message.retryFailures?.length ? { retryFailures: message.retryFailures } : {}),
         },
       }
@@ -232,6 +242,7 @@ async function appendIndex(file: string, previous: Index, expected: string): Pro
           ...(message.source ? { source: message.source } : {}),
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
+          ...(message.pluginMentions?.length ? { pluginMentions: message.pluginMentions } : {}),
         },
       }
     }),

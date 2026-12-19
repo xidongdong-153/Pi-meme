@@ -77,11 +77,24 @@ export function SideChatSession({
 }) {
   const [view, setView] = useState<'chat' | 'plan' | 'swarm'>('chat')
   const [agentRequest, setAgentRequest] = useState<{ sessionKey: string; agentId: string; revision: number }>()
+  const conversationPlugins = useMemo(
+    () =>
+      plugins.map((plugin) => ({
+        id: plugin.id,
+        name: plugin.display?.name ?? plugin.id,
+        iconUrl: plugin.iconUrl,
+      })),
+    [plugins],
+  )
   const chat = useAppSession(bridge, {
     host,
     hostId,
     workspaceEnabled: false,
     persistDrafts: false,
+    resolvePluginName: (id) => {
+      const plugin = plugins.find((entry) => entry.id === id)
+      return plugin?.display?.name ?? plugin?.id
+    },
     onSwarmStarted: () => {
       if (target && !closing) {
         setAgentRequest(undefined)
@@ -392,6 +405,7 @@ export function SideChatSession({
       editor={editor}
       sessionKey={chat.connection.sessionKey}
       models={chat.models}
+      plugins={conversationPlugins}
       loadImage={loadImage}
       cwd={session?.cwd ?? chat.connection.cwd}
       fileSession={session}

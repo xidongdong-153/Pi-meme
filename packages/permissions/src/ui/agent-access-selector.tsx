@@ -84,10 +84,12 @@ export function AgentAccessSelector({
             iconClassName={useShortLabel ? 'hidden' : 'hidden @min-[500px]:block'}
             className={cn(
               'w-auto max-w-full shrink-0 justify-center gap-1 border-0 py-0.5 text-xs shadow-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer',
-              mobile ? 'h-8 rounded-lg px-2' : 'h-7 rounded-full px-1.5 @min-[500px]:px-2',
+              mobile ? 'h-8 rounded-lg px-2' : 'h-6 rounded-md px-1.5',
               effectiveMode === 'full-access'
-                ? 'text-[#e58a4e] bg-[#e58a4e]/10 hover:bg-[#e58a4e]/20'
-                : 'text-muted-foreground hover:bg-secondary/40',
+                ? mobile
+                  ? 'text-[#e58a4e] bg-[#e58a4e]/10 enabled:hover:bg-[#e58a4e]/20'
+                  : 'text-[#e58a4e] bg-[#e58a4e]/8 enabled:hover:bg-[#e58a4e]/15'
+                : 'bg-transparent text-muted-foreground enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground',
             )}
           >
             <Icon aria-hidden className="size-3.5 shrink-0" />

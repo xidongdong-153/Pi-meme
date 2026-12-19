@@ -85,6 +85,8 @@ export function readPiNestedInteractionEntry(value: unknown): PiNestedInteractio
     return
   return { rootToolCallId, interaction }
 }
+export const piPluginMentionsEntryType = 'pi-meme.plugin-mentions'
+export type PiPluginMention = { id: string; name: string; offset?: number }
 export type PiThinkingTiming = { startedAt: number; durationMs?: number }
 export type PiModelRequestFailure = { entryId: string; timestamp: number; errorMessage: string }
 export type PiMessage = AgentSession['messages'][number] & {
@@ -95,6 +97,8 @@ export type PiMessage = AgentSession['messages'][number] & {
   retryFailures?: PiModelRequestFailure[]
   /** 按原生调用 ID 绑定的嵌套结果，用于恢复界面及工具产物引用，不加入模型上下文。 */
   nestedInteractions?: PiNestedInteraction[]
+  /** 本轮用户消息提及的 Agent 插件展示元数据，不加入模型上下文。 */
+  pluginMentions?: PiPluginMention[]
   completedAt?: number
   /** 原生一对一消息条目；压缩和其他合成显示消息不设置此字段。 */
   sourceEntry?: {

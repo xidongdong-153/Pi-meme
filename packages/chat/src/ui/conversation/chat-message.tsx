@@ -5,7 +5,7 @@ import {
   parseAnnotations,
   type BrowserAnnotation,
 } from '@pi-meme/contracts/browser-annotations'
-import { UserMessageContent } from './user-message-content'
+import { UserMessageContent, type UserMessagePluginInfo } from './user-message-content'
 import { userMessageBubbleClassName } from './user-message-bubble'
 import { UserMessageAttachments } from './user-message-attachments'
 import { messageAttachmentParts } from '../model/message-attachments'
@@ -40,6 +40,7 @@ function ChatMessageContent({
   canEdit,
   editUnavailable,
   onCopyError,
+  plugins,
 }: {
   mobile?: boolean
   message: PiMessage | PendingPrompt['message']
@@ -51,6 +52,7 @@ function ChatMessageContent({
   canEdit?: boolean
   editUnavailable?: string
   onCopyError?: (message: string) => void
+  plugins?: readonly UserMessagePluginInfo[]
 }) {
   const content = 'content' in message ? message.content : undefined
   const segments = React.useMemo(
@@ -110,6 +112,7 @@ function ChatMessageContent({
   }
 
   const browserContent = userContent ? parseAnnotations(userContent.text, images) : undefined
+  const pluginMentions = isUser && 'pluginMentions' in message ? message.pluginMentions : undefined
 
   return (
     <article
@@ -120,17 +123,19 @@ function ChatMessageContent({
         className,
       )}
     >
-      <div className={cn('flex flex-col min-w-0', isUser ? 'max-w-[85%] items-end' : 'w-full items-start')}>
+      <div className={cn('flex flex-col min-w-0', isUser ? 'max-w-[82%] items-end' : 'w-full items-start')}>
         {userContent && <UserMessageAttachments attachments={userContent.attachments} images={images} />}
         {browserContent?.annotations.length ? (
           <MessageAnnotationSummary annotations={browserContent.annotations} />
         ) : null}
-        {(!userContent || (browserContent?.text ?? userContent.text)) && (
+        {(!userContent || (browserContent?.text ?? userContent.text) || Boolean(pluginMentions?.length)) && (
           <div
             data-message-body=""
             className={cn(
-              'text-sm leading-[var(--conversation-line-height,1.72)]',
-              isUser ? userMessageBubbleClassName : 'bg-transparent px-0 py-0.5 w-full text-foreground',
+              'text-sm',
+              isUser
+                ? cn('leading-[1.55]', userMessageBubbleClassName)
+                : 'leading-[var(--conversation-line-height,1.62)] bg-transparent px-0 py-0.5 w-full text-foreground',
             )}
           >
             {!isUser && images.length > 0 && <AttachmentPreview images={images} />}
@@ -139,6 +144,8 @@ function ChatMessageContent({
               <UserMessageContent
                 text={browserContent?.text ?? userContent.text}
                 pendingSkills={pendingSkills?.names}
+                pluginMentions={pluginMentions}
+                plugins={plugins}
               />
             ) : typeof content === 'string' ? (
               <MarkdownContent isStreaming={live}>{content}</MarkdownContent>

@@ -96,8 +96,8 @@ export function PlanDecision({
     <div className="@container space-y-1">
       <section
         aria-label="实施此计划"
-        className="rounded-[20px] border border-border/70 p-2"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 9%)' }}
+        className="rounded-xl border border-border/75 p-2 shadow-xs"
+        style={{ backgroundColor: 'var(--composer-background)' }}
       >
         <header className="mb-2 flex min-h-7 items-center justify-between pl-2 pr-0.5">
           <h3 className="text-sm font-medium">实施此计划？</h3>
@@ -179,7 +179,7 @@ export function PlanDecision({
         )}
         {error && <ErrorLine message={error} className="mt-2 text-xs" />}
       </section>
-      <div className="flex min-w-0 items-center px-4 text-sm [&>button]:h-7 [&>button]:bg-transparent [&>button]:px-0! [&>button]:hover:bg-transparent">
+      <div className="flex min-w-0 items-center px-4 text-sm [&>button]:h-6 [&>button]:bg-transparent [&>button]:px-0! [&>button]:hover:bg-transparent">
         {model}
       </div>
     </div>

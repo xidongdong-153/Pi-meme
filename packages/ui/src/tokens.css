@@ -32,11 +32,12 @@
   --ring: var(--color-accent);
   --surface-hairline: rgba(212, 215, 220, 0.08);
   --content-frame-border: transparent;
-  --composer-background: color-mix(in srgb, var(--background), var(--foreground) 7%);
+  --composer-background: color-mix(in srgb, var(--background), var(--foreground) 4.5%);
   --composer-background-mobile: color-mix(in srgb, var(--background), var(--foreground) 6%);
-  --conversation-user-background: color-mix(in srgb, var(--primary) 14%, var(--color-surface));
+  --conversation-user-background: color-mix(in srgb, var(--background), var(--foreground) 10%);
   --conversation-user-foreground: var(--foreground);
-  --conversation-user-border: color-mix(in srgb, var(--primary) 24%, var(--border));
+  --conversation-user-border: transparent;
+  --chat-token-resource: #38bdf8;
   --scrollbar-size: 5px;
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 16%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 30%, transparent);
@@ -69,11 +70,12 @@
   --destructive-foreground: #faf9f5;
   --surface-hairline: rgba(29, 32, 30, 0.09);
   --content-frame-border: var(--surface-hairline);
-  --composer-background: color-mix(in srgb, var(--background), var(--foreground) 11%);
+  --composer-background: color-mix(in srgb, var(--background), var(--foreground) 5%);
   --composer-background-mobile: color-mix(in srgb, var(--background), var(--foreground) 9%);
-  --conversation-user-background: color-mix(in srgb, var(--primary) 11%, var(--background));
+  --conversation-user-background: color-mix(in srgb, var(--background), var(--foreground) 7%);
   --conversation-user-foreground: var(--foreground);
-  --conversation-user-border: color-mix(in srgb, var(--primary) 20%, var(--border));
+  --conversation-user-border: transparent;
+  --chat-token-resource: #0284c7;
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 32%, transparent);
   --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 46%, transparent);
@@ -163,6 +165,12 @@ textarea {
   font-size: var(--code-size) !important;
   font-weight: var(--font-code-weight) !important;
   font-style: var(--font-code-style) !important;
+}
+
+.chat-surface .pi-code-block-content,
+.chat-surface .pi-code-block-content code,
+.chat-surface .pi-markdown :not(pre) > code {
+  font-size: max(11.5px, calc(var(--code-size) - 1px)) !important;
 }
 
 :root[data-reduced-motion='true'] *,
