@@ -108,9 +108,6 @@ export function ComposerEditor({
     commandCompletion,
     fileCompletion,
     fileMatches,
-    computerMatch,
-    projectFiles,
-    completeComputer,
     fileQuery,
     fileError,
     mcpStatus,
@@ -317,9 +314,6 @@ export function ComposerEditor({
       {fileCompletion && (
         <FileSuggestions
           matches={fileMatches}
-          computerMatch={computerMatch}
-          projectFiles={projectFiles}
-          onComputer={completeComputer}
           query={fileQuery ?? ''}
           loading={filesLoading}
           error={fileError}
@@ -362,7 +356,7 @@ export function ComposerEditor({
         aria-expanded={fileCompletion || commandCompletion}
         aria-controls={fileCompletion || commandCompletion ? 'composer-suggestions' : undefined}
         aria-activedescendant={
-          suggestionIndex >= 0 && (computerMatch || fileMatches.length || matches.length)
+          suggestionIndex >= 0 && (fileMatches.length || matches.length)
             ? `composer-option-${suggestionIndex}`
             : undefined
         }

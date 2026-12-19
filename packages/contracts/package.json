@@ -45,7 +45,6 @@
     "./service-activity": "./src/service-activity.ts",
     "./keyboard-shortcuts": "./src/keyboard-shortcuts.ts",
     "./schedules": "./src/schedules.ts",
-    "./computer-use": "./src/computer-use.ts",
     "./browser": "./src/browser.ts",
     "./browser-profiles": "./src/browser-profiles.ts",
     "./browser-agent": "./src/browser-agent.ts",

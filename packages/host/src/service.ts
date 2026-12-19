@@ -167,7 +167,6 @@ const reads = new Set([
   'system:register',
   'system:unregister',
   'system:reply',
-  'system:pending',
   'pi:connection',
   'host:session-ref',
   'host:ssh:capabilities',
@@ -1028,8 +1027,7 @@ export async function createHost(options: HostOptions = {}) {
           },
           system: async (request, signal) => {
             const actor = collaboration.goalCaller(session)
-            const controlled = (operation: string) => operation.startsWith('computer.')
-            const assertActive = (operation = request.operation) => {
+            const assertActive = () => {
               signal.throwIfAborted()
               const current = collaboration.goalCaller(session)
               if (
@@ -1039,11 +1037,9 @@ export async function createHost(options: HostOptions = {}) {
                 !['running', 'waiting_children', 'waiting_input'].includes(current.status)
               )
                 throw new SystemReadError('cancelled', '工作台请求来自已结束或过期执行')
-              if (controlled(operation) && (!current.runId || current.isPaused))
-                throw new SystemReadError('cancelled', '本轮客户端操作已暂停或结束')
               if (
                 !isBuiltinAgentToolAllowed(
-                  request.write || operation.startsWith('computer.') ? 'system_write' : 'system_read',
+                  request.write ? 'system_write' : 'system_read',
                   effectiveAgentAccess(current.accessMode, current.mode),
                 )
               )
@@ -1170,25 +1166,8 @@ export async function createHost(options: HostOptions = {}) {
               clientUnavailableReason: () => (initiatingClient() ? 'not-supported' : 'disconnected'),
               clientAvailable: (operation) => systemClients.supports(initiatingClient(), operation),
               client: async (operation, args) => {
-                assertActive(operation)
-                const execution =
-                  controlled(operation) && actor.runId
-                    ? {
-                        sessionKey,
-                        runId: actor.runId,
-                        executionId: revisionOf([
-                          actor.rootTaskId,
-                          actor.agentId,
-                          actor.runId,
-                          actor.epoch,
-                          actor.executionGeneration,
-                        ]),
-                        agentName: actor.depth === 0 ? '主 Agent' : `@${actor.name}`,
-                      }
-                    : undefined
-                const result = await systemClients.request(initiatingClient(), ref, operation, args, signal, execution)
-                if (execution) assertActive(operation)
-                return result
+                assertActive()
+                return systemClients.request(initiatingClient(), ref, operation, args, signal)
               },
               read: async (operation, args) => {
                 assertActive()
@@ -1409,7 +1388,6 @@ export async function createHost(options: HostOptions = {}) {
           resolvePlan: (reference, signal) => collaboration.resolvePlan(session, reference, signal),
           release: async () => {
             contextCaptureClosed = true
-            systemClients.endRun(sessionKey)
             try {
               await memoryCoordinator
                 .cancel(sessionKey)
@@ -1500,12 +1478,6 @@ export async function createHost(options: HostOptions = {}) {
       stopServicesForRun: (run) => activities.stopRun(run),
       createSession: (cwd, notify, key, parentKey) => createSession(cwd, notify, key, paths, parentKey),
       emit: (value) => {
-        if (value.event.type === 'agents_update' && systemClients.hasRuns) {
-          for (const agent of value.event.agents) {
-            if (agent.isPaused || ['completed', 'failed', 'stopped', 'interrupted'].includes(agent.status))
-              systemClients.endRun(agent.sessionKey, agent.runId)
-          }
-        }
         if (value.agentId && value.agentId === value.rootAgentId && value.sessionKey)
           pi.publishSessionEvent(value.sessionKey, value)
         else emit('event', value)
@@ -1521,7 +1493,6 @@ export async function createHost(options: HostOptions = {}) {
     pi.configureCollaboration({
       activityBySession: () => collaboration.activityBySession(),
       pause: async (key) => {
-        systemClients.endRun(key)
         await bindRoot(key)
         const goal = await appControl?.goalForRuntime(key)
         if (goal?.status === 'active') {
@@ -1574,17 +1545,14 @@ export async function createHost(options: HostOptions = {}) {
         await collaboration.adoptFork(source, pi.readSessionBinding(key), agentIds)
       },
       settled: async (key, event) => {
-        systemClients.endRun(key, event.runId)
         await bindRoot(key)
         await collaboration.rootSettled(key, event)
       },
       failed: async (key, cause, runId) => {
-        systemClients.endRun(key, runId)
         await bindRoot(key)
         await collaboration.rootFailed(key, cause, runId)
       },
       stop: async (key) => {
-        systemClients.endRun(key)
         await bindRoot(key)
         const goal = await appControl?.goalForRuntime(key)
         if (goal?.status === 'active') await goals.stop(goal.session, 'paused', '目标执行已停止')
@@ -3034,14 +3002,6 @@ export async function createHost(options: HostOptions = {}) {
               const identity = request.args[0] as SystemClientIdentity | undefined
               if (!identity || request.connectionId !== identity.connectionId) throw new Error('客户端注销来源不匹配')
               return systemClients.unregister(request.clientId, identity)
-            }
-            if (request.method === 'system:pending') {
-              const [id, identity] = request.args as [string, SystemClientIdentity]
-              return Boolean(
-                identity &&
-                request.connectionId === identity.connectionId &&
-                systemClients.isPending(request.clientId, id, identity),
-              )
             }
             if (request.method === 'system:reply') {
               const reply = request.args[0] as import('@pi-meme/contracts/system-tools').SystemClientReply

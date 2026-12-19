@@ -1,4 +1,3 @@
-import { registerComputerUse } from '../computer-use/controller'
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { readFile, writeFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
@@ -40,7 +39,6 @@ export function registerPlatformIpc(
         throw new Error('不允许此页面调用本机平台接口')
       return action(...args)
     })
-  registerComputerUse(handle, getWindow)
   handle('platform:desktop-update-info', () => desktopUpdates.getInfo())
   handle('platform:desktop-update-check', (force) => {
     if (force !== undefined && typeof force !== 'boolean') throw new Error('检查更新参数无效')

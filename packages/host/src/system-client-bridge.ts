@@ -1,5 +1,4 @@
 import { setTimeout, clearTimeout } from 'node:timers'
-import { computerOperations } from '@pi-meme/contracts/computer-use'
 import { randomUUID } from 'node:crypto'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import type {
@@ -40,7 +39,6 @@ function isViewportMeasurement(value: unknown) {
 }
 
 const allowed = new Set([
-  ...computerOperations.map((op) => op.name),
   ...clientReadDefinitions.map((definition) => definition.name),
   ...visualizationClientOperationDefinitions.map((definition) => definition.name),
   'appearance.get',
@@ -64,31 +62,13 @@ function same(a: SystemClientIdentity, b: SystemClientIdentity) {
     a.documentGeneration === b.documentGeneration
   )
 }
-type ClientExecution = {
-  sessionKey: string
-  runId: string
-  executionId: string
-  agentName: string
-}
-
-type ClientRun = {
-  runId: string
-  executionId: string
-  clientId: string
-  identity: SystemClientIdentity
-  session: SessionRef
-  notifications: Set<'computer.end'>
-}
-
 export class SystemClientBridge {
   private readonly clients = new Map<string, SystemClientRegistration>()
-  private readonly runs = new Map<string, ClientRun>()
   private readonly pending = new Map<
     string,
     {
       clientId: string
       identity: SystemClientIdentity
-      executionId?: string
       finish: (
         result?: unknown,
         error?: string,
@@ -198,61 +178,12 @@ export class SystemClientBridge {
     }
     pending.finish(reply.result, reply.error, code as ReadErrorCode | undefined, reply.errorDetails)
   }
-  get hasRuns() {
-    return this.runs.size > 0
-  }
-  endRun(sessionKey: string, runId?: string) {
-    const run = this.runs.get(sessionKey)
-    if (!run || (runId && run.runId !== runId)) return
-    this.runs.delete(sessionKey)
-    const { clientId, identity, session, executionId } = run
-    for (const pending of this.pending.values()) {
-      if (pending.executionId === executionId && pending.clientId === clientId && same(pending.identity, identity))
-        pending.finish(undefined, '本轮客户端操作已结束', 'cancelled')
-    }
-    if (!this.matches(clientId, identity)) return
-    for (const operation of run.notifications)
-      this.publish(clientId, {
-        ...identity,
-        id: randomUUID(),
-        operation,
-        args: [],
-        session,
-        executionId,
-        deadline: Date.now() + 30_000,
-      })
-  }
-  isPending(clientId: string, id: string, identity: SystemClientIdentity) {
-    const pending = this.pending.get(id)
-    return Boolean(
-      pending && pending.clientId === clientId && same(pending.identity, identity) && this.matches(clientId, identity),
-    )
-  }
-  request(
-    clientId: string | undefined,
-    session: SessionRef,
-    operation: string,
-    args: unknown[],
-    signal: AbortSignal,
-    execution?: ClientExecution,
-  ) {
+  request(clientId: string | undefined, session: SessionRef, operation: string, args: unknown[], signal: AbortSignal) {
     signal.throwIfAborted()
     const identity = this.identity(clientId)
     if (!clientId || !identity) throw new SystemReadError('disconnected', '发起客户端未连接')
     if (!this.supports(clientId, operation)) throw new SystemReadError('not-supported', '发起客户端不支持此操作')
-    const computer = operation.startsWith('computer.')
-    const executionId = execution?.executionId
-    if (execution && computer) {
-      const { sessionKey, runId, executionId } = execution
-      let run = this.runs.get(sessionKey)
-      if (run?.executionId !== executionId) {
-        this.endRun(sessionKey)
-        run = { clientId, identity, session, runId, executionId, notifications: new Set() }
-        this.runs.set(sessionKey, run)
-      }
-      run.notifications.add('computer.end')
-    }
-    const timeout = computer ? 90_000 : 30_000
+    const timeout = 30_000
     const id = randomUUID()
     return new Promise<unknown>((resolve, reject) => {
       let settled = false
@@ -281,7 +212,7 @@ export class SystemClientBridge {
         '客户端操作超时，结果不确定；请先查询状态，不要直接重试写操作',
         'timeout',
       )
-      this.pending.set(id, { clientId, identity, executionId, finish })
+      this.pending.set(id, { clientId, identity, finish })
       signal.addEventListener('abort', abort, { once: true })
       if (
         !this.publish(clientId, {
@@ -290,7 +221,6 @@ export class SystemClientBridge {
           args,
           session,
           ...identity,
-          executionId,
           deadline: Date.now() + timeout,
         })
       )
@@ -300,9 +230,6 @@ export class SystemClientBridge {
   disconnect(clientId: string, connectionId?: string) {
     const client = this.clients.get(clientId)
     if (client && (!connectionId || client.connectionId === connectionId)) this.clients.delete(clientId)
-    for (const [key, run] of this.runs)
-      if (run.clientId === clientId && (!connectionId || run.identity.connectionId === connectionId))
-        this.runs.delete(key)
     for (const pending of this.pending.values())
       if (pending.clientId === clientId && (!connectionId || pending.identity.connectionId === connectionId))
         pending.finish(undefined, '客户端断线或注册已失效，操作结果不确定', 'disconnected')

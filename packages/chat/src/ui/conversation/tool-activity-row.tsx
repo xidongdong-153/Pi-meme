@@ -3,7 +3,7 @@ import { PluginToolCard } from '@pi-meme/ui/components/plugin-tool-card'
 import { PluginMessageActionsGroup } from '@pi-meme/ui/components/plugin-message-actions'
 import type { ActivityItem } from '../model/types'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { BookOpen, ChevronDown, Images, Monitor, Pencil, Search, Sparkles, SquareTerminal, Wrench } from 'lucide-react'
+import { BookOpen, ChevronDown, Images, Pencil, Search, Sparkles, SquareTerminal, Wrench } from 'lucide-react'
 import {
   extractDiff,
   extractFilePatch,
@@ -12,7 +12,6 @@ import {
   formatDetailValue,
   hasDetailValue,
   isCommandExecution,
-  parseComputerTool,
   parseToolMeta,
 } from '../model/tool-details'
 import { FileToolDiff } from './file-tool-diff'
@@ -21,7 +20,6 @@ import { ToolDiff } from './tool-diff'
 import { ImageThumbnail } from '../content/message-image'
 import { toolMessageActionAnchor } from '../model/tool-message-action-anchor'
 import { ToolExecutionDetails } from './tool-execution-details'
-import { ComputerToolDetails } from './computer-tool-details'
 import { DisclosureDetails, RetainedDisclosure } from './retained-disclosure'
 import { deferOffscreenLayout } from './offscreen-layout'
 import { ActivityDuration } from './activity-duration'
@@ -68,7 +66,6 @@ function ToolActivityRowContent({
     image: Images,
     'image-generation': Images,
     search: Search,
-    computer: Monitor,
     generic: Wrench,
     thinking: Sparkles,
   }[meta.kind]
@@ -231,7 +228,6 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
   }
   const hasToolDetails =
     hasImages ||
-    meta.kind === 'computer' ||
     isError ||
     (isFileMutation
       ? Boolean(filePatch)
@@ -273,10 +269,9 @@ function ToolActivityDetails({
   const isError = item.status === 'error'
   const hasImages = images.length > 0
   const isImage = meta.kind === 'image'
-  const computerInfo = React.useMemo(() => parseComputerTool(item), [item])
   const rawText = React.useMemo(
-    () => (hasToolDetails && !filePatch && !computerInfo ? details.readText() : ''),
-    [details, hasToolDetails, filePatch, computerInfo],
+    () => (hasToolDetails && !filePatch ? details.readText() : ''),
+    [details, hasToolDetails, filePatch],
   )
   const diff = React.useMemo(
     () => (isExecution || filePatch ? null : extractDiff(item.result)),
@@ -326,28 +321,17 @@ function ToolActivityDetails({
         <MemoFileToolDiff patch={filePatch} path={meta.fullPath} />
       ) : hasToolDetails ? (
         <div className="min-w-0">
-          {computerInfo ? (
-            <ComputerToolDetails
-              info={computerInfo}
-              result={item.result}
+          {(!imageOnly || isError) && (
+            <ToolExecutionDetails
+              code={isExecution ? (script ?? command) : undefined}
+              output={isExecution ? rawText : diff || rawText}
+              isScript={script !== undefined}
               isRunning={isRunning}
               isPaused={isPaused}
               isError={isError}
-              hasImages={hasImages}
-            />
-          ) : (
-            (!imageOnly || isError) && (
-              <ToolExecutionDetails
-                code={isExecution ? (script ?? command) : undefined}
-                output={isExecution ? rawText : diff || rawText}
-                isScript={script !== undefined}
-                isRunning={isRunning}
-                isPaused={isPaused}
-                isError={isError}
-              >
-                {diffContent}
-              </ToolExecutionDetails>
-            )
+            >
+              {diffContent}
+            </ToolExecutionDetails>
           )}
           {item.children?.map((child) => (
             <NestedToolActivity key={child.id} tool={child} isLive={isLive} isPaused={isPaused} />

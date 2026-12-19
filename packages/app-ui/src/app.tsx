@@ -17,8 +17,6 @@ import { HistoryMarkdown } from '@pi-meme/history/ui/history-markdown'
 import { MemorySettings } from '@pi-meme/memory/ui/memory-settings'
 import { resolveModelThinkingLevel } from '@pi-meme/contracts/pi'
 import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sessions'
-import { ComputerSettings } from './settings/computer-use'
-import { computerMention } from '@pi-meme/chat/ui/composer/completion-query'
 import { useSchedules } from '@pi-meme/schedules/ui/use-schedules'
 import { ScheduleLocationSelector } from './shell/schedule-location-selector'
 import { ActivityPanel } from '@pi-meme/activities/ui/activity-panel'
@@ -1528,12 +1526,6 @@ function AppContent({
     <HistoryEditBar taskControl={chat.taskControl} disabled={composerProps.disabled} compact={composerProps.compact} />
   ) : (
     <div data-testid="composer-area">
-      {chat.draft.includes(computerMention) &&
-        (chat.mode === 'plan' || chat.connection.accessMode !== 'full-access') && (
-          <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
-            操作电脑需要普通任务和完全权限，可在输入框下方切换。
-          </p>
-        )}
       {modelFallback && (
         <p role="status" className="break-words px-3 pb-2 text-xs text-muted-foreground">
           {modelFallback.previous.provider}/{modelFallback.previous.id} 已不可用。
@@ -2454,19 +2446,6 @@ function AppContent({
             if (!sourceSession.sessionFile) throw new Error('来源会话当前无法打开')
             if (!serviceUI && !(await beforeDeactivate())) return
             if (await switchSession(sourceSession.sessionFile)) navigation.showActiveSession()
-          }}
-        />
-      )
-    if (section === 'computer')
-      return (
-        <ComputerSettings
-          onTry={() => {
-            chat.setDraft((draft) =>
-              draft.includes(computerMention)
-                ? draft
-                : `${computerMention} ${draft || '帮我在日历里找下周三下午半小时的空档。'}`,
-            )
-            navigation.home()
           }}
         />
       )

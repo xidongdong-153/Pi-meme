@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { Monitor } from 'lucide-react'
 import { builtinCommandIcons } from '@pi-meme/assets/builtin'
 import { findSwarmCommandTokens } from '@pi-meme/contracts/swarm'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
@@ -70,20 +69,6 @@ export function FileReferences({ text }: { text: string }) {
             <path d={icon.path} />
           </svg>
           <span className={inlineTokenLabelClassName}>{reference.mcp}</span>
-        </span>,
-      )
-      offset = reference.end
-      continue
-    }
-    if (reference.computer) {
-      parts.push(
-        text.slice(offset, reference.start),
-        <span
-          key={reference.start}
-          className="inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[0.92em] font-medium text-white align-middle"
-        >
-          <Monitor aria-hidden="true" className="size-3.5 shrink-0 opacity-90" />
-          电脑操控
         </span>,
       )
       offset = reference.end

@@ -164,7 +164,7 @@ Agent 项目服务由 [activities](../packages/activities/src/server/service.ts)
 
 ## 界面组合
 
-[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组提供 12 项设置；具体配置含义见[配置与安全](configuration.md)。插件、技能与规则及 MCP 服务收口到左侧栏“插件”统一页面中分折叠区块管理，[创建向导](skills-and-extensions.md)将对应系统技能放入新聊天草稿。
+[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组提供 11 项设置；具体配置含义见[配置与安全](configuration.md)。插件、技能与规则及 MCP 服务收口到左侧栏“插件”统一页面中分折叠区块管理，[创建向导](skills-and-extensions.md)将对应系统技能放入新聊天草稿。
 
 首页左侧栏常驻显示 `+ 新聊天`、`定时任务`、`插件`、已置顶与分组项目/会话列表及底部 `设置`；当外部插件通过 `navigation.register` 注册页面时，在 `插件` 下方及插件卡片中同时提供入口。返回首页恢复原聊天，切页不终止任务、PTY 或项目服务。页面路由捕获同 Host 目标，不修改后台聊天选择；仅当前插件页挂载。工具面板位置仍只允许 `right`，分栏模式在当前聊天右侧打开可关闭标签页；完整视图由应用将当前会话与工具合并为顶栏标签，工具独占内容区，聊天保持挂载；标签和宽度按 Host、会话保存。活动工具仅在当前会话存在受管服务时出现在工具目录；停止最后一个服务后，已经打开的标签保留结果，关闭、切换或刷新后不恢复空标签。关闭标签不会停止服务。六类 render 槽为 `composer`、`composer-actions`、`tool-card`、`message`、`status`、`settings`；四类消息统一动作使用 `messageActions.register`。输入框 API 复用唯一草稿与提交守卫，发送前处理逐项授权；响应式投影直接订阅 ChatStream，元数据与正文分开订阅。
 

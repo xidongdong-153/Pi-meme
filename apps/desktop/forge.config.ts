@@ -3,7 +3,7 @@ import { MakerZIP } from '@electron-forge/maker-zip'
 import { VitePlugin } from '@electron-forge/plugin-vite'
 import { FusesPlugin } from '@electron-forge/plugin-fuses'
 import { FuseV1Options, FuseVersion } from '@electron/fuses'
-import { copyFile, mkdir } from 'node:fs/promises'
+import { copyFile } from 'node:fs/promises'
 import path from 'node:path'
 import { copyPiRuntime } from '../../scripts/copy-pi-runtime.mjs'
 import { preparePluginSkill } from '../../scripts/copy-builtin-skills.mjs'
@@ -22,7 +22,7 @@ const signingIdentity = process.env.PI_DESKTOP_SIGNING_IDENTITY
 const config: ForgeConfig = {
   packagerConfig: {
     appBundleId: 'io.github.xidongdong153.pi-meme',
-    asar: { unpackDir: 'node_modules/{@esbuild,node-pty,@trycua,@ubjs}' },
+    asar: { unpackDir: 'node_modules/{@esbuild,node-pty}' },
     // 不带扩展名，@electron/packager 按平台补 .icns / .ico。文件在 packages/assets/files/desktop/icons。
     icon: path.join(__dirname, '../../packages/assets/files/desktop/icons/pi-dev-dark'),
     // 本地包使用 ad-hoc 签名；正式证书通过 PI_DESKTOP_SIGNING_IDENTITY 指定。
@@ -51,10 +51,7 @@ const config: ForgeConfig = {
       if (platform !== process.platform || arch !== process.arch)
         throw new Error('Desktop 必须在目标平台与架构的原生环境中构建')
       await prepareNodeRuntime(path.join(desktopResources, 'runtime'))
-      const runtimeBin = path.join(desktopResources, 'runtime/bin')
-      await prepareWindowsNative(runtimeBin)
-      await mkdir(runtimeBin, { recursive: true })
-      await copyFile(path.join(__dirname, 'licenses/cua-driver-LICENSE'), path.join(runtimeBin, 'cua-driver-LICENSE'))
+      await prepareWindowsNative(path.join(desktopResources, 'runtime/bin'))
       await writeReleaseResources(desktopResources, 'desktop')
     },
     packageAfterExtract: async (_config, buildPath, _electronVersion, platform) => {

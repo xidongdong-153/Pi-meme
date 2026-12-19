@@ -43,7 +43,6 @@
     "@pi-meme/contracts": "workspace:*",
     "@pi-meme/host": "workspace:*",
     "@pi-meme/windows-native": "workspace:*",
-    "@trycua/cua-driver": "0.73.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   }

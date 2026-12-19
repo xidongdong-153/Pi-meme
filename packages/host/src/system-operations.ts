@@ -1,4 +1,3 @@
-import { computerOperations } from '@pi-meme/contracts/computer-use'
 import type { HostApi, ProjectRef, SessionRef, WorkspaceRef, MutationOptions } from '@pi-meme/contracts/app-host'
 import {
   systemCapabilitiesParameters,
@@ -35,139 +34,12 @@ import { systemReadInputSchema } from './system-read-schemas'
 import type { TerminalService } from './terminal-service'
 
 const capabilitiesDescribeExamples = [
-  '["computer.snapshot",{"format":"summary"}]',
-  '[["computer.snapshot","computer.batch"],{"format":"summary"}]',
-  '["computer.batch",{"format":"schema"}]',
+  '["sessions.list",{"format":"summary"}]',
+  '[["sessions.list","files.read"],{"format":"summary"}]',
+  '["files.read",{"format":"schema"}]',
 ]
 
 type CapabilityDescriptionFormat = 'summary' | 'schema'
-
-const computerSnapshotUsage = {
-  forms: {
-    byWindowId: '[app,windowId]',
-    withOptions:
-      '[app,{windowId?,query?,since?,includeScreenshot?,maxElements?,maxDepth?,maxImageDimension?,timeoutMs?,treeFormat?}]',
-  },
-  options: {
-    query: '不区分大小写的子串过滤（支持 a|b），大窗口优先使用以减少控件数量',
-    since: '传 "latest" 或上次 snapshot_id，仅返回增删改（+ / ~ / -）或 no_change',
-    treeFormat: '"markdown"（默认，最省 token）| "elements" | "both"（体积约翻倍）',
-    includeScreenshot: '设为 true 时同时返回窗口截图与结构化快照 meta',
-    limits: 'maxElements: 1..2000，maxDepth: 1..64，maxImageDimension: 0..4096，timeoutMs: 100..30000',
-  },
-  coordinates: {
-    windowBounds: '桌面逻辑坐标（screen points，与 computer.windows.bounds / computer.windowFrame 一致）',
-    elementFrame: 'elements[].frame 为无障碍原始框（滚动区可能超出视口或为文档坐标）',
-    screenshotPixels: 'click / drag / scroll 像素坐标必须使用最近一次窗口截图像素（window-screenshot-pixels）',
-  },
-  tokenLifecycle:
-    '同一窗口重新 snapshot 会作废该窗口旧 element_token；computer.screenshot 与 computer.verify 不会作废已有 element_token。',
-  examples: [
-    ['Finder', { query: '下载', maxElements: 80 }],
-    ['Finder', { windowId: '123', since: 'latest', includeScreenshot: true }],
-  ],
-  guidance: [
-    'computer.* 同一时刻仅允许串行单次调用，禁止并发发出。',
-    '读取返回的 element_token（如 s0000002a:11）用于 computer.click / computer.setValue。',
-    'truncated:true 时请加 query 或调小 maxElements / maxDepth 后重读。',
-  ],
-}
-
-const computerVerifyUsage = {
-  forms: {
-    standalone: '[app,windowId,expect,{timeoutMs?,stableSamples?,includeScreenshot?}?]',
-  },
-  predicates: {
-    window: '{titleContains?,titleEquals?,focused?,minimized?,visible?}',
-    element: '{role?,labelContains?,labelEquals?,valueContains?,valueEquals?,enabled?,selected?,exists?}',
-  },
-  bounds: {
-    expect: '1..8 条断言（逻辑与），每条需包含 window 或 element',
-    native:
-      '原生 fast-path（仅 element role/labelContains/valueEquals/enabled/selected/exists:true 或空 window）上限 timeoutMs: 0..10000（默认 5000）、stableSamples: 1..5（默认 2）',
-    extended:
-      '扩展断言（titleContains/titleEquals/focused/minimized/visible/labelEquals/valueContains/exists:false）上限 timeoutMs: 0..30000、stableSamples: 1..10',
-  },
-  examples: [
-    [
-      'TextEdit',
-      '123',
-      [{ window: { visible: true, titleContains: '未命名' } }],
-      { timeoutMs: 5000, stableSamples: 2 },
-    ],
-    [
-      'TextEdit',
-      '123',
-      [{ element: { role: 'button', labelContains: '保存', enabled: true } }],
-      { includeScreenshot: true },
-    ],
-  ],
-  guidance: [
-    'role 匹配不区分大小写且兼容可选 AX 前缀（如 textArea 与 AXTextArea 等价），建议优先取 snapshot 中的实际 role。',
-    '扩展轮询走独立只读会话，不会作废主会话的 element_token 或 since:"latest" 基线。',
-    'status 返回 passed / failed / unknown / timed_out；传 includeScreenshot:true 可同时返回截图与校验结果 meta。',
-    '操作返回 delivery_uncertain 或 retry:unsafe 时，优先用 verify 或 snapshot 回读确认状态。',
-  ],
-}
-
-const computerBatchUsage = {
-  forms: {
-    standalone: '[app,windowId,steps,{observe?}?]',
-  },
-  steps: [
-    '{tool:"click",args:{ref,button?,count?:1..3,delivery?}}',
-    '{tool:"click",args:{x,y,captureId?,button?,count?:1..3,delivery?}}',
-    '{tool:"setValue",args:{ref,text}}',
-    '{tool:"type",args:{text}}',
-    '{tool:"press",args:{key,modifiers?,focus?}}',
-    '{tool:"scroll",args:{direction:"up"|"down"|"left"|"right",x?,y?,amount?:1..50,by?:"line"|"page",delivery?}}',
-    '{tool:"drag",args:{from:{x,y},to:{x,y},button?,durationMs?:1..10000,steps?:1..200,modifiers?}}',
-    '{tool:"menu",args:{path:string[],delivery?}}',
-    '{tool:"windowFrame",args:{x,y,width,height}}',
-  ],
-  examples: [
-    [
-      'TextEdit',
-      '123',
-      [
-        { tool: 'click', args: { ref: 's0000002a:11' } },
-        { tool: 'setValue', args: { ref: 's0000002a:14', text: 'Hello' } },
-        { tool: 'press', args: { key: 'Return' } },
-      ],
-      { observe: true },
-    ],
-  ],
-  execution: [
-    '必须通过 system_write 调用，且与其它 computer.* 操作严格串行（同一时刻仅允许一次调用）。',
-    '若步骤中含 click/scroll/drag 的像素坐标，需使用最近一次窗口截图像素坐标（window-screenshot-pixels）；windowFrame 使用桌面逻辑坐标。',
-    '按顺序执行（最多 20 步），遇错即停并返回 completed/total、已完成 steps 与失败 error.stepIndex/tool/code/details。',
-    '默认在全部步骤成功后采集 since:"latest" 增量快照（observation）；若后置快照超出预算，会返回 observationTruncated:true 与 truncationHint。',
-  ],
-}
-
-const operationUsage = new Map<string, object>([
-  ['computer.snapshot', computerSnapshotUsage],
-  ['computer.verify', computerVerifyUsage],
-  ['computer.batch', computerBatchUsage],
-])
-
-function capabilityGuidance(definitions: readonly Pick<SystemOperation, 'name' | 'domain' | 'group'>[]) {
-  const domain = definitions[0]?.domain
-  if (!domain || !definitions.every((entry) => entry.domain === domain)) return
-  let guidance: string[]
-  if (domain === 'computer') {
-    guidance = [
-      '先用 computer.apps 和 computer.windows 定位应用与窗口 ID。优先用 computer.snapshot 的 element_token 点击或设值。可对 snapshot 或 verify 传 includeScreenshot:true。',
-      computerSnapshotUsage.tokenLifecycle,
-      'windowFrame 使用 windows.bounds 的桌面逻辑坐标。click、drag、scroll 的像素坐标取自最近一次窗口截图的 meta.width × meta.height。窗口缩放后重拍，勿直接套用 elements[].frame。',
-      '应用菜单优先用 computer.menu，多个已知步骤用 computer.batch。默认 background，仅在 background_unavailable 且任务允许激活窗口时显式传 delivery:"foreground"。',
-      'effect:"unverifiable" 仅表示已投递。遇 delivery_uncertain、retry:unsafe 或关键写入时，根据 hint 和 nextCall 用 snapshot({since:"latest"})、verify 或 screenshot 核实，勿盲目重放。',
-    ]
-  } else return
-  const names = definitions.filter(({ name }) => operationUsage.has(name)).map(({ name }) => name)
-  if (names.length) guidance.push(`用 capabilities.describe 的 {format:"summary"} 速查 ${names.join('、')}。`)
-  return guidance
-}
 
 export type SystemOperationContext = {
   api: HostApi
@@ -786,20 +658,6 @@ export function createSystemOperations(context: SystemOperationContext) {
         definition.scope === 'client' ? context.client(definition.name, args) : context.read(definition.name, args),
     })
   }
-  for (const definition of computerOperations) {
-    operations.set(definition.name, {
-      definition,
-      run: (args) => {
-        if (!context.canWrite) throw new SystemReadError('permission-denied', '电脑操控需要普通任务和完全权限')
-        validateReadArguments(definition.inputSchema, args, {
-          operation: definition.name,
-          parameters: definition.parameters,
-          examples: definition.examples,
-        })
-        return context.client(definition.name, args)
-      },
-    })
-  }
   const visualizations = api.visualizations
   if (visualizations) {
     for (const definition of visualizationClientOperationDefinitions) {
@@ -858,7 +716,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     }
   }
   const availability = (definition: SystemOperation): SystemOperationAvailability => {
-    const allowed = context.canWrite || (!definition.write && definition.domain !== 'computer')
+    const allowed = context.canWrite || !definition.write
     if (definition.scope === 'client' && !context.clientAvailable(definition.name))
       return { available: false, allowed, reason: context.clientUnavailableReason?.() ?? 'disconnected' }
     const supported = definition.name.startsWith('contextWindow.')
@@ -890,7 +748,7 @@ export function createSystemOperations(context: SystemOperationContext) {
       if (name === 'capabilities')
         throw new SystemReadError(
           'invalid-input',
-          'capabilities 接受一个查询对象，例如 args: [{"domain":"computer"}]。翻页时保留原筛选，将 nextCursor 原样传到同一个对象的 cursor 字段。',
+          'capabilities 接受一个查询对象，例如 args: [{"domain":"sessions"}]。翻页时保留原筛选，将 nextCursor 原样传到同一个对象的 cursor 字段。',
         )
       throw cause
     }
@@ -908,11 +766,10 @@ export function createSystemOperations(context: SystemOperationContext) {
     const entry = operations.get(name)
     if (!entry) throw new SystemReadError('not-supported', `操作 ${name} 不存在，请先查询 capabilities`)
     const { inputSchema, outputSchema, ...definition } = entry.definition
-    const usage = operationUsage.get(name)
     return {
       ...definition,
       ...(format === 'summary'
-        ? { ...(usage ? { usage } : {}) }
+        ? {}
         : {
             inputSchema: inputSchema ?? { type: 'array', maxItems: 8, description: definition.parameters },
             outputSchema: outputSchema ?? {
@@ -948,7 +805,7 @@ export function createSystemOperations(context: SystemOperationContext) {
   )
   register(
     'capabilities',
-    '按域、分组、范围、读写或关键词筛选操作与可用原因。电脑目录首页附用法指引。翻页将 nextCursor 传给 cursor 并保留原筛选。',
+    '按域、分组、范围、读写或关键词筛选操作与可用原因。翻页将 nextCursor 传给 cursor 并保留原筛选。',
     systemCapabilitiesParameters,
     false,
     'host',
@@ -985,10 +842,8 @@ export function createSystemOperations(context: SystemOperationContext) {
         { ...query, limit: readInteger(query.limit, 50, systemReadPageLimit, 1) },
         JSON.stringify([session, domain, group, query.scope, query.write, search]),
       )
-      const guidance = query.cursor || query.offset ? undefined : capabilityGuidance(definitions)
       return {
         session,
-        ...(guidance ? { guidance } : {}),
         operations: page.items,
         total: page.total,
         revision: page.revision,

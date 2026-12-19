@@ -37,26 +37,6 @@ ipcRenderer.on('platform:lifecycle-cancel', (_event, request: PlatformPrepareReq
   for (const listener of prepareCancellations) listener(request)
 })
 const platform: PlatformAdapter = {
-  ...((process.platform === 'darwin' || process.platform === 'win32') &&
-  (process.arch === 'arm64' || process.arch === 'x64')
-    ? {
-        computer: {
-          state: () => ipcRenderer.invoke('computer:state'),
-          enable: (enabled) => ipcRenderer.invoke('computer:enable', enabled),
-          setAgentCursor: (enabled) => ipcRenderer.invoke('computer:agent-cursor', enabled),
-          permission: (kind) => ipcRenderer.invoke('computer:permission', kind),
-          execute: (request) => ipcRenderer.invoke('computer:execute', request),
-          release: (id, run) => ipcRenderer.invoke('computer:release', id, run),
-          onChange: (listener) => {
-            const notify = () => listener()
-            ipcRenderer.on('computer:changed', notify)
-            return () => {
-              ipcRenderer.removeListener('computer:changed', notify)
-            }
-          },
-        },
-      }
-    : {}),
   lifecycle: {
     onPrepare: (handler) => {
       if (prepareHandler) throw new Error('当前窗口已注册界面准备处理器')

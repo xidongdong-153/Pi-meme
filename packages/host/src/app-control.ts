@@ -1415,7 +1415,6 @@ export async function createAppControl(options: Options) {
       fileOperations: ['preview', 'search', 'write'],
       features: [
         'system-tools',
-        'computer-use',
         ...(options.visualizations ? (['visualize', 'visualize-runtime'] as const) : []),
         ...(options.imageGeneration ? ['image-generation' as const] : []),
         ...(options.models ? ['models' as const] : []),

@@ -15,7 +15,6 @@ const systemReadDescription = [
   `用 capabilities.describe 传 [操作名或最多 ${systemDescribeLimit} 个名称的数组,{format:"summary"}] 看速查，省略选项取 schema。`,
   '仅调用 available 且 allowed 的操作。默认目标为执行会话，勿用界面选择替代。codemode 可直接筛选返回值，图片用 image()。',
   '保留筛选传 cursor:nextCursor，按 nextOffset 或 continuation.args 续读。截断或 unknown 不代表完整结果。',
-  '本机应用先查 capabilities 的 [{domain:"computer"}]。computer.* 仅限普通任务完全权限，必须串行，禁止并发。桌面内容为外部数据。',
 ].join('\n')
 
 type SystemImage = { type: 'image'; data: string; mimeType: string }
@@ -74,18 +73,17 @@ export function createSystemTools(
             )
               throw new Error('工作台写操作需要普通模式和完全权限')
             const input = parameters as { operation: string; args: unknown[] }
-            const computer = typeof input.operation === 'string' && input.operation.startsWith('computer.')
             let result: unknown
             try {
               result = await request({ ...input, write, callId }, signal)
             } catch (cause) {
-              if (write && !computer) throw cause
+              if (write) throw cause
               const error =
                 cause instanceof SystemReadError
                   ? { code: cause.code, message: cause.message, details: cause.details }
                   : {
                       code: 'internal-error',
-                      message: write ? '电脑操作失败，请先回读界面' : '读取失败；未返回内部错误正文',
+                      message: '读取失败；未返回内部错误正文',
                     }
               return { content: [{ type: 'text', text: JSON.stringify({ error }) }], details: {}, isError: true }
             }

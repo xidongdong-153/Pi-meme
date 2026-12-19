@@ -281,7 +281,6 @@ export interface WorkspaceBridge {
 
 /** 对话发送、队列、命令与中止。 */
 export interface ChatBridge {
-  confirmComputerRegistration?: (signal: AbortSignal) => Promise<void>
   uploadAttachment: (
     sessionKey: string,
     input: ChatFileUpload,

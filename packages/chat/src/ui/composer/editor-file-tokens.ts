@@ -16,35 +16,6 @@ export function fileReferenceNodes(text: string): Node[] {
       offset = reference.end
       continue
     }
-    if (reference.computer) {
-      const svg = createEditorTokenSvgIcon({ viewBox: '0 0 24 24', strokeWidth: '1.8' })
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-      rect.setAttribute('width', '20')
-      rect.setAttribute('height', '14')
-      rect.setAttribute('x', '2')
-      rect.setAttribute('y', '3')
-      rect.setAttribute('rx', '2')
-      const line1 = document.createElementNS('http://www.w3.org/2000/svg', 'line')
-      line1.setAttribute('x1', '8')
-      line1.setAttribute('x2', '16')
-      line1.setAttribute('y1', '21')
-      line1.setAttribute('y2', '21')
-      const line2 = document.createElementNS('http://www.w3.org/2000/svg', 'line')
-      line2.setAttribute('x1', '12')
-      line2.setAttribute('x2', '12')
-      line2.setAttribute('y1', '17')
-      line2.setAttribute('y2', '21')
-      svg.append(rect, line1, line2)
-      const token = createEditorInlineToken({
-        ariaLabel: '已选择电脑操控',
-        icon: svg,
-        label: '电脑',
-      })
-      token.dataset.fileToken = reference.text
-      nodes.push(token)
-      offset = reference.end
-      continue
-    }
     const file = fileReferenceDetails(reference.path)
     const icon = createEditorTokenSvgIcon({ viewBox: '0 0 16 16', extraClassName: 'pi-file-icon' })
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')

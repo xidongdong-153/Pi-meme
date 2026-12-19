@@ -1285,19 +1285,7 @@ export class HostClient {
           }
           assertActive()
           if (!client) throw new SystemReadError('not-supported', '客户端操作不可用')
-          return client.handler(request, {
-            assertActive,
-            confirmPending: async () => {
-              assertActive()
-              const signal = registration?.controller.signal
-              const pending = await this.rpc('system:pending', [request.id, identity], null, signal).catch((cause) => {
-                assertActive()
-                throw cause
-              })
-              if (!pending) throw new SystemReadError('cancelled', '本轮电脑操作已取消')
-              assertActive()
-            },
-          })
+          return client.handler(request, { assertActive })
         }
         void execute()
           .then(
@@ -1432,9 +1420,7 @@ export class HostClient {
         if (!features.includes('system-tools')) return
         while (current()) {
           const operations = (this.systemClient?.operations ?? []).filter(
-            (name) =>
-              (!visualizationOperations.has(name) || features.includes('visualize-runtime')) &&
-              (!name.startsWith('computer.') || features.includes('computer-use')),
+            (name) => !visualizationOperations.has(name) || features.includes('visualize-runtime'),
           )
           const confirmed = registration.confirmedOperations
           if (confirmed?.length === operations.length && operations.every((name, index) => name === confirmed[index]))
@@ -1451,38 +1437,6 @@ export class HostClient {
     registration.pending = pending
     void pending.catch((cause) => this.reportError(`客户端能力注册失败：${String(cause)}`))
     return { registration, pending }
-  }
-
-  private async confirmComputerRegistration(signal: AbortSignal) {
-    signal.throwIfAborted()
-    const client = this.systemClient
-    const operation = 'computer.windows'
-    if (!client?.operations.includes(operation)) throw new SystemReadError('not-supported', '当前客户端不支持电脑操控')
-    const registration = this.systemRegistration
-    if (this.transportConnected && !registration?.pending && registration?.confirmedOperations?.includes(operation))
-      return
-    const sync = this.syncSystemCapabilities()
-    if (!sync) throw new SystemReadError('disconnected', '电脑操控连接尚未就绪，请连接后重试')
-    const deadline = AbortSignal.timeout(5000)
-    const wait = AbortSignal.any([signal, deadline, sync.registration.controller.signal])
-    try {
-      wait.throwIfAborted()
-      await new Promise<void>((resolve, reject) => {
-        const abort = () => reject(wait.reason)
-        wait.addEventListener('abort', abort, { once: true })
-        void sync.pending.then(resolve, reject).finally(() => wait.removeEventListener('abort', abort))
-      })
-    } catch (cause) {
-      if (deadline.aborted) throw new SystemReadError('timeout', '等待 Host 确认电脑操控超时，请重试')
-      if (wait.aborted) throw wait.reason
-      throw new Error('Host 尚未确认电脑操控注册，请重试', { cause })
-    }
-    wait.throwIfAborted()
-    if (!this.transportConnected || this.systemRegistration !== sync.registration || this.systemClient !== client)
-      throw new SystemReadError('disconnected', '电脑操控连接已变化，请重新发送')
-    if (!client.operations.includes(operation)) throw new SystemReadError('not-supported', '当前客户端不支持电脑操控')
-    if (!sync.registration.confirmedOperations?.includes(operation))
-      throw new SystemReadError('not-supported', '当前 Host 不支持电脑操控，请更新 Host 后重试')
   }
 
   private async directory() {
@@ -1588,7 +1542,6 @@ export class HostClient {
           },
         }
       },
-      confirmComputerRegistration: (signal) => this.confirmComputerRegistration(signal),
       scopeSession: (key) => this.createBridge(key),
       openTemporarySession: (key) => rpc('temporary-session:open', [{ sourceSessionKey: key }], key),
       getTemporarySession: () => rpc('temporary-session:get', [], null),

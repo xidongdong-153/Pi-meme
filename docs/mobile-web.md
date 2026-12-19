@@ -82,7 +82,7 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
 
 - **顶部主导航**：`+ 新聊天`、`定时任务`（含未读蓝点）与 `插件`，底部固定「设置」入口。
 - **中部会话列表**：搜索与复用 `buildSidebarModel` 的「置顶 / 项目 / 最近」分组。单服务与多服务（[services-app.tsx](../packages/app-ui/src/shell/services-app.tsx)）均支持按 `serviceId` 路由的项目快捷「在该项目中新聊天」、项目 `···` 菜单（置顶、重命名）与会话 `···` 菜单（置顶、重命名、会话详情、带确认的删除会话）。首次加载期间展示骨架条。
-- **设置态**：抽屉切换为 [SettingsDirectory](../packages/app-ui/src/settings/settings-page.tsx)（含 `autoFocus={false}` 药丸搜索框与 12 项分组目录），点选任意分区自动收起抽屉并切换内容。
+- **设置态**：抽屉切换为 [SettingsDirectory](../packages/app-ui/src/settings/settings-page.tsx)（含 `autoFocus={false}` 药丸搜索框与分组目录），点选任意分区自动收起抽屉并切换内容。
 - **一级子页态**：进入「定时任务」「插件」时，页面主内容直接渲染在 `MobileChatShell` 画布内（均采用全宽单页布局）。
 
 ### 3. 主会话区、全屏阅读与工作区产出 Sheet
@@ -105,7 +105,7 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
 - 移动端进入设置后直接在 [MobileChatShell](../packages/app-ui/src/layout/mobile-chat-shell.tsx) 主画布全页渲染，复用 `useAppNavigation` 的设置路由与未保存离开确认；抽屉右栏自动作为设置目录。
 - `[data-mobile-web] .mobile-settings-page` 下通过 [settings.tsx](../packages/ui/src/components/settings.tsx) 原语类名自动扁平化分组细线、放大行高与药丸控件，所有文本输入保持 `16px`。
 - **重点子页适配**：
-  - 隐藏桌面独占的「快捷键」「电脑操控」以及「常规」中的本机目录路径更改、「外观」中的桌面视图切换与打开主题目录。
+  - 隐藏桌面独占的「快捷键」以及「常规」中的本机目录路径更改、「外观」中的桌面视图切换与打开主题目录。
   - 「外观」（[theme-settings.tsx](../packages/settings/src/ui/theme-settings.tsx)）升级为三列等宽预览卡片并将低频项折叠进「高级外观」。
   - 「模型」（[model-config-settings.tsx](../packages/models/src/ui/model-config/model-config-settings.tsx)）升级为全宽两列 Tab 与触控放大按钮。
   - 「指令」（统一在「插件 → 技能与规则」中编辑，[instruction-settings.tsx](../packages/settings/src/ui/instruction-settings.tsx)）与「记忆」（[memory-settings.tsx](../packages/memory/src/ui/memory-settings.tsx)）在存在未保存更改时呈现吸底「放弃 / 保存」操作条。

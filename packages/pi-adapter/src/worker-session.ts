@@ -325,19 +325,11 @@ export function createWorkerSession(
             .catch((cause: unknown) => {
               if (worker === current && !controller.signal.aborted) {
                 const read = request.kind === 'system' && !request.systemRequest?.write
-                const operation = request.systemRequest?.operation
-                const computer =
-                  request.kind === 'system' && typeof operation === 'string' && operation.startsWith('computer.')
                 const failure = cause instanceof SystemReadError ? cause : undefined
-                const structured = read || computer
                 send({
                   hostReply: request.id,
-                  error: structured
-                    ? (failure?.message ?? (read ? '读取失败；未返回内部错误正文' : '电脑操作失败，请先回读界面'))
-                    : String(cause),
-                  ...(structured
-                    ? { errorCode: failure?.code ?? 'internal-error', errorDetails: failure?.details }
-                    : {}),
+                  error: read ? (failure?.message ?? '读取失败；未返回内部错误正文') : String(cause),
+                  ...(read ? { errorCode: failure?.code ?? 'internal-error', errorDetails: failure?.details } : {}),
                 })
               }
             })

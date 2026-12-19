@@ -31,13 +31,7 @@ export default defineConfig(({ forgeConfigSelf }) => {
         : [],
     build: {
       rollupOptions: {
-        external: [
-          /^@earendil-works\/chord(?:\/|$)/,
-          /^@trycua\/cua-driver(?:\/|$)/,
-          /^@ubjs\/(?:core|node)(?:\/|$)/,
-          '@earendil-works/pi-coding-agent',
-          'esbuild',
-        ],
+        external: [/^@earendil-works\/chord(?:\/|$)/, '@earendil-works/pi-coding-agent', 'esbuild'],
       },
     },
   }
