@@ -210,7 +210,7 @@ export function runningActivityLabel(items: ActivityItem[]): string {
       if (meta.kind === 'command')
         return meta.summary.startsWith('已运行 ') ? `${meta.summary.replace(/^已运行/u, '正在运行')}…` : '正在运行命令…'
       if (meta.kind === 'image')
-        return meta.fullPath ? `${meta.summary.replace('已查看', '正在查看')}…` : '正在查看图像…'
+        return meta.summary.startsWith('已查看') ? `${meta.summary.replace(/^已查看/u, '正在查看')}…` : '正在查看图像…'
       if (meta.kind === 'read') return `${meta.summary.replace('已读取', '正在读取')}…`
       if (meta.kind === 'edit') return `${meta.summary.replace('已编辑', '正在编辑').replace('已修改', '正在修改')}…`
       if (meta.kind === 'write') return `${meta.summary.replace('已创建', '正在创建')}…`

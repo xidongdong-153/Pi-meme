@@ -52,7 +52,7 @@ function TurnImageGalleryContent({
               alt={`本轮生成图片 ${index + 1}`}
               fit="contain"
               onClick={() => setPreviewIndex(index)}
-              className="relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded-3xl bg-secondary/40 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl border border-border/75 bg-secondary/35 shadow-2xs transition-[border-color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none hover:border-foreground/25 hover:shadow-xs cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             />
             {completed.length > 1 && (
               <div className="relative min-h-0">
@@ -67,7 +67,7 @@ function TurnImageGalleryContent({
                       aria-pressed={selected.id === item.id}
                       onClick={() => setSelectedId(item.id)}
                       className={cn(
-                        'aspect-square w-full shrink-0 overflow-hidden rounded-xl bg-secondary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                        'aspect-square w-full shrink-0 overflow-hidden rounded-xl border border-border/60 bg-secondary/40 cursor-pointer transition-[border-color,opacity] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                         selected.id === item.id
                           ? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
                           : 'hover:opacity-80',
@@ -105,7 +105,7 @@ function TurnImageGalleryContent({
             return (
               <div
                 key={item.id}
-                className="image-generation-placeholder relative mt-2 flex aspect-square w-56 max-w-full flex-col justify-end overflow-hidden rounded-3xl bg-secondary p-4"
+                className="image-generation-placeholder relative mt-2 flex aspect-square w-56 max-w-full flex-col justify-end overflow-hidden rounded-2xl border border-border/60 bg-secondary/40 p-4"
                 aria-busy={running && !isPaused}
                 data-running={running && !isPaused}
               >

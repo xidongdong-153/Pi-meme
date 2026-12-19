@@ -12,16 +12,20 @@ export function UserMessageAttachments({
   images: Array<PiImage & { id?: string }>
 }) {
   if (!attachments.length && !images.length) return null
+  const imageAttachmentCount =
+    images.length + attachments.filter((attachment) => isImageLink(encodeURIComponent(attachment.name))).length
+  const imageVariant = imageAttachmentCount > 1 ? 'attachment-compact' : 'attachment'
   return (
-    <div className="mb-2 flex max-w-full flex-wrap justify-end gap-2" aria-label="消息附件">
-      {images.length > 0 && <AttachmentPreview images={images} className="my-0 justify-end" />}
+    <div className="mb-2 flex max-w-full flex-wrap items-end justify-end gap-2" aria-label="消息附件">
+      {images.length > 0 && <AttachmentPreview images={images} variant={imageVariant} className="my-0 justify-end" />}
       {attachments.map((attachment, index) =>
         isImageLink(encodeURIComponent(attachment.name)) ? (
           <MessageImage
             key={index}
             src={encodeURIComponent(attachment.path)}
             alt={attachment.name}
-            className="m-0 size-16"
+            variant={imageVariant}
+            className="m-0"
           />
         ) : (
           <div

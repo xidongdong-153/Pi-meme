@@ -18,6 +18,7 @@ import { FileToolDiff } from './file-tool-diff'
 import { runningActivityLabel } from '../model/activity-summary'
 import { ToolDiff } from './tool-diff'
 import { ImageThumbnail } from '../content/message-image'
+import { MessageImageViewer } from '../content/message-image-viewer'
 import { toolMessageActionAnchor } from '../model/tool-message-action-anchor'
 import { ToolExecutionDetails } from './tool-execution-details'
 import { DisclosureDetails, RetainedDisclosure } from './retained-disclosure'
@@ -75,9 +76,10 @@ function ToolActivityRowContent({
     const anchor = toolMessageActionAnchor(item, details.readText)
     return anchor && [anchor]
   }, [actions, item, details])
-  const hasDetail = hasToolDetails || Boolean(meta.fullPath)
+  const hasDetail = hasToolDetails || details.showFullPath
   const detailsId = React.useId()
-  const detailLabel = meta.fullPath || meta.systemOperation ? summary : (item.name ?? '未知工具')
+  const detailLabel =
+    meta.fullPath || meta.systemOperation || details.isImageMedia ? summary : (item.name ?? '未知工具')
   const outcomeLabel = isError ? '失败' : waitStatus
   const detailAriaLabel = `工具详情：${detailLabel}${outcomeLabel ? `，${outcomeLabel}` : ''}${fileChange?.created ? '，新建文件' : ''}`
 
@@ -194,6 +196,8 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
   const images = extractImages(item.result)
   const hasImages = images.length > 0
   const isImage = meta.kind === 'image'
+  const isImageMedia = isImage || meta.kind === 'image-generation'
+  const showFullPath = !filePatch && Boolean(meta.fullPath) && !isImageMedia && !hasImages
   const script =
     item.name === 'codemode' &&
     item.args &&
@@ -246,6 +250,8 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
     images,
     filePatch,
     isExecution,
+    isImageMedia,
+    showFullPath,
     hasToolDetails,
     waitStatus: wait?.waitStatus,
     readText: () => (wait ?? readOutput()).rawText,
@@ -265,10 +271,12 @@ function ToolActivityDetails({
   isRunning: boolean
   isPaused: boolean
 }) {
-  const { meta, filePatch, images, isExecution, script, hasToolDetails } = details
+  const { meta, filePatch, images, isExecution, isImageMedia, showFullPath, script, hasToolDetails } = details
   const isError = item.status === 'error'
   const hasImages = images.length > 0
-  const isImage = meta.kind === 'image'
+  const [previewIndex, setPreviewIndex] = React.useState<number | null>()
+  const triggerRef = React.useRef<HTMLButtonElement>(null)
+  if (previewIndex != null && !images.length) setPreviewIndex(null)
   const rawText = React.useMemo(
     () => (hasToolDetails && !filePatch ? details.readText() : ''),
     [details, hasToolDetails, filePatch],
@@ -289,29 +297,47 @@ function ToolActivityDetails({
           ? args.cmd
           : '')
   const imageOnly =
-    isImage &&
+    isImageMedia &&
     hasImages &&
     (!meta.systemOperation || !rawText) &&
     !isExecution &&
     !diff &&
     !item.children?.length &&
     !item.source
+  const singleFilename = meta.fullPath?.split(/[\\/]/).pop()
   const imagePreviews = hasImages && (
-    <div className="flex flex-wrap">
-      {images.map((image, index) => (
-        <ImageThumbnail
-          key={index}
-          image={image}
-          label="工具输出图片"
-          filename={meta.fullPath?.split(/[\\/]/).pop() || `image-${index + 1}`}
+    <>
+      <div className="mt-2 mb-1 flex flex-wrap items-start gap-2.5">
+        {images.map((image, index) => (
+          <ImageThumbnail
+            key={index}
+            image={image}
+            label={images.length > 1 ? `工具输出图片 ${index + 1}` : '工具输出图片'}
+            filename={(images.length === 1 && singleFilename) || `image-${index + 1}`}
+            variant={images.length > 1 ? 'gallery' : 'default'}
+            className="m-0"
+            onPreview={(trigger) => {
+              triggerRef.current = trigger
+              setPreviewIndex(index)
+            }}
+          />
+        ))}
+      </div>
+      {previewIndex !== undefined && (
+        <MessageImageViewer
+          images={images}
+          activeIndex={previewIndex}
+          onActiveIndexChange={setPreviewIndex}
+          triggerRef={triggerRef}
+          filename={(images.length === 1 && singleFilename) || `image-${(previewIndex ?? 0) + 1}`}
         />
-      ))}
-    </div>
+      )}
+    </>
   )
 
   return (
     <>
-      {!filePatch && meta.fullPath && (
+      {showFullPath && (
         <p className="my-1 pl-6 font-mono text-xs whitespace-pre-wrap text-muted-foreground select-text [overflow-wrap:anywhere]">
           {meta.fullPath}
         </p>

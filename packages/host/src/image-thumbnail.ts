@@ -33,7 +33,7 @@ export async function imageThumbnail(
   root: WorkspaceRef,
   bytes: Buffer,
   mimeType: string,
-  maxSide = 384,
+  maxSide = 640,
 ): Promise<PiImage | undefined> {
   if (!needsThumbnail(bytes, mimeType, maxSide)) return
   const target = 'sessionId' in root ? ['session', root.sessionId] : ['project', root.projectId]

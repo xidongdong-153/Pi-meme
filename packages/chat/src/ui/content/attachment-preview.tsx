@@ -1,15 +1,17 @@
 import * as React from 'react'
 import type { PiImage } from '@pi-meme/contracts/pi'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { ImagePreviewButton } from './image-preview-button'
+import { ImageThumbnail, type ImageThumbnailVariant } from './message-image'
 import { MessageImageViewer } from './message-image-viewer'
 
 export function AttachmentPreview({
   images,
   className,
+  variant,
 }: {
   images: Array<PiImage & { id?: string }>
   className?: string
+  variant?: ImageThumbnailVariant
 }) {
   const [activeIndex, setActiveIndex] = React.useState<number | null>()
   const triggerRef = React.useRef<HTMLButtonElement>(null)
@@ -18,20 +20,23 @@ export function AttachmentPreview({
 
   if (!images.length) return null
 
+  const resolvedVariant = variant ?? (images.length > 1 ? 'attachment-compact' : 'attachment')
+
   return (
     <>
-      <div className={cn('flex flex-wrap gap-2 my-2', className)}>
+      <div className={cn('my-2 flex flex-wrap items-end gap-2', className)}>
         {images.map((image, index) => (
-          <ImagePreviewButton
+          <ImageThumbnail
             key={image.id ?? index}
             image={image}
-            alt="用户附件图片"
-            label={`预览第 ${index + 1} 张图片`}
-            onClick={(event) => {
-              triggerRef.current = event.currentTarget
+            label={`第 ${index + 1} 张图片`}
+            filename={`image-${index + 1}`}
+            variant={resolvedVariant}
+            className="m-0"
+            onPreview={(trigger) => {
+              triggerRef.current = trigger
               setActiveIndex(index)
             }}
-            className="group relative size-16 overflow-hidden rounded-lg border border-border bg-secondary/60 hover:opacity-90 transition-opacity focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
           />
         ))}
       </div>
