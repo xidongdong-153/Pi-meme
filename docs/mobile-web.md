@@ -91,7 +91,7 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
 
 - **首页与全宽阅读**：首页去除重复品牌图标，仅展示居中标题（项目态支持点击项目名切换项目）。对话流在 `[data-mobile-web]` 下占满全宽并保留左右 `16px` 内边距；用户消息右对齐气泡，代码块与表格容器内横向滚动，并提供一键全屏弹窗阅读（[code-block.tsx](../packages/chat/src/ui/content/code-block.tsx)、[markdown-components.tsx](../packages/chat/src/ui/content/markdown-components.tsx)）。
 - **显式移动端消息操作栏**：[ChatMessage](../packages/chat/src/ui/conversation/chat-message.tsx)、[AssistantTurnView](../packages/chat/src/ui/conversation/assistant-turn.tsx) 与 [MessageActions](../packages/chat/src/ui/conversation/message-actions.tsx) 在 `mobile = true` 时直接渲染常驻触控操作栏（用户消息保留「复制」与时间；AI 回复保留「复制」并将「从此处分叉」收口至 `···` 菜单），不再依赖 Hover。
-- **轻量工作区产出 Sheet**：点击对话顶栏右侧产出按钮、[PlanCard](../packages/app-ui/src/panels/plan-card.tsx) 打开按钮、本轮变更卡片、Swarm 成员状态行、正文项目文件链接或 `+` 菜单「上下文用量」时，拉起上滑 [MobileWorkSheet](../packages/app-ui/src/layout/mobile-work-sheet.tsx)，动态呈现「计划 / 变更 / Swarm / 来源 / 文件 / 上下文」Tab；其中 [GitPanel](../packages/git/src/ui/git-panel.tsx) 在 `mobile = true` 时强制单栏 Unified Diff、隐藏布局切换并提供顶部快速文件跳转下拉。
+- **轻量工作区产出 Sheet**：点击对话顶栏右侧产出按钮、[PlanCard](../packages/app-ui/src/panels/plan-card.tsx) 打开按钮、本轮变更卡片、回复底部的「打开 Swarm UI」入口、正文项目文件链接或 `+` 菜单「上下文用量」时，拉起上滑 [MobileWorkSheet](../packages/app-ui/src/layout/mobile-work-sheet.tsx)，动态呈现「计划 / 变更 / Swarm / 来源 / 文件 / 上下文」Tab；其中 [GitPanel](../packages/git/src/ui/git-panel.tsx) 在 `mobile = true` 时强制单栏 Unified Diff、隐藏布局切换并提供顶部快速文件跳转下拉。
 
 ### 4. 底部输入卡、嵌套肩条与 `+` 动作菜单
 

@@ -24,7 +24,9 @@ paths:
   - 'packages/activities/**'
   - 'packages/contracts/src/service-activity.ts'
   - 'packages/chat/src/ui/composer/**'
+  - 'packages/chat/src/ui/model/swarm-turns.ts'
   - 'packages/app-ui/src/panels/subagents-panel.tsx'
+  - 'packages/app-ui/src/panels/swarm-status.ts'
   - 'packages/app-ui/src/panels/swarm-graphs.tsx'
   - 'packages/contracts/src/swarm.ts'
   - 'packages/app-ui/src/panels/plan-panel.tsx'
@@ -209,7 +211,7 @@ Desktop 和 Web 将文字草稿、已选技能引用和队列模式保存到当�
 
 ## Swarm 蜂群协作
 
-在聊天输入框发送 `/swarm 目标`，Host 为当前会话建立 Swarm，主 Agent 执行提交的目标。也可以在斜杠菜单或手机输入框「＋」菜单选择「发起 Swarm」，填写目标后发送。普通聊天首次委派单项任务时也会为该会话建立 Swarm。桌面可从右侧工具「Swarm」或聊天成员状态行打开协作面板，手机可从「工作区产出」打开。
+在聊天输入框发送 `/swarm 目标`，Host 为当前会话建立 Swarm，主 Agent 执行提交的目标。也可以在斜杠菜单或手机输入框「＋」菜单选择「发起 Swarm」，填写目标后发送。普通聊天首次委派单项任务时也会为该会话建立 Swarm。桌面可从右侧工具「Swarm」或回复底部的「打开 Swarm UI」入口打开协作面板，手机可从「工作区产出」或回复底部的「打开 Swarm UI」入口打开。
 
 协调者是主会话。每位成员有稳定的 `memberId`，派工后绑定独立的 Pi 会话和 Worker，每次执行用 `runId` 识别。团队成员数量和同时运行人数均无固定上限。
 
@@ -230,7 +232,9 @@ Desktop 和 Web 将文字草稿、已选技能引用和队列模式保存到当�
 
 [Host 协作桥](../packages/host/src/collaboration-bridge.ts) 以已绑定的执行身份校验工具调用。[团队账本](../packages/subagents/src/server/swarm-ledger.ts) 记录每条帖子的稳定号码、作者、引用与发帖当时的收件人。入板、投递和已读各有状态。投递与已读依据成员实际收到的原生输入或工具结果确认，按编号读取可以确认单条帖子，连续已读位置按当前游标之后实际连续读到的帖子推进。
 
-`swarm_wait` 挂起成员的工具请求。若等待中的成员收到后续任务，工具返回 `task_queued` 和新任务 ID。成员先收尾当前任务，Host 再以独立的 `runId` 派发后续任务。若协调者和团队都在等待或已经停下，还有待处理的任务，Host 向正在无限期等待的协调者返回 `stalled` 和相关任务 ID。同一轮相同的板上活动与任务状态只提醒一次。成员在运行、等待用户输入、启动或清理，或有人设置了等待期限时，Host 继续等待相应事件。[工具实现](../packages/subagents/src/agent/swarm-tools.ts) · [等待与派发](../packages/subagents/src/server/swarm-dispatch.ts)
+`swarm_wait` 挂起成员的工具请求。若等待中的成员收到后续任务，工具返回 `task_queued` 和新任务 ID。成员先收尾当前任务，Host 再以独立的 `runId` 派发后续任务。若协调者和团队都在等待或已经停下，还有待处理的任务，Host 向正在无限期等待的协调者返回 `stalled` 和相关任务 ID。同一轮相同的板上活动与任务状态只提醒一次。成员在运行、等待用户输入、启动或清理，或有人设置了等待期限时，Host 继续等待相应事件。协调者空闲时，多条非任务待投递帖子会合并为一次唤醒，并跳过已读、重复及团队已收敛的历史补发；无新增面向用户内容时使用 `[SWARM_SILENT]` 静默确认。[工具实现](../packages/subagents/src/agent/swarm-tools.ts) · [等待与派发](../packages/subagents/src/server/swarm-dispatch.ts)
+
+后台 Swarm 同步轮次在运行时与历史投影中携带 `turnOrigin` 来源标记，与普通用户轮次隔离：不会合并吞并主会话最终交付，静默或纯同步轮次不在主聊天区渲染，也不会刷新会话未读完成时间、任务中断状态、输入框提示或触发记忆学习。主聊天区同时隐去 Swarm 内部工具行与纯 Swarm 成员状态行，也不在输入框上方叠加 Swarm 卡片，仅在涉及 Swarm 的助手回复底部保留「打开 Swarm UI」跳转入口。[来源投影](../packages/pi-runtime/src/sdk/message-projection.ts) · [轮次过滤](../packages/chat/src/ui/model/swarm-turns.ts)
 
 在「设置 → Agent → Swarm」可配置直属成员的默认模型和原生思考档位。派工时优先采用显式选择。协调者派工时可用 Host 的成员默认值，其余情况沿用派工会话的实际模型和原生档位。成员从 Host 的可用模型目录取模型，继承上级的资源快照与插件租约。任务模式和权限受根会话与上级的有效设置约束。Plan 成员按本地只读权限运行。
 
@@ -264,7 +268,7 @@ sequenceDiagram
 
 ### 查看协作与历史
 
-[Swarm 面板](../packages/app-ui/src/panels/subagents-panel.tsx) 的概览显示团队目标、任务进度、线程和团队成员。展开任务摘要并选择一项，可定位到该任务所在的线程。选中团队成员会筛选任务和线程。进度轴按团队历史展示蜂巢和任务完成数，可拖动分隔线与当前状态对比。打开完整时间线可逐帧查看，或从所选时刻进入关系图回放。
+[Swarm 面板](../packages/app-ui/src/panels/subagents-panel.tsx) 集中呈现 Swarm 状态与操作：右侧工具标签带静态状态标识，面板内按「实时运行中 / 任务已完成·待关闭 / 已结束」展示当前状态，未关闭时提供一键「结束 Swarm」。概览显示团队目标、任务进度、线程和团队成员。展开任务摘要并选择一项，可定位到该任务所在的线程。选中团队成员会筛选任务和线程。进度轴按团队历史展示蜂巢和任务完成数，可拖动分隔线与当前状态对比。打开完整时间线可逐帧查看，或从所选时刻进入关系图回放。[状态摘要](../packages/app-ui/src/panels/swarm-status.ts)
 
 消息板支持组合搜索词、发帖人和发帖时的收件人，可在「筛选」中切换是否跟随最新消息。输入 `#帖号` 后回车可直接定位原帖。在成员页可按名称、职责或工作组搜索，点击最近帖子返回消息板，点击有对话入口的成员姓名查看只读运行记录。
 
