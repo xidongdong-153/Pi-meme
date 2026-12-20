@@ -74,7 +74,10 @@ function MarkdownPre({ children }: React.ComponentPropsWithoutRef<'pre'>) {
  * 解析 GitHub-style alert blockquote。
  * 匹配 "[!NOTE]"、"[!TIP]"、"[!IMPORTANT]"、"[!WARNING]"、"[!CAUTION]"。
  */
-function parseAlert(children: React.ReactNode): { type: string; content: React.ReactNode } | null {
+function parseAlert(
+  children: React.ReactNode,
+  renderText?: MarkdownTextRenderer,
+): { type: string; content: React.ReactNode } | null {
   const kids = React.Children.toArray(children)
   if (kids.length === 0) return null
   const firstIndex = kids.findIndex(React.isValidElement)
@@ -93,13 +96,25 @@ function parseAlert(children: React.ReactNode): { type: string; content: React.R
   const alertType = alertMatch[1].toLowerCase()
   const remainingText = firstText.slice(alertMatch[0].length)
 
-  // 重构第一个 <p> 的内容，去掉 alert 标记
-  const newPChildren = remainingText ? [remainingText, ...pChildren.slice(1)] : pChildren.slice(1)
+  // 重构第一个 <p> 的内容，去掉 alert 标记及紧跟的前置换行节点
+  const rawPChildren = remainingText ? [remainingText, ...pChildren.slice(1)] : pChildren.slice(1)
+  let trimStart = 0
+  if (!remainingText) {
+    while (trimStart < rawPChildren.length) {
+      const node = rawPChildren[trimStart]
+      if ((React.isValidElement(node) && node.type === 'br') || (typeof node === 'string' && node.trim() === '')) {
+        trimStart += 1
+      } else {
+        break
+      }
+    }
+  }
+  const newPChildren = transformTextChildren(rawPChildren.slice(trimStart), renderText)
   const restKids = kids.slice(firstIndex + 1)
 
   const content = (
     <>
-      {newPChildren.length > 0 && <p className="mb-2 last:mb-0 leading-relaxed">{newPChildren}</p>}
+      {rawPChildren.length > trimStart && <p className="mb-2 last:mb-0 leading-relaxed">{newPChildren}</p>}
       {restKids}
     </>
   )
@@ -155,7 +170,15 @@ function MarkdownTable({ node, ...props }: React.ComponentPropsWithoutRef<'table
   )
 }
 
-export function useMarkdownComponents() {
+export type MarkdownTextRenderer = (text: string) => React.ReactNode
+
+function transformTextChildren(children: React.ReactNode, renderText?: MarkdownTextRenderer): React.ReactNode {
+  if (!renderText) return children
+  return React.Children.map(children, (child) => (typeof child === 'string' ? renderText(child) : child))
+}
+
+export function useMarkdownComponents(options?: { renderText?: MarkdownTextRenderer }) {
+  const renderText = options?.renderText
   return React.useMemo(
     () => ({
       pre: MarkdownPre,
@@ -168,11 +191,17 @@ export function useMarkdownComponents() {
       },
 
       table: MarkdownTable,
+      th({ children, node: _node, ...props }: React.ComponentPropsWithoutRef<'th'> & ExtraProps) {
+        return <th {...props}>{transformTextChildren(children, renderText)}</th>
+      },
+      td({ children, node: _node, ...props }: React.ComponentPropsWithoutRef<'td'> & ExtraProps) {
+        return <td {...props}>{transformTextChildren(children, renderText)}</td>
+      },
 
       a: MarkdownAnchor,
 
       blockquote({ children }: React.ComponentPropsWithoutRef<'blockquote'>) {
-        const alert = parseAlert(children)
+        const alert = parseAlert(children, renderText)
         if (alert) {
           return (
             <div className={`pi-alert pi-alert-${alert.type}`}>
@@ -197,30 +226,30 @@ export function useMarkdownComponents() {
         )
       },
       li({ children, className }: React.ComponentPropsWithoutRef<'li'>) {
-        return <li className={cn('pi-li', className)}>{children}</li>
+        return <li className={cn('pi-li', className)}>{transformTextChildren(children, renderText)}</li>
       },
 
       p({ children }: React.ComponentPropsWithoutRef<'p'>) {
-        return <p className="pi-p">{children}</p>
+        return <p className="pi-p">{transformTextChildren(children, renderText)}</p>
       },
 
       h1({ children }: React.ComponentPropsWithoutRef<'h1'>) {
-        return <h1 className="pi-h1">{children}</h1>
+        return <h1 className="pi-h1">{transformTextChildren(children, renderText)}</h1>
       },
       h2({ children }: React.ComponentPropsWithoutRef<'h2'>) {
-        return <h2 className="pi-h2">{children}</h2>
+        return <h2 className="pi-h2">{transformTextChildren(children, renderText)}</h2>
       },
       h3({ children }: React.ComponentPropsWithoutRef<'h3'>) {
-        return <h3 className="pi-h3">{children}</h3>
+        return <h3 className="pi-h3">{transformTextChildren(children, renderText)}</h3>
       },
       h4({ children }: React.ComponentPropsWithoutRef<'h4'>) {
-        return <h4 className="pi-h4">{children}</h4>
+        return <h4 className="pi-h4">{transformTextChildren(children, renderText)}</h4>
       },
       h5({ children }: React.ComponentPropsWithoutRef<'h5'>) {
-        return <h5 className="pi-h5">{children}</h5>
+        return <h5 className="pi-h5">{transformTextChildren(children, renderText)}</h5>
       },
       h6({ children }: React.ComponentPropsWithoutRef<'h6'>) {
-        return <h6 className="pi-h6">{children}</h6>
+        return <h6 className="pi-h6">{transformTextChildren(children, renderText)}</h6>
       },
 
       hr() {
@@ -230,13 +259,17 @@ export function useMarkdownComponents() {
       img: MarkdownImage,
 
       strong({ children }: React.ComponentPropsWithoutRef<'strong'>) {
-        return <strong className="pi-strong">{children}</strong>
+        return <strong className="pi-strong">{transformTextChildren(children, renderText)}</strong>
       },
 
       em({ children }: React.ComponentPropsWithoutRef<'em'>) {
-        return <em className="pi-em">{children}</em>
+        return <em className="pi-em">{transformTextChildren(children, renderText)}</em>
+      },
+
+      del({ children }: React.ComponentPropsWithoutRef<'del'>) {
+        return <del className="pi-del">{transformTextChildren(children, renderText)}</del>
       },
     }),
-    [],
+    [renderText],
   )
 }

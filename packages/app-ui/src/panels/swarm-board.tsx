@@ -452,7 +452,12 @@ export function SwarmBoard({
           }}
         >
           {firstPost ? (
-            <div className={cn('swarm-column', (!atLatest || (canOpenComposer && !composerVisible)) && 'pb-11')}>
+            <div
+              className={cn(
+                'swarm-column',
+                (!atLatest || (canOpenComposer && !composerVisible)) && 'swarm-board-list-padded',
+              )}
+            >
               {start > 0 && (
                 <div className="flex justify-center pb-2">
                   <Button size="sm" variant="secondary" onClick={showEarlier}>
@@ -466,6 +471,7 @@ export function SwarmBoard({
                     <SwarmBoardPost
                       post={post}
                       members={memberById}
+                      groups={groupById}
                       postBySeq={postBySeq}
                       deliveries={deliveriesByPost.get(post.postId)}
                       thread={post.threadId ? threadById.get(post.threadId)?.title : undefined}
@@ -491,7 +497,7 @@ export function SwarmBoard({
             <Button
               size="sm"
               variant="secondary"
-              className="pointer-events-auto rounded-full border border-border"
+              className="pointer-events-auto rounded-full border border-border bg-secondary/95 shadow-sm backdrop-blur-xs"
               aria-label="跳到最新消息"
               onClick={() => {
                 goLatest()
@@ -506,7 +512,7 @@ export function SwarmBoard({
               ref={composerTrigger}
               size="sm"
               variant="outline"
-              className="pointer-events-auto rounded-full bg-card"
+              className="pointer-events-auto rounded-full bg-card/95 shadow-sm backdrop-blur-xs"
               aria-controls={composerId}
               aria-expanded={false}
               onClick={() => openComposer()}

@@ -35,13 +35,111 @@ img.swarm-avatar {
   padding-block-start: 0.75rem;
 }
 
-.swarm-post-code {
+.swarm-board-list-padded {
+  /* 留足底部安全区，不受紧凑密度 --theme-space-scale 压缩，避免右下角悬浮按钮遮挡最后一条帖子 */
+  padding-bottom: 4.25rem;
+}
+
+.swarm-post-mention {
   border-radius: var(--radius-small);
-  background: var(--secondary);
-  padding-inline: 0.2em;
-  color: var(--secondary-foreground);
-  font-family: var(--font-code);
-  font-size: 0.96em;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  padding-inline: 0.25em;
+  color: var(--primary);
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.swarm-post-ref {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.swarm-post-markdown.pi-markdown {
+  --conversation-block-gap: 0.45em;
+  font-size: 13px;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--foreground) 90%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.swarm-post-markdown .pi-h1 {
+  font-size: 1.18em;
+  margin: 0.75em 0 0.35em;
+  padding-bottom: 0.2em;
+}
+
+.swarm-post-markdown .pi-h2 {
+  font-size: 1.1em;
+  margin: 0.7em 0 0.3em;
+  padding-bottom: 0.15em;
+}
+
+.swarm-post-markdown .pi-h3 {
+  font-size: 1.04em;
+  margin: 0.6em 0 0.25em;
+}
+
+.swarm-post-markdown .pi-h4,
+.swarm-post-markdown .pi-h5,
+.swarm-post-markdown .pi-h6 {
+  font-size: 1em;
+  margin: 0.5em 0 0.2em;
+}
+
+.swarm-post-markdown .pi-ul,
+.swarm-post-markdown .pi-ol {
+  padding-left: 1.35em;
+}
+
+.swarm-post-markdown .pi-li {
+  margin-bottom: 0.18em;
+}
+
+.swarm-post-markdown .pi-li > .pi-p {
+  margin-bottom: 0.18em;
+}
+
+.swarm-post-markdown .pi-blockquote {
+  padding: 0.1em 0 0.1em 0.75em;
+}
+
+.swarm-post-markdown .pi-hr {
+  margin: 0.85em 0;
+}
+
+.swarm-post-markdown .pi-del {
+  color: var(--color-muted);
+  text-decoration-line: line-through;
+}
+
+.swarm-post-markdown .pi-inline-code {
+  padding: 0.08em 0.32em;
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.swarm-post-markdown.pi-markdown :not(pre) > code {
+  font-size: 0.92em !important;
+}
+
+.swarm-post-markdown .pi-code-block-content,
+.swarm-post-markdown .pi-code-block-content code {
+  font-size: 12px !important;
+}
+
+.swarm-post-markdown .pi-code-block-content {
+  max-height: 280px;
+}
+
+.swarm-post-markdown .pi-table {
+  font-size: 0.92em;
+}
+
+.swarm-post-markdown .pi-table th,
+.swarm-post-markdown .pi-table td {
+  padding: 0.3em 0.55em;
 }
 
 .swarm-post-preview[data-collapsed='true'] {

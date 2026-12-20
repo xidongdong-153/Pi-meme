@@ -1,6 +1,7 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Bot, Ellipsis, Quote, UserRound } from 'lucide-react'
-import type { SwarmDelivery, SwarmMember, SwarmMention, SwarmPost } from '@pi-meme/contracts/swarm'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowRight, Bot, Check, Copy, Ellipsis, Quote, UserRound } from 'lucide-react'
+import type { SwarmDelivery, SwarmGroup, SwarmMember, SwarmMention, SwarmPost } from '@pi-meme/contracts/swarm'
+import { MarkdownContent } from '@pi-meme/chat/ui/content/markdown-content'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@pi-meme/ui/components/ui/collapsible'
@@ -17,8 +18,9 @@ const fullDateFormat = new Intl.DateTimeFormat('zh-CN', {
   day: 'numeric',
   ...clockOptions,
 })
-const postTokens = /((?<!`)`[^`\r\n]+`(?!`)|(?<![\w#])#\d+\b)/gu
-const previewLines = 5
+const inlineSwarmTokens = /(?<![\w#])#(\d+)\b|(?<![\w.%+@-])@(?:\{([^{}\r\n]+)\}|([\p{L}\p{N}_-]+))/gu
+const previewLines = 6
+const fallbackLineHeight = 20.8
 const deliveryLabels: Record<SwarmDelivery['state'], string> = {
   pending: '待投递',
   delivered: '已送达',
@@ -54,7 +56,7 @@ function PostReference({
   if (!original) return <>#{seq}</>
   return (
     <SwarmTextButton
-      className="inline rounded-sm bg-primary/10 px-1 align-baseline font-mono text-[inherit] whitespace-nowrap"
+      className="swarm-post-ref inline rounded-sm bg-primary/10 px-1 align-baseline font-mono text-[length:inherit] leading-[inherit] whitespace-nowrap"
       title={`跳转到 #${seq}（${swarmPostAuthorName(original, members)}）`}
       onClick={() => onOpenPost(seq)}
     >
@@ -67,27 +69,118 @@ function PostText({
   post,
   postBySeq,
   members,
+  groups,
+  onOpenMember,
   onOpenPost,
-}: Pick<SwarmBoardPostProps, 'post' | 'postBySeq' | 'members' | 'onOpenPost'>) {
+}: Pick<SwarmBoardPostProps, 'post' | 'postBySeq' | 'members' | 'groups' | 'onOpenMember' | 'onOpenPost'>) {
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState(false)
-  const content = useRef<HTMLParagraphElement>(null)
-  const parts = useMemo(() => post.text.split(postTokens), [post.text])
+  const content = useRef<HTMLDivElement>(null)
   const collapsed = clipped && !expanded
+
+  const referenceSet = useMemo(() => new Set(post.references), [post.references])
+  const memberByName = useMemo(() => {
+    const map = new Map<string, SwarmMember>()
+    for (const member of members.values()) {
+      map.set(member.memberId.toLocaleLowerCase(), member)
+      map.set(member.name.toLocaleLowerCase(), member)
+    }
+    return map
+  }, [members])
+  const groupNames = useMemo(() => {
+    const names = new Set<string>()
+    if (!groups) return names
+    for (const group of groups.values()) {
+      names.add(group.groupId.toLocaleLowerCase())
+      names.add(group.name.toLocaleLowerCase())
+    }
+    return names
+  }, [groups])
+
+  const renderText = useCallback(
+    (text: string): ReactNode => {
+      if (!text.includes('#') && !text.includes('@')) return text
+      const nodes: ReactNode[] = []
+      let lastIndex = 0
+      let matched = false
+
+      for (const match of text.matchAll(inlineSwarmTokens)) {
+        const index = match.index ?? 0
+        const raw = match[0]
+        let replacement: ReactNode | undefined
+
+        if (match[1] !== undefined) {
+          const seq = Number(match[1])
+          if (referenceSet.has(seq)) {
+            replacement = (
+              <PostReference
+                key={`ref-${index}`}
+                seq={seq}
+                postBySeq={postBySeq}
+                members={members}
+                onOpenPost={onOpenPost}
+              />
+            )
+          }
+        } else {
+          const target = (match[2] ?? match[3] ?? '').trim().toLocaleLowerCase()
+          if (target === 'all' || groupNames.has(target)) {
+            replacement = (
+              <span key={`mention-${index}`} className="swarm-post-mention">
+                {raw}
+              </span>
+            )
+          } else {
+            const targetMember = memberByName.get(target)
+            if (targetMember) {
+              replacement = (
+                <SwarmTextButton
+                  key={`mention-${index}`}
+                  className="swarm-post-mention inline align-baseline text-[length:inherit] leading-[inherit]"
+                  title={`查看成员 ${targetMember.name}`}
+                  onClick={() => onOpenMember(targetMember.memberId)}
+                >
+                  {raw}
+                </SwarmTextButton>
+              )
+            }
+          }
+        }
+
+        if (replacement !== undefined) {
+          matched = true
+          if (index > lastIndex) {
+            nodes.push(text.slice(lastIndex, index))
+          }
+          nodes.push(replacement)
+          lastIndex = index + raw.length
+        }
+      }
+
+      if (!matched) return text
+      if (lastIndex < text.length) {
+        nodes.push(text.slice(lastIndex))
+      }
+      return nodes
+    },
+    [referenceSet, postBySeq, members, onOpenPost, groupNames, memberByName, onOpenMember],
+  )
+
   useLayoutEffect(() => {
-    const text = content.current
-    if (!text) return
+    const body = content.current
+    if (!body) return
     const measure = () => {
-      if (text.clientWidth) {
-        const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight)
-        setClipped(text.scrollHeight > previewLines * lineHeight + 1)
+      if (body.clientWidth) {
+        const computed = Number.parseFloat(getComputedStyle(body).lineHeight)
+        const lineHeight = Number.isFinite(computed) && computed > 0 ? computed : fallbackLineHeight
+        setClipped(body.scrollHeight > previewLines * lineHeight + 2)
       }
     }
     measure()
     const observer = new ResizeObserver(measure)
-    observer.observe(text)
+    observer.observe(body)
     return () => observer.disconnect()
-  }, [parts])
+  }, [post.text])
 
   return (
     <div className="min-w-0 text-[13px] leading-[1.6]">
@@ -99,7 +192,7 @@ function PostText({
           if (
             collapsed &&
             event.target instanceof Element &&
-            !event.target.closest('button') &&
+            !event.target.closest('button, a, summary, input') &&
             window.getSelection()?.isCollapsed !== false
           ) {
             setExpanded(true)
@@ -114,24 +207,11 @@ function PostText({
           }
         }}
       >
-        <p ref={content} className="whitespace-pre-wrap text-foreground/90 select-text [overflow-wrap:anywhere]">
-          {parts.map((part, index) => {
-            if (index % 2 === 0) return part
-            if (part.startsWith('`')) {
-              return (
-                <code key={index} className="swarm-post-code">
-                  {part.slice(1, -1)}
-                </code>
-              )
-            }
-            const seq = Number(part.slice(1))
-            return post.references.includes(seq) ? (
-              <PostReference key={index} seq={seq} postBySeq={postBySeq} members={members} onOpenPost={onOpenPost} />
-            ) : (
-              part
-            )
-          })}
-        </p>
+        <div ref={content} className="min-w-0 select-text">
+          <MarkdownContent className="swarm-post-markdown" singleLineBreaks renderText={renderText}>
+            {post.text}
+          </MarkdownContent>
+        </div>
       </div>
       {clipped && (
         <SwarmTextButton
@@ -149,6 +229,7 @@ function PostText({
 type SwarmBoardPostProps = {
   post: SwarmPost
   members: ReadonlyMap<string, SwarmMember>
+  groups?: ReadonlyMap<string, SwarmGroup>
   postBySeq: ReadonlyMap<number, SwarmPost>
   deliveries?: readonly SwarmDelivery[]
   thread?: string
@@ -164,6 +245,7 @@ export const SwarmBoardPost = memo(
   ({
     post,
     members,
+    groups,
     postBySeq,
     deliveries,
     thread,
@@ -179,7 +261,21 @@ export const SwarmBoardPost = memo(
     const sender = post.author.kind === 'member' ? `@${name}` : name
     const date = new Date(post.createdAt)
     const AuthorIcon = post.author.kind === 'user' ? UserRound : Bot
-    const hasDetails = Boolean(thread || post.references.length || deliveries?.length || canQuote)
+    const [copied, setCopied] = useState(false)
+    const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+    useEffect(() => () => clearTimeout(copyTimer.current), [])
+
+    const copyPost = useCallback(async () => {
+      try {
+        await navigator.clipboard.writeText(post.text)
+        setCopied(true)
+        clearTimeout(copyTimer.current)
+        copyTimer.current = setTimeout(setCopied, 1800, false)
+      } catch {
+        setCopied(false)
+      }
+    }, [post.text])
 
     return (
       <Collapsible asChild>
@@ -248,66 +344,71 @@ export const SwarmBoardPost = memo(
                 <time dateTime={post.createdAt} title={fullDateFormat.format(date)}>
                   {visiblePostTime(date)}
                 </time>
-                {hasDetails ? (
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      className="swarm-post-details size-5 text-muted-foreground [&_svg]:size-3.5"
-                      aria-label={`帖子 #${post.seq} 详情`}
-                      title="帖子详情"
-                    >
-                      <Ellipsis aria-hidden="true" />
-                    </Button>
-                  </CollapsibleTrigger>
-                ) : (
-                  <span aria-hidden="true" className="size-5" />
-                )}
+                <CollapsibleTrigger asChild>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className="swarm-post-details size-5 text-muted-foreground [&_svg]:size-3.5"
+                    aria-label={`帖子 #${post.seq} 详情`}
+                    title="帖子详情"
+                  >
+                    <Ellipsis aria-hidden="true" />
+                  </Button>
+                </CollapsibleTrigger>
               </span>
             </header>
-            <PostText post={post} postBySeq={postBySeq} members={members} onOpenPost={onOpenPost} />
-            {hasDetails && (
-              <CollapsibleContent className="mt-2 space-y-1.5 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                {thread && <p className="[overflow-wrap:anywhere]">任务主题 · {thread}</p>}
-                {post.references.length > 0 && (
-                  <div className="flex flex-wrap items-baseline gap-1.5">
-                    <span>引用的帖子</span>
-                    {post.references.map((seq) => (
-                      <PostReference
-                        key={seq}
-                        seq={seq}
-                        postBySeq={postBySeq}
-                        members={members}
-                        onOpenPost={onOpenPost}
-                      />
+            <PostText
+              post={post}
+              postBySeq={postBySeq}
+              members={members}
+              groups={groups}
+              onOpenMember={onOpenMember}
+              onOpenPost={onOpenPost}
+            />
+            <CollapsibleContent className="mt-2 space-y-1.5 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+              {thread && <p className="[overflow-wrap:anywhere]">任务主题 · {thread}</p>}
+              {post.references.length > 0 && (
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span>引用的帖子</span>
+                  {post.references.map((seq) => (
+                    <PostReference
+                      key={seq}
+                      seq={seq}
+                      postBySeq={postBySeq}
+                      members={members}
+                      onOpenPost={onOpenPost}
+                    />
+                  ))}
+                </div>
+              )}
+              {deliveries && deliveries.length > 0 && (
+                <div className="space-y-1">
+                  <p>
+                    已送达 {deliveries.filter((delivery) => delivery.state === 'delivered').length}/{deliveries.length}
+                    {' · '}已读 {deliveries.filter((delivery) => delivery.readAt).length}
+                  </p>
+                  <ul className="space-y-0.5">
+                    {deliveries.map((delivery) => (
+                      <li key={delivery.deliveryId} className="[overflow-wrap:anywhere]">
+                        {members.get(delivery.memberId)?.name ?? delivery.memberId} ·{' '}
+                        {delivery.readAt ? '已读' : deliveryLabels[delivery.state]}
+                        {delivery.error ? ` · ${delivery.error}` : ''}
+                      </li>
                     ))}
-                  </div>
-                )}
-                {deliveries && deliveries.length > 0 && (
-                  <div className="space-y-1">
-                    <p>
-                      已送达 {deliveries.filter((delivery) => delivery.state === 'delivered').length}/
-                      {deliveries.length}
-                      {' · '}已读 {deliveries.filter((delivery) => delivery.readAt).length}
-                    </p>
-                    <ul className="space-y-0.5">
-                      {deliveries.map((delivery) => (
-                        <li key={delivery.deliveryId} className="[overflow-wrap:anywhere]">
-                          {members.get(delivery.memberId)?.name ?? delivery.memberId} ·{' '}
-                          {delivery.readAt ? '已读' : deliveryLabels[delivery.state]}
-                          {delivery.error ? ` · ${delivery.error}` : ''}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+                  </ul>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <SwarmTextButton aria-label={`复制帖子 #${post.seq}`} onClick={() => void copyPost()}>
+                  {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} {copied ? '已复制' : '复制'}
+                </SwarmTextButton>
                 {canQuote && (
                   <SwarmTextButton aria-label={`引用帖子 #${post.seq}`} onClick={() => onQuote(post)}>
                     <Quote aria-hidden="true" /> 引用
                   </SwarmTextButton>
                 )}
-              </CollapsibleContent>
-            )}
+              </div>
+            </CollapsibleContent>
           </div>
         </article>
       </Collapsible>
