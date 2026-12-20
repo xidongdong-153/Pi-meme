@@ -1,5 +1,6 @@
 import {
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -12,12 +13,14 @@ import {
 import {
   AlertTriangle,
   ChevronRight,
+  ChevronsDownUp,
   Clock,
   Copy,
   ExternalLink,
   FilePlus,
   FileWarning,
   FolderPlus,
+  LocateFixed,
   PanelLeft,
   RefreshCw,
   Search,
@@ -43,7 +46,15 @@ import {
 } from './file-path-menu'
 import { FileQuickOpen } from './file-quick-open'
 import { FileSelectionMenu, type FileSelectionContext } from './file-selection-menu'
-import { activeTabOf, isMarkdownPath, tabDirty, workspaceRootKey, type FileStore, type FileTabMode } from './file-store'
+import {
+  activeTabOf,
+  ancestorDirectories,
+  isMarkdownPath,
+  tabDirty,
+  workspaceRootKey,
+  type FileStore,
+  type FileTabMode,
+} from './file-store'
 import { FileTabBar } from './file-tab-bar'
 import { MAX_TREE_WIDTH, MIN_TREE_WIDTH } from './file-workspace-storage'
 import { extractTocHeadings, parseFrontmatter } from './markdown-utils'
@@ -119,6 +130,125 @@ function isInsideInteractiveOverlay(target: EventTarget | null): boolean {
   )
 }
 
+export type TreeDecoration = {
+  activePath: string
+  expandedSet: Set<string>
+  openPathSet: Set<string>
+  dirtyPathSet: Set<string>
+  deletedPathSet: Set<string>
+  conflictPathSet: Set<string>
+  openAncestorSet: Set<string>
+  dirtyAncestorSet: Set<string>
+  conflictAncestorSet: Set<string>
+}
+
+function fileItemAriaLabel(
+  path: string,
+  opts: { isActive: boolean; isOpen: boolean; isDirty: boolean; isDeleted: boolean; isConflict: boolean },
+): string {
+  const tags: string[] = []
+  if (opts.isConflict) tags.push('外部冲突')
+  if (opts.isDirty) tags.push('未保存')
+  if (opts.isDeleted) tags.push('磁盘已删除')
+  if (opts.isOpen && !opts.isActive) tags.push('已打开')
+  return `打开文件：${path}${tags.length ? `（${tags.join('，')}）` : ''}`
+}
+
+function directoryItemAriaLabel(
+  path: string,
+  expanded: boolean,
+  opts: { hasConflictDescendant: boolean; hasDirtyDescendant: boolean; hasOpenDescendant: boolean },
+): string {
+  const tags: string[] = []
+  if (!expanded) {
+    if (opts.hasConflictDescendant) tags.push('含冲突文件')
+    if (opts.hasDirtyDescendant) tags.push('含未保存文件')
+    if (opts.hasOpenDescendant) tags.push('含已打开文件')
+  }
+  return `目录：${path}${tags.length ? `（${tags.join('，')}）` : ''}`
+}
+
+function FileTreeStatusIndicator({
+  isConflict,
+  isDirty,
+  isOpen,
+  isActive,
+}: {
+  isConflict: boolean
+  isDirty: boolean
+  isOpen: boolean
+  isActive: boolean
+}) {
+  if (isConflict) {
+    return <AlertTriangle aria-hidden="true" className="size-3 shrink-0 text-primary" />
+  }
+  if (isDirty) {
+    return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+  }
+  if (isOpen && !isActive) {
+    return <span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-muted-foreground/55" />
+  }
+  return null
+}
+
+function FolderAggregateIndicator({
+  hasConflict,
+  hasDirty,
+  hasOpen,
+}: {
+  hasConflict: boolean
+  hasDirty: boolean
+  hasOpen: boolean
+}) {
+  if (hasConflict) {
+    return <AlertTriangle aria-hidden="true" className="size-3 shrink-0 text-primary" />
+  }
+  if (hasDirty) {
+    return <span aria-hidden="true" className="size-[5px] shrink-0 rounded-full bg-primary" />
+  }
+  if (hasOpen) {
+    return <span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-muted-foreground/45" />
+  }
+  return null
+}
+
+function scrollTreeNodeIntoView(treeEl: HTMLElement | null, targetPath: string): void {
+  if (!treeEl) return
+  const buttons = treeEl.querySelectorAll<HTMLElement>('[data-file-path]')
+  for (const button of buttons) {
+    if (button.dataset.filePath === targetPath) {
+      button.scrollIntoView({ block: 'nearest' })
+      break
+    }
+  }
+}
+
+function scheduleScrollToFile(
+  treeElRef: { current: HTMLElement | null },
+  targetPath: string,
+  isCancelled: () => boolean,
+): () => void {
+  let rafId = 0
+  let timerId: ReturnType<typeof setTimeout> | undefined
+  rafId = requestAnimationFrame(() => {
+    rafId = 0
+    if (isCancelled()) return
+    scrollTreeNodeIntoView(treeElRef.current, targetPath)
+  })
+  const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (!reducedMotion) {
+    timerId = setTimeout(() => {
+      timerId = undefined
+      if (isCancelled()) return
+      scrollTreeNodeIntoView(treeElRef.current, targetPath)
+    }, 220)
+  }
+  return () => {
+    if (rafId) cancelAnimationFrame(rafId)
+    if (timerId !== undefined) clearTimeout(timerId)
+  }
+}
+
 type CrudDialogState =
   | { kind: 'create'; entryKind: FileNodeKind; parentDir: string }
   | { kind: 'rename'; path: string; entryKind: FileNodeKind }
@@ -177,7 +307,13 @@ function Browser({
   const [crudError, setCrudError] = useState('')
   const [crudBusy, setCrudBusy] = useState(false)
   const [conflictDiffOpen, setConflictDiffOpen] = useState(false)
-  const lastSeenAutoUpdateRef = useRef<number>(0)
+  const lastSeenAutoUpdateRef = useRef<Set<string>>(new Set())
+  const prevTreeShownRef = useRef(false)
+  const lastAutoRevealedPathRef = useRef('')
+  const suppressNextAutoRevealRef = useRef(false)
+  const revealCancelRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => revealCancelRef.current?.(), [])
 
   // Observe panel container width strictly via ResizeObserver (never window.innerWidth / matchMedia).
   useEffect(() => {
@@ -193,6 +329,58 @@ function Browser({
 
   const narrowTree = mobile || (containerWidth > 0 && containerWidth < 640)
   const wideOutline = !mobile && containerWidth >= 920
+  const isSearching = Boolean(state.query.trim())
+  const treeShown = visible && !state.treeHidden && (!narrowTree || drawerOpen) && !isSearching
+
+  const tabFlagsKey = state.tabs
+    .map((tab) => `${tab.path}\0${tabDirty(tab) ? 1 : 0}${tab.deletedOnDisk ? 1 : 0}${tab.externalConflict ? 1 : 0}`)
+    .join('\n')
+
+  const decoration = useMemo<TreeDecoration>(() => {
+    const expandedSet = new Set(state.expanded)
+    const openPathSet = new Set<string>()
+    const dirtyPathSet = new Set<string>()
+    const deletedPathSet = new Set<string>()
+    const conflictPathSet = new Set<string>()
+    const openAncestorSet = new Set<string>()
+    const dirtyAncestorSet = new Set<string>()
+    const conflictAncestorSet = new Set<string>()
+
+    if (tabFlagsKey) {
+      for (const row of tabFlagsKey.split('\n')) {
+        const sep = row.indexOf('\0')
+        if (sep < 0) continue
+        const path = row.slice(0, sep)
+        const flags = row.slice(sep + 1)
+        const isDirty = flags[0] === '1'
+        const isDeleted = flags[1] === '1'
+        const hasConflict = flags[2] === '1'
+
+        openPathSet.add(path)
+        if (isDirty) dirtyPathSet.add(path)
+        if (isDeleted) deletedPathSet.add(path)
+        if (hasConflict) conflictPathSet.add(path)
+
+        for (const dir of ancestorDirectories(path)) {
+          openAncestorSet.add(dir)
+          if (isDirty) dirtyAncestorSet.add(dir)
+          if (hasConflict) conflictAncestorSet.add(dir)
+        }
+      }
+    }
+
+    return {
+      activePath: state.activePath,
+      expandedSet,
+      openPathSet,
+      dirtyPathSet,
+      deletedPathSet,
+      conflictPathSet,
+      openAncestorSet,
+      dirtyAncestorSet,
+      conflictAncestorSet,
+    }
+  }, [state.activePath, state.expanded, tabFlagsKey])
 
   const activeMarkdown = activeTab ? isMarkdownPath(activeTab.path) : false
   const activeCanWrite = store.canWrite(state)
@@ -227,27 +415,40 @@ function Browser({
 
   // Auto-reveal active tab in directory tree without stealing keyboard focus.
   useEffect(() => {
+    const becameShown = treeShown && !prevTreeShownRef.current
+    prevTreeShownRef.current = treeShown
+
+    if (!treeShown) return
+    if (suppressNextAutoRevealRef.current) {
+      suppressNextAutoRevealRef.current = false
+      return
+    }
     const activePath = state.activePath
-    if (!activePath) return
+    if (!activePath) {
+      lastAutoRevealedPathRef.current = ''
+      return
+    }
+    if (!becameShown && lastAutoRevealedPathRef.current === activePath) return
+
+    lastAutoRevealedPathRef.current = activePath
+    revealCancelRef.current?.()
     let cancelled = false
+    let cancelScroll: (() => void) | undefined
+    revealCancelRef.current = () => {
+      cancelled = true
+      cancelScroll?.()
+    }
+
     void store.revealInTree(root, activePath).then(() => {
       if (cancelled) return
-      requestAnimationFrame(() => {
-        const treeEl = treeRef.current
-        if (!treeEl) return
-        const buttons = treeEl.querySelectorAll<HTMLElement>('[data-file-path]')
-        for (const button of buttons) {
-          if (button.dataset.filePath === activePath) {
-            button.scrollIntoView({ block: 'nearest' })
-            break
-          }
-        }
-      })
+      cancelScroll = scheduleScrollToFile(treeRef, activePath, () => cancelled)
     })
+
     return () => {
       cancelled = true
+      cancelScroll?.()
     }
-  }, [store, root, state.activePath])
+  }, [store, root, treeShown, state.activePath])
 
   // Debounced filename search.
   useEffect(() => {
@@ -419,12 +620,15 @@ function Browser({
 
   // Show a brief non-blocking "已更新" notice when a clean active tab is silently refreshed from disk.
   useEffect(() => {
+    const path = activeTab?.path
     const ts = activeTab?.lastAutoUpdatedAt ?? 0
-    if (ts > lastSeenAutoUpdateRef.current) {
-      lastSeenAutoUpdateRef.current = ts
+    if (!path || !ts) return
+    const key = `${path}:${ts}`
+    if (!lastSeenAutoUpdateRef.current.has(key)) {
+      lastSeenAutoUpdateRef.current.add(key)
       setCopyNotice({ message: '已更新' })
     }
-  }, [activeTab?.lastAutoUpdatedAt])
+  }, [activeTab?.path, activeTab?.lastAutoUpdatedAt])
 
   // Close conflict diff dialog if conflict clears or active tab changes.
   useEffect(() => {
@@ -478,11 +682,18 @@ function Browser({
   )
 
   const openTreeFile = useCallback(
-    (path: string, pinned: boolean) => {
-      void store.openFile(root, path, { pinned })
-      if (narrowTree) setDrawerOpen(false)
+    (path: string, activate = true) => {
+      void store.openFile(root, path, { activate })
+      if (activate && narrowTree) setDrawerOpen(false)
     },
     [store, root, narrowTree],
+  )
+
+  const handleToggleDirectory = useCallback(
+    (path: string) => {
+      store.toggleDirectory(root, path)
+    },
+    [store, root],
   )
 
   const openMarkdownLink = useCallback(
@@ -508,26 +719,33 @@ function Browser({
 
   const handleRevealInTree = useCallback(
     (path: string) => {
+      if (!path) return
+      const current = store.state(root)
+      if (!treeShown && visible) {
+        suppressNextAutoRevealRef.current = true
+      }
       if (narrowTree) {
         setDrawerOpen(true)
-      } else if (store.state(root).treeHidden) {
+      } else if (current.treeHidden) {
         store.setTreeHidden(root, false)
       }
+      if (current.query) {
+        store.update(root, { query: '' })
+      }
+      lastAutoRevealedPathRef.current = path
+      revealCancelRef.current?.()
+      let cancelled = false
+      let cancelScroll: (() => void) | undefined
+      revealCancelRef.current = () => {
+        cancelled = true
+        cancelScroll?.()
+      }
       void store.revealInTree(root, path).then(() => {
-        requestAnimationFrame(() => {
-          const treeEl = treeRef.current
-          if (!treeEl) return
-          const buttons = treeEl.querySelectorAll<HTMLElement>('[data-file-path]')
-          for (const button of buttons) {
-            if (button.dataset.filePath === path) {
-              button.scrollIntoView({ block: 'nearest' })
-              break
-            }
-          }
-        })
+        if (cancelled) return
+        cancelScroll = scheduleScrollToFile(treeRef, path, () => cancelled)
       })
     },
-    [store, root, narrowTree],
+    [store, root, narrowTree, treeShown, visible],
   )
 
   const handleToggleTree = useCallback(() => {
@@ -638,9 +856,87 @@ function Browser({
 
   const treeContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-r border-border/70 bg-background">
-      <div className="flex items-center gap-1 border-b border-border/60 p-2">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-2 top-2 size-3.5 text-muted-foreground" />
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-between gap-1 border-b border-border/70 px-2',
+          mobile ? 'min-h-10 py-1' : 'h-9',
+        )}
+      >
+        <span className="min-w-0 truncate pl-0.5 text-xs font-medium text-muted-foreground">目录</span>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="在目录中定位当前文件"
+            title="在目录中定位当前文件"
+            disabled={!state.activePath}
+            onClick={() => handleRevealInTree(state.activePath)}
+            className={cn(mobile ? 'size-9' : 'size-6')}
+          >
+            <LocateFixed className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="折叠全部目录"
+            title="折叠全部目录"
+            disabled={!state.expanded.length}
+            onClick={() => store.collapseAllDirectories(root)}
+            className={cn(mobile ? 'size-9' : 'size-6')}
+          >
+            <ChevronsDownUp className="size-3.5" />
+          </Button>
+          {canCreate && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="新建文件"
+                title="新建文件"
+                onClick={() => openCreateDialog('file', '')}
+                className={cn(mobile ? 'size-9' : 'size-6')}
+              >
+                <FilePlus className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="新建文件夹"
+                title="新建文件夹"
+                onClick={() => openCreateDialog('directory', '')}
+                className={cn(mobile ? 'size-9' : 'size-6')}
+              >
+                <FolderPlus className="size-3.5" />
+              </Button>
+            </>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="刷新文件目录"
+            title="刷新文件目录"
+            onClick={() => void store.refresh(root)}
+            className={cn(mobile ? 'size-9' : 'size-6')}
+          >
+            <RefreshCw className="size-3.5" />
+          </Button>
+          {narrowTree && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="关闭文件目录"
+              title="关闭文件目录"
+              onClick={() => setDrawerOpen(false)}
+              className={cn(mobile ? 'size-9' : 'size-6')}
+            >
+              <X className="size-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className="shrink-0 border-b border-border/60 px-2 py-1.5">
+        <div className="relative min-w-0">
+          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label="搜索文件名"
             placeholder="搜索文件名"
@@ -648,51 +944,9 @@ function Browser({
             value={state.query}
             disabled={!store.capabilities?.fileOperations?.includes('search')}
             onChange={(event) => store.update(root, { query: event.target.value })}
-            className={cn('rounded-lg bg-secondary/40 pl-7', mobile ? 'h-10 text-base' : 'h-8 text-xs')}
+            className={cn('w-full rounded-lg bg-secondary/40 pl-7', mobile ? 'h-10 text-base' : 'h-7 text-xs')}
           />
         </div>
-        {canCreate && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="新建文件"
-              onClick={() => openCreateDialog('file', '')}
-              className={cn(mobile && 'size-9')}
-            >
-              <FilePlus className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="新建文件夹"
-              onClick={() => openCreateDialog('directory', '')}
-              className={cn(mobile && 'size-9')}
-            >
-              <FolderPlus className="size-3.5" />
-            </Button>
-          </>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="刷新文件目录"
-          onClick={() => void store.refresh(root)}
-          className={cn(mobile && 'size-9')}
-        >
-          <RefreshCw className="size-3.5" />
-        </Button>
-        {narrowTree && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="关闭文件目录"
-            onClick={() => setDrawerOpen(false)}
-            className={cn(mobile && 'size-9')}
-          >
-            <X className="size-4" />
-          </Button>
-        )}
       </div>
       <FileListPathMenu
         onCopy={copyPath}
@@ -700,35 +954,72 @@ function Browser({
         canCreate={canCreate}
         canRename={canRename}
         canDelete={canDelete}
+        openPathSet={decoration.openPathSet}
+        onCloseTab={(path) => handleRequestClose([path])}
         onNewFile={(dir) => openCreateDialog('file', dir)}
         onNewFolder={(dir) => openCreateDialog('directory', dir)}
         onRename={openRenameDialog}
         onDelete={openDeleteDialog}
         onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
       >
-        {state.query.trim() ? (
+        {isSearching ? (
           <>
-            {state.matches.map((entry) => (
-              <button
-                key={entry.relativePath}
-                data-file-path={entry.relativePath}
-                data-file-kind={entry.kind}
-                type="button"
-                onClick={() => openTreeFile(entry.relativePath, mobile)}
-                onDoubleClick={() => openTreeFile(entry.relativePath, true)}
-                className={cn(
-                  'flex w-full items-center gap-2 px-3 text-left hover:bg-secondary/50',
-                  mobile ? 'min-h-11 py-2.5' : 'py-2',
-                  state.activePath === entry.relativePath && 'bg-primary/15 text-foreground',
-                )}
-              >
-                <FileIcon path={entry.name} />
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                  <span className="block">{entry.name}</span>
-                  <span className="block text-[10px] text-muted-foreground">{entry.relativePath}</span>
-                </span>
-              </button>
-            ))}
+            {state.matches.map((entry) => {
+              const isActive = decoration.activePath === entry.relativePath
+              const isOpen = decoration.openPathSet.has(entry.relativePath)
+              const isDirty = decoration.dirtyPathSet.has(entry.relativePath)
+              const isDeleted = decoration.deletedPathSet.has(entry.relativePath)
+              const isConflict = decoration.conflictPathSet.has(entry.relativePath)
+              return (
+                <button
+                  key={entry.relativePath}
+                  data-file-path={entry.relativePath}
+                  data-file-kind={entry.kind}
+                  type="button"
+                  aria-current={isActive ? 'true' : undefined}
+                  aria-label={fileItemAriaLabel(entry.relativePath, {
+                    isActive,
+                    isOpen,
+                    isDirty,
+                    isDeleted,
+                    isConflict,
+                  })}
+                  onClick={() => openTreeFile(entry.relativePath, true)}
+                  onMouseDown={(event) => {
+                    if (event.button === 1) event.preventDefault()
+                  }}
+                  onAuxClick={(event) => {
+                    if (event.button === 1) {
+                      event.preventDefault()
+                      openTreeFile(entry.relativePath, false)
+                    }
+                  }}
+                  className={cn(
+                    'file-tree-row relative flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    mobile ? 'min-h-11 py-2.5' : 'py-2',
+                    isActive && 'bg-primary/15 font-medium text-foreground',
+                  )}
+                >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-primary"
+                    />
+                  )}
+                  <FileIcon path={entry.name} className="shrink-0" />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <span className={cn('block', isDeleted && 'line-through text-muted-foreground')}>{entry.name}</span>
+                    <span className="block text-[10px] text-muted-foreground">{entry.relativePath}</span>
+                  </span>
+                  <FileTreeStatusIndicator
+                    isConflict={isConflict}
+                    isDirty={isDirty}
+                    isOpen={isOpen}
+                    isActive={isActive}
+                  />
+                </button>
+              )
+            })}
             {state.searching && (
               <p role="status" className="p-3 text-muted-foreground">
                 正在搜索…
@@ -747,7 +1038,16 @@ function Browser({
             )}
           </>
         ) : (
-          <Directory store={store} root={root} path="" mobile={mobile} onOpenFile={openTreeFile} depth={0} />
+          <Directory
+            store={store}
+            root={root}
+            path=""
+            mobile={mobile}
+            decoration={decoration}
+            onOpenFile={openTreeFile}
+            onToggleDirectory={handleToggleDirectory}
+            depth={0}
+          />
         )}
       </FileListPathMenu>
     </div>
@@ -863,7 +1163,6 @@ function Browser({
             hasAbsolutePath={Boolean(cwd)}
             mobile={mobile}
             onActivate={(path) => store.activateTab(root, path)}
-            onPin={(path) => store.pinTab(root, path)}
             onRequestClose={handleRequestClose}
             onRevealInTree={handleRevealInTree}
             onCopyPath={(path, format) => void copyPath(path, format)}
@@ -1425,7 +1724,7 @@ function EmptyWorkbench({
       <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
         <FileIcon path="" directory expanded className="size-8 opacity-80" />
         <p className="text-sm text-foreground">从左侧目录选择文件开始浏览或编辑</p>
-        <p className="text-xs text-muted-foreground">单击预览，双击固定标签页；按 ⌘P / Ctrl+P 快速打开</p>
+        <p className="text-xs text-muted-foreground">按 ⌘P / Ctrl+P 快速打开</p>
         <div className="mt-1 flex items-center gap-2">
           {narrowTree && (
             <Button size="sm" variant="outline" onClick={onOpenTree}>
@@ -1472,128 +1771,208 @@ function EmptyWorkbench({
   )
 }
 
+const Entry = memo(
+  ({
+    store,
+    root,
+    entry,
+    mobile,
+    expanded,
+    isActive,
+    isOpen,
+    isDirty,
+    isDeleted,
+    isConflict,
+    hasOpenDescendant,
+    hasDirtyDescendant,
+    hasConflictDescendant,
+    decoration,
+    onOpenFile,
+    onToggleDirectory,
+    depth,
+  }: {
+    store: FileStore
+    root: WorkspaceRef
+    entry: FileEntry
+    mobile: boolean
+    expanded: boolean
+    isActive: boolean
+    isOpen: boolean
+    isDirty: boolean
+    isDeleted: boolean
+    isConflict: boolean
+    hasOpenDescendant: boolean
+    hasDirtyDescendant: boolean
+    hasConflictDescendant: boolean
+    decoration?: TreeDecoration
+    onOpenFile: (path: string, activate?: boolean) => void
+    onToggleDirectory: (path: string) => void
+    depth: number
+  }) => {
+    const directory = entry.kind === 'directory'
+    const [visited, setVisited] = useState(expanded)
+    if (expanded && !visited) setVisited(true)
+
+    return (
+      <li>
+        <button
+          type="button"
+          data-file-path={entry.relativePath}
+          data-file-kind={entry.kind}
+          aria-label={
+            directory
+              ? directoryItemAriaLabel(entry.relativePath, expanded, {
+                  hasConflictDescendant,
+                  hasDirtyDescendant,
+                  hasOpenDescendant,
+                })
+              : fileItemAriaLabel(entry.relativePath, { isActive, isOpen, isDirty, isDeleted, isConflict })
+          }
+          aria-expanded={directory ? expanded : undefined}
+          aria-current={isActive ? 'true' : undefined}
+          onClick={() => {
+            if (directory) {
+              setVisited(true)
+              onToggleDirectory(entry.relativePath)
+            } else {
+              onOpenFile(entry.relativePath, true)
+            }
+          }}
+          onMouseDown={(event) => {
+            if (!directory && event.button === 1) event.preventDefault()
+          }}
+          onAuxClick={(event) => {
+            if (!directory && event.button === 1) {
+              event.preventDefault()
+              onOpenFile(entry.relativePath, false)
+            }
+          }}
+          style={{ paddingLeft: 8 + depth * 12 }}
+          className={cn(
+            'file-tree-row relative flex w-full items-center gap-1.5 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+            mobile ? 'min-h-11 py-2' : 'h-8',
+            isActive ? 'bg-primary/15 font-medium text-foreground' : 'hover:bg-secondary/50',
+          )}
+        >
+          {isActive && (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-primary" />
+          )}
+          {directory ? (
+            <ChevronRight
+              className={cn(
+                'size-3 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none',
+                expanded && 'rotate-90',
+              )}
+            />
+          ) : (
+            <span className="w-3 shrink-0" />
+          )}
+          <FileIcon path={entry.name} directory={directory} expanded={expanded} className="shrink-0" />
+          <span
+            className={cn('min-w-0 flex-1 truncate', !directory && isDeleted && 'line-through text-muted-foreground')}
+          >
+            {entry.name}
+          </span>
+          {directory
+            ? !expanded && (
+                <FolderAggregateIndicator
+                  hasConflict={hasConflictDescendant}
+                  hasDirty={hasDirtyDescendant}
+                  hasOpen={hasOpenDescendant}
+                />
+              )
+            : (isConflict || isDirty || (isOpen && !isActive)) && (
+                <FileTreeStatusIndicator
+                  isConflict={isConflict}
+                  isDirty={isDirty}
+                  isOpen={isOpen}
+                  isActive={isActive}
+                />
+              )}
+        </button>
+        {directory && decoration && (
+          <div
+            aria-hidden={!expanded}
+            inert={!expanded}
+            className={cn(
+              'grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none',
+              expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+            )}
+          >
+            <div className="min-h-0 overflow-hidden">
+              {(visited || expanded) && (
+                <Directory
+                  store={store}
+                  root={root}
+                  path={entry.relativePath}
+                  mobile={mobile}
+                  decoration={decoration}
+                  onOpenFile={onOpenFile}
+                  onToggleDirectory={onToggleDirectory}
+                  depth={depth + 1}
+                />
+              )}
+            </div>
+          </div>
+        )}
+      </li>
+    )
+  },
+)
+
 function Directory({
   store,
   root,
   path,
   mobile,
+  decoration,
   onOpenFile,
+  onToggleDirectory,
   depth,
 }: {
   store: FileStore
   root: WorkspaceRef
   path: string
   mobile: boolean
-  onOpenFile: (path: string, pinned: boolean) => void
+  decoration: TreeDecoration
+  onOpenFile: (path: string, activate?: boolean) => void
+  onToggleDirectory: (path: string) => void
   depth: number
 }) {
-  const state = useSyncExternalStore(store.subscribe, () => store.state(root))
+  const entries = useSyncExternalStore(store.subscribe, () => store.state(root).entries[path])
   useEffect(() => {
     void store.loadDirectory(root, path)
   }, [store, root, path])
-  const entries = state.entries[path]
   if (!entries) return <p className="px-3 py-2 text-muted-foreground">正在读取目录…</p>
   return (
     <ul>
-      {entries.map((entry) => (
-        <Entry
-          key={entry.relativePath}
-          store={store}
-          root={root}
-          entry={entry}
-          mobile={mobile}
-          onOpenFile={onOpenFile}
-          depth={depth}
-        />
-      ))}
-    </ul>
-  )
-}
-
-function Entry({
-  store,
-  root,
-  entry,
-  mobile,
-  onOpenFile,
-  depth,
-}: {
-  store: FileStore
-  root: WorkspaceRef
-  entry: FileEntry
-  mobile: boolean
-  onOpenFile: (path: string, pinned: boolean) => void
-  depth: number
-}) {
-  const state = store.state(root)
-  const directory = entry.kind === 'directory'
-  const expanded = state.expanded.includes(entry.relativePath)
-  const [visited, setVisited] = useState(expanded)
-  const isActive = !directory && state.activePath === entry.relativePath
-  return (
-    <li>
-      <button
-        type="button"
-        data-file-path={entry.relativePath}
-        data-file-kind={entry.kind}
-        aria-label={`${directory ? '目录' : '打开文件'}：${entry.relativePath}`}
-        aria-expanded={directory ? expanded : undefined}
-        aria-current={isActive ? 'true' : undefined}
-        onClick={() => {
-          if (directory) {
-            setVisited(true)
-            store.toggleDirectory(root, entry.relativePath)
-          } else {
-            onOpenFile(entry.relativePath, mobile)
-          }
-        }}
-        onDoubleClick={() => {
-          if (!directory) onOpenFile(entry.relativePath, true)
-        }}
-        style={{ paddingLeft: 8 + depth * 12 }}
-        className={cn(
-          'flex w-full items-center gap-1.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-          mobile ? 'min-h-11 py-2' : 'h-8',
-          isActive ? 'bg-primary/15 font-medium text-foreground' : 'hover:bg-secondary/50',
-        )}
-      >
-        {directory ? (
-          <ChevronRight
-            className={cn(
-              'size-3 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none',
-              expanded && 'rotate-90',
-            )}
+      {entries.map((entry) => {
+        const isDir = entry.kind === 'directory'
+        const expanded = isDir && decoration.expandedSet.has(entry.relativePath)
+        return (
+          <Entry
+            key={entry.relativePath}
+            store={store}
+            root={root}
+            entry={entry}
+            mobile={mobile}
+            expanded={expanded}
+            isActive={!isDir && decoration.activePath === entry.relativePath}
+            isOpen={!isDir && decoration.openPathSet.has(entry.relativePath)}
+            isDirty={!isDir && decoration.dirtyPathSet.has(entry.relativePath)}
+            isDeleted={!isDir && decoration.deletedPathSet.has(entry.relativePath)}
+            isConflict={!isDir && decoration.conflictPathSet.has(entry.relativePath)}
+            hasOpenDescendant={isDir && decoration.openAncestorSet.has(entry.relativePath)}
+            hasDirtyDescendant={isDir && decoration.dirtyAncestorSet.has(entry.relativePath)}
+            hasConflictDescendant={isDir && decoration.conflictAncestorSet.has(entry.relativePath)}
+            decoration={isDir ? decoration : undefined}
+            onOpenFile={onOpenFile}
+            onToggleDirectory={onToggleDirectory}
+            depth={depth}
           />
-        ) : (
-          <span className="w-3 shrink-0" />
-        )}
-        <FileIcon path={entry.name} directory={directory} expanded={expanded} />
-        <span className="truncate">{entry.name}</span>
-      </button>
-      {directory && (
-        <div
-          aria-hidden={!expanded}
-          inert={!expanded}
-          className={cn(
-            'grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none',
-            expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-          )}
-        >
-          <div className="min-h-0 overflow-hidden">
-            {(visited || expanded) && (
-              <Directory
-                store={store}
-                root={root}
-                path={entry.relativePath}
-                mobile={mobile}
-                onOpenFile={onOpenFile}
-                depth={depth + 1}
-              />
-            )}
-          </div>
-        </div>
-      )}
-    </li>
+        )
+      })}
+    </ul>
   )
 }
 

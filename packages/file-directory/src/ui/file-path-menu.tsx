@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Copy, ExternalLink, FilePlus, FolderPlus, Pencil, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, FilePlus, FolderPlus, Pencil, Trash2, X } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -51,6 +51,8 @@ export function FileListPathMenu({
   canCreate = false,
   canRename = false,
   canDelete = false,
+  openPathSet,
+  onCloseTab,
   onNewFile,
   onNewFolder,
   onRename,
@@ -63,6 +65,8 @@ export function FileListPathMenu({
   canCreate?: boolean
   canRename?: boolean
   canDelete?: boolean
+  openPathSet?: Set<string>
+  onCloseTab?: (path: string) => void
   onNewFile?: (parentDir: string) => void
   onNewFolder?: (parentDir: string) => void
   onRename?: (path: string, kind: FileNodeKind) => void
@@ -101,6 +105,15 @@ export function FileListPathMenu({
         <ContextMenuContent className="max-w-[min(20rem,var(--radix-context-menu-content-available-width))]">
           {target && (
             <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{target.path}</p>
+          )}
+          {target && target.kind === 'file' && openPathSet?.has(target.path) && onCloseTab && (
+            <>
+              <ContextMenuItem onSelect={() => onCloseTab(target.path)}>
+                <X className="size-3.5" />
+                关闭对应标签页
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+            </>
           )}
           {canCreate && (onNewFile || onNewFolder) && (
             <>

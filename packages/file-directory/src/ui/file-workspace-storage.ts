@@ -12,6 +12,7 @@ export type PersistedTab = {
 export type PersistedWorkspaceState = {
   tabs: PersistedTab[]
   activePath: string
+  /** @deprecated 隐式预览槽已移除，仅保留可选类型以兼容旧调用方。 */
   previewPath?: string
   recentPaths: string[]
   expanded: string[]
@@ -71,7 +72,8 @@ function sanitizePersistedState(raw: unknown): PersistedWorkspaceState | null {
       seenTabs.add(entry.path)
       tabs.push({
         path: entry.path,
-        pinned: Boolean(entry.pinned),
+        // 向后兼容旧数据：隐式预览槽已移除，所有旧 pinned: false 归一化为普通标签。
+        pinned: true,
         mode: entry.mode === 'edit' || entry.mode === 'split' ? entry.mode : 'preview',
         scrollTop:
           typeof entry.scrollTop === 'number' && Number.isFinite(entry.scrollTop) && entry.scrollTop >= 0
@@ -83,13 +85,6 @@ function sanitizePersistedState(raw: unknown): PersistedWorkspaceState | null {
 
   const activePath =
     typeof record.activePath === 'string' && seenTabs.has(record.activePath) ? record.activePath : (tabs[0]?.path ?? '')
-
-  const previewPath =
-    isNonEmptyString(record.previewPath) &&
-    seenTabs.has(record.previewPath) &&
-    !tabs.find((tab) => tab.path === record.previewPath)?.pinned
-      ? record.previewPath
-      : undefined
 
   const recentPaths: string[] = []
   const seenRecent = new Set<string>()
@@ -118,7 +113,6 @@ function sanitizePersistedState(raw: unknown): PersistedWorkspaceState | null {
   return {
     tabs,
     activePath,
-    previewPath,
     recentPaths,
     expanded,
     treeWidth,

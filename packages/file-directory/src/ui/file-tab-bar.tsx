@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, type WheelEvent } from 'react'
-import { ChevronDown, Copy, ExternalLink, FolderSearch, Pin, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react'
+import { ChevronDown, Copy, ExternalLink, FolderSearch, X } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import {
@@ -72,7 +72,6 @@ export type FileTabBarProps = {
   hasAbsolutePath: boolean
   mobile?: boolean
   onActivate: (path: string) => void
-  onPin: (path: string) => void
   onRequestClose: (paths: string[]) => void
   onRevealInTree: (path: string) => void
   onCopyPath: (path: string, format: FilePathFormat) => void
@@ -85,7 +84,6 @@ export function FileTabBar({
   hasAbsolutePath,
   mobile = false,
   onActivate,
-  onPin,
   onRequestClose,
   onRevealInTree,
   onCopyPath,
@@ -93,15 +91,37 @@ export function FileTabBar({
 }: FileTabBarProps) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  const [overflow, setOverflow] = useState({ left: false, right: false })
+  const [menuOpen, setMenuOpen] = useState(false)
 
   const disambiguators = useMemo(() => computeDisambiguators(tabs), [tabs])
+
+  const updateOverflow = useCallback(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const left = el.scrollLeft > 1
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setOverflow((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+  }, [])
 
   useEffect(() => {
     if (!activePath) return
     const node = tabRefs.current.get(activePath)
     if (!node) return
     node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [activePath, tabs.length])
+    const raf = requestAnimationFrame(updateOverflow)
+    return () => cancelAnimationFrame(raf)
+  }, [activePath, tabs.length, updateOverflow])
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    updateOverflow()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateOverflow)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [tabs.length, updateOverflow])
 
   const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
     const el = scrollerRef.current
@@ -116,6 +136,7 @@ export function FileTabBar({
   if (!tabs.length) return null
 
   const cleanTabPaths = tabs.filter((tab) => !tabDirty(tab)).map((tab) => tab.path)
+  const allTabPaths = tabs.map((tab) => tab.path)
 
   return (
     <div className="file-tab-bar flex shrink-0 items-stretch border-b border-border/70 bg-card/40">
@@ -123,13 +144,15 @@ export function FileTabBar({
         ref={scrollerRef}
         role="tablist"
         aria-label="已打开文件标签"
+        data-fade-left={overflow.left ? 'true' : undefined}
+        data-fade-right={overflow.right ? 'true' : undefined}
         onWheel={handleWheel}
+        onScroll={updateOverflow}
         className="file-tab-scroller flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
         {tabs.map((tab, index) => {
           const active = tab.path === activePath
           const dirty = tabDirty(tab)
-          const preview = !tab.pinned
           const name = baseName(tab.path)
           const disambiguator = disambiguators.get(tab.path)
           const otherPaths = tabs.filter((item) => item.path !== tab.path).map((item) => item.path)
@@ -148,9 +171,6 @@ export function FileTabBar({
                   title={tab.path}
                   tabIndex={active ? 0 : -1}
                   onClick={() => onActivate(tab.path)}
-                  onDoubleClick={() => {
-                    if (preview) onPin(tab.path)
-                  }}
                   onMouseDown={(event) => {
                     if (event.button === 1) event.preventDefault()
                   }}
@@ -165,15 +185,23 @@ export function FileTabBar({
                       event.preventDefault()
                       onActivate(tab.path)
                     } else if (event.key === 'ArrowRight') {
+                      event.preventDefault()
                       const next = tabs[(index + 1) % tabs.length]
-                      if (next) onActivate(next.path)
+                      if (next) {
+                        onActivate(next.path)
+                        tabRefs.current.get(next.path)?.focus()
+                      }
                     } else if (event.key === 'ArrowLeft') {
+                      event.preventDefault()
                       const prev = tabs[(index - 1 + tabs.length) % tabs.length]
-                      if (prev) onActivate(prev.path)
+                      if (prev) {
+                        onActivate(prev.path)
+                        tabRefs.current.get(prev.path)?.focus()
+                      }
                     }
                   }}
                   className={cn(
-                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-border/50 px-2.5 text-xs transition-colors duration-120 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-border/50 px-2.5 text-xs transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                     mobile ? 'min-h-10 py-1.5' : 'h-9',
                     active
                       ? 'bg-background text-foreground'
@@ -188,11 +216,7 @@ export function FileTabBar({
                   )}
                   <FileIcon path={name} className="size-3.5 shrink-0" />
                   <span
-                    className={cn(
-                      'max-w-[11rem] truncate',
-                      preview && 'italic',
-                      tab.deletedOnDisk && 'line-through text-muted-foreground',
-                    )}
+                    className={cn('max-w-[11rem] truncate', tab.deletedOnDisk && 'line-through text-muted-foreground')}
                   >
                     {name}
                   </span>
@@ -239,20 +263,12 @@ export function FileTabBar({
                   关闭其他
                 </ContextMenuItem>
                 <ContextMenuItem disabled={!rightPaths.length} onSelect={() => onRequestClose(rightPaths)}>
-                  关闭右侧
+                  关闭右侧标签页
                 </ContextMenuItem>
                 <ContextMenuItem disabled={!cleanTabPaths.length} onSelect={() => onRequestClose(cleanTabPaths)}>
                   关闭已保存
                 </ContextMenuItem>
-                {preview && (
-                  <>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem onSelect={() => onPin(tab.path)}>
-                      <Pin className="size-3.5" />
-                      固定标签
-                    </ContextMenuItem>
-                  </>
-                )}
+                <ContextMenuItem onSelect={() => onRequestClose(allTabPaths)}>全部关闭</ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={() => onRevealInTree(tab.path)}>
                   <FolderSearch className="size-3.5" />
@@ -282,7 +298,7 @@ export function FileTabBar({
       </div>
 
       <div className="flex shrink-0 items-center border-l border-border/60 px-1">
-        <DropdownMenu>
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
@@ -295,17 +311,32 @@ export function FileTabBar({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="bottom" className="max-h-80 w-72 overflow-y-auto">
-            <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-muted-foreground">
-              <span>已打开文件（{tabs.length}）</span>
-              {cleanTabPaths.length > 0 && (
+            <div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+              <span className="truncate">已打开文件（{tabs.length}）</span>
+              <div className="flex shrink-0 items-center gap-2">
+                {cleanTabPaths.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onRequestClose(cleanTabPaths)
+                    }}
+                    className="text-primary hover:underline"
+                  >
+                    关闭已保存
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => onRequestClose(cleanTabPaths)}
-                  className="text-primary hover:underline"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onRequestClose(allTabPaths)
+                  }}
+                  className="text-muted-foreground hover:text-foreground hover:underline"
                 >
-                  关闭已保存
+                  全部关闭
                 </button>
-              )}
+              </div>
             </div>
             <DropdownMenuSeparator />
             {tabs.map((tab) => {
@@ -321,13 +352,7 @@ export function FileTabBar({
                 >
                   <FileIcon path={name} className="size-3.5 shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <div
-                      className={cn(
-                        'truncate text-xs',
-                        !tab.pinned && 'italic',
-                        tab.deletedOnDisk && 'line-through text-muted-foreground',
-                      )}
-                    >
+                    <div className={cn('truncate text-xs', tab.deletedOnDisk && 'line-through text-muted-foreground')}>
                       {name}
                     </div>
                     {dir && <div className="truncate text-[10px] text-muted-foreground">{dir}</div>}
