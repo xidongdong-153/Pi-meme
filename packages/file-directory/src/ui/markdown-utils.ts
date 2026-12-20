@@ -16,6 +16,8 @@ export interface ParsedFrontmatter {
   entries: FrontmatterEntry[]
   body: string
   raw: string
+  /** Number of source lines consumed before `body` starts (0-based offset for 1-based line numbers). */
+  bodyLineOffset: number
 }
 
 const FRONTMATTER_OPEN = /^\uFEFF?---[ \t]*\r?\n/
@@ -378,7 +380,33 @@ export function parseFrontmatter(markdown: string): ParsedFrontmatter | null {
     entries: parsed.entries,
     body: markdown.slice(offset),
     raw,
+    bodyLineOffset: closeLineIndex + 2,
   }
+}
+
+const TASK_LIST_LINE = /^([ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(\](?:[ \t]|$).*)$/
+
+/**
+ * Flip a GFM task list checkbox at a specific 1-based source line number without altering any other line.
+ * Returns `null` if the target line is out of bounds or not a task list item.
+ */
+export function toggleMarkdownTaskAtLine(markdown: string, lineNumber: number, checked: boolean): string | null {
+  if (!Number.isInteger(lineNumber) || lineNumber < 1) return null
+  const lines = markdown.split('\n')
+  const index = lineNumber - 1
+  if (index >= lines.length) return null
+
+  const target = lines[index]
+  const hasCr = target.endsWith('\r')
+  const cleanLine = hasCr ? target.slice(0, -1) : target
+  const match = TASK_LIST_LINE.exec(cleanLine)
+  if (!match) return null
+
+  const nextMark = checked ? 'x' : ' '
+  if ((match[2] !== ' ') === checked) return markdown
+
+  lines[index] = `${match[1]}${nextMark}${match[3]}${hasCr ? '\r' : ''}`
+  return lines.join('\n')
 }
 
 // ============================================================================

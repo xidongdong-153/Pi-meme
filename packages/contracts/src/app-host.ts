@@ -98,7 +98,13 @@ export type FilePreview =
   | { kind: 'unsupported'; relativePath: string; reason: 'binary' | 'too-large' | 'encoding' }
 export type FileSearchResult = { entries: FileEntry[]; nextCursor?: string }
 export type FileWriteInput = FileContent & { revision: string }
-export type FileOperation = 'preview' | 'search' | 'write' | 'create' | 'rename' | 'delete'
+export type FileOperation = 'preview' | 'search' | 'write' | 'create' | 'rename' | 'delete' | 'watch'
+export type FileChangeEvent = {
+  root: WorkspaceRef
+  cwd: string
+  paths: string[]
+  overflow?: boolean
+}
 export type FileCreateInput = { relativePath: string; kind: 'file' | 'directory'; content?: string }
 export type FileCreateResult = { relativePath: string; kind: 'file' | 'directory'; revision?: string }
 export type FileRenameInput = { fromPath: string; toPath: string }
@@ -166,6 +172,7 @@ export type HostControlEvent = EventCursor & {
     | 'context-window'
     | 'memory'
     | 'swarm'
+    | 'files'
     | 'resync'
   value:
     | AppSession
@@ -175,6 +182,7 @@ export type HostControlEvent = EventCursor & {
     | { reason: string }
     | Snapshot['messages'][number]
     | SwarmChange
+    | FileChangeEvent
     | Record<string, unknown>
 }
 export type EventFilter = { projectId?: string; sessionId?: string; terminalId?: string }
@@ -262,6 +270,8 @@ export type HostApi = {
     create: (root: WorkspaceRef, input: FileCreateInput, options: MutationOptions) => Promise<FileCreateResult>
     rename: (root: WorkspaceRef, input: FileRenameInput, options: MutationOptions) => Promise<FileRenameResult>
     delete: (root: WorkspaceRef, input: FileDeleteInput, options: MutationOptions) => Promise<FileDeleteResult>
+    watch: (root: WorkspaceRef) => Promise<{ watchId: string }>
+    unwatch: (watchId: string) => Promise<void>
   }
   terminal: {
     list?: (root?: WorkspaceRef) => Promise<Array<TerminalSnapshot & { root: WorkspaceRef }>>

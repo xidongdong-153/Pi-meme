@@ -10,6 +10,7 @@ import {
   saveWorkspaceState,
   type PersistedTabMode,
 } from './file-workspace-storage'
+import { toggleMarkdownTaskAtLine } from './markdown-utils'
 
 export type FileTabMode = PersistedTabMode
 
@@ -33,6 +34,7 @@ export type FileTabState = {
   syncVersion: number
   deletedOnDisk: boolean
   externalConflict?: ExternalConflict
+  lastAutoUpdatedAt?: number
   pendingHash?: string
   pendingLine?: number
   pendingColumn?: number
@@ -913,7 +915,145 @@ export class FileStore {
     }))
   }
 
-  async refreshActiveIfChanged(root: WorkspaceRef): Promise<void> {
+  async toggleMarkdownTask(root: WorkspaceRef, path: string, lineNumber: number, checked: boolean): Promise<boolean> {
+    const state = this.state(root)
+    const tab = state.tabs.find((item) => item.path === path)
+    if (
+      !tab ||
+      tab.saving ||
+      tab.deletedOnDisk ||
+      tab.externalConflict ||
+      !this.canWrite(state, path) ||
+      tab.preview?.kind !== 'text'
+    ) {
+      return false
+    }
+
+    const updated = toggleMarkdownTaskAtLine(tab.draft, lineNumber, checked)
+    if (updated === null || updated === tab.draft) return false
+
+    // If tab already has unsaved local edits (e.g. split mode), update in-memory draft only.
+    if (tabDirty(tab)) {
+      this.editTab(root, path, updated)
+      return true
+    }
+
+    // Clean tab: optimistically update and persist immediately with revision + idempotencyKey.
+    const previousDraft = tab.draft
+    const loadId = tab.loadId
+    const input = { relativePath: tab.path, content: updated, revision: tab.preview.revision }
+    this.updateTab(root, path, (item) => ({
+      ...item,
+      draft: updated,
+      saving: true,
+      error: '',
+    }))
+
+    try {
+      const result = await this.host.files.write(root, input, { idempotencyKey: crypto.randomUUID() })
+      const latest = this.state(root).tabs.find((item) => item.path === path)
+      if (latest && latest.loadId === loadId) {
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          draft: updated,
+          saved: updated,
+          saving: false,
+          error: '',
+          preview: {
+            kind: 'text',
+            relativePath: input.relativePath,
+            content: updated,
+            revision: result.revision,
+          },
+        }))
+      }
+      return true
+    } catch (cause) {
+      const latest = this.state(root).tabs.find((item) => item.path === path)
+      if (latest && latest.loadId === loadId) {
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          draft: previousDraft,
+          saving: false,
+          error: cause instanceof Error ? cause.message : String(cause),
+        }))
+      }
+      return false
+    }
+  }
+
+  async handleExternalFileChanges(root: WorkspaceRef, rawPaths: string[], overflow = false): Promise<void> {
+    const state = this.states.get(workspaceRootKey(root))
+    if (!state) return
+
+    const normalizedPaths = rawPaths.map(normalizeRelativePath).filter(Boolean)
+    const pathSet = new Set(normalizedPaths)
+
+    // 1. Silently refresh affected loaded directories while keeping expanded state intact.
+    const dirsToRefresh = new Set<string>()
+    if (overflow) {
+      if (state.entries[''] !== undefined) dirsToRefresh.add('')
+      for (const dir of state.expanded) {
+        if (state.entries[dir] !== undefined) dirsToRefresh.add(dir)
+      }
+    } else {
+      for (const p of normalizedPaths) {
+        const parent = ancestorDirectories(p).at(-1) ?? ''
+        if (state.entries[parent] !== undefined) dirsToRefresh.add(parent)
+        if (state.entries[p] !== undefined) dirsToRefresh.add(p)
+      }
+    }
+    if (dirsToRefresh.size > 0) {
+      await Promise.all([...dirsToRefresh].map((dir) => this.silentReloadDirectory(root, dir)))
+    }
+
+    // 2. Mark affected non-active clean tabs for lazy reload on next activation.
+    const latest = this.states.get(workspaceRootKey(root))
+    if (!latest) return
+    const rootId = workspaceRootKey(root)
+    const evictedKeys: string[] = []
+    let changedNonActive = false
+    const tabs = latest.tabs.map((tab) => {
+      if (tab.path === latest.activePath || tabDirty(tab) || tab.preview === undefined) return tab
+      if (!overflow && !pathSet.has(tab.path)) return tab
+      changedNonActive = true
+      evictedKeys.push(`${rootId}:${tab.path}`)
+      return {
+        ...tab,
+        preview: undefined,
+        draft: '',
+        saved: '',
+        evicted: true,
+        externalConflict: undefined,
+      }
+    })
+    if (changedNonActive) {
+      this.update(root, { tabs }, false)
+      this.notifyEvict(evictedKeys)
+    }
+
+    // 3. If active tab is affected (or overflow), verify revision immediately.
+    const activeTab = activeTabOf(this.state(root))
+    if (activeTab && (overflow || pathSet.has(activeTab.path))) {
+      await this.refreshActiveIfChanged(root, { force: true, notifyUpdated: true })
+    }
+  }
+
+  private async silentReloadDirectory(root: WorkspaceRef, dirPath: string): Promise<void> {
+    const key = `${workspaceRootKey(root)}:directory:${dirPath}`
+    const isCurrent = this.request(key)
+    try {
+      const entries = await this.host.files.list(root, dirPath)
+      if (isCurrent()) {
+        const current = this.state(root)
+        this.update(root, { entries: { ...current.entries, [dirPath]: entries } })
+      }
+    } catch {
+      // Ignore transient errors on background directory refresh.
+    }
+  }
+
+  async refreshActiveIfChanged(root: WorkspaceRef, opts?: { force?: boolean; notifyUpdated?: boolean }): Promise<void> {
     const state = this.states.get(workspaceRootKey(root))
     if (!state) return
     const tab = activeTabOf(state)
@@ -922,7 +1062,7 @@ export class FileStore {
     const reqKey = `${workspaceRootKey(root)}:check:${tab.path}`
     const now = Date.now()
     const prevCheck = this.lastRefreshCheckAt.get(reqKey) ?? 0
-    if (now - prevCheck < 250) return
+    if (!opts?.force && now - prevCheck < 250) return
     this.lastRefreshCheckAt.set(reqKey, now)
     const isCurrent = this.request(reqKey)
     const checkedPath = tab.path
@@ -961,6 +1101,7 @@ export class FileStore {
             deletedOnDisk: false,
             externalConflict: undefined,
             syncVersion: item.syncVersion + 1,
+            lastAutoUpdatedAt: Date.now(),
           }))
         }
       } else if (
@@ -979,6 +1120,7 @@ export class FileStore {
           deletedOnDisk: false,
           externalConflict: undefined,
           syncVersion: item.syncVersion + 1,
+          lastAutoUpdatedAt: Date.now(),
         }))
       }
     } catch (cause) {

@@ -77,6 +77,7 @@ import type { HostCollaborationBridge } from './collaboration-bridge'
 import { createHostStoragePaths, type HostStoragePaths } from './storage/paths'
 import { ControlStore, ControlError } from './control-store'
 import { readSessionImage } from './session-images'
+import { createWorkspaceFileWatcher } from './workspace-file-watcher'
 
 type Options = {
   memory?: import('@pi-meme/contracts/memory').MemoryApi
@@ -153,7 +154,11 @@ type Options = {
     setPinned: (target: string, pinned: boolean, aliases?: string[], mirrors?: string[]) => Promise<unknown>
     changed: () => void
   }
-  workspace: { files: HostApi['files']; terminal: HostApi['terminal']; terminalSupported: boolean }
+  workspace: {
+    files: Omit<HostApi['files'], 'watch' | 'unwatch'>
+    terminal: HostApi['terminal']
+    terminalSupported: boolean
+  }
   withFileUndo?: (cwd: string, operation: () => Promise<void>) => Promise<void>
   isSessionClosing?: (session: AppSession) => boolean
   onError: (cause: unknown) => void
@@ -224,7 +229,46 @@ export async function createAppControl(options: Options) {
   const goalTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const goalNextConfiguration = new Map<string, import('@pi-meme/contracts/plan').MessageConfiguration>()
   const goalErrors = new Map<string, { source?: string; reason: string }>()
+  const clientControlSubscribers = new Map<string, number>()
+  const clientWatchReleaseTimers = new Map<string, ReturnType<typeof setTimeout>>()
   let closing = false
+  const fileWatcher = createWorkspaceFileWatcher({
+    hostRoot: options.root,
+    onChange: ({ cwd, targets, paths, overflow }) => {
+      if (closing) return
+      for (const target of targets) {
+        store.publishLive({
+          type: 'files',
+          sessionId: target.sessionId,
+          projectId: target.projectId,
+          value: {
+            root: target.root,
+            cwd,
+            paths,
+            ...(overflow ? { overflow: true } : {}),
+          },
+        })
+      }
+    },
+  })
+  const clearClientWatchReleaseTimer = (clientId: string) => {
+    const timer = clientWatchReleaseTimers.get(clientId)
+    if (!timer) return
+    clearTimeout(timer)
+    clientWatchReleaseTimers.delete(clientId)
+  }
+  const scheduleClientWatchRelease = (clientId: string) => {
+    clearClientWatchReleaseTimer(clientId)
+    if ((clientControlSubscribers.get(clientId) ?? 0) > 0) return
+    const timer = setTimeout(() => {
+      clientWatchReleaseTimers.delete(clientId)
+      if ((clientControlSubscribers.get(clientId) ?? 0) === 0) {
+        fileWatcher.releaseClient(clientId)
+      }
+    }, 5000)
+    timer.unref?.()
+    clientWatchReleaseTimers.set(clientId, timer)
+  }
   function track(job: Promise<unknown>) {
     jobs.add(job)
     void job.catch(options.onError).finally(() => jobs.delete(job))
@@ -1415,7 +1459,7 @@ export async function createAppControl(options: Options) {
       : undefined,
     capabilities: async () => ({
       hostId,
-      fileOperations: ['preview', 'search', 'write', 'create', 'rename', 'delete'],
+      fileOperations: ['preview', 'search', 'write', 'create', 'rename', 'delete', 'watch'],
       features: [
         'system-tools',
         ...(options.visualizations ? (['visualize', 'visualize-runtime'] as const) : []),
@@ -1975,7 +2019,22 @@ export async function createAppControl(options: Options) {
             throw new Error('无权订阅其他窗口的临时会话')
           }
         }
-        return store.subscribe(input, callback, clientId)
+        const unsubscribe = store.subscribe(input, callback, clientId)
+        clearClientWatchReleaseTimer(clientId)
+        clientControlSubscribers.set(clientId, (clientControlSubscribers.get(clientId) ?? 0) + 1)
+        let activeSub = true
+        return () => {
+          if (!activeSub) return
+          activeSub = false
+          unsubscribe()
+          const remaining = (clientControlSubscribers.get(clientId) ?? 1) - 1
+          if (remaining <= 0) {
+            clientControlSubscribers.delete(clientId)
+            scheduleClientWatchRelease(clientId)
+          } else {
+            clientControlSubscribers.set(clientId, remaining)
+          }
+        }
       },
     },
     files: {
@@ -2019,6 +2078,25 @@ export async function createAppControl(options: Options) {
         return mutate(clientId, 'files.delete', [ref, input], opts, () =>
           options.workspace.files.delete(ref, input, opts),
         )
+      },
+      watch: async (ref) => {
+        assertHost(ref)
+        assertSessionAccess(ref, clientId, contextReader)
+        clearClientWatchReleaseTimer(clientId)
+        if ('projectId' in ref) {
+          const project = getProject(ref)
+          return fileWatcher.watch(clientId, { root: ref, cwd: project.cwd, projectId: project.projectId })
+        }
+        const session = getSession(ref, clientId, contextReader)
+        return fileWatcher.watch(clientId, {
+          root: ref,
+          cwd: session.cwd,
+          sessionId: session.sessionId,
+          projectId: session.project?.projectId,
+        })
+      },
+      unwatch: async (watchId) => {
+        fileWatcher.unwatch(clientId, watchId)
       },
     },
     terminal: {
@@ -3078,8 +3156,15 @@ export async function createAppControl(options: Options) {
         throw new Error('仍有运行或排队的任务，请先处理后再维护存储')
       closing = true
     },
+    releaseClientWatches(clientId: string) {
+      clearClientWatchReleaseTimer(clientId)
+      fileWatcher.releaseClient(clientId)
+    },
     async beginShutdown() {
       closing = true
+      for (const timer of clientWatchReleaseTimers.values()) clearTimeout(timer)
+      clientWatchReleaseTimers.clear()
+      fileWatcher.dispose()
       for (const timer of goalTimers.values()) clearTimeout(timer)
       goalTimers.clear()
       for (const goal of goals.list())
@@ -3097,6 +3182,9 @@ export async function createAppControl(options: Options) {
     },
     async dispose() {
       closing = true
+      for (const timer of clientWatchReleaseTimers.values()) clearTimeout(timer)
+      clientWatchReleaseTimers.clear()
+      fileWatcher.dispose()
       await Promise.allSettled(jobs)
       for (const view of runtime.values()) pi.releaseClientView(view)
       await store.flush()

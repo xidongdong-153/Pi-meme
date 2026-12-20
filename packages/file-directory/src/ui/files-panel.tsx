@@ -31,6 +31,7 @@ import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { FileBreadcrumb } from './file-breadcrumb'
+import { FileConflictDiffDialog } from './file-conflict-diff'
 import { FileFindBar } from './file-find-bar'
 import { FileMarkdown } from './file-markdown'
 import {
@@ -175,6 +176,8 @@ function Browser({
   const [crudInput, setCrudInput] = useState('')
   const [crudError, setCrudError] = useState('')
   const [crudBusy, setCrudBusy] = useState(false)
+  const [conflictDiffOpen, setConflictDiffOpen] = useState(false)
+  const lastSeenAutoUpdateRef = useRef<number>(0)
 
   // Observe panel container width strictly via ResizeObserver (never window.innerWidth / matchMedia).
   useEffect(() => {
@@ -414,6 +417,22 @@ function Browser({
     return () => clearTimeout(timer)
   }, [copyNotice])
 
+  // Show a brief non-blocking "已更新" notice when a clean active tab is silently refreshed from disk.
+  useEffect(() => {
+    const ts = activeTab?.lastAutoUpdatedAt ?? 0
+    if (ts > lastSeenAutoUpdateRef.current) {
+      lastSeenAutoUpdateRef.current = ts
+      setCopyNotice({ message: '已更新' })
+    }
+  }, [activeTab?.lastAutoUpdatedAt])
+
+  // Close conflict diff dialog if conflict clears or active tab changes.
+  useEffect(() => {
+    if (!activeTab?.externalConflict && conflictDiffOpen) {
+      setConflictDiffOpen(false)
+    }
+  }, [activeTab?.externalConflict, activeTab?.path, conflictDiffOpen])
+
   const copyPath = useCallback(
     async (path: string, format: FilePathFormat) => {
       try {
@@ -591,6 +610,14 @@ function Browser({
       setCrudBusy(false)
     }
   }
+
+  const handleToggleMarkdownTask = useCallback(
+    (lineNumber: number, checked: boolean) => {
+      if (!activeTab) return
+      void store.toggleMarkdownTask(root, activeTab.path, lineNumber, checked)
+    },
+    [store, root, activeTab],
+  )
 
   const canCreate = store.canCreate()
   const canRename = store.canRename()
@@ -919,6 +946,16 @@ function Browser({
                 文件已被外部修改，本地仍有未保存改动。
               </span>
               <div className="flex items-center gap-1.5">
+                {activeTab.externalConflict.preview.kind === 'text' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                    onClick={() => setConflictDiffOpen(true)}
+                  >
+                    查看差异
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -1068,6 +1105,8 @@ function Browser({
                   showOutlineSidebar={wideOutline && outlineOpen}
                   onCloseOutlineSidebar={() => setOutlineOpen(false)}
                   onActiveHeadingChange={setActiveHeadingId}
+                  canToggleTasks={activeCanWrite && !activeTab.externalConflict && !activeTab.deletedOnDisk}
+                  onToggleTask={handleToggleMarkdownTask}
                 >
                   {activeTab.draft}
                 </FileMarkdown>
@@ -1107,6 +1146,8 @@ function Browser({
                       onOpenFile={openMarkdownLink}
                       showOutlineSidebar={false}
                       onActiveHeadingChange={setActiveHeadingId}
+                      canToggleTasks={activeCanWrite && !activeTab.externalConflict && !activeTab.deletedOnDisk}
+                      onToggleTask={handleToggleMarkdownTask}
                     >
                       {activeTab.draft}
                     </FileMarkdown>
@@ -1279,6 +1320,19 @@ function Browser({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* External conflict line-level diff dialog */}
+      {activeTab?.externalConflict?.preview.kind === 'text' && (
+        <FileConflictDiffDialog
+          open={conflictDiffOpen}
+          onOpenChange={setConflictDiffOpen}
+          path={activeTab.path}
+          diskContent={activeTab.externalConflict.preview.content.replace(/\r\n/g, '\n')}
+          localContent={activeTab.draft}
+          onAcceptDisk={() => store.resolveExternalConflict(root, activeTab.path, 'reload')}
+          onKeepLocal={() => store.resolveExternalConflict(root, activeTab.path, 'keep-local')}
+        />
+      )}
 
       {/* Dirty tab close confirmation dialog */}
       <Dialog

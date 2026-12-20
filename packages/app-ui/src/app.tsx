@@ -2395,6 +2395,7 @@ function AppContent({
       scope: 'session',
       render: (props) => (
         <FilesPanelHost
+          host={host}
           store={fileStore}
           target={props.target}
           cwd={appSession?.cwd ?? cwd}
@@ -2912,6 +2913,7 @@ function AppContent({
                 label: activeMobileWorkspaceFile.label,
                 content: (
                   <FilesPanelHost
+                    host={host}
                     store={fileStore}
                     target={pluginProps.target}
                     cwd={appSession?.cwd ?? cwd}

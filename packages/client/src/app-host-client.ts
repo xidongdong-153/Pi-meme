@@ -140,6 +140,8 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
       create: (ref, input, options) => call('files.create', [ref, input], options.idempotencyKey),
       rename: (ref, input, options) => call('files.rename', [ref, input], options.idempotencyKey),
       delete: (ref, input, options) => call('files.delete', [ref, input], options.idempotencyKey),
+      watch: (ref) => call('files.watch', [ref]),
+      unwatch: (watchId) => call('files.unwatch', [watchId]),
     },
     terminal: {
       list: (root) => call('terminal.list', [root]),

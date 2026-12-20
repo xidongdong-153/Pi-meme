@@ -521,6 +521,7 @@ export async function createHost(options: HostOptions = {}) {
       if (listeners.get(clientId)?.size || clientRequests.get(clientId)) return
       const timer = setTimeout(() => {
         clientTimers.delete(clientId)
+        appControl?.releaseClientWatches(clientId)
         const tempInfo = temporarySessions.get(clientId)
         if (tempInfo) {
           void closeAndDestroyTemporarySession(clientId, tempInfo).catch((cause: unknown) => {

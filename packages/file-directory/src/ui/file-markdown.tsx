@@ -1,8 +1,10 @@
 import {
   Children,
+  createContext,
   isValidElement,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -151,6 +153,36 @@ function MarkdownPre({ children }: ComponentPropsWithoutRef<'pre'>) {
 
 const remarkPlugins = [remarkGfm, remarkMath]
 const rehypePlugins = [rehypeHeadingIds, rehypeKatex]
+const TaskLineContext = createContext<number | undefined>(undefined)
+
+function MarkdownTaskCheckbox({
+  checked,
+  disabled,
+  line,
+  canToggle,
+  onToggleTask,
+  ...rest
+}: ComponentPropsWithoutRef<'input'> & {
+  line?: number
+  canToggle: boolean
+  onToggleTask?: (lineNumber: number, checked: boolean) => void
+}) {
+  const contextLine = useContext(TaskLineContext)
+  const resolvedLine = line ?? contextLine
+  if (canToggle && onToggleTask && resolvedLine) {
+    return (
+      <input
+        {...rest}
+        type="checkbox"
+        checked={Boolean(checked)}
+        disabled={false}
+        onChange={(event) => onToggleTask(resolvedLine, event.target.checked)}
+        className={cn('cursor-pointer', rest.className)}
+      />
+    )
+  }
+  return <input {...rest} type="checkbox" checked={Boolean(checked)} disabled={disabled ?? true} />
+}
 
 export interface FileMarkdownProps {
   children: string
@@ -165,6 +197,8 @@ export interface FileMarkdownProps {
   showOutlineSidebar?: boolean
   onCloseOutlineSidebar?: () => void
   onActiveHeadingChange?: (id: string) => void
+  canToggleTasks?: boolean
+  onToggleTask?: (lineNumber: number, checked: boolean) => void
 }
 
 export const FileMarkdown = memo(
@@ -181,6 +215,8 @@ export const FileMarkdown = memo(
     showOutlineSidebar = false,
     onCloseOutlineSidebar,
     onActiveHeadingChange,
+    canToggleTasks = false,
+    onToggleTask,
   }: FileMarkdownProps) => {
     const containerRef = useRef<HTMLDivElement>(null)
     const imageCacheRef = useRef<Map<string, string>>(new Map())
@@ -199,6 +235,7 @@ export const FileMarkdown = memo(
 
     const frontmatter = useMemo(() => parseFrontmatter(children), [children])
     const body = frontmatter ? frontmatter.body : children
+    const bodyLineOffset = frontmatter?.bodyLineOffset ?? 0
     const tocHeadings = useMemo(() => extractTocHeadings(body), [body])
 
     const scrollToHash = useCallback((hash: string) => {
@@ -470,12 +507,39 @@ export const FileMarkdown = memo(
             </ol>
           )
         },
-        li({ children: liChildren, className, id }: ComponentPropsWithoutRef<'li'>) {
+        li({ children: liChildren, className, id, node }: ComponentPropsWithoutRef<'li'> & ExtraProps) {
+          const isTaskItem = Boolean(className && className.includes('task-list-item'))
+          const startLine = isTaskItem ? node?.position?.start?.line : undefined
+          if (startLine) {
+            return (
+              <TaskLineContext.Provider value={bodyLineOffset + startLine}>
+                <li id={id} className={cn('file-md-li', className)}>
+                  {liChildren}
+                </li>
+              </TaskLineContext.Provider>
+            )
+          }
           return (
             <li id={id} className={cn('file-md-li', className)}>
               {liChildren}
             </li>
           )
+        },
+        input({ type, checked, disabled, node, ...rest }: ComponentPropsWithoutRef<'input'> & ExtraProps) {
+          if (type === 'checkbox') {
+            const directLine = node?.position?.start?.line ? bodyLineOffset + node.position.start.line : undefined
+            return (
+              <MarkdownTaskCheckbox
+                {...rest}
+                checked={checked}
+                disabled={disabled}
+                line={directLine}
+                canToggle={canToggleTasks}
+                onToggleTask={onToggleTask}
+              />
+            )
+          }
+          return <input type={type} checked={checked} disabled={disabled} {...rest} />
         },
         hr() {
           return <hr className="file-md-hr" />
@@ -490,7 +554,7 @@ export const FileMarkdown = memo(
           return <em className="file-md-em">{emChildren}</em>
         },
       }),
-      [filePath, loadImage, onOpenFile, openLightbox, scrollToHash],
+      [filePath, loadImage, onOpenFile, openLightbox, scrollToHash, bodyLineOffset, canToggleTasks, onToggleTask],
     )
 
     return (
