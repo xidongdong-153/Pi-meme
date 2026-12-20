@@ -98,6 +98,13 @@ export type FilePreview =
   | { kind: 'unsupported'; relativePath: string; reason: 'binary' | 'too-large' | 'encoding' }
 export type FileSearchResult = { entries: FileEntry[]; nextCursor?: string }
 export type FileWriteInput = FileContent & { revision: string }
+export type FileOperation = 'preview' | 'search' | 'write' | 'create' | 'rename' | 'delete'
+export type FileCreateInput = { relativePath: string; kind: 'file' | 'directory'; content?: string }
+export type FileCreateResult = { relativePath: string; kind: 'file' | 'directory'; revision?: string }
+export type FileRenameInput = { fromPath: string; toPath: string }
+export type FileRenameResult = { fromPath: string; toPath: string }
+export type FileDeleteInput = { relativePath: string; recursive?: boolean }
+export type FileDeleteResult = { relativePath: string }
 export type TerminalRef = { hostId: string; terminalId: string }
 export type TerminalSnapshot = TerminalRef & {
   cwd: string
@@ -139,7 +146,7 @@ export type AppHostCapabilities = {
     | 'context-window'
     | 'memory'
   >
-  fileOperations?: Array<'preview' | 'search' | 'write'>
+  fileOperations?: FileOperation[]
 }
 export type EventCursor = { journalEpoch: string; seq: number }
 export type HostControlEvent = EventCursor & {
@@ -252,6 +259,9 @@ export type HostApi = {
     preview: (root: WorkspaceRef, relativePath: string, size?: 'thumbnail') => Promise<FilePreview>
     search: (root: WorkspaceRef, input: { query: string; cursor?: string }) => Promise<FileSearchResult>
     write: (root: WorkspaceRef, input: FileWriteInput, options: MutationOptions) => Promise<{ revision: string }>
+    create: (root: WorkspaceRef, input: FileCreateInput, options: MutationOptions) => Promise<FileCreateResult>
+    rename: (root: WorkspaceRef, input: FileRenameInput, options: MutationOptions) => Promise<FileRenameResult>
+    delete: (root: WorkspaceRef, input: FileDeleteInput, options: MutationOptions) => Promise<FileDeleteResult>
   }
   terminal: {
     list?: (root?: WorkspaceRef) => Promise<Array<TerminalSnapshot & { root: WorkspaceRef }>>
@@ -341,6 +351,9 @@ export const hostControlMutations = {
   'schedules.markRead': true,
   'schedules.resetSession': true,
   'files.write': true,
+  'files.create': true,
+  'files.rename': true,
+  'files.delete': true,
   'plugins.setDefaultAgentPlugins': true,
   'projects.register': true,
   'projects.create': true,

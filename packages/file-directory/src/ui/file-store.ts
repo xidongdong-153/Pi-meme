@@ -47,6 +47,11 @@ export type OpenFileOptions = {
   column?: number
 }
 
+export type NavHistoryEntry = {
+  path: string
+  hash?: string
+}
+
 export type FileState = {
   root: WorkspaceRef
   entries: Record<string, FileEntry[]>
@@ -59,6 +64,8 @@ export type FileState = {
   recentPaths: string[]
   /** Mirrors `activePath` for backward compatibility. */
   selected: string
+  navHistory: NavHistoryEntry[]
+  navIndex: number
   query: string
   matches: FileEntry[]
   nextCursor?: string
@@ -67,6 +74,7 @@ export type FileState = {
 }
 
 const MAX_CLEAN_LOADED_TABS = 8
+const MAX_NAV_HISTORY = 50
 
 export const workspaceRootKey = (root: WorkspaceRef) => JSON.stringify(root)
 
@@ -222,6 +230,8 @@ export class FileStore {
         previewPath: persisted?.previewPath,
         recentPaths: persisted?.recentPaths ?? [],
         selected: activePath,
+        navHistory: activePath ? [{ path: activePath }] : [],
+        navIndex: activePath ? 0 : -1,
         query: '',
         matches: [],
         searching: false,
@@ -305,6 +315,61 @@ export class FileStore {
       tab.preview.revision &&
       this.capabilities?.fileOperations?.includes('write'),
     )
+  }
+
+  canCreate(): boolean {
+    return Boolean(this.capabilities?.fileOperations?.includes('create'))
+  }
+
+  canRename(): boolean {
+    return Boolean(this.capabilities?.fileOperations?.includes('rename'))
+  }
+
+  canDelete(): boolean {
+    return Boolean(this.capabilities?.fileOperations?.includes('delete'))
+  }
+
+  canGoBack(state: FileState): boolean {
+    return state.navIndex > 0
+  }
+
+  canGoForward(state: FileState): boolean {
+    return state.navIndex >= 0 && state.navIndex < state.navHistory.length - 1
+  }
+
+  private pushNavHistory(
+    state: FileState,
+    path: string,
+    hash?: string,
+  ): { navHistory: NavHistoryEntry[]; navIndex: number } {
+    if (!path) return { navHistory: state.navHistory, navIndex: state.navIndex }
+    const current = state.navHistory[state.navIndex]
+    if (current && current.path === path && current.hash === hash) {
+      return { navHistory: state.navHistory, navIndex: state.navIndex }
+    }
+    const base = state.navIndex >= 0 ? state.navHistory.slice(0, state.navIndex + 1) : []
+    const next = [...base, { path, hash }].slice(-MAX_NAV_HISTORY)
+    return { navHistory: next, navIndex: next.length - 1 }
+  }
+
+  async goBack(root: WorkspaceRef): Promise<void> {
+    const current = this.state(root)
+    if (!this.canGoBack(current)) return
+    const nextIndex = current.navIndex - 1
+    const target = current.navHistory[nextIndex]
+    if (!target) return
+    this.update(root, { navIndex: nextIndex }, false)
+    await this.openFileInternal(root, target.path, { pinned: false, hash: target.hash }, false)
+  }
+
+  async goForward(root: WorkspaceRef): Promise<void> {
+    const current = this.state(root)
+    if (!this.canGoForward(current)) return
+    const nextIndex = current.navIndex + 1
+    const target = current.navHistory[nextIndex]
+    if (!target) return
+    this.update(root, { navIndex: nextIndex }, false)
+    await this.openFileInternal(root, target.path, { pinned: false, hash: target.hash }, false)
   }
 
   hasDirty(root?: WorkspaceRef): boolean {
@@ -526,6 +591,15 @@ export class FileStore {
   }
 
   async openFile(root: WorkspaceRef, rawPath: string, opts?: OpenFileOptions): Promise<void> {
+    await this.openFileInternal(root, rawPath, opts, true)
+  }
+
+  private async openFileInternal(
+    root: WorkspaceRef,
+    rawPath: string,
+    opts: OpenFileOptions | undefined,
+    recordHistory: boolean,
+  ): Promise<void> {
     const path = normalizeRelativePath(rawPath)
     if (!path) return
 
@@ -534,6 +608,7 @@ export class FileStore {
     const existing = current.tabs.find((tab) => tab.path === path)
     const wantPinned = Boolean(opts?.pinned)
     const wantEditMode = Boolean(opts?.line)
+    const navPatch = recordHistory ? this.pushNavHistory(current, path, opts?.hash) : {}
 
     if (existing) {
       const nextPinned = existing.pinned || wantPinned
@@ -559,6 +634,7 @@ export class FileStore {
           activePath: path,
           previewPath: nextPreviewPath,
           recentPaths: addRecentPath(current.recentPaths, path),
+          ...navPatch,
         },
         true,
       )
@@ -619,6 +695,7 @@ export class FileStore {
         activePath: path,
         previewPath: nextPreviewPath,
         recentPaths: addRecentPath(current.recentPaths, path),
+        ...navPatch,
       },
       true,
     )
@@ -636,7 +713,8 @@ export class FileStore {
     const tab = current.tabs.find((item) => item.path === path)
     if (!tab) return
     const tabs = current.tabs.map((item) => (item.path === path ? { ...item, lastAccessedAt: Date.now() } : item))
-    this.update(root, { tabs, activePath: path }, true)
+    const navPatch = this.pushNavHistory(current, path)
+    this.update(root, { tabs, activePath: path, ...navPatch }, true)
     if (tab.preview === undefined && !tab.loading && !tab.error && !tab.deletedOnDisk) {
       void this.loadTab(root, path)
     }
@@ -913,6 +991,133 @@ export class FileStore {
       }
       // Transient network/disconnect errors during background check are ignored so we don't clobber UI.
     }
+  }
+
+  private async reloadDirectory(root: WorkspaceRef, dirPath: string): Promise<void> {
+    const key = `${workspaceRootKey(root)}:directory:${dirPath}`
+    this.request(key)
+    this.directories.delete(key)
+    const current = this.state(root)
+    const nextEntries = { ...current.entries }
+    delete nextEntries[dirPath]
+    this.update(root, { entries: nextEntries })
+    await this.loadDirectory(root, dirPath)
+  }
+
+  async createEntry(
+    root: WorkspaceRef,
+    input: { relativePath: string; kind: 'file' | 'directory'; content?: string },
+  ): Promise<string> {
+    await this.ready
+    const normalized = normalizeRelativePath(input.relativePath)
+    if (!normalized) throw new Error('路径不能为空')
+    const result = await this.host.files.create(
+      root,
+      { relativePath: normalized, kind: input.kind, content: input.content },
+      { idempotencyKey: crypto.randomUUID() },
+    )
+    const createdPath = normalizeRelativePath(result.relativePath || normalized)
+    const parentDirs = ancestorDirectories(createdPath)
+    const parentDir = parentDirs.at(-1) ?? ''
+    await this.reloadDirectory(root, parentDir)
+    await this.revealInTree(root, createdPath)
+    if (input.kind === 'file') {
+      await this.openFile(root, createdPath, { pinned: true })
+      this.setTabMode(root, createdPath, 'edit')
+    } else {
+      const current = this.state(root)
+      if (!current.expanded.includes(createdPath)) {
+        this.update(root, { expanded: [...current.expanded, createdPath] }, true)
+      }
+      await this.loadDirectory(root, createdPath)
+    }
+    return createdPath
+  }
+
+  async renameEntry(root: WorkspaceRef, rawFrom: string, rawTo: string): Promise<string> {
+    await this.ready
+    const fromPath = normalizeRelativePath(rawFrom)
+    const toPath = normalizeRelativePath(rawTo)
+    if (!fromPath || !toPath) throw new Error('路径不能为空')
+    if (fromPath === toPath) return toPath
+
+    const result = await this.host.files.rename(root, { fromPath, toPath }, { idempotencyKey: crypto.randomUUID() })
+    const nextPath = normalizeRelativePath(result.toPath || toPath)
+    const prefix = `${fromPath}/`
+    const rewrite = (p: string) =>
+      p === fromPath ? nextPath : p.startsWith(prefix) ? `${nextPath}/${p.slice(prefix.length)}` : p
+
+    const current = this.state(root)
+    const rootId = workspaceRootKey(root)
+    const evictedKeys: string[] = []
+    const tabs = current.tabs.map((tab) => {
+      const rewritten = rewrite(tab.path)
+      if (rewritten === tab.path) return tab
+      evictedKeys.push(`${rootId}:${tab.path}`)
+      return {
+        ...tab,
+        path: rewritten,
+        preview:
+          tab.preview && 'relativePath' in tab.preview ? { ...tab.preview, relativePath: rewritten } : tab.preview,
+      }
+    })
+
+    const activePath = current.activePath ? rewrite(current.activePath) : ''
+    const previewPath = current.previewPath ? rewrite(current.previewPath) : undefined
+    const recentPaths = current.recentPaths.map(rewrite)
+    const expanded = current.expanded.map(rewrite)
+    const navHistory = current.navHistory.map((entry) => ({ ...entry, path: rewrite(entry.path) }))
+
+    this.update(
+      root,
+      {
+        tabs,
+        activePath,
+        previewPath,
+        recentPaths,
+        expanded,
+        navHistory,
+      },
+      true,
+    )
+    this.notifyEvict(evictedKeys)
+
+    const fromParent = ancestorDirectories(fromPath).at(-1) ?? ''
+    const toParent = ancestorDirectories(nextPath).at(-1) ?? ''
+    await this.reloadDirectory(root, fromParent)
+    if (toParent !== fromParent) await this.reloadDirectory(root, toParent)
+    return nextPath
+  }
+
+  async deleteEntry(root: WorkspaceRef, rawPath: string, recursive = true): Promise<void> {
+    await this.ready
+    const targetPath = normalizeRelativePath(rawPath)
+    if (!targetPath) throw new Error('路径不能为空')
+
+    await this.host.files.delete(root, { relativePath: targetPath, recursive }, { idempotencyKey: crypto.randomUUID() })
+
+    const prefix = `${targetPath}/`
+    const matchesTarget = (p: string) => p === targetPath || p.startsWith(prefix)
+    const current = this.state(root)
+    const matchingTabPaths = current.tabs.filter((tab) => matchesTarget(tab.path)).map((tab) => tab.path)
+    if (matchingTabPaths.length) {
+      this.closeTabs(root, matchingTabPaths)
+    }
+
+    const afterClose = this.state(root)
+    const recentPaths = afterClose.recentPaths.filter((p) => !matchesTarget(p))
+    const expanded = afterClose.expanded.filter((p) => !matchesTarget(p))
+    const navHistory = afterClose.navHistory.filter((entry) => !matchesTarget(entry.path))
+    const navIndex = Math.min(afterClose.navIndex, navHistory.length - 1)
+    const nextEntries = { ...afterClose.entries }
+    for (const key of Object.keys(nextEntries)) {
+      if (matchesTarget(key)) delete nextEntries[key]
+    }
+
+    this.update(root, { recentPaths, expanded, navHistory, navIndex, entries: nextEntries }, true)
+
+    const parentDir = ancestorDirectories(targetPath).at(-1) ?? ''
+    await this.reloadDirectory(root, parentDir)
   }
 
   async search(root: WorkspaceRef, query: string, more = false) {

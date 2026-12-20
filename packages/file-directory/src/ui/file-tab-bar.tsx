@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type WheelEvent } from 'react'
-import { ChevronDown, Copy, FolderSearch, Pin, X } from 'lucide-react'
+import { ChevronDown, Copy, ExternalLink, FolderSearch, Pin, X } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import {
@@ -76,6 +76,7 @@ export type FileTabBarProps = {
   onRequestClose: (paths: string[]) => void
   onRevealInTree: (path: string) => void
   onCopyPath: (path: string, format: FilePathFormat) => void
+  onOpenExternalFile?: (path: string) => void
 }
 
 export function FileTabBar({
@@ -88,6 +89,7 @@ export function FileTabBar({
   onRequestClose,
   onRevealInTree,
   onCopyPath,
+  onOpenExternalFile,
 }: FileTabBarProps) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -264,6 +266,15 @@ export function FileTabBar({
                   <Copy className="size-3.5" />
                   复制绝对路径
                 </ContextMenuItem>
+                {onOpenExternalFile && (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onSelect={() => onOpenExternalFile(tab.path)}>
+                      <ExternalLink className="size-3.5" />
+                      在外部应用打开
+                    </ContextMenuItem>
+                  </>
+                )}
               </ContextMenuContent>
             </ContextMenu>
           )

@@ -682,3 +682,14 @@
 [data-mobile-web] .file-tab-close {
   opacity: 1;
 }
+
+/* ---- 阅读态文内搜索（CSS Custom Highlight API，零 DOM 改写） ---- */
+::highlight(file-find-matches) {
+  background-color: color-mix(in srgb, var(--primary) 26%, transparent);
+  color: inherit;
+}
+
+::highlight(file-find-active) {
+  background-color: color-mix(in srgb, var(--primary) 65%, transparent);
+  color: var(--primary-foreground);
+}

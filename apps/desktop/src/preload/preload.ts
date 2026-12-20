@@ -86,6 +86,7 @@ const platform: PlatformAdapter = {
   importTheme: () => ipcRenderer.invoke('platform:import-theme'),
   exportTheme: (theme) => ipcRenderer.invoke('platform:export-theme', theme),
   openPath: (path) => ipcRenderer.invoke('platform:open-path', path),
+  openFile: (target) => ipcRenderer.invoke('platform:open-file', target),
   workspaceView: {
     read: () => ipcRenderer.invoke('platform:workspace-view-read'),
     save: (unified) => ipcRenderer.invoke('platform:workspace-view-save', unified),

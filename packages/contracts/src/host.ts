@@ -147,6 +147,7 @@ export interface PlatformAdapter {
   importTheme: () => Promise<unknown | null>
   exportTheme: (theme: Theme) => Promise<void>
   openPath: (path: string) => Promise<void>
+  openFile?: (target: { cwd: string; relativePath: string }) => Promise<void>
   workspaceView?: {
     read: () => Promise<boolean | null>
     save: (unified: boolean) => Promise<void>

@@ -137,6 +137,9 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
         call('files.preview', size ? [ref, relativePath, size] : [ref, relativePath]),
       search: (ref, input) => call('files.search', [ref, input]),
       write: (ref, input, options) => call('files.write', [ref, input], options.idempotencyKey),
+      create: (ref, input, options) => call('files.create', [ref, input], options.idempotencyKey),
+      rename: (ref, input, options) => call('files.rename', [ref, input], options.idempotencyKey),
+      delete: (ref, input, options) => call('files.delete', [ref, input], options.idempotencyKey),
     },
     terminal: {
       list: (root) => call('terminal.list', [root]),

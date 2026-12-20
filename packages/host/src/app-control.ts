@@ -1231,6 +1231,9 @@ export async function createAppControl(options: Options) {
     'activities.stop',
     'interaction.respond',
     'files.write',
+    'files.create',
+    'files.rename',
+    'files.delete',
     'terminal.open',
   ])
 
@@ -1412,7 +1415,7 @@ export async function createAppControl(options: Options) {
       : undefined,
     capabilities: async () => ({
       hostId,
-      fileOperations: ['preview', 'search', 'write'],
+      fileOperations: ['preview', 'search', 'write', 'create', 'rename', 'delete'],
       features: [
         'system-tools',
         ...(options.visualizations ? (['visualize', 'visualize-runtime'] as const) : []),
@@ -1997,6 +2000,24 @@ export async function createAppControl(options: Options) {
         assertSessionAccess(ref, clientId, contextReader)
         return mutate(clientId, 'files.write', [ref, input], opts, () =>
           options.workspace.files.write(ref, input, opts),
+        )
+      },
+      create: (ref, input, opts) => {
+        assertSessionAccess(ref, clientId, contextReader)
+        return mutate(clientId, 'files.create', [ref, input], opts, () =>
+          options.workspace.files.create(ref, input, opts),
+        )
+      },
+      rename: (ref, input, opts) => {
+        assertSessionAccess(ref, clientId, contextReader)
+        return mutate(clientId, 'files.rename', [ref, input], opts, () =>
+          options.workspace.files.rename(ref, input, opts),
+        )
+      },
+      delete: (ref, input, opts) => {
+        assertSessionAccess(ref, clientId, contextReader)
+        return mutate(clientId, 'files.delete', [ref, input], opts, () =>
+          options.workspace.files.delete(ref, input, opts),
         )
       },
     },

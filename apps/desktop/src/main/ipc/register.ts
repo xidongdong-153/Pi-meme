@@ -131,6 +131,36 @@ export function registerPlatformIpc(
     return getProjectApps()
   })
   handle('platform:open-path', openPath)
+  handle('platform:open-file', async (input) => {
+    await local()
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      !('cwd' in input) ||
+      !('relativePath' in input) ||
+      typeof input.cwd !== 'string' ||
+      typeof input.relativePath !== 'string'
+    )
+      throw new Error('打开文件参数无效')
+    const { cwd, relativePath } = input
+    if (!cwd || !path.isAbsolute(cwd) || cwd.includes('\0')) throw new Error('工作目录必须是有效的绝对路径')
+    if (
+      !relativePath ||
+      path.isAbsolute(relativePath) ||
+      /[\\:\0]/.test(relativePath) ||
+      relativePath.split('/').some((segment) => !segment || segment === '.' || segment === '..')
+    )
+      throw new Error('文件路径必须是工作目录内的相对路径')
+    const root = await realpath(cwd)
+    const rootInfo = await stat(root)
+    if (!rootInfo.isDirectory()) throw new Error('工作目录不存在或不是目录')
+    const target = await realpath(path.resolve(root, relativePath))
+    if (target === root || !target.startsWith(`${root}${path.sep}`)) throw new Error('文件路径越出工作目录')
+    const targetInfo = await stat(target)
+    if (!targetInfo.isFile()) throw new Error('只能用外部应用打开普通文件')
+    const error = await shell.openPath(target)
+    if (error) throw new Error(`无法用外部应用打开文件：${error}`)
+  })
   handle('platform:open-project', async (id, input) => {
     await local()
     if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('本机项目路径无效')
@@ -170,6 +200,7 @@ export function registerPlatformIpc(
       'directory',
       'project-apps',
       'open-path',
+      'open-file',
       'open-project',
       'import-theme',
       'export-theme',

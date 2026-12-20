@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from 'react'
-import { Copy } from 'lucide-react'
+import { Copy, ExternalLink, FilePlus, FolderPlus, Pencil, Trash2 } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@pi-meme/ui/components/ui/context-menu'
 
 export type FilePathFormat = 'absolute' | 'relative'
+export type FileNodeKind = 'file' | 'directory'
 
 export function absoluteFilePath(cwd: string, relativePath: string) {
   const separator = /^(?:[a-z]:[\\/]|\\\\)/i.test(cwd) ? '\\' : '/'
@@ -37,42 +39,123 @@ export async function writePathToClipboard(path: string) {
   }
 }
 
+function parentDirectoryOf(relativePath: string): string {
+  const index = relativePath.lastIndexOf('/')
+  return index >= 0 ? relativePath.slice(0, index) : ''
+}
+
 export function FileListPathMenu({
   children,
   onCopy,
   hasAbsolutePath,
+  canCreate = false,
+  canRename = false,
+  canDelete = false,
+  onNewFile,
+  onNewFolder,
+  onRename,
+  onDelete,
+  onOpenExternalFile,
 }: {
   children: ReactNode
   onCopy: (path: string, format: FilePathFormat) => void
   hasAbsolutePath: boolean
+  canCreate?: boolean
+  canRename?: boolean
+  canDelete?: boolean
+  onNewFile?: (parentDir: string) => void
+  onNewFolder?: (parentDir: string) => void
+  onRename?: (path: string, kind: FileNodeKind) => void
+  onDelete?: (path: string, kind: FileNodeKind) => void
+  onOpenExternalFile?: (path: string) => void
 }) {
-  const [path, setPath] = useState<string>()
-  function targetPath(target: EventTarget | null) {
-    return target instanceof Element ? target.closest<HTMLElement>('[data-file-path]')?.dataset.filePath : undefined
+  const [target, setTarget] = useState<{ path: string; kind: FileNodeKind }>()
+
+  function resolveTarget(node: EventTarget | null): { path: string; kind: FileNodeKind } | undefined {
+    if (!(node instanceof Element)) return undefined
+    const el = node.closest<HTMLElement>('[data-file-path]')
+    const path = el?.dataset.filePath
+    if (!path) return undefined
+    const kind: FileNodeKind = el.dataset.fileKind === 'directory' ? 'directory' : 'file'
+    return { path, kind }
   }
+
+  const createParentDir = target ? (target.kind === 'directory' ? target.path : parentDirectoryOf(target.path)) : ''
+
   return (
     <ContextMenu>
       <ContextMenuTrigger
         asChild
         onContextMenu={(event) => {
-          const path = targetPath(event.target)
-          setPath(path)
-          if (!path) event.preventDefault()
+          const resolved = resolveTarget(event.target)
+          setTarget(resolved)
+          if (!resolved && !canCreate) event.preventDefault()
         }}
         onPointerDown={(event) => {
-          if (event.pointerType !== 'mouse') setPath(targetPath(event.target))
+          if (event.pointerType !== 'mouse') setTarget(resolveTarget(event.target))
         }}
       >
         <div className="min-h-0 flex-1 overflow-auto py-1">{children}</div>
       </ContextMenuTrigger>
-      {path && (
+      {(target || canCreate) && (
         <ContextMenuContent className="max-w-[min(20rem,var(--radix-context-menu-content-available-width))]">
-          <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
-          <ContextMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopy(path, 'absolute')}>
-            <Copy />
-            复制绝对路径
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => onCopy(path, 'relative')}>复制相对路径</ContextMenuItem>
+          {target && (
+            <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{target.path}</p>
+          )}
+          {canCreate && (onNewFile || onNewFolder) && (
+            <>
+              {onNewFile && (
+                <ContextMenuItem onSelect={() => onNewFile(createParentDir)}>
+                  <FilePlus className="size-3.5" />
+                  新建文件
+                </ContextMenuItem>
+              )}
+              {onNewFolder && (
+                <ContextMenuItem onSelect={() => onNewFolder(createParentDir)}>
+                  <FolderPlus className="size-3.5" />
+                  新建文件夹
+                </ContextMenuItem>
+              )}
+              {target && <ContextMenuSeparator />}
+            </>
+          )}
+          {target && canRename && onRename && (
+            <ContextMenuItem onSelect={() => onRename(target.path, target.kind)}>
+              <Pencil className="size-3.5" />
+              重命名
+            </ContextMenuItem>
+          )}
+          {target && canDelete && onDelete && (
+            <ContextMenuItem
+              onSelect={() => onDelete(target.path, target.kind)}
+              className="text-destructive focus:text-destructive"
+            >
+              <Trash2 className="size-3.5" />
+              删除
+            </ContextMenuItem>
+          )}
+          {target && (canRename || canDelete) && <ContextMenuSeparator />}
+          {target && (
+            <>
+              <ContextMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopy(target.path, 'absolute')}>
+                <Copy className="size-3.5" />
+                复制绝对路径
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => onCopy(target.path, 'relative')}>
+                <Copy className="size-3.5" />
+                复制相对路径
+              </ContextMenuItem>
+            </>
+          )}
+          {target && target.kind === 'file' && onOpenExternalFile && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={() => onOpenExternalFile(target.path)}>
+                <ExternalLink className="size-3.5" />
+                在外部应用打开
+              </ContextMenuItem>
+            </>
+          )}
         </ContextMenuContent>
       )}
     </ContextMenu>

@@ -21,6 +21,7 @@ import { ContextUsageRing } from '@pi-meme/models/ui/context-usage-ring'
 import { AgentAccessSelector } from '@pi-meme/permissions/ui/agent-access-selector'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { sessionUiTarget } from '../layout/panel-layout'
+import { appendDraftText } from '../panels/file-selection-prompt'
 import { PlanCard } from '../panels/plan-card'
 import { PlanDecision } from '../panels/plan-decision'
 import { PlanPanel } from '../panels/plan-panel'
@@ -48,6 +49,7 @@ export function SideChatSession({
   hooks,
   authorizationRevision,
   initialDraft,
+  appendDraft,
   showComposerHint,
   showContextUsage,
   closing,
@@ -68,6 +70,7 @@ export function SideChatSession({
   hooks: readonly RegisteredBeforeSendHook[]
   authorizationRevision: string
   initialDraft: string
+  appendDraft?: { text: string; revision: number }
   showComposerHint: boolean
   showContextUsage: boolean
   closing: boolean
@@ -151,12 +154,23 @@ export function SideChatSession({
     }
   }, [target])
   const restoredDraft = useRef(false)
+  const lastAppendedRevision = useRef(0)
   focusDraft.current = chat.focusDraft
   useEffect(() => {
     if (restoredDraft.current || chat.loading || !chat.connection.sessionKey) return
     restoredDraft.current = true
     if (initialDraft) chat.setDraft(initialDraft)
   }, [chat.loading, chat.connection.sessionKey, chat.setDraft, initialDraft])
+  useEffect(() => {
+    if (!appendDraft || appendDraft.revision === lastAppendedRevision.current) return
+    if (chat.loading || !chat.connection.sessionKey) return
+    lastAppendedRevision.current = appendDraft.revision
+    const current = chat.composerStore.getSnapshot()
+    const nextDraft = appendDraftText(current.draft, appendDraft.text)
+    chat.composerStore.applyEdit({ draft: nextDraft }, { anchor: nextDraft.length, focus: nextDraft.length })
+    setView('chat')
+    if (!chat.inputDisabled && !locked) focusDraft.current()
+  }, [appendDraft, chat.loading, chat.connection.sessionKey, chat.composerStore, chat.inputDisabled, locked])
   useEffect(() => {
     if (target && ready && !chat.inputDisabled && !locked) focusDraft.current()
   }, [target, ready, chat.inputDisabled, locked])

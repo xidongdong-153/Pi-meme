@@ -1,6 +1,6 @@
 import type { WorkspaceRef } from '@pi-meme/contracts/app-host'
 
-export type PersistedTabMode = 'preview' | 'edit'
+export type PersistedTabMode = 'preview' | 'edit' | 'split'
 
 export type PersistedTab = {
   path: string
@@ -72,7 +72,7 @@ function sanitizePersistedState(raw: unknown): PersistedWorkspaceState | null {
       tabs.push({
         path: entry.path,
         pinned: Boolean(entry.pinned),
-        mode: entry.mode === 'edit' ? 'edit' : 'preview',
+        mode: entry.mode === 'edit' || entry.mode === 'split' ? entry.mode : 'preview',
         scrollTop:
           typeof entry.scrollTop === 'number' && Number.isFinite(entry.scrollTop) && entry.scrollTop >= 0
             ? entry.scrollTop

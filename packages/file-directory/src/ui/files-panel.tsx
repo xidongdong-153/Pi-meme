@@ -9,7 +9,20 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { AlertTriangle, ChevronRight, Clock, Copy, FileWarning, PanelLeft, RefreshCw, Search, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronRight,
+  Clock,
+  Copy,
+  ExternalLink,
+  FilePlus,
+  FileWarning,
+  FolderPlus,
+  PanelLeft,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react'
 import type { FileEntry, WorkspaceRef } from '@pi-meme/contracts/app-host'
 import type { UiContributionProps } from '@pi-meme/plugin-sdk/ui'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -18,14 +31,25 @@ import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { FileBreadcrumb } from './file-breadcrumb'
+import { FileFindBar } from './file-find-bar'
 import { FileMarkdown } from './file-markdown'
-import { absoluteFilePath, FileListPathMenu, type FilePathFormat, writePathToClipboard } from './file-path-menu'
+import {
+  absoluteFilePath,
+  FileListPathMenu,
+  type FileNodeKind,
+  type FilePathFormat,
+  writePathToClipboard,
+} from './file-path-menu'
+import { FileQuickOpen } from './file-quick-open'
+import { FileSelectionMenu, type FileSelectionContext } from './file-selection-menu'
 import { activeTabOf, isMarkdownPath, tabDirty, workspaceRootKey, type FileStore, type FileTabMode } from './file-store'
 import { FileTabBar } from './file-tab-bar'
 import { MAX_TREE_WIDTH, MIN_TREE_WIDTH } from './file-workspace-storage'
 import { extractTocHeadings, parseFrontmatter } from './markdown-utils'
 
 const FileEditor = lazy(() => import('./file-editor').then((module) => ({ default: module.FileEditor })))
+
+export type { FileSelectionContext }
 
 export type FilesPanelProps = Pick<UiContributionProps, 'target'> & {
   store: FileStore
@@ -35,6 +59,10 @@ export type FilesPanelProps = Pick<UiContributionProps, 'target'> & {
   fullWidth?: boolean
   onToggleFullWidth?: () => void
   onRequestExitFullWidth?: () => void
+  onQuoteToComposer?: (context: FileSelectionContext) => void
+  onAskInChat?: (context: FileSelectionContext) => void
+  onAskSideChat?: (context: FileSelectionContext) => void
+  onOpenExternalFile?: (relativePath: string) => void | Promise<void>
 }
 
 export function FilesPanel({
@@ -46,6 +74,10 @@ export function FilesPanel({
   fullWidth = false,
   onToggleFullWidth,
   onRequestExitFullWidth,
+  onQuoteToComposer,
+  onAskInChat,
+  onAskSideChat,
+  onOpenExternalFile,
 }: FilesPanelProps) {
   const hostId = target.session?.hostId ?? target.project?.hostId ?? target.hostId
   const sessionId = target.session?.sessionId
@@ -66,6 +98,10 @@ export function FilesPanel({
       fullWidth={fullWidth}
       onToggleFullWidth={onToggleFullWidth}
       onRequestExitFullWidth={onRequestExitFullWidth}
+      onQuoteToComposer={onQuoteToComposer}
+      onAskInChat={onAskInChat}
+      onAskSideChat={onAskSideChat}
+      onOpenExternalFile={onOpenExternalFile}
     />
   )
 }
@@ -82,6 +118,11 @@ function isInsideInteractiveOverlay(target: EventTarget | null): boolean {
   )
 }
 
+type CrudDialogState =
+  | { kind: 'create'; entryKind: FileNodeKind; parentDir: string }
+  | { kind: 'rename'; path: string; entryKind: FileNodeKind }
+  | { kind: 'delete'; path: string; entryKind: FileNodeKind }
+
 function Browser({
   store,
   root,
@@ -91,6 +132,10 @@ function Browser({
   fullWidth,
   onToggleFullWidth,
   onRequestExitFullWidth,
+  onQuoteToComposer,
+  onAskInChat,
+  onAskSideChat,
+  onOpenExternalFile,
 }: {
   store: FileStore
   root: WorkspaceRef
@@ -100,6 +145,10 @@ function Browser({
   fullWidth: boolean
   onToggleFullWidth?: () => void
   onRequestExitFullWidth?: () => void
+  onQuoteToComposer?: (context: FileSelectionContext) => void
+  onAskInChat?: (context: FileSelectionContext) => void
+  onAskSideChat?: (context: FileSelectionContext) => void
+  onOpenExternalFile?: (relativePath: string) => void | Promise<void>
 }) {
   const state = useSyncExternalStore(store.subscribe, () => store.state(root))
   const activeTab = activeTabOf(state)
@@ -107,6 +156,7 @@ function Browser({
 
   const panelRef = useRef<HTMLElement>(null)
   const treeRef = useRef<HTMLElement>(null)
+  const contentAreaRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
   const prevVisibleRef = useRef(visible)
 
@@ -119,6 +169,12 @@ function Browser({
   const [copyNotice, setCopyNotice] = useState<{ message: string }>()
   const [pendingClosePaths, setPendingClosePaths] = useState<string[]>()
   const [closingSaveBusy, setClosingSaveBusy] = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [crudDialog, setCrudDialog] = useState<CrudDialogState>()
+  const [crudInput, setCrudInput] = useState('')
+  const [crudError, setCrudError] = useState('')
+  const [crudBusy, setCrudBusy] = useState(false)
 
   // Observe panel container width strictly via ResizeObserver (never window.innerWidth / matchMedia).
   useEffect(() => {
@@ -134,6 +190,26 @@ function Browser({
 
   const narrowTree = mobile || (containerWidth > 0 && containerWidth < 640)
   const wideOutline = !mobile && containerWidth >= 920
+
+  const activeMarkdown = activeTab ? isMarkdownPath(activeTab.path) : false
+  const activeCanWrite = store.canWrite(state)
+  const activeDirty = tabDirty(activeTab)
+  const allowSplit = Boolean(
+    activeMarkdown && activeTab?.preview?.kind === 'text' && activeCanWrite && !narrowTree && !mobile,
+  )
+  const effectiveMode: FileTabMode = activeTab
+    ? activeTab.mode === 'split' && !allowSplit
+      ? 'edit'
+      : activeTab.mode
+    : 'preview'
+  const isReadingMarkdown = Boolean(
+    activeTab && activeTab.preview?.kind === 'text' && activeMarkdown && effectiveMode === 'preview',
+  )
+
+  // Close reading find bar when leaving Markdown reading mode.
+  useEffect(() => {
+    if (!isReadingMarkdown && findOpen) setFindOpen(false)
+  }, [isReadingMarkdown, findOpen])
 
   // Close narrow drawer automatically if panel grows wide.
   useEffect(() => {
@@ -196,17 +272,22 @@ function Browser({
   }, [store, root, visible])
 
   // Fallback Escape handler when focus is on document.body (outside panelRef).
-  // Panel-local Escape and Cmd/Ctrl+S are handled on the panel's React onKeyDown
-  // so they consume before outer WorkspacePanels <aside> onKeyDown.
   useEffect(() => {
     if (!visible) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
-      if (pendingClosePaths !== undefined) return
+      if (pendingClosePaths !== undefined || quickOpen || crudDialog !== undefined) return
       if (document.activeElement !== document.body) return
       if (
         document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]')
       ) {
+        return
+      }
+
+      if (findOpen) {
+        event.preventDefault()
+        event.stopPropagation()
+        setFindOpen(false)
         return
       }
 
@@ -225,15 +306,27 @@ function Browser({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, narrowTree, drawerOpen, fullWidth, onRequestExitFullWidth, pendingClosePaths])
+  }, [
+    visible,
+    narrowTree,
+    drawerOpen,
+    fullWidth,
+    onRequestExitFullWidth,
+    pendingClosePaths,
+    quickOpen,
+    findOpen,
+    crudDialog,
+  ])
 
   // Scoped keyboard shortcuts on the panel container (runs before outer <aside> onKeyDown).
   // Intentionally does NOT bind Cmd/Ctrl+W to avoid conflicting with browser/Electron close tab/window.
   const handlePanelKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (!visible) return
+      const mod = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
 
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      if (mod && key === 's') {
         event.preventDefault()
         event.stopPropagation()
         const current = store.state(root)
@@ -241,10 +334,49 @@ function Browser({
         return
       }
 
+      if (mod && key === 'p' && !event.shiftKey) {
+        event.preventDefault()
+        event.stopPropagation()
+        setQuickOpen(true)
+        return
+      }
+
+      if (mod && key === 'f' && isReadingMarkdown) {
+        event.preventDefault()
+        event.stopPropagation()
+        setFindOpen(true)
+        return
+      }
+
+      if (event.altKey && !mod && event.key === 'ArrowLeft') {
+        if (store.canGoBack(store.state(root))) {
+          event.preventDefault()
+          event.stopPropagation()
+          void store.goBack(root)
+        }
+        return
+      }
+
+      if (event.altKey && !mod && event.key === 'ArrowRight') {
+        if (store.canGoForward(store.state(root))) {
+          event.preventDefault()
+          event.stopPropagation()
+          void store.goForward(root)
+        }
+        return
+      }
+
       if (event.key === 'Escape') {
         if (event.defaultPrevented) return
-        if (pendingClosePaths !== undefined) return
+        if (pendingClosePaths !== undefined || quickOpen || crudDialog !== undefined) return
         if (isInsideInteractiveOverlay(event.target) || isInsideInteractiveOverlay(document.activeElement)) return
+
+        if (findOpen) {
+          event.preventDefault()
+          event.stopPropagation()
+          setFindOpen(false)
+          return
+        }
 
         if (narrowTree && drawerOpen) {
           event.preventDefault()
@@ -260,7 +392,20 @@ function Browser({
         }
       }
     },
-    [store, root, visible, narrowTree, drawerOpen, fullWidth, onRequestExitFullWidth, pendingClosePaths],
+    [
+      store,
+      root,
+      visible,
+      isReadingMarkdown,
+      narrowTree,
+      drawerOpen,
+      fullWidth,
+      onRequestExitFullWidth,
+      pendingClosePaths,
+      quickOpen,
+      findOpen,
+      crudDialog,
+    ],
   )
 
   useEffect(() => {
@@ -281,14 +426,24 @@ function Browser({
     [cwd],
   )
 
-  const copyContent = useCallback(async (content: string) => {
+  const copyText = useCallback(async (content: string) => {
     try {
       await writePathToClipboard(content)
-      setCopyNotice({ message: '已复制文件内容到剪贴板' })
+      setCopyNotice({ message: '已复制到剪贴板' })
     } catch {
       setCopyNotice({ message: '复制失败，请检查剪贴板权限后重试。' })
     }
   }, [])
+
+  const handleOpenExternal = useCallback(
+    (relativePath: string) => {
+      if (!onOpenExternalFile) return
+      void Promise.resolve(onOpenExternalFile(relativePath)).catch((cause) => {
+        setCopyNotice({ message: `外部应用打开失败：${cause instanceof Error ? cause.message : String(cause)}` })
+      })
+    },
+    [onOpenExternalFile],
+  )
 
   const loadImage = useCallback(
     async (relativePath: string): Promise<string> => {
@@ -387,9 +542,59 @@ function Browser({
     [store, root, activeTab],
   )
 
-  const activeMarkdown = activeTab ? isMarkdownPath(activeTab.path) : false
-  const activeCanWrite = store.canWrite(state)
-  const activeDirty = tabDirty(activeTab)
+  const openCreateDialog = useCallback((entryKind: FileNodeKind, parentDir: string) => {
+    setCrudError('')
+    setCrudInput(parentDir ? `${parentDir}/` : '')
+    setCrudDialog({ kind: 'create', entryKind, parentDir })
+  }, [])
+
+  const openRenameDialog = useCallback((path: string, entryKind: FileNodeKind) => {
+    setCrudError('')
+    setCrudInput(path)
+    setCrudDialog({ kind: 'rename', path, entryKind })
+  }, [])
+
+  const openDeleteDialog = useCallback((path: string, entryKind: FileNodeKind) => {
+    setCrudError('')
+    setCrudInput('')
+    setCrudDialog({ kind: 'delete', path, entryKind })
+  }, [])
+
+  const submitCrudDialog = async () => {
+    if (!crudDialog || crudBusy) return
+    setCrudBusy(true)
+    setCrudError('')
+    try {
+      if (crudDialog.kind === 'create') {
+        const targetPath = crudInput.trim()
+        if (!targetPath) {
+          setCrudError('请输入路径名称')
+          return
+        }
+        await store.createEntry(root, { relativePath: targetPath, kind: crudDialog.entryKind })
+        setCrudDialog(undefined)
+      } else if (crudDialog.kind === 'rename') {
+        const nextPath = crudInput.trim()
+        if (!nextPath) {
+          setCrudError('请输入新路径')
+          return
+        }
+        await store.renameEntry(root, crudDialog.path, nextPath)
+        setCrudDialog(undefined)
+      } else if (crudDialog.kind === 'delete') {
+        await store.deleteEntry(root, crudDialog.path, true)
+        setCrudDialog(undefined)
+      }
+    } catch (cause) {
+      setCrudError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setCrudBusy(false)
+    }
+  }
+
+  const canCreate = store.canCreate()
+  const canRename = store.canRename()
+  const canDelete = store.canDelete()
 
   const activeHeadings = useMemo(() => {
     if (!activeTab || !activeMarkdown || activeTab.preview?.kind !== 'text') return []
@@ -419,6 +624,28 @@ function Browser({
             className={cn('rounded-lg bg-secondary/40 pl-7', mobile ? 'h-10 text-base' : 'h-8 text-xs')}
           />
         </div>
+        {canCreate && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="新建文件"
+              onClick={() => openCreateDialog('file', '')}
+              className={cn(mobile && 'size-9')}
+            >
+              <FilePlus className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="新建文件夹"
+              onClick={() => openCreateDialog('directory', '')}
+              className={cn(mobile && 'size-9')}
+            >
+              <FolderPlus className="size-3.5" />
+            </Button>
+          </>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"
@@ -440,13 +667,25 @@ function Browser({
           </Button>
         )}
       </div>
-      <FileListPathMenu onCopy={copyPath} hasAbsolutePath={Boolean(cwd)}>
+      <FileListPathMenu
+        onCopy={copyPath}
+        hasAbsolutePath={Boolean(cwd)}
+        canCreate={canCreate}
+        canRename={canRename}
+        canDelete={canDelete}
+        onNewFile={(dir) => openCreateDialog('file', dir)}
+        onNewFolder={(dir) => openCreateDialog('directory', dir)}
+        onRename={openRenameDialog}
+        onDelete={openDeleteDialog}
+        onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
+      >
         {state.query.trim() ? (
           <>
             {state.matches.map((entry) => (
               <button
                 key={entry.relativePath}
                 data-file-path={entry.relativePath}
+                data-file-kind={entry.kind}
                 type="button"
                 onClick={() => openTreeFile(entry.relativePath, mobile)}
                 onDoubleClick={() => openTreeFile(entry.relativePath, true)}
@@ -589,7 +828,7 @@ function Browser({
           </div>
         )}
 
-        {/* Right workbench pane: TabBar + Breadcrumb + Notices + Active Document */}
+        {/* Right workbench pane: TabBar + Breadcrumb + FindBar + Notices + Active Document */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <FileTabBar
             tabs={state.tabs}
@@ -601,6 +840,7 @@ function Browser({
             onRequestClose={handleRequestClose}
             onRevealInTree={handleRevealInTree}
             onCopyPath={(path, format) => void copyPath(path, format)}
+            onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
           />
 
           <FileBreadcrumb
@@ -615,11 +855,16 @@ function Browser({
             outlineOpen={outlineOpen}
             headings={activeHeadings}
             activeHeadingId={activeHeadingId}
+            canGoBack={store.canGoBack(state)}
+            canGoForward={store.canGoForward(state)}
+            onGoBack={() => void store.goBack(root)}
+            onGoForward={() => void store.goForward(root)}
             onToggleTree={handleToggleTree}
             onToggleMode={handleToggleMode}
             onToggleOutlineSidebar={() => setOutlineOpen((open) => !open)}
             onNavigateHeading={handleNavigateHeading}
             onToggleFullWidth={onToggleFullWidth}
+            onOpenFind={isReadingMarkdown ? () => setFindOpen(true) : undefined}
             onReload={() => {
               if (activeTab) void store.reloadTab(root, activeTab.path)
             }}
@@ -627,6 +872,25 @@ function Browser({
               if (activeTab) void store.saveTab(root, activeTab.path)
             }}
             onCopyPath={(path, format) => void copyPath(path, format)}
+            onQuoteDocument={
+              activeTab && onQuoteToComposer
+                ? () => onQuoteToComposer({ path: activeTab.path, headingId: activeHeadingId || undefined })
+                : undefined
+            }
+            onAskSideChatDocument={
+              activeTab && onAskSideChat
+                ? () => onAskSideChat({ path: activeTab.path, headingId: activeHeadingId || undefined })
+                : undefined
+            }
+            onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
+          />
+
+          <FileFindBar
+            open={findOpen && isReadingMarkdown}
+            containerRef={contentAreaRef}
+            documentKey={`${activeTab?.path ?? ''}:${activeTab?.loadId ?? 0}:${activeTab?.syncVersion ?? 0}`}
+            mobile={mobile}
+            onClose={() => setFindOpen(false)}
           />
 
           {copyNotice && (
@@ -690,7 +954,7 @@ function Browser({
                   size="sm"
                   variant="outline"
                   className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
-                  onClick={() => void copyContent(activeTab.draft)}
+                  onClick={() => void copyText(activeTab.draft)}
                 >
                   <Copy className="size-3" />
                   复制内容
@@ -729,7 +993,21 @@ function Browser({
           )}
 
           {/* Main content area */}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div ref={contentAreaRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {activeTab && activeTab.preview?.kind === 'text' && (
+              <FileSelectionMenu
+                containerRef={contentAreaRef}
+                path={activeTab.path}
+                activeHeadingId={activeMarkdown ? activeHeadingId : undefined}
+                enabled={visible}
+                mobile={mobile}
+                onQuoteToComposer={onQuoteToComposer}
+                onAskInChat={onAskInChat}
+                onAskSideChat={onAskSideChat}
+                onCopyText={(text) => void copyText(text)}
+              />
+            )}
+
             {!activeTab ? (
               <EmptyWorkbench
                 recentPaths={state.recentPaths}
@@ -737,6 +1015,7 @@ function Browser({
                 narrowTree={narrowTree}
                 onOpenRecent={(path) => void store.openFile(root, path, { pinned: true })}
                 onOpenTree={() => setDrawerOpen(true)}
+                onOpenQuickOpen={() => setQuickOpen(true)}
               />
             ) : activeTab.loading && !activeTab.preview ? (
               <p role="status" aria-busy="true" className="ui-loading-delayed p-5 text-muted-foreground">
@@ -776,7 +1055,7 @@ function Browser({
                 </div>
               </div>
             ) : activeTab.preview?.kind === 'text' ? (
-              activeMarkdown && activeTab.mode === 'preview' ? (
+              activeMarkdown && effectiveMode === 'preview' ? (
                 <FileMarkdown
                   filePath={activeTab.path}
                   initialHash={activeTab.pendingHash}
@@ -792,6 +1071,47 @@ function Browser({
                 >
                   {activeTab.draft}
                 </FileMarkdown>
+              ) : activeMarkdown && effectiveMode === 'split' ? (
+                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-border/70">
+                    <Suspense
+                      fallback={
+                        <p role="status" className="p-5 text-muted-foreground">
+                          正在加载编辑器…
+                        </p>
+                      }
+                    >
+                      <FileEditor
+                        path={activeTab.path}
+                        content={activeTab.draft}
+                        editable={activeCanWrite}
+                        onChange={(value) => store.editTab(root, activeTab.path, value)}
+                        line={activeTab.pendingLine}
+                        column={activeTab.pendingColumn}
+                        cacheKey={`${rootId}:${activeTab.path}`}
+                        loadId={activeTab.loadId}
+                        scrollTop={activeTab.scrollTop}
+                        onScrollChange={handleScrollTopChange}
+                        onLineHandled={handleClearPendingNav}
+                        subscribeEvict={store.subscribeEvict}
+                      />
+                    </Suspense>
+                  </div>
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                    <FileMarkdown
+                      filePath={activeTab.path}
+                      initialHash={activeTab.pendingHash}
+                      navigateToHash={navigateToHash}
+                      onHashHandled={handleClearPendingNav}
+                      loadImage={loadImage}
+                      onOpenFile={openMarkdownLink}
+                      showOutlineSidebar={false}
+                      onActiveHeadingChange={setActiveHeadingId}
+                    >
+                      {activeTab.draft}
+                    </FileMarkdown>
+                  </div>
+                </div>
               ) : (
                 <Suspense
                   fallback={
@@ -803,7 +1123,7 @@ function Browser({
                   <FileEditor
                     path={activeTab.path}
                     content={activeTab.draft}
-                    editable={activeTab.mode === 'edit' && activeCanWrite}
+                    editable={effectiveMode === 'edit' && activeCanWrite}
                     onChange={(value) => store.editTab(root, activeTab.path, value)}
                     line={activeTab.pendingLine}
                     column={activeTab.pendingColumn}
@@ -819,13 +1139,21 @@ function Browser({
             ) : activeTab.preview?.kind === 'image' ? (
               <ImagePreview key={activeTab.path} src={activeTab.preview.dataUrl} size={activeTab.preview.size} />
             ) : activeTab.preview?.kind === 'unsupported' ? (
-              <p className="p-5 text-muted-foreground">
-                {activeTab.preview.reason === 'too-large'
-                  ? '文件过大，文本上限为 1 MiB，图片上限为 8 MiB。'
-                  : activeTab.preview.reason === 'encoding'
-                    ? '文件不是有效的 UTF-8 文本，暂不支持预览。'
-                    : '二进制文件暂不支持预览。'}
-              </p>
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
+                <p>
+                  {activeTab.preview.reason === 'too-large'
+                    ? '文件过大，文本上限为 1 MiB，图片上限为 8 MiB。'
+                    : activeTab.preview.reason === 'encoding'
+                      ? '文件不是有效的 UTF-8 文本，暂不支持预览。'
+                      : '二进制文件暂不支持预览。'}
+                </p>
+                {onOpenExternalFile && (
+                  <Button size="sm" variant="outline" onClick={() => handleOpenExternal(activeTab.path)}>
+                    <ExternalLink className="size-3.5" />
+                    在外部应用打开
+                  </Button>
+                )}
+              </div>
             ) : (
               <p role="status" className="p-5 text-muted-foreground">
                 正在读取文件…
@@ -834,6 +1162,123 @@ function Browser({
           </div>
         </div>
       </div>
+
+      {/* Quick Open (Cmd/Ctrl+P) */}
+      <FileQuickOpen
+        open={quickOpen}
+        onOpenChange={setQuickOpen}
+        store={store}
+        root={root}
+        tabs={state.tabs}
+        recentPaths={state.recentPaths}
+        mobile={mobile}
+        onSelectFile={(path) => void store.openFile(root, path, { pinned: true })}
+      />
+
+      {/* File CRUD Dialogs: Create / Rename / Delete */}
+      <Dialog
+        open={crudDialog !== undefined}
+        onOpenChange={(open) => {
+          if (!open && !crudBusy) setCrudDialog(undefined)
+        }}
+      >
+        <DialogContent>
+          {crudDialog?.kind === 'create' && (
+            <>
+              <DialogTitle>{crudDialog.entryKind === 'file' ? '新建文件' : '新建文件夹'}</DialogTitle>
+              <DialogDescription>输入相对于工作区根目录的路径。</DialogDescription>
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void submitCrudDialog()
+                }}
+              >
+                <Input
+                  aria-label="文件路径"
+                  placeholder={crudDialog.entryKind === 'file' ? '例如：docs/notes.md' : '例如：src/utils'}
+                  autoFocus={!mobile}
+                  value={crudInput}
+                  onChange={(event) => setCrudInput(event.target.value)}
+                  className={cn(mobile && 'h-10 text-base')}
+                />
+                {crudError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {crudError}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="ghost" disabled={crudBusy} onClick={() => setCrudDialog(undefined)}>
+                    取消
+                  </Button>
+                  <Button type="submit" disabled={crudBusy || !crudInput.trim()}>
+                    {crudBusy ? '创建中…' : '创建'}
+                  </Button>
+                </div>
+              </form>
+            </>
+          )}
+          {crudDialog?.kind === 'rename' && (
+            <>
+              <DialogTitle>重命名{crudDialog.entryKind === 'directory' ? '文件夹' : '文件'}</DialogTitle>
+              <DialogDescription>原路径：{crudDialog.path}</DialogDescription>
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void submitCrudDialog()
+                }}
+              >
+                <Input
+                  aria-label="新路径"
+                  autoFocus={!mobile}
+                  value={crudInput}
+                  onChange={(event) => setCrudInput(event.target.value)}
+                  className={cn(mobile && 'h-10 text-base')}
+                />
+                {crudError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {crudError}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="ghost" disabled={crudBusy} onClick={() => setCrudDialog(undefined)}>
+                    取消
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={crudBusy || !crudInput.trim() || crudInput.trim() === crudDialog.path}
+                  >
+                    {crudBusy ? '重命名中…' : '确认重命名'}
+                  </Button>
+                </div>
+              </form>
+            </>
+          )}
+          {crudDialog?.kind === 'delete' && (
+            <>
+              <DialogTitle>确认删除{crudDialog.entryKind === 'directory' ? '文件夹' : '文件'}</DialogTitle>
+              <DialogDescription>此操作将从磁盘永久删除以下路径，且无法撤销：</DialogDescription>
+              <p className="rounded-md border border-border/70 bg-secondary/40 px-3 py-2 font-mono text-xs text-foreground [overflow-wrap:anywhere]">
+                {crudDialog.path}
+              </p>
+              {crudError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {crudError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" disabled={crudBusy} onClick={() => setCrudDialog(undefined)}>
+                  取消
+                </Button>
+                <Button variant="destructive" disabled={crudBusy} onClick={() => void submitCrudDialog()}>
+                  {crudBusy ? '删除中…' : '永久删除'}
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Dirty tab close confirmation dialog */}
       <Dialog
@@ -912,25 +1357,33 @@ function EmptyWorkbench({
   narrowTree,
   onOpenRecent,
   onOpenTree,
+  onOpenQuickOpen,
 }: {
   recentPaths: string[]
   mobile: boolean
   narrowTree: boolean
   onOpenRecent: (path: string) => void
   onOpenTree: () => void
+  onOpenQuickOpen: () => void
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-6">
       <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
         <FileIcon path="" directory expanded className="size-8 opacity-80" />
         <p className="text-sm text-foreground">从左侧目录选择文件开始浏览或编辑</p>
-        <p className="text-xs text-muted-foreground">单击预览，双击固定标签页</p>
-        {narrowTree && (
-          <Button size="sm" variant="outline" onClick={onOpenTree} className="mt-1">
-            <PanelLeft className="size-3.5" />
-            打开文件目录
+        <p className="text-xs text-muted-foreground">单击预览，双击固定标签页；按 ⌘P / Ctrl+P 快速打开</p>
+        <div className="mt-1 flex items-center gap-2">
+          {narrowTree && (
+            <Button size="sm" variant="outline" onClick={onOpenTree}>
+              <PanelLeft className="size-3.5" />
+              打开文件目录
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={onOpenQuickOpen}>
+            <Search className="size-3.5" />
+            快速打开
           </Button>
-        )}
+        </div>
       </div>
 
       {recentPaths.length > 0 && (
@@ -1028,6 +1481,7 @@ function Entry({
       <button
         type="button"
         data-file-path={entry.relativePath}
+        data-file-kind={entry.kind}
         aria-label={`${directory ? '目录' : '打开文件'}：${entry.relativePath}`}
         aria-expanded={directory ? expanded : undefined}
         aria-current={isActive ? 'true' : undefined}

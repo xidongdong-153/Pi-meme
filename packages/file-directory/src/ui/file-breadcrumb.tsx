@@ -1,10 +1,28 @@
 import { Fragment } from 'react'
-import { ChevronRight, Copy, ListTree, Maximize2, Minimize2, PanelLeft, RefreshCw, Save } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronRight,
+  Columns2,
+  Copy,
+  ExternalLink,
+  ListTree,
+  Maximize2,
+  MessagesSquare,
+  Minimize2,
+  MoreHorizontal,
+  PanelLeft,
+  Quote,
+  RefreshCw,
+  Save,
+  Search,
+} from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { cn } from '@pi-meme/ui/lib/utils'
@@ -25,14 +43,22 @@ export type FileBreadcrumbProps = {
   outlineOpen: boolean
   headings: TocHeading[]
   activeHeadingId: string
+  canGoBack: boolean
+  canGoForward: boolean
+  onGoBack: () => void
+  onGoForward: () => void
   onToggleTree: () => void
   onToggleMode: (mode: FileTabMode) => void
   onToggleOutlineSidebar: () => void
   onNavigateHeading: (id: string) => void
   onToggleFullWidth?: () => void
+  onOpenFind?: () => void
   onReload: () => void
   onSave: () => void
   onCopyPath: (path: string, format: FilePathFormat) => void
+  onQuoteDocument?: () => void
+  onAskSideChatDocument?: () => void
+  onOpenExternalFile?: (path: string) => void
 }
 
 export function FileBreadcrumb({
@@ -47,21 +73,32 @@ export function FileBreadcrumb({
   outlineOpen,
   headings,
   activeHeadingId,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   onToggleTree,
   onToggleMode,
   onToggleOutlineSidebar,
   onNavigateHeading,
   onToggleFullWidth,
+  onOpenFind,
   onReload,
   onSave,
   onCopyPath,
+  onQuoteDocument,
+  onAskSideChatDocument,
+  onOpenExternalFile,
 }: FileBreadcrumbProps) {
   const path = tab?.path ?? ''
   const segments = path ? path.split('/').filter(Boolean) : []
   const markdown = isMarkdownPath(path)
   const dirty = tabDirty(tab)
   const isText = tab?.preview?.kind === 'text'
-  const isPreviewMode = tab ? tab.mode === 'preview' : true
+  const mode: FileTabMode = tab?.mode ?? 'preview'
+  const allowSplit = Boolean(markdown && isText && canWrite && !narrowTree && !mobile)
+  const effectiveMode: FileTabMode = mode === 'split' && !allowSplit ? 'edit' : mode
+  const isPreviewMode = effectiveMode === 'preview'
   const showOutlineControl = Boolean(tab && isText && markdown && isPreviewMode && headings.length > 0)
   const iconBtnClass = mobile ? 'size-9' : 'size-6'
   const textBtnClass = mobile ? 'h-9 px-2.5 text-xs' : 'h-6 px-2 text-[11px]'
@@ -82,6 +119,31 @@ export function FileBreadcrumb({
       >
         <PanelLeft className="size-3.5" />
       </Button>
+
+      {!mobile && (
+        <div className="flex shrink-0 items-center">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="后退（Alt+←）"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-35"
+          >
+            <ArrowLeft className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="前进（Alt+→）"
+            disabled={!canGoForward}
+            onClick={onGoForward}
+            className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-35"
+          >
+            <ArrowRight className="size-3.5" />
+          </Button>
+        </div>
+      )}
 
       <nav
         aria-label="文件路径"
@@ -108,41 +170,65 @@ export function FileBreadcrumb({
       </nav>
 
       <div className="flex shrink-0 items-center gap-0.5">
-        {tab && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="复制文件路径"
-                className={cn(iconBtnClass, 'text-muted-foreground hover:text-foreground')}
-              >
-                <Copy className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              side="bottom"
-              className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
+        {tab && isText && markdown && allowSplit ? (
+          <div role="group" aria-label="视图模式" className="flex items-center rounded-md bg-secondary/50 p-0.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={effectiveMode === 'preview'}
+              onClick={() => onToggleMode('preview')}
+              className={cn(
+                'h-5 px-1.5 text-[11px]',
+                effectiveMode === 'preview'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
             >
-              <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
-              <DropdownMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopyPath(path, 'absolute')}>
-                复制绝对路径
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onCopyPath(path, 'relative')}>复制相对路径</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-
-        {tab && isText && (markdown || canWrite) && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => onToggleMode(isPreviewMode ? 'edit' : 'preview')}
-            className={cn(textBtnClass, 'text-muted-foreground hover:text-foreground')}
-          >
-            {isPreviewMode ? (canWrite ? '编辑' : '源码') : '预览'}
-          </Button>
+              预览
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={effectiveMode === 'split'}
+              onClick={() => onToggleMode('split')}
+              className={cn(
+                'h-5 gap-1 px-1.5 text-[11px]',
+                effectiveMode === 'split'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Columns2 className="size-3" />
+              分栏
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-pressed={effectiveMode === 'edit'}
+              onClick={() => onToggleMode('edit')}
+              className={cn(
+                'h-5 px-1.5 text-[11px]',
+                effectiveMode === 'edit'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              编辑
+            </Button>
+          </div>
+        ) : (
+          tab &&
+          isText &&
+          (markdown || canWrite) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onToggleMode(isPreviewMode ? 'edit' : 'preview')}
+              className={cn(textBtnClass, 'text-muted-foreground hover:text-foreground')}
+            >
+              {isPreviewMode ? (canWrite ? '编辑' : '源码') : '预览'}
+            </Button>
+          )
         )}
 
         {showOutlineControl &&
@@ -215,6 +301,72 @@ export function FileBreadcrumb({
             <Save className="size-3.5" />
             {tab.saving ? '保存中' : '保存'}
           </Button>
+        )}
+
+        {tab && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="更多文档操作"
+                className={cn(iconBtnClass, 'text-muted-foreground hover:text-foreground')}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              side="bottom"
+              className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
+            >
+              <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
+              {(onQuoteDocument || onAskSideChatDocument) && (
+                <>
+                  <DropdownMenuSeparator />
+                  {onQuoteDocument && (
+                    <DropdownMenuItem onSelect={onQuoteDocument}>
+                      <Quote className="size-3.5" />
+                      在聊天中引用此文档
+                    </DropdownMenuItem>
+                  )}
+                  {onAskSideChatDocument && (
+                    <DropdownMenuItem onSelect={onAskSideChatDocument}>
+                      <MessagesSquare className="size-3.5" />
+                      在侧边聊天中导读
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
+              {isText && markdown && isPreviewMode && onOpenFind && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={onOpenFind}>
+                    <Search className="size-3.5" />
+                    在文档中查找
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopyPath(path, 'absolute')}>
+                <Copy className="size-3.5" />
+                复制绝对路径
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onCopyPath(path, 'relative')}>
+                <Copy className="size-3.5" />
+                复制相对路径
+              </DropdownMenuItem>
+              {onOpenExternalFile && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => onOpenExternalFile(path)}>
+                    <ExternalLink className="size-3.5" />
+                    在外部应用打开
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
     </div>

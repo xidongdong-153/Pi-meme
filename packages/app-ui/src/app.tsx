@@ -70,7 +70,9 @@ import { UserInputPanel } from '@pi-meme/interaction/ui/user-input-panel'
 import { ExtensionNotices } from '@pi-meme/interaction/ui/extension-notices'
 import { GitPanel } from '@pi-meme/git/ui/git-panel'
 import { FileStore, type FileTabState } from '@pi-meme/file-directory/ui/file-store'
+import type { FileSelectionContext } from '@pi-meme/file-directory/ui/files-panel'
 import { FilesPanelHost } from './panels/files-panel-host'
+import { appendDraftText, formatFileSelectionPrompt } from './panels/file-selection-prompt'
 import { resolveWorkspaceRelativePath, splitPathHash } from './panels/workspace-file-path'
 import { activate as activateTerminal } from '@pi-meme/terminal/ui/entry'
 import { ProjectSelector } from '@pi-meme/workspace/ui/project-selector'
@@ -132,6 +134,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import type { HostApi, AppSession, FilePreview, SessionRef, WorkspaceRef } from '@pi-meme/contracts/app-host'
+import type { PlatformAdapter } from '@pi-meme/contracts/host'
 import type { SystemClientRequest, SystemClientExecutionContext } from '@pi-meme/contracts/system-tools'
 import { CustomizationPage } from './plugins/customization-page'
 import { PluginPage } from './settings/plugin-page'
@@ -373,6 +376,9 @@ function AppContent({
   const [sideChatTarget, setSideChatTarget] = useState<HTMLDivElement | null>(null)
   const [sideChatVisible, setSideChatVisible] = useState(false)
   const [sideChatFocused, setSideChatFocused] = useState(false)
+  const [sideChatAppendDraft, setSideChatAppendDraft] = useState<{ text: string; revision: number } | undefined>(
+    undefined,
+  )
   const sideChatBridge = useMemo(
     () => (sideChat.sessionKey ? bridge.scopeSession?.(sideChat.sessionKey) : undefined),
     [bridge, sideChat.sessionKey],
@@ -1140,6 +1146,65 @@ function AppContent({
       },
     }),
     [call, appSession, cwd, fileStore, pluginProps.target, mobileWeb],
+  )
+  const appendToMainComposer = useCallback(
+    (text: string, focusChat: boolean) => {
+      const current = chat.composerStore.getSnapshot()
+      const nextDraft = appendDraftText(current.draft, text)
+      chat.composerStore.applyEdit({ draft: nextDraft }, { anchor: nextDraft.length, focus: nextDraft.length })
+      if (mobileWeb) {
+        if (focusChat) setMobileWorkSheetOpen(false)
+        requestAnimationFrame(() =>
+          chat.composerStore.editor?.focus({ anchor: nextDraft.length, focus: nextDraft.length }),
+        )
+        return
+      }
+      if (focusChat && workspaceView.unified) {
+        setComposerFocusRequest((value) => value + 1)
+      } else if (focusChat && !chat.inputDisabled) {
+        chat.composerStore.editor?.focus({ anchor: nextDraft.length, focus: nextDraft.length })
+      }
+    },
+    [chat.composerStore, chat.inputDisabled, mobileWeb, workspaceView.unified],
+  )
+  const handleQuoteToComposer = useCallback(
+    (context: FileSelectionContext) => {
+      appendToMainComposer(formatFileSelectionPrompt(context, 'quote'), false)
+    },
+    [appendToMainComposer],
+  )
+  const handleAskInChat = useCallback(
+    (context: FileSelectionContext) => {
+      appendToMainComposer(formatFileSelectionPrompt(context, 'ask-chat'), true)
+    },
+    [appendToMainComposer],
+  )
+  const handleAskSideChat = useCallback(
+    (context: FileSelectionContext) => {
+      const text = formatFileSelectionPrompt(context, 'ask-side-chat')
+      const current = sideChatCurrent.current
+      if (!current.open) {
+        setSideChat((value) => ({ ...value, draft: appendDraftText(value.draft, text) }))
+        openSideChat()
+        return
+      }
+      if (!current.sessionKey) {
+        setSideChat((value) => ({ ...value, draft: appendDraftText(value.draft, text) }))
+      } else {
+        setSideChatAppendDraft({ text, revision: Date.now() })
+      }
+      setSystemRequest({ id: sideChatTabId, revision: Date.now(), target: pluginProps.target })
+    },
+    [pluginProps.target],
+  )
+  const platformOpenFile =
+    hostLocal && localPlatform ? (window as Window & { piPlatform?: PlatformAdapter }).piPlatform?.openFile : undefined
+  const handleOpenExternalFile = useMemo(
+    () =>
+      platformOpenFile
+        ? (relativePath: string) => platformOpenFile({ cwd: appSession?.cwd ?? cwd, relativePath })
+        : undefined,
+    [platformOpenFile, appSession?.cwd, cwd],
   )
   const ready = chat.connection.status === 'ready' || chat.connection.status === 'idle'
   const swarmFeed = useSwarmFeed({
@@ -2347,6 +2412,10 @@ function AppContent({
           onRequestExitFullWidth={() => {
             if (workspaceView.unified) setExitFullWidthRequest((value) => value + 1)
           }}
+          onQuoteToComposer={handleQuoteToComposer}
+          onAskInChat={handleAskInChat}
+          onAskSideChat={!mobileWeb ? handleAskSideChat : undefined}
+          onOpenExternalFile={handleOpenExternalFile}
           executionPhase={chat.chat.executionPhase ?? (chat.chat.running ? 'running' : 'idle')}
         />
       ),
@@ -2848,6 +2917,8 @@ function AppContent({
                     cwd={appSession?.cwd ?? cwd}
                     visible={mobileWorkSheetOpen && mobileWorkSheetTab === 'file'}
                     mobile
+                    onQuoteToComposer={handleQuoteToComposer}
+                    onAskInChat={handleAskInChat}
                     executionPhase={chat.chat.executionPhase ?? (chat.chat.running ? 'running' : 'idle')}
                   />
                 ),
@@ -3506,6 +3577,7 @@ function AppContent({
               hooks={beforeSendHooks}
               authorizationRevision={authorizationRevision}
               initialDraft={sideChat.draft}
+              appendDraft={sideChatAppendDraft}
               showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
               showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
               closing={sideChat.closing}
