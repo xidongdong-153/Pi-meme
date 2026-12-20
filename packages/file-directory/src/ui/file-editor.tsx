@@ -13,7 +13,7 @@ import { yaml } from '@codemirror/lang-yaml'
 import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile'
 import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { toml } from '@codemirror/legacy-modes/mode/toml'
-import { EditorState, Prec, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 
@@ -90,6 +90,50 @@ function language(path: string): Extension {
   if (ext === 'dockerfile' || filename === 'dockerfile') return dockerfileLanguage
   return []
 }
+
+type CachedEditorEntry = {
+  state: EditorState
+  scrollTop: number
+  loadId: number
+  editableCompartment: Compartment
+}
+
+const MAX_EDITOR_CACHE = 24
+const editorStateCache = new Map<string, CachedEditorEntry>()
+
+function touchCache(key: string, entry: CachedEditorEntry) {
+  editorStateCache.delete(key)
+  editorStateCache.set(key, entry)
+  while (editorStateCache.size > MAX_EDITOR_CACHE) {
+    const oldest = editorStateCache.keys().next().value
+    if (oldest !== undefined) editorStateCache.delete(oldest)
+  }
+}
+
+export function evictEditorStateCache(keys: string[]) {
+  for (const key of keys) {
+    editorStateCache.delete(key)
+  }
+}
+
+export type FileEditorProps = {
+  path: string
+  content: string
+  editable: boolean
+  onChange: (value: string) => void
+  line?: number
+  column?: number
+  /** Optional stable cache key (e.g. `${rootKey}:${path}`) to preserve cursor, scroll, and undo history across tab switches. */
+  cacheKey?: string
+  /** Incrementing reload counter; forces a fresh EditorState (resetting undo stack) when changed. */
+  loadId?: number
+  /** Initial scroll position when no cached EditorState exists yet. */
+  scrollTop?: number
+  onScrollChange?: (scrollTop: number) => void
+  onLineHandled?: () => void
+  subscribeEvict?: (listener: (keys: string[]) => void) => () => void
+}
+
 export function FileEditor({
   path,
   content,
@@ -97,52 +141,208 @@ export function FileEditor({
   onChange,
   line,
   column,
-}: {
-  path: string
-  content: string
-  editable: boolean
-  onChange: (value: string) => void
-  line?: number
-  column?: number
-}) {
+  cacheKey,
+  loadId = 0,
+  scrollTop = 0,
+  onScrollChange,
+  onLineHandled,
+  subscribeEvict,
+}: FileEditorProps) {
   const parent = useRef<HTMLDivElement>(null)
-  const editor = useRef<EditorView | null>(null)
-  const change = useRef(onChange)
-  change.current = onChange
-  const initial = useRef(content)
-  initial.current = content
-  useEffect(() => {
-    if (!parent.current) return
-    const view = new EditorView({
-      parent: parent.current,
-      doc: initial.current,
+  const viewRef = useRef<EditorView | null>(null)
+  const compartmentRef = useRef<Compartment>(new Compartment())
+  const activeKeyRef = useRef<string | undefined>(undefined)
+  const changeRef = useRef(onChange)
+  changeRef.current = onChange
+  const scrollChangeRef = useRef(onScrollChange)
+  scrollChangeRef.current = onScrollChange
+  const lineHandledRef = useRef(onLineHandled)
+  lineHandledRef.current = onLineHandled
+  const applyingExternalRef = useRef(false)
+
+  const createState = (doc: string, filePath: string, isEditable: boolean, compartment: Compartment) =>
+    EditorState.create({
+      doc,
       extensions: [
         basicSetup,
         foldGutterTheme,
         colors,
-        language(path),
-        EditorState.readOnly.of(!editable),
-        EditorView.editable.of(editable),
-        EditorView.contentAttributes.of({ 'aria-label': `文件编辑器：${path}`, spellcheck: 'false' }),
+        language(filePath),
+        compartment.of([EditorState.readOnly.of(!isEditable), EditorView.editable.of(isEditable)]),
+        EditorView.contentAttributes.of({ 'aria-label': `文件编辑器：${filePath}`, spellcheck: 'false' }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) change.current(update.state.doc.toString())
+          if (update.docChanged && !applyingExternalRef.current) {
+            changeRef.current(update.state.doc.toString())
+          }
         }),
       ],
     })
-    editor.current = view
+
+  // Mount EditorView once for the lifetime of this FileEditor instance.
+  useEffect(() => {
+    const container = parent.current
+    if (!container) return
+
+    const compartment = new Compartment()
+    compartmentRef.current = compartment
+
+    const view = new EditorView({
+      parent: container,
+      state: createState('', '', false, compartment),
+    })
+    viewRef.current = view
     const disposeTitles = removeCodeMirrorTitles(view.dom)
+
+    let rafId = 0
+    const onScroll = () => {
+      if (rafId) return
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        const currentView = viewRef.current
+        if (!currentView) return
+        scrollChangeRef.current?.(currentView.scrollDOM.scrollTop)
+      })
+    }
+    view.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
+
     return () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      view.scrollDOM.removeEventListener('scroll', onScroll)
+      if (activeKeyRef.current) {
+        const existing = editorStateCache.get(activeKeyRef.current)
+        if (existing) {
+          touchCache(activeKeyRef.current, {
+            ...existing,
+            state: view.state,
+            scrollTop: view.scrollDOM.scrollTop,
+          })
+        }
+      }
       disposeTitles()
-      editor.current = null
+      viewRef.current = null
       view.destroy()
     }
-  }, [path, editable])
+  }, [])
+
+  // Switch active document / restore cached EditorState without destroying EditorView.
   useEffect(() => {
-    const view = editor.current
+    const view = viewRef.current
+    if (!view) return
+
+    const prevKey = activeKeyRef.current
+    if (prevKey && prevKey !== cacheKey) {
+      const existing = editorStateCache.get(prevKey)
+      if (existing) {
+        touchCache(prevKey, {
+          ...existing,
+          state: view.state,
+          scrollTop: view.scrollDOM.scrollTop,
+        })
+      }
+    }
+
+    activeKeyRef.current = cacheKey
+
+    const cached = cacheKey ? editorStateCache.get(cacheKey) : undefined
+    if (cached && cached.loadId === loadId) {
+      compartmentRef.current = cached.editableCompartment
+      view.setState(cached.state)
+      view.dispatch({
+        effects: cached.editableCompartment.reconfigure([
+          EditorState.readOnly.of(!editable),
+          EditorView.editable.of(editable),
+        ]),
+      })
+      if (view.state.doc.toString() !== content) {
+        const savedScroll = cached.scrollTop
+        applyingExternalRef.current = true
+        try {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: content },
+          })
+        } finally {
+          applyingExternalRef.current = false
+        }
+        requestAnimationFrame(() => {
+          if (viewRef.current === view) view.scrollDOM.scrollTop = savedScroll
+        })
+      } else {
+        const savedScroll = cached.scrollTop
+        requestAnimationFrame(() => {
+          if (viewRef.current === view) view.scrollDOM.scrollTop = savedScroll
+        })
+      }
+      touchCache(cacheKey!, { ...cached, state: view.state })
+      return
+    }
+
+    const compartment = new Compartment()
+    compartmentRef.current = compartment
+    const freshState = createState(content, path, editable, compartment)
+    view.setState(freshState)
+
+    if (cacheKey) {
+      touchCache(cacheKey, {
+        state: freshState,
+        scrollTop,
+        loadId,
+        editableCompartment: compartment,
+      })
+    }
+
+    if (scrollTop > 0) {
+      requestAnimationFrame(() => {
+        if (viewRef.current === view) view.scrollDOM.scrollTop = scrollTop
+      })
+    }
+  }, [cacheKey, path, loadId])
+
+  // Reconfigure editable / readOnly in place via Compartment without rebuilding EditorView or losing undo stack.
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: compartmentRef.current.reconfigure([
+        EditorState.readOnly.of(!editable),
+        EditorView.editable.of(editable),
+      ]),
+    })
+  }, [editable])
+
+  // Reconcile external clean content updates (e.g., refreshActiveIfChanged) while preserving scroll position.
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    if (view.state.doc.toString() === content) return
+    const savedScroll = view.scrollDOM.scrollTop
+    applyingExternalRef.current = true
+    try {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: content },
+      })
+    } finally {
+      applyingExternalRef.current = false
+    }
+    requestAnimationFrame(() => {
+      if (viewRef.current === view) view.scrollDOM.scrollTop = savedScroll
+    })
+  }, [content])
+
+  // Subscribe to store eviction events so closed/LRU-evicted tabs release their EditorStates.
+  useEffect(() => {
+    if (!subscribeEvict) return
+    return subscribeEvict(evictEditorStateCache)
+  }, [subscribeEvict])
+
+  // Jump to requested line / column.
+  useEffect(() => {
+    const view = viewRef.current
     if (!view || !line || !Number.isFinite(line)) return
     const target = view.state.doc.line(Math.max(1, Math.min(Math.trunc(line), view.state.doc.lines)))
     const offset = target.from + Math.max(0, Math.min((column ?? 1) - 1, target.length))
     view.dispatch({ selection: { anchor: offset }, effects: EditorView.scrollIntoView(offset, { y: 'center' }) })
-  }, [line, column, path, editable])
+    lineHandledRef.current?.()
+  }, [line, column, path, cacheKey])
+
   return <div ref={parent} className="file-editor min-h-0 flex-1 overflow-hidden" />
 }

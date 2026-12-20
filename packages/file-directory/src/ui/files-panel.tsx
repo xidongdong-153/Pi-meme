@@ -1,29 +1,52 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronRight, Copy, PanelLeft, RefreshCw, Save, Search } from 'lucide-react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
+import { AlertTriangle, ChevronRight, Clock, Copy, FileWarning, PanelLeft, RefreshCw, Search, X } from 'lucide-react'
 import type { FileEntry, WorkspaceRef } from '@pi-meme/contracts/app-host'
 import type { UiContributionProps } from '@pi-meme/plugin-sdk/ui'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@pi-meme/ui/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@pi-meme/ui/components/ui/dropdown-menu'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
+import { FileBreadcrumb } from './file-breadcrumb'
 import { FileMarkdown } from './file-markdown'
 import { absoluteFilePath, FileListPathMenu, type FilePathFormat, writePathToClipboard } from './file-path-menu'
-import { type FileStore, fileDirty } from './file-store'
+import { activeTabOf, isMarkdownPath, tabDirty, workspaceRootKey, type FileStore, type FileTabMode } from './file-store'
+import { FileTabBar } from './file-tab-bar'
+import { MAX_TREE_WIDTH, MIN_TREE_WIDTH } from './file-workspace-storage'
+import { extractTocHeadings, parseFrontmatter } from './markdown-utils'
 
 const FileEditor = lazy(() => import('./file-editor').then((module) => ({ default: module.FileEditor })))
+
+export type FilesPanelProps = Pick<UiContributionProps, 'target'> & {
+  store: FileStore
+  cwd: string
+  visible?: boolean
+  mobile?: boolean
+  fullWidth?: boolean
+  onToggleFullWidth?: () => void
+  onRequestExitFullWidth?: () => void
+}
 
 export function FilesPanel({
   store,
   target,
   cwd,
-}: Pick<UiContributionProps, 'target'> & { store: FileStore; cwd: string }) {
+  visible = true,
+  mobile = false,
+  fullWidth = false,
+  onToggleFullWidth,
+  onRequestExitFullWidth,
+}: FilesPanelProps) {
   const hostId = target.session?.hostId ?? target.project?.hostId ?? target.hostId
   const sessionId = target.session?.sessionId
   const projectId = target.project?.projectId
@@ -32,52 +55,241 @@ export function FilesPanel({
     [hostId, sessionId, projectId],
   )
   if (!root) return <p className="p-5 text-sm text-muted-foreground">请选择项目或会话。</p>
-  return <Browser key={JSON.stringify(root)} store={store} root={root} cwd={cwd} />
+  return (
+    <Browser
+      key={workspaceRootKey(root)}
+      store={store}
+      root={root}
+      cwd={cwd}
+      visible={visible}
+      mobile={mobile}
+      fullWidth={fullWidth}
+      onToggleFullWidth={onToggleFullWidth}
+      onRequestExitFullWidth={onRequestExitFullWidth}
+    />
+  )
 }
-function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; cwd: string }) {
+
+function baseName(path: string): string {
+  const index = path.lastIndexOf('/')
+  return index >= 0 ? path.slice(index + 1) : path
+}
+
+function isInsideInteractiveOverlay(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return Boolean(
+    target.closest('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]'),
+  )
+}
+
+function Browser({
+  store,
+  root,
+  cwd,
+  visible,
+  mobile,
+  fullWidth,
+  onToggleFullWidth,
+  onRequestExitFullWidth,
+}: {
+  store: FileStore
+  root: WorkspaceRef
+  cwd: string
+  visible: boolean
+  mobile: boolean
+  fullWidth: boolean
+  onToggleFullWidth?: () => void
+  onRequestExitFullWidth?: () => void
+}) {
   const state = useSyncExternalStore(store.subscribe, () => store.state(root))
-  const [pending, setPending] = useState<{ path: string; hash?: string }>()
-  const [pendingHash, setPendingHash] = useState<{ path: string; hash: string }>()
-  const [copyNotice, setCopyNotice] = useState<{ message: string }>()
-  const [editingPath, setEditingPath] = useState<string>()
-  const preview = editingPath !== state.selected
-  const [treeWidth, setTreeWidth] = useState(176)
+  const activeTab = activeTabOf(state)
+  const rootId = useMemo(() => workspaceRootKey(root), [root])
+
+  const panelRef = useRef<HTMLElement>(null)
   const treeRef = useRef<HTMLElement>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
+  const prevVisibleRef = useRef(visible)
+
+  const [containerWidth, setContainerWidth] = useState(0)
   const [resizing, setResizing] = useState(false)
-  const dirty = fileDirty(state)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [outlineOpen, setOutlineOpen] = useState(true)
+  const [activeHeadingId, setActiveHeadingId] = useState('')
+  const [navigateToHash, setNavigateToHash] = useState<{ id: string; seq: number }>()
+  const [copyNotice, setCopyNotice] = useState<{ message: string }>()
+  const [pendingClosePaths, setPendingClosePaths] = useState<string[]>()
+  const [closingSaveBusy, setClosingSaveBusy] = useState(false)
+
+  // Observe panel container width strictly via ResizeObserver (never window.innerWidth / matchMedia).
+  useEffect(() => {
+    const el = panelRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0
+      setContainerWidth(Math.round(width))
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const narrowTree = mobile || (containerWidth > 0 && containerWidth < 640)
+  const wideOutline = !mobile && containerWidth >= 920
+
+  // Close narrow drawer automatically if panel grows wide.
+  useEffect(() => {
+    if (!narrowTree && drawerOpen) setDrawerOpen(false)
+  }, [narrowTree, drawerOpen])
+
+  // Load root directory & ensure restored active tab is loaded lazily.
   useEffect(() => {
     void store.loadDirectory(root)
+    void store.ensureActiveLoaded(root)
   }, [store, root])
+
+  // Auto-reveal active tab in directory tree without stealing keyboard focus.
+  useEffect(() => {
+    const activePath = state.activePath
+    if (!activePath) return
+    let cancelled = false
+    void store.revealInTree(root, activePath).then(() => {
+      if (cancelled) return
+      requestAnimationFrame(() => {
+        const treeEl = treeRef.current
+        if (!treeEl) return
+        const buttons = treeEl.querySelectorAll<HTMLElement>('[data-file-path]')
+        for (const button of buttons) {
+          if (button.dataset.filePath === activePath) {
+            button.scrollIntoView({ block: 'nearest' })
+            break
+          }
+        }
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [store, root, state.activePath])
+
+  // Debounced filename search.
   useEffect(() => {
     const timer = setTimeout(() => {
       void store.search(root, state.query)
     }, 250)
     return () => clearTimeout(timer)
   }, [store, root, state.query])
+
+  // Refresh active tab when panel transitions visible or window regains focus while visible.
   useEffect(() => {
-    const save = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    if (visible && !prevVisibleRef.current) {
+      void store.refreshActiveIfChanged(root)
+    }
+    prevVisibleRef.current = visible
+  }, [store, root, visible])
+
+  useEffect(() => {
+    if (!visible) return
+    const onFocus = () => {
+      void store.refreshActiveIfChanged(root)
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [store, root, visible])
+
+  // Fallback Escape handler when focus is on document.body (outside panelRef).
+  // Panel-local Escape and Cmd/Ctrl+S are handled on the panel's React onKeyDown
+  // so they consume before outer WorkspacePanels <aside> onKeyDown.
+  useEffect(() => {
+    if (!visible) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (pendingClosePaths !== undefined) return
+      if (document.activeElement !== document.body) return
+      if (
+        document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]')
+      ) {
+        return
+      }
+
+      if (narrowTree && drawerOpen) {
         event.preventDefault()
-        if (store.canWrite(store.state(root))) void store.save(root)
+        event.stopPropagation()
+        setDrawerOpen(false)
+        return
+      }
+
+      if (fullWidth && onRequestExitFullWidth) {
+        event.preventDefault()
+        event.stopPropagation()
+        onRequestExitFullWidth()
       }
     }
-    window.addEventListener('keydown', save)
-    return () => window.removeEventListener('keydown', save)
-  }, [store, root])
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, narrowTree, drawerOpen, fullWidth, onRequestExitFullWidth, pendingClosePaths])
+
+  // Scoped keyboard shortcuts on the panel container (runs before outer <aside> onKeyDown).
+  // Intentionally does NOT bind Cmd/Ctrl+W to avoid conflicting with browser/Electron close tab/window.
+  const handlePanelKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (!visible) return
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        event.stopPropagation()
+        const current = store.state(root)
+        if (store.canWrite(current)) void store.save(root)
+        return
+      }
+
+      if (event.key === 'Escape') {
+        if (event.defaultPrevented) return
+        if (pendingClosePaths !== undefined) return
+        if (isInsideInteractiveOverlay(event.target) || isInsideInteractiveOverlay(document.activeElement)) return
+
+        if (narrowTree && drawerOpen) {
+          event.preventDefault()
+          event.stopPropagation()
+          setDrawerOpen(false)
+          return
+        }
+
+        if (fullWidth && onRequestExitFullWidth) {
+          event.preventDefault()
+          event.stopPropagation()
+          onRequestExitFullWidth()
+        }
+      }
+    },
+    [store, root, visible, narrowTree, drawerOpen, fullWidth, onRequestExitFullWidth, pendingClosePaths],
+  )
+
   useEffect(() => {
     if (!copyNotice) return
     const timer = setTimeout(setCopyNotice, 2400, undefined)
     return () => clearTimeout(timer)
   }, [copyNotice])
-  async function copyPath(path: string, format: FilePathFormat) {
+
+  const copyPath = useCallback(
+    async (path: string, format: FilePathFormat) => {
+      try {
+        await writePathToClipboard(format === 'absolute' ? absoluteFilePath(cwd, path) : path)
+        setCopyNotice({ message: format === 'absolute' ? '已复制绝对路径' : '已复制相对路径' })
+      } catch {
+        setCopyNotice({ message: '复制失败，请检查剪贴板权限后重试。' })
+      }
+    },
+    [cwd],
+  )
+
+  const copyContent = useCallback(async (content: string) => {
     try {
-      await writePathToClipboard(format === 'absolute' ? absoluteFilePath(cwd, path) : path)
-      setCopyNotice({ message: format === 'absolute' ? '已复制绝对路径' : '已复制相对路径' })
+      await writePathToClipboard(content)
+      setCopyNotice({ message: '已复制文件内容到剪贴板' })
     } catch {
       setCopyNotice({ message: '复制失败，请检查剪贴板权限后重试。' })
     }
-  }
+  }, [])
+
   const loadImage = useCallback(
     async (relativePath: string): Promise<string> => {
       const result = await store.host.files.preview(root, relativePath)
@@ -90,309 +302,602 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
     },
     [store, root],
   )
-  const handleHashHandled = useCallback(() => setPendingHash(undefined), [])
-  function choose(path: string, hash?: string) {
-    if (dirty) setPending({ path, hash })
-    else {
-      setEditingPath(undefined)
-      setPendingHash(hash ? { path, hash } : undefined)
-      void store.select(root, path)
-    }
-  }
+
+  const openTreeFile = useCallback(
+    (path: string, pinned: boolean) => {
+      void store.openFile(root, path, { pinned })
+      if (narrowTree) setDrawerOpen(false)
+    },
+    [store, root, narrowTree],
+  )
+
   const openMarkdownLink = useCallback(
     (path: string, hash?: string) => {
-      const currentState = store.state(root)
-      if (path === currentState.selected) {
-        if (hash) setPendingHash({ path, hash })
-        return
-      }
-      if (fileDirty(currentState)) {
-        setPending({ path, hash })
-        return
-      }
-      setEditingPath(undefined)
-      setPendingHash(hash ? { path, hash } : undefined)
-      void store.select(root, path)
+      void store.openFile(root, path, { pinned: true, hash })
     },
     [store, root],
   )
-  const markdown = /\.(?:md|markdown|mdx)$/i.test(state.selected)
-  return (
-    <section aria-label="文件工具" className="flex min-h-0 flex-1 flex-col text-xs">
-      <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border/70 px-2">
+
+  const handleRequestClose = useCallback(
+    (paths: string[]) => {
+      if (!paths.length) return
+      const current = store.state(root)
+      const dirtyTargets = paths.filter((p) => tabDirty(current.tabs.find((t) => t.path === p)))
+      if (dirtyTargets.length > 0) {
+        setPendingClosePaths(paths)
+      } else {
+        store.closeTabs(root, paths)
+      }
+    },
+    [store, root],
+  )
+
+  const handleRevealInTree = useCallback(
+    (path: string) => {
+      if (narrowTree) {
+        setDrawerOpen(true)
+      } else if (store.state(root).treeHidden) {
+        store.setTreeHidden(root, false)
+      }
+      void store.revealInTree(root, path).then(() => {
+        requestAnimationFrame(() => {
+          const treeEl = treeRef.current
+          if (!treeEl) return
+          const buttons = treeEl.querySelectorAll<HTMLElement>('[data-file-path]')
+          for (const button of buttons) {
+            if (button.dataset.filePath === path) {
+              button.scrollIntoView({ block: 'nearest' })
+              break
+            }
+          }
+        })
+      })
+    },
+    [store, root, narrowTree],
+  )
+
+  const handleToggleTree = useCallback(() => {
+    if (narrowTree) {
+      setDrawerOpen((open) => !open)
+    } else {
+      store.setTreeHidden(root, !store.state(root).treeHidden)
+    }
+  }, [store, root, narrowTree])
+
+  const handleToggleMode = useCallback(
+    (mode: FileTabMode) => {
+      if (!activeTab) return
+      store.setTabMode(root, activeTab.path, mode)
+    },
+    [store, root, activeTab],
+  )
+
+  const handleNavigateHeading = useCallback((id: string) => {
+    setNavigateToHash((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
+  }, [])
+
+  const handleClearPendingNav = useCallback(() => {
+    if (activeTab) store.clearPendingNavigation(root, activeTab.path)
+  }, [store, root, activeTab])
+
+  const handleScrollTopChange = useCallback(
+    (scrollTop: number) => {
+      if (activeTab) store.setTabScrollTop(root, activeTab.path, scrollTop)
+    },
+    [store, root, activeTab],
+  )
+
+  const activeMarkdown = activeTab ? isMarkdownPath(activeTab.path) : false
+  const activeCanWrite = store.canWrite(state)
+  const activeDirty = tabDirty(activeTab)
+
+  const activeHeadings = useMemo(() => {
+    if (!activeTab || !activeMarkdown || activeTab.preview?.kind !== 'text') return []
+    const fm = parseFrontmatter(activeTab.draft)
+    return extractTocHeadings(fm ? fm.body : activeTab.draft)
+  }, [activeTab, activeMarkdown])
+
+  const pendingDirtyTabs = useMemo(() => {
+    if (!pendingClosePaths) return []
+    return pendingClosePaths
+      .map((p) => state.tabs.find((t) => t.path === p))
+      .filter((t): t is NonNullable<typeof t> => tabDirty(t))
+  }, [pendingClosePaths, state.tabs])
+
+  const treeContent = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-r border-border/70 bg-background">
+      <div className="flex items-center gap-1 border-b border-border/60 p-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-2 top-2 size-3.5 text-muted-foreground" />
+          <Input
+            aria-label="搜索文件名"
+            placeholder="搜索文件名"
+            autoFocus={false}
+            value={state.query}
+            disabled={!store.capabilities?.fileOperations?.includes('search')}
+            onChange={(event) => store.update(root, { query: event.target.value })}
+            className={cn('rounded-lg bg-secondary/40 pl-7', mobile ? 'h-10 text-base' : 'h-8 text-xs')}
+          />
+        </div>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label={state.treeHidden ? '展开文件目录' : '收起文件目录'}
-          onClick={() => store.update(root, { treeHidden: !state.treeHidden })}
+          aria-label="刷新文件目录"
+          onClick={() => void store.refresh(root)}
+          className={cn(mobile && 'size-9')}
         >
-          <PanelLeft className="size-4" />
+          <RefreshCw className="size-3.5" />
         </Button>
-        <div className="min-w-0 flex-1">
-          <span className="block truncate">{state.selected || '项目文件'}</span>
-          {dirty && <span className="block truncate text-[10px] text-primary">未保存</span>}
-        </div>
-        {state.selected && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="复制文件路径">
-                <Copy className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              side="bottom"
-              className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
-            >
-              <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{state.selected}</p>
-              <DropdownMenuItem disabled={!cwd} onSelect={() => void copyPath(state.selected, 'absolute')}>
-                复制绝对路径
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void copyPath(state.selected, 'relative')}>
-                复制相对路径
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {state.preview?.kind === 'text' && (markdown || store.canWrite(state)) && (
-          <Button size="sm" variant="ghost" onClick={() => setEditingPath(preview ? state.selected : undefined)}>
-            {preview ? (store.canWrite(state) ? '编辑' : '源码') : '预览'}
-          </Button>
-        )}
-        {state.selected && (
+        {narrowTree && (
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="重新读取文件"
-            disabled={state.loading || state.saving}
-            onClick={() => choose(state.selected)}
+            aria-label="关闭文件目录"
+            onClick={() => setDrawerOpen(false)}
+            className={cn(mobile && 'size-9')}
           >
-            <RefreshCw className={cn('size-3.5', state.loading && 'animate-spin')} />
-          </Button>
-        )}
-        {store.canWrite(state) && (!preview || dirty) && (
-          <Button size="sm" variant="ghost" disabled={!dirty || state.saving} onClick={() => void store.save(root)}>
-            <Save className="size-3.5" />
-            {state.saving ? '保存中' : '保存'}
+            <X className="size-4" />
           </Button>
         )}
       </div>
-      {copyNotice && (
-        <p role="status" className="shrink-0 px-3 py-1 text-muted-foreground">
-          {copyNotice.message}
-        </p>
-      )}
-      {state.error && (
-        <p role="alert" className="shrink-0 break-words border-b border-border px-3 py-2 text-destructive">
-          {state.error}
-        </p>
-      )}
-      <div className="flex min-h-0 flex-1">
-        <aside
-          ref={treeRef}
-          aria-label="文件目录"
-          aria-hidden={state.treeHidden}
-          inert={state.treeHidden}
-          style={{ width: state.treeHidden ? 0 : treeWidth }}
-          className={cn(
-            'relative flex min-w-0 max-w-[60%] shrink-0 flex-col',
-            !resizing && 'transition-[width] duration-200 ease-out motion-reduce:transition-none',
-          )}
-        >
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-r border-border/70">
-            <div className="flex items-center gap-1 border-b border-border/60 p-2">
-              <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-2 top-2 size-3.5 text-muted-foreground" />
-                <Input
-                  aria-label="搜索文件名"
-                  placeholder="搜索文件名"
-                  value={state.query}
-                  disabled={!store.capabilities?.fileOperations?.includes('search')}
-                  onChange={(event) => store.update(root, { query: event.target.value })}
-                  className="h-8 rounded-lg bg-secondary/40 pl-7 text-xs"
-                />
-              </div>
-              <Button variant="ghost" size="icon-sm" aria-label="刷新文件目录" onClick={() => void store.refresh(root)}>
-                <RefreshCw className="size-3.5" />
+      <FileListPathMenu onCopy={copyPath} hasAbsolutePath={Boolean(cwd)}>
+        {state.query.trim() ? (
+          <>
+            {state.matches.map((entry) => (
+              <button
+                key={entry.relativePath}
+                data-file-path={entry.relativePath}
+                type="button"
+                onClick={() => openTreeFile(entry.relativePath, mobile)}
+                onDoubleClick={() => openTreeFile(entry.relativePath, true)}
+                className={cn(
+                  'flex w-full items-center gap-2 px-3 text-left hover:bg-secondary/50',
+                  mobile ? 'min-h-11 py-2.5' : 'py-2',
+                  state.activePath === entry.relativePath && 'bg-primary/15 text-foreground',
+                )}
+              >
+                <FileIcon path={entry.name} />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="block">{entry.name}</span>
+                  <span className="block text-[10px] text-muted-foreground">{entry.relativePath}</span>
+                </span>
+              </button>
+            ))}
+            {state.searching && (
+              <p role="status" className="p-3 text-muted-foreground">
+                正在搜索…
+              </p>
+            )}
+            {!state.searching && !state.matches.length && <p className="p-3 text-muted-foreground">没有匹配的文件。</p>}
+            {state.nextCursor && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={state.searching}
+                onClick={() => void store.search(root, state.query, true)}
+              >
+                加载更多
               </Button>
-            </div>
-            <FileListPathMenu onCopy={copyPath} hasAbsolutePath={Boolean(cwd)}>
-              {state.query.trim() ? (
-                <>
-                  {state.matches.map((entry) => (
-                    <button
-                      key={entry.relativePath}
-                      data-file-path={entry.relativePath}
-                      type="button"
-                      onClick={() => choose(entry.relativePath)}
-                      className={cn(
-                        'flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-secondary/50',
-                        state.selected === entry.relativePath && 'bg-primary/15 text-foreground',
-                      )}
-                    >
-                      <FileIcon path={entry.name} />
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
-                        <span className="block">{entry.name}</span>
-                        <span className="block text-[10px] text-muted-foreground">{entry.relativePath}</span>
-                      </span>
-                    </button>
-                  ))}
-                  {state.searching && (
-                    <p role="status" className="p-3 text-muted-foreground">
-                      正在搜索…
-                    </p>
-                  )}
-                  {!state.searching && !state.matches.length && (
-                    <p className="p-3 text-muted-foreground">没有匹配的文件。</p>
-                  )}
-                  {state.nextCursor && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={state.searching}
-                      onClick={() => void store.search(root, state.query, true)}
-                    >
-                      加载更多
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <Directory store={store} root={root} path="" choose={choose} depth={0} />
-              )}
-            </FileListPathMenu>
-          </div>
-          {!state.treeHidden && (
-            <div
-              role="separator"
-              aria-label="调整文件目录宽度"
-              aria-orientation="vertical"
-              aria-valuemin={112}
-              aria-valuemax={480}
-              aria-valuenow={treeWidth}
-              tabIndex={0}
-              className="absolute inset-y-0 right-0 z-10 w-2 translate-x-1/2 touch-none cursor-col-resize hover:bg-primary/20 focus-visible:bg-primary/20 focus-visible:outline-none"
-              onPointerDown={(event) => {
-                if (event.button !== 0) return
-                event.preventDefault()
-                event.currentTarget.setPointerCapture(event.pointerId)
-                drag.current = { x: event.clientX, width: treeRef.current!.getBoundingClientRect().width }
-                setResizing(true)
-              }}
-              onPointerMove={(event) => {
-                if (!drag.current) return
-                const max = Math.min(480, (treeRef.current?.parentElement?.clientWidth ?? 800) * 0.6)
-                setTreeWidth(Math.min(max, Math.max(112, drag.current.width + event.clientX - drag.current.x)))
-              }}
-              onPointerUp={(event) => {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                  event.currentTarget.releasePointerCapture(event.pointerId)
-                }
-                drag.current = null
-                setResizing(false)
-              }}
-              onLostPointerCapture={() => {
-                drag.current = null
-                setResizing(false)
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-                event.preventDefault()
-                const max = Math.min(480, (treeRef.current?.parentElement?.clientWidth ?? 800) * 0.6)
-                setTreeWidth((width) => Math.min(max, Math.max(112, width + (event.key === 'ArrowRight' ? 16 : -16))))
-              }}
+            )}
+          </>
+        ) : (
+          <Directory store={store} root={root} path="" mobile={mobile} onOpenFile={openTreeFile} depth={0} />
+        )}
+      </FileListPathMenu>
+    </div>
+  )
+
+  return (
+    <section
+      ref={panelRef}
+      aria-label="文件工作台"
+      tabIndex={-1}
+      onKeyDown={handlePanelKeyDown}
+      className="files-workbench relative flex min-h-0 flex-1 flex-col text-xs focus:outline-none"
+    >
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Wide-mode docked directory tree */}
+        {!narrowTree && (
+          <aside
+            ref={treeRef}
+            aria-label="文件目录"
+            aria-hidden={state.treeHidden}
+            inert={state.treeHidden}
+            style={{ width: state.treeHidden ? 0 : state.treeWidth }}
+            className={cn(
+              'relative flex min-w-0 max-w-[60%] shrink-0 flex-col',
+              !resizing && 'transition-[width] duration-200 ease-out motion-reduce:transition-none',
+            )}
+          >
+            {treeContent}
+            {!state.treeHidden && (
+              <div
+                role="separator"
+                aria-label="调整文件目录宽度"
+                aria-orientation="vertical"
+                aria-valuemin={MIN_TREE_WIDTH}
+                aria-valuemax={MAX_TREE_WIDTH}
+                aria-valuenow={state.treeWidth}
+                tabIndex={0}
+                className="absolute inset-y-0 right-0 z-10 w-2 translate-x-1/2 touch-none cursor-col-resize hover:bg-primary/20 focus-visible:bg-primary/20 focus-visible:outline-none"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return
+                  event.preventDefault()
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                  drag.current = { x: event.clientX, width: treeRef.current!.getBoundingClientRect().width }
+                  setResizing(true)
+                }}
+                onPointerMove={(event) => {
+                  if (!drag.current) return
+                  const max = Math.min(MAX_TREE_WIDTH, (treeRef.current?.parentElement?.clientWidth ?? 800) * 0.6)
+                  const nextWidth = Math.min(
+                    max,
+                    Math.max(MIN_TREE_WIDTH, drag.current.width + event.clientX - drag.current.x),
+                  )
+                  store.setTreeWidth(root, nextWidth)
+                }}
+                onPointerUp={(event) => {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    event.currentTarget.releasePointerCapture(event.pointerId)
+                  }
+                  drag.current = null
+                  setResizing(false)
+                }}
+                onLostPointerCapture={() => {
+                  drag.current = null
+                  setResizing(false)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                  event.preventDefault()
+                  const max = Math.min(MAX_TREE_WIDTH, (treeRef.current?.parentElement?.clientWidth ?? 800) * 0.6)
+                  const next = Math.min(
+                    max,
+                    Math.max(MIN_TREE_WIDTH, state.treeWidth + (event.key === 'ArrowRight' ? 16 : -16)),
+                  )
+                  store.setTreeWidth(root, next)
+                }}
+              />
+            )}
+          </aside>
+        )}
+
+        {/* Narrow-mode overlay directory drawer */}
+        {narrowTree && (
+          <div
+            aria-hidden={!drawerOpen}
+            inert={!drawerOpen}
+            className={cn(
+              'absolute inset-0 z-20 flex transition-opacity duration-180 motion-reduce:transition-none',
+              drawerOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
+            )}
+          >
+            <aside
+              ref={treeRef}
+              aria-label="文件目录"
+              className="flex h-full w-[min(82%,280px)] max-w-full shrink-0 flex-col shadow-lg"
+            >
+              {treeContent}
+            </aside>
+            <button
+              type="button"
+              aria-label="关闭文件目录"
+              tabIndex={-1}
+              onClick={() => setDrawerOpen(false)}
+              className="min-w-0 flex-1 bg-background/55 backdrop-blur-[1px]"
             />
-          )}
-        </aside>
+          </div>
+        )}
+
+        {/* Right workbench pane: TabBar + Breadcrumb + Notices + Active Document */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {state.loading ? (
-            <p role="status" className="p-5 text-muted-foreground">
-              正在读取文件…
+          <FileTabBar
+            tabs={state.tabs}
+            activePath={state.activePath}
+            hasAbsolutePath={Boolean(cwd)}
+            mobile={mobile}
+            onActivate={(path) => store.activateTab(root, path)}
+            onPin={(path) => store.pinTab(root, path)}
+            onRequestClose={handleRequestClose}
+            onRevealInTree={handleRevealInTree}
+            onCopyPath={(path, format) => void copyPath(path, format)}
+          />
+
+          <FileBreadcrumb
+            tab={activeTab}
+            canWrite={activeCanWrite}
+            hasAbsolutePath={Boolean(cwd)}
+            treeHidden={state.treeHidden}
+            narrowTree={narrowTree}
+            mobile={mobile}
+            fullWidth={fullWidth}
+            wideOutline={wideOutline}
+            outlineOpen={outlineOpen}
+            headings={activeHeadings}
+            activeHeadingId={activeHeadingId}
+            onToggleTree={handleToggleTree}
+            onToggleMode={handleToggleMode}
+            onToggleOutlineSidebar={() => setOutlineOpen((open) => !open)}
+            onNavigateHeading={handleNavigateHeading}
+            onToggleFullWidth={onToggleFullWidth}
+            onReload={() => {
+              if (activeTab) void store.reloadTab(root, activeTab.path)
+            }}
+            onSave={() => {
+              if (activeTab) void store.saveTab(root, activeTab.path)
+            }}
+            onCopyPath={(path, format) => void copyPath(path, format)}
+          />
+
+          {copyNotice && (
+            <p
+              role="status"
+              className="shrink-0 border-b border-border/50 bg-secondary/30 px-3 py-1 text-muted-foreground"
+            >
+              {copyNotice.message}
             </p>
-          ) : state.preview?.kind === 'text' ? (
-            markdown && preview ? (
-              <FileMarkdown
-                filePath={state.selected}
-                initialHash={pendingHash?.path === state.selected ? pendingHash.hash : undefined}
-                onHashHandled={handleHashHandled}
-                loadImage={loadImage}
-                onOpenFile={openMarkdownLink}
-              >
-                {state.draft}
-              </FileMarkdown>
-            ) : (
-              <Suspense
-                fallback={
-                  <p role="status" className="p-5 text-muted-foreground">
-                    正在加载编辑器…
-                  </p>
-                }
-              >
-                <FileEditor
-                  key={`${state.selected}:${state.loadId}`}
-                  path={state.selected}
-                  content={state.draft}
-                  editable={!preview && store.canWrite(state)}
-                  onChange={(value) => store.edit(root, value)}
-                />
-              </Suspense>
-            )
-          ) : state.preview?.kind === 'image' ? (
-            <ImagePreview key={state.selected} src={state.preview.dataUrl} size={state.preview.size} />
-          ) : state.preview?.kind === 'unsupported' ? (
-            <p className="p-5 text-muted-foreground">
-              {state.preview.reason === 'too-large'
-                ? '文件过大，文本上限为 1 MiB，图片上限为 8 MiB。'
-                : state.preview.reason === 'encoding'
-                  ? '文件不是有效的 UTF-8 文本，暂不支持预览。'
-                  : '二进制文件暂不支持预览。'}
+          )}
+
+          {state.error && (
+            <p role="alert" className="shrink-0 break-words border-b border-border px-3 py-2 text-destructive">
+              {state.error}
             </p>
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
-              <FileIcon path="" directory expanded className="size-8" />
-              <p>选择文件以查看内容。</p>
+          )}
+
+          {/* External conflict non-blocking banner */}
+          {activeTab?.externalConflict && (
+            <div
+              role="status"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-1.5 text-xs"
+            >
+              <span className="flex items-center gap-1.5 text-foreground">
+                <AlertTriangle className="size-3.5 shrink-0 text-primary" />
+                文件已被外部修改，本地仍有未保存改动。
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                  onClick={() => store.resolveExternalConflict(root, activeTab.path, 'reload')}
+                >
+                  重新加载
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                  onClick={() => store.resolveExternalConflict(root, activeTab.path, 'keep-local')}
+                >
+                  保留本地
+                </Button>
+              </div>
             </div>
           )}
+
+          {/* Dirty tab deleted on disk banner */}
+          {activeTab?.deletedOnDisk && activeDirty && (
+            <div
+              role="alert"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+            >
+              <span className="flex items-center gap-1.5">
+                <FileWarning className="size-3.5 shrink-0" />
+                磁盘文件已删除（可复制内容或关闭标签）。
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                  onClick={() => void copyContent(activeTab.draft)}
+                >
+                  <Copy className="size-3" />
+                  复制内容
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                  onClick={() => store.closeTab(root, activeTab.path)}
+                >
+                  关闭标签
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Save or inline error banner when preview exists */}
+          {activeTab?.preview && activeTab.error && (
+            <div
+              role="alert"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+            >
+              <span className="min-w-0 flex-1 break-words">{activeTab.error}</span>
+              {activeDirty && activeCanWrite && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={activeTab.saving}
+                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                  onClick={() => void store.saveTab(root, activeTab.path)}
+                >
+                  重试保存
+                </Button>
+              )}
+            </div>
+          )}
+
+          {/* Main content area */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {!activeTab ? (
+              <EmptyWorkbench
+                recentPaths={state.recentPaths}
+                mobile={mobile}
+                narrowTree={narrowTree}
+                onOpenRecent={(path) => void store.openFile(root, path, { pinned: true })}
+                onOpenTree={() => setDrawerOpen(true)}
+              />
+            ) : activeTab.loading && !activeTab.preview ? (
+              <p role="status" aria-busy="true" className="ui-loading-delayed p-5 text-muted-foreground">
+                正在读取文件…
+              </p>
+            ) : activeTab.deletedOnDisk && !activeDirty ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <FileWarning className="size-8 text-muted-foreground" />
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">磁盘文件已删除</p>
+                  <p className="max-w-md break-all text-xs text-muted-foreground">{activeTab.path}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void store.reloadTab(root, activeTab.path)}>
+                    重新检查
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => store.closeTab(root, activeTab.path)}>
+                    关闭标签
+                  </Button>
+                </div>
+              </div>
+            ) : activeTab.error && !activeTab.preview ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <AlertTriangle className="size-8 text-destructive/80" />
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">无法读取文件</p>
+                  <p className="max-w-md break-words text-xs text-destructive">{activeTab.error}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void store.reloadTab(root, activeTab.path)}>
+                    <RefreshCw className="size-3.5" />
+                    重试
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => store.closeTab(root, activeTab.path)}>
+                    关闭标签
+                  </Button>
+                </div>
+              </div>
+            ) : activeTab.preview?.kind === 'text' ? (
+              activeMarkdown && activeTab.mode === 'preview' ? (
+                <FileMarkdown
+                  filePath={activeTab.path}
+                  initialHash={activeTab.pendingHash}
+                  navigateToHash={navigateToHash}
+                  onHashHandled={handleClearPendingNav}
+                  loadImage={loadImage}
+                  onOpenFile={openMarkdownLink}
+                  initialScrollTop={activeTab.scrollTop}
+                  onScrollTopChange={handleScrollTopChange}
+                  showOutlineSidebar={wideOutline && outlineOpen}
+                  onCloseOutlineSidebar={() => setOutlineOpen(false)}
+                  onActiveHeadingChange={setActiveHeadingId}
+                >
+                  {activeTab.draft}
+                </FileMarkdown>
+              ) : (
+                <Suspense
+                  fallback={
+                    <p role="status" className="p-5 text-muted-foreground">
+                      正在加载编辑器…
+                    </p>
+                  }
+                >
+                  <FileEditor
+                    path={activeTab.path}
+                    content={activeTab.draft}
+                    editable={activeTab.mode === 'edit' && activeCanWrite}
+                    onChange={(value) => store.editTab(root, activeTab.path, value)}
+                    line={activeTab.pendingLine}
+                    column={activeTab.pendingColumn}
+                    cacheKey={`${rootId}:${activeTab.path}`}
+                    loadId={activeTab.loadId}
+                    scrollTop={activeTab.scrollTop}
+                    onScrollChange={handleScrollTopChange}
+                    onLineHandled={handleClearPendingNav}
+                    subscribeEvict={store.subscribeEvict}
+                  />
+                </Suspense>
+              )
+            ) : activeTab.preview?.kind === 'image' ? (
+              <ImagePreview key={activeTab.path} src={activeTab.preview.dataUrl} size={activeTab.preview.size} />
+            ) : activeTab.preview?.kind === 'unsupported' ? (
+              <p className="p-5 text-muted-foreground">
+                {activeTab.preview.reason === 'too-large'
+                  ? '文件过大，文本上限为 1 MiB，图片上限为 8 MiB。'
+                  : activeTab.preview.reason === 'encoding'
+                    ? '文件不是有效的 UTF-8 文本，暂不支持预览。'
+                    : '二进制文件暂不支持预览。'}
+              </p>
+            ) : (
+              <p role="status" className="p-5 text-muted-foreground">
+                正在读取文件…
+              </p>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Dirty tab close confirmation dialog */}
       <Dialog
-        open={pending !== undefined}
+        open={pendingClosePaths !== undefined}
         onOpenChange={(open) => {
-          if (!open) setPending(undefined)
+          if (!open && !closingSaveBusy) setPendingClosePaths(undefined)
         }}
       >
         <DialogContent>
-          <DialogTitle>当前文件有未保存的修改</DialogTitle>
-          <DialogDescription>保存后继续，或丢弃修改并打开文件。</DialogDescription>
+          <DialogTitle>
+            {pendingDirtyTabs.length <= 1
+              ? `是否保存对 ${baseName(pendingDirtyTabs[0]?.path ?? '')} 的修改？`
+              : `有 ${pendingDirtyTabs.length} 个文件存在未保存修改`}
+          </DialogTitle>
+          <DialogDescription>
+            {pendingDirtyTabs.length <= 1
+              ? '关闭标签前可保存修改，或直接丢弃未保存内容。'
+              : '关闭这些标签前可全部保存，或丢弃未保存内容。'}
+          </DialogDescription>
+          {pendingDirtyTabs.length > 1 && (
+            <ul className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-border/60 bg-secondary/20 p-2 text-xs text-muted-foreground">
+              {pendingDirtyTabs.map((tab) => (
+                <li key={tab.path} className="truncate">
+                  {tab.path}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" onClick={() => setPending(undefined)}>
+            <Button variant="ghost" disabled={closingSaveBusy} onClick={() => setPendingClosePaths(undefined)}>
               取消
             </Button>
             <Button
               variant="outline"
-              disabled={state.saving}
+              disabled={closingSaveBusy}
               onClick={() => {
-                const targetFile = pending!
-                setPending(undefined)
-                setEditingPath(undefined)
-                setPendingHash(targetFile.hash ? { path: targetFile.path, hash: targetFile.hash } : undefined)
-                void store.select(root, targetFile.path)
+                const paths = pendingClosePaths!
+                setPendingClosePaths(undefined)
+                store.closeTabs(root, paths)
               }}
             >
               丢弃修改
             </Button>
             <Button
-              disabled={state.saving}
+              disabled={closingSaveBusy}
               onClick={async () => {
-                const targetFile = pending!
-                if ((await store.save(root)) && !fileDirty(store.state(root))) {
-                  setPending(undefined)
-                  setEditingPath(undefined)
-                  setPendingHash(targetFile.hash ? { path: targetFile.path, hash: targetFile.hash } : undefined)
-                  await store.select(root, targetFile.path)
+                const paths = pendingClosePaths!
+                setClosingSaveBusy(true)
+                try {
+                  let allOk = true
+                  for (const tab of pendingDirtyTabs) {
+                    const ok = await store.saveTab(root, tab.path)
+                    if (!ok) allOk = false
+                  }
+                  if (allOk) {
+                    setPendingClosePaths(undefined)
+                    store.closeTabs(root, paths)
+                  }
+                } finally {
+                  setClosingSaveBusy(false)
                 }
               }}
             >
-              保存并继续
+              {closingSaveBusy ? '保存中…' : '保存并关闭'}
             </Button>
           </div>
         </DialogContent>
@@ -400,17 +905,79 @@ function Browser({ store, root, cwd }: { store: FileStore; root: WorkspaceRef; c
     </section>
   )
 }
+
+function EmptyWorkbench({
+  recentPaths,
+  mobile,
+  narrowTree,
+  onOpenRecent,
+  onOpenTree,
+}: {
+  recentPaths: string[]
+  mobile: boolean
+  narrowTree: boolean
+  onOpenRecent: (path: string) => void
+  onOpenTree: () => void
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-6">
+      <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
+        <FileIcon path="" directory expanded className="size-8 opacity-80" />
+        <p className="text-sm text-foreground">从左侧目录选择文件开始浏览或编辑</p>
+        <p className="text-xs text-muted-foreground">单击预览，双击固定标签页</p>
+        {narrowTree && (
+          <Button size="sm" variant="outline" onClick={onOpenTree} className="mt-1">
+            <PanelLeft className="size-3.5" />
+            打开文件目录
+          </Button>
+        )}
+      </div>
+
+      {recentPaths.length > 0 && (
+        <div className="w-full max-w-sm space-y-1.5">
+          <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-muted-foreground">
+            <Clock className="size-3" />
+            <span>最近打开</span>
+          </div>
+          <ul className="divide-y divide-border/40 rounded-lg border border-border/60 bg-card/40">
+            {recentPaths.map((path) => (
+              <li key={path}>
+                <button
+                  type="button"
+                  onClick={() => onOpenRecent(path)}
+                  className={cn(
+                    'flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    mobile ? 'min-h-11 py-2' : 'py-2',
+                  )}
+                >
+                  <FileIcon path={baseName(path)} className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs text-foreground">{baseName(path)}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">{path}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Directory({
   store,
   root,
   path,
-  choose,
+  mobile,
+  onOpenFile,
   depth,
 }: {
   store: FileStore
   root: WorkspaceRef
   path: string
-  choose: (path: string) => void
+  mobile: boolean
+  onOpenFile: (path: string, pinned: boolean) => void
   depth: number
 }) {
   const state = useSyncExternalStore(store.subscribe, () => store.state(root))
@@ -422,28 +989,40 @@ function Directory({
   return (
     <ul>
       {entries.map((entry) => (
-        <Entry key={entry.relativePath} store={store} root={root} entry={entry} choose={choose} depth={depth} />
+        <Entry
+          key={entry.relativePath}
+          store={store}
+          root={root}
+          entry={entry}
+          mobile={mobile}
+          onOpenFile={onOpenFile}
+          depth={depth}
+        />
       ))}
     </ul>
   )
 }
+
 function Entry({
   store,
   root,
   entry,
-  choose,
+  mobile,
+  onOpenFile,
   depth,
 }: {
   store: FileStore
   root: WorkspaceRef
   entry: FileEntry
-  choose: (path: string) => void
+  mobile: boolean
+  onOpenFile: (path: string, pinned: boolean) => void
   depth: number
 }) {
   const state = store.state(root)
   const directory = entry.kind === 'directory'
   const expanded = state.expanded.includes(entry.relativePath)
   const [visited, setVisited] = useState(expanded)
+  const isActive = !directory && state.activePath === entry.relativePath
   return (
     <li>
       <button
@@ -451,19 +1030,23 @@ function Entry({
         data-file-path={entry.relativePath}
         aria-label={`${directory ? '目录' : '打开文件'}：${entry.relativePath}`}
         aria-expanded={directory ? expanded : undefined}
-        aria-current={!directory && state.selected === entry.relativePath ? 'true' : undefined}
+        aria-current={isActive ? 'true' : undefined}
         onClick={() => {
           if (directory) {
             setVisited(true)
             store.toggleDirectory(root, entry.relativePath)
-          } else choose(entry.relativePath)
+          } else {
+            onOpenFile(entry.relativePath, mobile)
+          }
+        }}
+        onDoubleClick={() => {
+          if (!directory) onOpenFile(entry.relativePath, true)
         }}
         style={{ paddingLeft: 8 + depth * 12 }}
         className={cn(
-          'flex h-8 w-full items-center gap-1.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-          !directory && state.selected === entry.relativePath
-            ? 'bg-primary/15 font-medium text-foreground'
-            : 'hover:bg-secondary/50',
+          'flex w-full items-center gap-1.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+          mobile ? 'min-h-11 py-2' : 'h-8',
+          isActive ? 'bg-primary/15 font-medium text-foreground' : 'hover:bg-secondary/50',
         )}
       >
         {directory ? (
@@ -490,7 +1073,14 @@ function Entry({
         >
           <div className="min-h-0 overflow-hidden">
             {(visited || expanded) && (
-              <Directory store={store} root={root} path={entry.relativePath} choose={choose} depth={depth + 1} />
+              <Directory
+                store={store}
+                root={root}
+                path={entry.relativePath}
+                mobile={mobile}
+                onOpenFile={onOpenFile}
+                depth={depth + 1}
+              />
             )}
           </div>
         </div>
@@ -498,6 +1088,7 @@ function Entry({
     </li>
   )
 }
+
 function ImagePreview({ src, size }: { src: string; size: number }) {
   const [actual, setActual] = useState(false)
   const [dimensions, setDimensions] = useState('')

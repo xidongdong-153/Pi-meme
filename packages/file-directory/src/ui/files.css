@@ -40,12 +40,27 @@
   word-wrap: break-word;
 }
 
-.file-markdown > *:first-child {
+.file-md-article {
+  width: 100%;
+  max-width: 72ch;
+  margin-inline: auto;
+}
+
+.file-md-article > *:first-child {
   margin-top: 0;
 }
 
-.file-markdown > *:last-child {
+.file-md-article > *:last-child {
   margin-bottom: 0;
+}
+
+/* ---- 多文件 Tab 栏 ---- */
+.file-tab-scroller {
+  scrollbar-width: none;
+}
+
+.file-tab-scroller::-webkit-scrollbar {
+  display: none;
 }
 
 /* ---- 顶部元数据与目录容器 ---- */
@@ -236,12 +251,12 @@
   color: var(--muted-foreground);
 }
 
-.file-markdown > .file-md-h1:first-child,
-.file-markdown > .file-md-h2:first-child,
-.file-markdown > .file-md-h3:first-child,
-.file-markdown > .file-md-h4:first-child,
-.file-markdown > .file-md-h5:first-child,
-.file-markdown > .file-md-h6:first-child {
+.file-md-article > .file-md-h1:first-child,
+.file-md-article > .file-md-h2:first-child,
+.file-md-article > .file-md-h3:first-child,
+.file-md-article > .file-md-h4:first-child,
+.file-md-article > .file-md-h5:first-child,
+.file-md-article > .file-md-h6:first-child {
   margin-top: 0;
 }
 
@@ -655,4 +670,15 @@
 .file-image-stage {
   background-image: repeating-conic-gradient(var(--secondary) 0% 25%, transparent 0% 50%);
   background-size: 20px 20px;
+}
+
+/* ---- 移动端 Web 适配（仅收口于 [data-mobile-web]） ---- */
+[data-mobile-web] .files-workbench input,
+[data-mobile-web] .files-workbench textarea,
+[data-mobile-web] .file-editor .cm-content {
+  font-size: 16px;
+}
+
+[data-mobile-web] .file-tab-close {
+  opacity: 1;
 }

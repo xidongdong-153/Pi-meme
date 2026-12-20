@@ -1,0 +1,222 @@
+import { Fragment } from 'react'
+import { ChevronRight, Copy, ListTree, Maximize2, Minimize2, PanelLeft, RefreshCw, Save } from 'lucide-react'
+import { Button } from '@pi-meme/ui/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@pi-meme/ui/components/ui/dropdown-menu'
+import { cn } from '@pi-meme/ui/lib/utils'
+import type { TocHeading } from './markdown-utils'
+import { FileOutlinePopover } from './file-outline'
+import type { FilePathFormat } from './file-path-menu'
+import { isMarkdownPath, tabDirty, type FileTabMode, type FileTabState } from './file-store'
+
+export type FileBreadcrumbProps = {
+  tab?: FileTabState
+  canWrite: boolean
+  hasAbsolutePath: boolean
+  treeHidden: boolean
+  narrowTree: boolean
+  mobile?: boolean
+  fullWidth?: boolean
+  wideOutline: boolean
+  outlineOpen: boolean
+  headings: TocHeading[]
+  activeHeadingId: string
+  onToggleTree: () => void
+  onToggleMode: (mode: FileTabMode) => void
+  onToggleOutlineSidebar: () => void
+  onNavigateHeading: (id: string) => void
+  onToggleFullWidth?: () => void
+  onReload: () => void
+  onSave: () => void
+  onCopyPath: (path: string, format: FilePathFormat) => void
+}
+
+export function FileBreadcrumb({
+  tab,
+  canWrite,
+  hasAbsolutePath,
+  treeHidden,
+  narrowTree,
+  mobile = false,
+  fullWidth = false,
+  wideOutline,
+  outlineOpen,
+  headings,
+  activeHeadingId,
+  onToggleTree,
+  onToggleMode,
+  onToggleOutlineSidebar,
+  onNavigateHeading,
+  onToggleFullWidth,
+  onReload,
+  onSave,
+  onCopyPath,
+}: FileBreadcrumbProps) {
+  const path = tab?.path ?? ''
+  const segments = path ? path.split('/').filter(Boolean) : []
+  const markdown = isMarkdownPath(path)
+  const dirty = tabDirty(tab)
+  const isText = tab?.preview?.kind === 'text'
+  const isPreviewMode = tab ? tab.mode === 'preview' : true
+  const showOutlineControl = Boolean(tab && isText && markdown && isPreviewMode && headings.length > 0)
+  const iconBtnClass = mobile ? 'size-9' : 'size-6'
+  const textBtnClass = mobile ? 'h-9 px-2.5 text-xs' : 'h-6 px-2 text-[11px]'
+
+  return (
+    <div
+      className={cn(
+        'flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-2',
+        mobile ? 'min-h-11 py-1' : 'min-h-7 py-0.5',
+      )}
+    >
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={narrowTree ? '打开文件目录' : treeHidden ? '展开文件目录' : '收起文件目录'}
+        onClick={onToggleTree}
+        className={cn(iconBtnClass, 'shrink-0 text-muted-foreground hover:text-foreground')}
+      >
+        <PanelLeft className="size-3.5" />
+      </Button>
+
+      <nav
+        aria-label="文件路径"
+        className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[11px] text-muted-foreground"
+      >
+        {segments.length ? (
+          <ol className="flex min-w-0 items-center gap-0.5 overflow-hidden" title={path}>
+            {segments.map((segment, index) => {
+              const isLast = index === segments.length - 1
+              return (
+                <Fragment key={`${index}-${segment}`}>
+                  {index > 0 && <ChevronRight className="size-3 shrink-0 opacity-55" />}
+                  <li className={cn('truncate', isLast ? 'font-medium text-foreground' : 'min-w-[2ch] max-w-[10rem]')}>
+                    {segment}
+                  </li>
+                </Fragment>
+              )
+            })}
+          </ol>
+        ) : (
+          <span className="truncate">项目文件</span>
+        )}
+        {dirty && <span className="ml-1.5 shrink-0 text-[10px] font-medium text-primary">未保存</span>}
+      </nav>
+
+      <div className="flex shrink-0 items-center gap-0.5">
+        {tab && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="复制文件路径"
+                className={cn(iconBtnClass, 'text-muted-foreground hover:text-foreground')}
+              >
+                <Copy className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              side="bottom"
+              className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
+            >
+              <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
+              <DropdownMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopyPath(path, 'absolute')}>
+                复制绝对路径
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onCopyPath(path, 'relative')}>复制相对路径</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        {tab && isText && (markdown || canWrite) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => onToggleMode(isPreviewMode ? 'edit' : 'preview')}
+            className={cn(textBtnClass, 'text-muted-foreground hover:text-foreground')}
+          >
+            {isPreviewMode ? (canWrite ? '编辑' : '源码') : '预览'}
+          </Button>
+        )}
+
+        {showOutlineControl &&
+          (wideOutline ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={outlineOpen ? '收起大纲' : '展开大纲'}
+              aria-pressed={outlineOpen}
+              onClick={onToggleOutlineSidebar}
+              className={cn(
+                iconBtnClass,
+                outlineOpen ? 'bg-secondary/80 text-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <ListTree className="size-3.5" />
+            </Button>
+          ) : (
+            <FileOutlinePopover
+              headings={headings}
+              activeId={activeHeadingId}
+              onNavigate={onNavigateHeading}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="文档大纲"
+                  className={cn(iconBtnClass, 'text-muted-foreground hover:text-foreground')}
+                >
+                  <ListTree className="size-3.5" />
+                </Button>
+              }
+            />
+          ))}
+
+        {onToggleFullWidth && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={fullWidth ? '退出全宽视图' : '全宽沉浸视图'}
+            aria-pressed={fullWidth}
+            onClick={onToggleFullWidth}
+            className={cn(iconBtnClass, 'text-muted-foreground hover:text-foreground')}
+          >
+            {fullWidth ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+          </Button>
+        )}
+
+        {tab && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="重新读取文件"
+            disabled={tab.loading || tab.saving}
+            onClick={onReload}
+            className={cn(iconBtnClass, 'text-muted-foreground hover:text-foreground')}
+          >
+            <RefreshCw className={cn('size-3.5', tab.loading && 'animate-spin')} />
+          </Button>
+        )}
+
+        {tab && canWrite && (!isPreviewMode || dirty) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!dirty || tab.saving}
+            onClick={onSave}
+            className={cn(textBtnClass, dirty && 'text-primary hover:text-primary')}
+          >
+            <Save className="size-3.5" />
+            {tab.saving ? '保存中' : '保存'}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}

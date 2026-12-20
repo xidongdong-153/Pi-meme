@@ -122,10 +122,26 @@ export function MultiServiceSidebar({
     const source = sourceFor(service, session.sourceProjectCwd ?? session.cwd)
     const projectCwd =
       session.workspaceKind === 'standalone' ? undefined : (session.sourceProjectCwd ?? session.cwd) || undefined
+    const rawBridge = registry.get(serviceId).bridge
+    const guardedBridge = {
+      ...rawBridge,
+      deleteSession: async (sessionPath: string) => {
+        if (controller?.confirmDeleteSessions && !(await controller.confirmDeleteSessions([sessionPath]))) {
+          return { deletedPaths: [], deletedKeys: [], errors: [] }
+        }
+        return rawBridge.deleteSession(sessionPath)
+      },
+      removeProject: async (cwd: string, sessionPaths: string[]) => {
+        if (controller?.confirmDeleteSessions && !(await controller.confirmDeleteSessions(sessionPaths))) {
+          return { deletedPaths: [], deletedKeys: [], errors: [] }
+        }
+        return rawBridge.removeProject(cwd, sessionPaths)
+      },
+    }
     return (
       <SidebarMenus
         canOpenProject={service.local && registry.get(serviceId).nativePlatformAvailable}
-        bridge={registry.get(serviceId).bridge}
+        bridge={guardedBridge}
         pinnedPaths={snapshot?.pinnedPaths ?? []}
         disabledReason={source?.disabledReason}
         onNewSession={(cwd) =>
@@ -193,13 +209,29 @@ export function MultiServiceSidebar({
         return ok
       })
     }
+    const rawProjectBridge = registry.get(serviceId).bridge
+    const guardedProjectBridge = {
+      ...rawProjectBridge,
+      deleteSession: async (sessionPath: string) => {
+        if (controller?.confirmDeleteSessions && !(await controller.confirmDeleteSessions([sessionPath]))) {
+          return { deletedPaths: [], deletedKeys: [], errors: [] }
+        }
+        return rawProjectBridge.deleteSession(sessionPath)
+      },
+      removeProject: async (cwd: string, sessionPaths: string[]) => {
+        if (controller?.confirmDeleteSessions && !(await controller.confirmDeleteSessions(sessionPaths))) {
+          return { deletedPaths: [], deletedKeys: [], errors: [] }
+        }
+        return rawProjectBridge.removeProject(cwd, sessionPaths)
+      },
+    }
     return (
       <SidebarMenus
         canOpenProject={service.local && registry.get(serviceId).nativePlatformAvailable}
         remoteProjectDetails={
           !service.local ? <RemoteProjectDetails service={service} project={project} registry={registry} /> : undefined
         }
-        bridge={registry.get(serviceId).bridge}
+        bridge={guardedProjectBridge}
         pinnedPaths={snapshot?.pinnedPaths ?? []}
         disabledReason={source?.disabledReason}
         onNewSession={openNewSession}

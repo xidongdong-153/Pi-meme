@@ -19,13 +19,8 @@ import { ImageViewer, type PreviewImage } from '@pi-meme/ui/components/image-vie
 import { MermaidBlock } from '@pi-meme/ui/components/mermaid-block'
 import { balancedTableOptions } from '@pi-meme/ui/lib/markdown-table-layout'
 import { cn } from '@pi-meme/ui/lib/utils'
-import {
-  MarkdownAlert,
-  MarkdownFrontmatterCard,
-  MarkdownImage,
-  MarkdownTable,
-  MarkdownToc,
-} from './file-markdown-blocks'
+import { MarkdownAlert, MarkdownFrontmatterCard, MarkdownImage, MarkdownTable } from './file-markdown-blocks'
+import { FileOutlineSidebar } from './file-outline'
 import {
   classifyMarkdownLink,
   createSlugger,
@@ -109,13 +104,7 @@ function inferMimeType(src: string): string {
 }
 
 function prefersReducedMotion(): boolean {
-  if (typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true') {
-    return true
-  }
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  }
-  return false
+  return typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true'
 }
 
 function findElementByHash(container: HTMLElement, rawHash: string): HTMLElement | null {
@@ -167,17 +156,42 @@ export interface FileMarkdownProps {
   children: string
   filePath?: string
   initialHash?: string
+  navigateToHash?: { id: string; seq: number }
   onHashHandled?: () => void
   loadImage?: (relativePath: string) => Promise<string>
   onOpenFile?: (relativePath: string, hash?: string) => void
+  initialScrollTop?: number
+  onScrollTopChange?: (scrollTop: number) => void
+  showOutlineSidebar?: boolean
+  onCloseOutlineSidebar?: () => void
+  onActiveHeadingChange?: (id: string) => void
 }
 
 export const FileMarkdown = memo(
-  ({ children, filePath = '', initialHash, onHashHandled, loadImage, onOpenFile }: FileMarkdownProps) => {
+  ({
+    children,
+    filePath = '',
+    initialHash,
+    navigateToHash,
+    onHashHandled,
+    loadImage,
+    onOpenFile,
+    initialScrollTop = 0,
+    onScrollTopChange,
+    showOutlineSidebar = false,
+    onCloseOutlineSidebar,
+    onActiveHeadingChange,
+  }: FileMarkdownProps) => {
     const containerRef = useRef<HTMLDivElement>(null)
     const imageCacheRef = useRef<Map<string, string>>(new Map())
     const lightboxTriggerRef = useRef<HTMLElement | null>(null)
     const [lightbox, setLightbox] = useState<{ src: string; alt?: string } | null>(null)
+    const [activeHeadingId, setActiveHeadingId] = useState('')
+    const scrollTopChangeRef = useRef(onScrollTopChange)
+    scrollTopChangeRef.current = onScrollTopChange
+    const activeHeadingChangeRef = useRef(onActiveHeadingChange)
+    activeHeadingChangeRef.current = onActiveHeadingChange
+    const activeHeadingRef = useRef('')
 
     useEffect(() => {
       imageCacheRef.current.clear()
@@ -207,6 +221,76 @@ export const FileMarkdown = memo(
       })
       return () => cancelAnimationFrame(frame)
     }, [initialHash, body, scrollToHash, onHashHandled])
+
+    useEffect(() => {
+      if (!navigateToHash?.id) return
+      scrollToHash(navigateToHash.id)
+    }, [navigateToHash, scrollToHash])
+
+    // Restore per-tab scroll position when switching to a document (unless jumping to a hash).
+    useEffect(() => {
+      if (initialHash) return
+      const container = containerRef.current
+      if (!container) return
+      const frame = requestAnimationFrame(() => {
+        if (containerRef.current === container) {
+          container.scrollTop = initialScrollTop
+        }
+      })
+      return () => cancelAnimationFrame(frame)
+    }, [filePath])
+
+    // ScrollSpy + scroll position persistence.
+    useEffect(() => {
+      const container = containerRef.current
+      if (!container) return
+
+      const updateActiveHeading = () => {
+        if (!tocHeadings.length) {
+          if (activeHeadingRef.current !== '') {
+            activeHeadingRef.current = ''
+            setActiveHeadingId('')
+            activeHeadingChangeRef.current?.('')
+          }
+          return
+        }
+        const containerTop = container.getBoundingClientRect().top
+        const threshold = containerTop + 88
+        let currentId = tocHeadings[0].id
+        for (const heading of tocHeadings) {
+          const el = findElementByHash(container, heading.id)
+          if (!el) continue
+          if (el.getBoundingClientRect().top <= threshold) {
+            currentId = heading.id
+          } else {
+            break
+          }
+        }
+        if (activeHeadingRef.current !== currentId) {
+          activeHeadingRef.current = currentId
+          setActiveHeadingId(currentId)
+          activeHeadingChangeRef.current?.(currentId)
+        }
+      }
+
+      const initFrame = requestAnimationFrame(updateActiveHeading)
+      let rafId = 0
+      const onScroll = () => {
+        if (rafId) return
+        rafId = requestAnimationFrame(() => {
+          rafId = 0
+          scrollTopChangeRef.current?.(container.scrollTop)
+          updateActiveHeading()
+        })
+      }
+
+      container.addEventListener('scroll', onScroll, { passive: true })
+      return () => {
+        cancelAnimationFrame(initFrame)
+        if (rafId) cancelAnimationFrame(rafId)
+        container.removeEventListener('scroll', onScroll)
+      }
+    }, [tocHeadings, filePath])
 
     const openLightbox = useCallback((src: string, alt: string | undefined, trigger: HTMLElement | null) => {
       lightboxTriggerRef.current = trigger
@@ -410,30 +494,41 @@ export const FileMarkdown = memo(
     )
 
     return (
-      <div ref={containerRef} className="file-markdown min-h-0 flex-1 overflow-auto p-5 text-sm select-text">
-        {(frontmatter || tocHeadings.length >= 2) && (
-          <div className="file-md-meta-stack">
-            {frontmatter && <MarkdownFrontmatterCard entries={frontmatter.entries} />}
-            {tocHeadings.length >= 2 && <MarkdownToc headings={tocHeadings} onNavigate={scrollToHash} />}
-          </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div ref={containerRef} className="file-markdown min-h-0 flex-1 overflow-auto px-5 py-6 text-sm select-text">
+          <article className="file-md-article">
+            {frontmatter && (
+              <div className="file-md-meta-stack">
+                <MarkdownFrontmatterCard entries={frontmatter.entries} />
+              </div>
+            )}
+            <Markdown
+              remarkPlugins={remarkPlugins}
+              remarkRehypeOptions={balancedTableOptions}
+              rehypePlugins={rehypePlugins}
+              components={components}
+              urlTransform={fileMarkdownUrlTransform}
+            >
+              {body}
+            </Markdown>
+          </article>
+          <ImageViewer
+            images={lightboxImages}
+            activeIndex={lightbox ? 0 : null}
+            onActiveIndexChange={(index) => {
+              if (index === null) setLightbox(null)
+            }}
+            triggerRef={lightboxTriggerRef}
+          />
+        </div>
+        {showOutlineSidebar && tocHeadings.length > 0 && (
+          <FileOutlineSidebar
+            headings={tocHeadings}
+            activeId={activeHeadingId}
+            onNavigate={scrollToHash}
+            onClose={() => onCloseOutlineSidebar?.()}
+          />
         )}
-        <Markdown
-          remarkPlugins={remarkPlugins}
-          remarkRehypeOptions={balancedTableOptions}
-          rehypePlugins={rehypePlugins}
-          components={components}
-          urlTransform={fileMarkdownUrlTransform}
-        >
-          {body}
-        </Markdown>
-        <ImageViewer
-          images={lightboxImages}
-          activeIndex={lightbox ? 0 : null}
-          onActiveIndexChange={(index) => {
-            if (index === null) setLightbox(null)
-          }}
-          triggerRef={lightboxTriggerRef}
-        />
       </div>
     )
   },

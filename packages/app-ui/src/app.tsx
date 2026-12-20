@@ -69,8 +69,9 @@ import { ExtensionDialog } from '@pi-meme/interaction/ui/extension-dialog'
 import { UserInputPanel } from '@pi-meme/interaction/ui/user-input-panel'
 import { ExtensionNotices } from '@pi-meme/interaction/ui/extension-notices'
 import { GitPanel } from '@pi-meme/git/ui/git-panel'
-import { FileStore } from '@pi-meme/file-directory/ui/file-store'
-import { FilesPanel } from '@pi-meme/file-directory/ui/files-panel'
+import { FileStore, type FileTabState } from '@pi-meme/file-directory/ui/file-store'
+import { FilesPanelHost } from './panels/files-panel-host'
+import { resolveWorkspaceRelativePath, splitPathHash } from './panels/workspace-file-path'
 import { activate as activateTerminal } from '@pi-meme/terminal/ui/entry'
 import { ProjectSelector } from '@pi-meme/workspace/ui/project-selector'
 import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
@@ -130,7 +131,7 @@ import {
   GitFork,
   Undo2,
 } from 'lucide-react'
-import type { HostApi, AppSession, FilePreview, SessionRef } from '@pi-meme/contracts/app-host'
+import type { HostApi, AppSession, FilePreview, SessionRef, WorkspaceRef } from '@pi-meme/contracts/app-host'
 import type { SystemClientRequest, SystemClientExecutionContext } from '@pi-meme/contracts/system-tools'
 import { CustomizationPage } from './plugins/customization-page'
 import { PluginPage } from './settings/plugin-page'
@@ -139,7 +140,7 @@ import { WorkspaceViewSettings } from './settings/workspace-view-settings'
 import { SkillPage } from './settings/skill-page'
 import { useUserProfile } from './settings/user-profile'
 import { loadPluginUI } from './plugins/load-plugin-ui'
-import type { DesktopBridge, ProjectApp } from '@pi-meme/contracts/desktop'
+import type { DesktopBridge, ProjectApp, WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
 import { useShortcutHandlers, useShortcuts } from './shortcuts/shortcut-provider'
 import { ShortcutHelpDialog } from './shortcuts/shortcut-help-dialog'
 import { ShortcutSettings } from './shortcuts/shortcut-settings'
@@ -222,6 +223,17 @@ function AppContent({
   }, [registry, pluginConsent])
   const [pluginDescriptors, setPluginDescriptors] = useState<UiPluginDescriptor[]>([])
   const fileStore = useMemo(() => new FileStore(host), [host])
+  const preserveToolOnUnifiedRef = useRef(false)
+  const [exitFullWidthRequest, setExitFullWidthRequest] = useState(0)
+  const [closeFilesGuard, setCloseFilesGuard] = useState<{
+    ref: WorkspaceRef
+    dirtyTabs: FileTabState[]
+    saving: boolean
+    error: string
+    resolve: (allow: boolean) => void
+  } | null>(null)
+  const closeFilesGuardRef = useRef(closeFilesGuard)
+  closeFilesGuardRef.current = closeFilesGuard
   const contextApi = useContextWindowApi(host)
   const [fileTabs, setFileTabs] = useState<LinkedFileTab[]>(() => {
     const tabs = new Map<string, LinkedFileTab>()
@@ -259,6 +271,29 @@ function AppContent({
     intent?: 'manual' | 'message'
   }>()
   useEffect(() => () => fileStore.dispose(), [fileStore])
+  useEffect(() => {
+    const effectiveHostId = hostId ?? hostAddress
+    const onWorkspaceBound = (event: Event) => {
+      const detail = (event as CustomEvent<{ hostId: string; from: string; to: string }>).detail
+      if (!detail?.hostId || !detail.from || !detail.to || detail.from === detail.to) return
+      if (effectiveHostId && detail.hostId !== effectiveHostId) return
+      fileStore.migrateSession(detail.hostId, detail.from, detail.to)
+    }
+    const onSessionsDeleted = (event: Event) => {
+      const detail = (event as CustomEvent<{ hostId: string; sessionIds: string[] }>).detail
+      if (!detail?.hostId || !Array.isArray(detail.sessionIds)) return
+      if (effectiveHostId && detail.hostId !== effectiveHostId) return
+      for (const sessionId of detail.sessionIds) {
+        if (sessionId) fileStore.clearSession(detail.hostId, sessionId)
+      }
+    }
+    window.addEventListener('pi-meme:workspace-bound', onWorkspaceBound)
+    window.addEventListener('pi-meme:sessions-deleted', onSessionsDeleted)
+    return () => {
+      window.removeEventListener('pi-meme:workspace-bound', onWorkspaceBound)
+      window.removeEventListener('pi-meme:sessions-deleted', onSessionsDeleted)
+    }
+  }, [fileStore, hostId, hostAddress])
   useEffect(() => {
     let stopped = false
     let dispose: (() => void | Promise<void>) | undefined
@@ -551,6 +586,11 @@ function AppContent({
   const mobileSwarmDraftFocus = useRef(false)
   const [mobileWorkSheetTab, setMobileWorkSheetTab] = useState<MobileWorkSheetTab>('plan')
   const [mobileLinkedFile, setMobileLinkedFile] = useState<LinkedFileTab | null>(null)
+  const [mobileWorkspaceFile, setMobileWorkspaceFile] = useState<{
+    hostId: string
+    sessionId: string
+    label: string
+  } | null>(null)
   const latestUserEntry = chat.chat.messages.findLast((message) => message.role === 'user')?.sourceEntry?.id
   const liveChanges = turnChanges.turns.find((turn) => turn.entryId === latestUserEntry)
   const viewChanges = (entryId: string, path?: string) => {
@@ -920,13 +960,20 @@ function AppContent({
     () => appearance.registerMaintenanceGuard(() => restartGuard.current()),
     [appearance.registerMaintenanceGuard],
   )
-  async function beforeDeactivate() {
+  async function beforeDeactivate(options?: { switchingHost?: boolean }) {
     if (instructionsSaving || memorySaving || storageMaintaining) return false
-    if (!dirtyPage && !instructionsDirty && !memoryDirty) return true
+    const filesDirty = options?.switchingHost !== false && fileStore.hasDirty()
+    if (!dirtyPage && !instructionsDirty && !memoryDirty && !filesDirty) return true
+    const hasOtherDirty = Boolean(dirtyPage || instructionsDirty || memoryDirty)
     const accepted = await pluginConsent.request({
-      pluginId: dirtyPage?.pluginId ?? '应用设置',
-      title: '切换前放弃未保存的更改？',
-      description: '当前页面或设置有未保存更改。切换会话或服务后，这些修改不会自动恢复。',
+      pluginId: dirtyPage?.pluginId ?? (filesDirty && !hasOtherDirty ? '文件工作台' : '应用设置'),
+      title: filesDirty && !hasOtherDirty ? '切换前存在未保存的文件' : '切换前放弃未保存的更改？',
+      description:
+        filesDirty && !hasOtherDirty
+          ? '当前服务存在未保存的文件修改。切换服务后这些修改不会自动保存，是否继续切换？'
+          : filesDirty
+            ? '当前有未保存的文件修改、页面或设置更改。切换后页面与设置修改将丢弃，文件修改也不会自动保存。'
+            : '当前页面或设置有未保存更改。切换会话或服务后，这些修改不会自动恢复。',
     })
     if (accepted) {
       discardPluginPage()
@@ -934,6 +981,69 @@ function AppContent({
       discardMemory()
     }
     return accepted
+  }
+  const collectDirtyTabsForSessionPaths = (sessionPaths: string[]) => {
+    const resolvedHostId = hostId ?? appSession?.hostId ?? hostAddress ?? ''
+    if (!resolvedHostId || sessionPaths.length === 0) return []
+    const pathSet = new Set(sessionPaths)
+    const knownSessions = chat.sessions
+      ? [
+          ...chat.sessions.recents,
+          ...chat.sessions.projects.flatMap((group) => group.sessions),
+          ...(chat.sessions.standaloneSessions ?? []),
+        ]
+      : []
+    const sessionIds = new Set<string>()
+    for (const entry of knownSessions) {
+      if (pathSet.has(entry.path) && entry.id) sessionIds.add(entry.id)
+    }
+    if (chat.connection.sessionFile && pathSet.has(chat.connection.sessionFile)) {
+      if (appSession?.sessionId) sessionIds.add(appSession.sessionId)
+      if (runtimeSessionKey) sessionIds.add(runtimeSessionKey)
+    }
+    const dirtyTabs: FileTabState[] = []
+    for (const sessionId of sessionIds) {
+      dirtyTabs.push(...fileStore.getDirtyTabs({ hostId: resolvedHostId, sessionId }))
+    }
+    return dirtyTabs
+  }
+  const confirmDeleteSessions = async (sessionPaths: string[]) => {
+    const dirtyTabs = collectDirtyTabsForSessionPaths(sessionPaths)
+    if (dirtyTabs.length === 0) return true
+    const previewNames = dirtyTabs
+      .slice(0, 3)
+      .map((tab) => tab.path)
+      .join('、')
+    const suffix = dirtyTabs.length > 3 ? ` 等 ${dirtyTabs.length} 个文件` : ''
+    return pluginConsent.request({
+      pluginId: '文件工作台',
+      title: '删除包含未保存文件的会话？',
+      description: `该会话仍有未保存的文件修改（${previewNames}${suffix}）。确认删除将同时丢弃这些未保存的修改。`,
+    })
+  }
+  const handleMenuDeleted = async (result: WorkspaceDeletionResult) => {
+    const resolvedHostId = hostId ?? appSession?.hostId ?? hostAddress
+    if (resolvedHostId) {
+      for (const key of result.deletedKeys) {
+        if (key) fileStore.clearSession(resolvedHostId, key)
+      }
+    }
+    await chat.applyMenuDeletion(result)
+  }
+  const guardedMenuBridge = {
+    ...bridge,
+    deleteSession: async (sessionPath: string) => {
+      if (!(await confirmDeleteSessions([sessionPath]))) {
+        return { deletedPaths: [], deletedKeys: [], errors: [] }
+      }
+      return bridge.deleteSession(sessionPath)
+    },
+    removeProject: async (targetCwd: string, sessionPaths: string[]) => {
+      if (!(await confirmDeleteSessions(sessionPaths))) {
+        return { deletedPaths: [], deletedKeys: [], errors: [] }
+      }
+      return bridge.removeProject(targetCwd, sessionPaths)
+    },
   }
   useEffect(() => {
     serviceUI?.onController(serviceUI.serviceId, {
@@ -967,24 +1077,57 @@ function AppContent({
       },
       openProjectDialog: () => setCreatingProject(true),
       beforeDeactivate,
+      confirmDeleteSessions,
     })
   })
   const [preferredApp, setPreferredApp] = useState<ProjectApp['id']>('finder')
   const markdownLinks = useMemo(
     () => ({
       loadPreview: (url: string) => call<LinkPreview>('chat:link-preview', [url]),
-      openFile: async (path: string, location?: { line?: string; column?: string; session?: SessionRef }) => {
+      openFile: async (
+        path: string,
+        location?: { line?: string; column?: string; hash?: string; session?: SessionRef },
+      ) => {
         const session = location?.session ?? appSession
         if (!session) throw new Error('当前内容没有可用的会话文件读取器')
-        const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, path])}`
+        const { path: cleanPath, hash: pathHash } = splitPathHash(path)
+        const hash = location?.hash ?? pathHash
+        const line = location?.line ? Number(location.line) : undefined
+        const column = location?.column ? Number(location.column) : undefined
+        const workspaceCwd = appSession?.cwd ?? cwd
+        const isCurrentSession =
+          Boolean(appSession) && session.hostId === appSession!.hostId && session.sessionId === appSession!.sessionId
+        const relativePath =
+          isCurrentSession && workspaceCwd ? resolveWorkspaceRelativePath(cleanPath, workspaceCwd) : null
+
+        if (relativePath !== null) {
+          if (mobileWeb) {
+            setMobileLinkedFile(null)
+            setMobileWorkspaceFile({
+              hostId: session.hostId,
+              sessionId: session.sessionId,
+              label: relativePath.split('/').at(-1) || '文件',
+            })
+            setMobileWorkSheetTab('file')
+            setMobileWorkSheetOpen(true)
+            await fileStore.openFile(session, relativePath, { pinned: true, line, column, hash })
+            return
+          }
+          setSystemRequest({ id: 'builtin:files', revision: Date.now(), target: pluginProps.target })
+          await fileStore.openFile(session, relativePath, { pinned: true, line, column, hash })
+          return
+        }
+
+        const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, cleanPath])}`
         const tab: LinkedFileTab = {
           id,
-          path,
+          path: cleanPath,
           session,
-          line: location?.line ? Number(location.line) : undefined,
-          column: location?.column ? Number(location.column) : undefined,
+          line,
+          column,
         }
         if (mobileWeb) {
+          setMobileWorkspaceFile(null)
           setMobileLinkedFile(tab)
           setMobileWorkSheetTab('file')
           setMobileWorkSheetOpen(true)
@@ -996,7 +1139,7 @@ function AppContent({
         setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
       },
     }),
-    [call, appSession, pluginProps.target, mobileWeb, chat.setError],
+    [call, appSession, cwd, fileStore, pluginProps.target, mobileWeb],
   )
   const ready = chat.connection.status === 'ready' || chat.connection.status === 'idle'
   const swarmFeed = useSwarmFeed({
@@ -1738,7 +1881,7 @@ function AppContent({
   const sidebar = serviceUI?.sidebar ?? (
     <Sidebar
       {...{
-        menuBridge: bridge,
+        menuBridge: guardedMenuBridge,
         canOpenProject: localPlatform,
         sidebarSettingsBridge: bridge,
         serviceId: hostId ?? 'local',
@@ -1752,7 +1895,7 @@ function AppContent({
           navigation.home()
         },
         onMenuChanged: chat.refreshMenu,
-        onMenuDeleted: chat.applyMenuDeletion,
+        onMenuDeleted: handleMenuDeleted,
         projectName: project,
         cwd: chat.connection.sourceProjectCwd ?? chat.connection.cwd,
         ready,
@@ -2185,7 +2328,28 @@ function AppContent({
       icon: <Folder />,
       location: 'right',
       scope: 'session',
-      render: (props) => <FilesPanel store={fileStore} target={props.target} cwd={appSession?.cwd ?? cwd} />,
+      render: (props) => (
+        <FilesPanelHost
+          store={fileStore}
+          target={props.target}
+          cwd={appSession?.cwd ?? cwd}
+          visible={props.visible === true}
+          mobile={mobileWeb}
+          fullWidth={workspaceView.unified}
+          onToggleFullWidth={() => {
+            if (!workspaceView.unified) {
+              preserveToolOnUnifiedRef.current = true
+              workspaceView.change(true)
+            } else {
+              workspaceView.change(false)
+            }
+          }}
+          onRequestExitFullWidth={() => {
+            if (workspaceView.unified) setExitFullWidthRequest((value) => value + 1)
+          }}
+          executionPhase={chat.chat.executionPhase ?? (chat.chat.running ? 'running' : 'idle')}
+        />
+      ),
     },
     terminalPanel ?? {
       id: 'builtin:terminal',
@@ -2570,7 +2734,15 @@ function AppContent({
     return null
   }
 
+  const activeMobileWorkspaceFile =
+    mobileWorkspaceFile &&
+    appSession &&
+    mobileWorkspaceFile.hostId === appSession.hostId &&
+    mobileWorkspaceFile.sessionId === appSession.sessionId
+      ? mobileWorkspaceFile
+      : null
   const activeMobileLinkedFile =
+    !activeMobileWorkspaceFile &&
     mobileLinkedFile &&
     (!appSession ||
       (mobileLinkedFile.session.hostId === appSession.hostId &&
@@ -2664,17 +2836,34 @@ function AppContent({
               },
             ]
           : []),
-        ...(activeMobileLinkedFile
+        ...(activeMobileWorkspaceFile
           ? [
               {
                 id: 'file' as const,
-                label: activeMobileLinkedFile.path.split(/[\\/]/).at(-1) || '文件',
+                label: activeMobileWorkspaceFile.label,
                 content: (
-                  <LinkedFilePanel tab={activeMobileLinkedFile} load={loadLinkedFile} bridge={bridge} local={false} />
+                  <FilesPanelHost
+                    store={fileStore}
+                    target={pluginProps.target}
+                    cwd={appSession?.cwd ?? cwd}
+                    visible={mobileWorkSheetOpen && mobileWorkSheetTab === 'file'}
+                    mobile
+                    executionPhase={chat.chat.executionPhase ?? (chat.chat.running ? 'running' : 'idle')}
+                  />
                 ),
               },
             ]
-          : []),
+          : activeMobileLinkedFile
+            ? [
+                {
+                  id: 'file' as const,
+                  label: activeMobileLinkedFile.path.split(/[\\/]/).at(-1) || '文件',
+                  content: (
+                    <LinkedFilePanel tab={activeMobileLinkedFile} load={loadLinkedFile} bridge={bridge} local={false} />
+                  ),
+                },
+              ]
+            : []),
         ...(appSession && contextApi && contextState.fact.value
           ? [
               {
@@ -2880,8 +3069,9 @@ function AppContent({
         if (serviceUI?.onDeleteServiceSession) {
           await serviceUI.onDeleteServiceSession(serviceId, sessionPath)
         } else {
+          if (!(await confirmDeleteSessions([sessionPath]))) return
           const result = await bridge.deleteSession(sessionPath)
-          await chat.applyMenuDeletion(result)
+          await handleMenuDeleted(result)
         }
       }}
       onRenameProject={async (serviceId, targetCwd, name) => {
@@ -3335,6 +3525,16 @@ function AppContent({
             onClosePanel={(id) => {
               if (id.startsWith('builtin:file:')) setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
               if (id === sideChatTabId) return closeSideChat()
+              if (id === 'builtin:files') {
+                const ref: WorkspaceRef | undefined = pluginProps.target.session ?? pluginProps.target.project
+                if (!ref || !fileStore.hasDirty(ref)) return true
+                const dirtyTabs = fileStore.getDirtyTabs(ref)
+                if (dirtyTabs.length === 0) return true
+                if (closeFilesGuardRef.current) return false
+                return new Promise<boolean>((resolve) => {
+                  setCloseFilesGuard({ ref, dirtyTabs, saving: false, error: '', resolve })
+                })
+              }
             }}
             sideChatActive={sideChat.open}
             sideChat={
@@ -3419,17 +3619,19 @@ function AppContent({
             requestRightToken={planRequest ? `${planRequest.id}:${planRequest.revision}` : undefined}
             onRightRequestHandled={() => setPlanRequest(undefined)}
             workspaceView={workspaceView}
+            preserveToolOnUnifiedRef={preserveToolOnUnifiedRef}
+            exitFullWidthRequest={exitFullWidthRequest}
             onChatVisibilityChange={setChatPaneVisible}
             onNewSession={() => void newSession()}
             onPlugins={() => navigation.open({ kind: 'customization' })}
             header={(sidebarState, workspaceTabs) => (
               <SidebarMenus
-                bridge={bridge}
+                bridge={guardedMenuBridge}
                 pinnedPaths={chat.sessions?.pinnedPaths ?? []}
                 onNewSession={(cwd) => void newSession(cwd)}
                 onTogglePin={(path) => void chat.togglePin(path)}
                 onChanged={chat.refreshMenu}
-                onDeleted={chat.applyMenuDeletion}
+                onDeleted={handleMenuDeleted}
                 canOpenProject={localPlatform}
                 disabledReason={remoteOffline ? '远程未连接，请先恢复连接' : undefined}
               >
@@ -3592,9 +3794,98 @@ function AppContent({
       </main>
     </PluginRenderers>
   )
+  const dismissCloseFilesGuard = (allow: boolean) => {
+    const current = closeFilesGuardRef.current
+    if (!current || current.saving) return
+    setCloseFilesGuard(null)
+    current.resolve(allow)
+  }
+  const discardAndCloseFiles = () => {
+    const current = closeFilesGuardRef.current
+    if (!current || current.saving) return
+    fileStore.discardDirty(current.ref)
+    setCloseFilesGuard(null)
+    current.resolve(true)
+  }
+  const saveAllAndCloseFiles = async () => {
+    const current = closeFilesGuardRef.current
+    if (!current || current.saving) return
+    setCloseFilesGuard((prev) => (prev ? { ...prev, saving: true, error: '' } : null))
+    try {
+      const ok = await fileStore.saveAllDirty(current.ref)
+      if (ok) {
+        setCloseFilesGuard(null)
+        current.resolve(true)
+      } else {
+        const remaining = fileStore.getDirtyTabs(current.ref)
+        setCloseFilesGuard((prev) =>
+          prev
+            ? {
+                ...prev,
+                dirtyTabs: remaining.length ? remaining : prev.dirtyTabs,
+                saving: false,
+                error: '部分文件保存失败，请检查文件状态后重试，或选择丢弃修改。',
+              }
+            : null,
+        )
+      }
+    } catch (cause) {
+      setCloseFilesGuard((prev) =>
+        prev
+          ? {
+              ...prev,
+              saving: false,
+              error: `保存失败：${cause instanceof Error ? cause.message : String(cause)}`,
+            }
+          : null,
+      )
+    }
+  }
   return (
     <VisualizationRendererContext.Provider value={visualize.render}>
-      <MarkdownLinkContext value={markdownLinks}>{content}</MarkdownLinkContext>
+      <MarkdownLinkContext value={markdownLinks}>
+        {content}
+        <Dialog
+          open={Boolean(closeFilesGuard)}
+          onOpenChange={(open) => {
+            if (!open) dismissCloseFilesGuard(false)
+          }}
+        >
+          <DialogContent>
+            <DialogTitle>关闭文件面板前保存修改？</DialogTitle>
+            <DialogDescription>
+              {closeFilesGuard
+                ? `当前会话有 ${closeFilesGuard.dirtyTabs.length} 个文件存在未保存修改：${closeFilesGuard.dirtyTabs
+                    .slice(0, 3)
+                    .map((tab) => tab.path)
+                    .join(
+                      '、',
+                    )}${closeFilesGuard.dirtyTabs.length > 3 ? ` 等 ${closeFilesGuard.dirtyTabs.length} 个文件` : ''}。`
+                : ''}
+            </DialogDescription>
+            {closeFilesGuard?.error ? (
+              <p role="alert" className="text-xs text-destructive">
+                {closeFilesGuard.error}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={Boolean(closeFilesGuard?.saving)}
+                onClick={() => dismissCloseFilesGuard(false)}
+              >
+                取消
+              </Button>
+              <Button variant="destructive" disabled={Boolean(closeFilesGuard?.saving)} onClick={discardAndCloseFiles}>
+                丢弃并关闭
+              </Button>
+              <Button disabled={Boolean(closeFilesGuard?.saving)} onClick={() => void saveAllAndCloseFiles()}>
+                {closeFilesGuard?.saving ? '正在保存…' : '全部保存并关闭'}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </MarkdownLinkContext>
     </VisualizationRendererContext.Provider>
   )
 }

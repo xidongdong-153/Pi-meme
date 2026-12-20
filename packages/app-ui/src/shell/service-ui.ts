@@ -26,7 +26,8 @@ export type ServiceController = ReturnType<typeof useAppSession> & {
   assertRestartAllowed: () => void
   assertRemoveAllowed?: () => void
   openProjectDialog?: () => void
-  beforeDeactivate?: () => Promise<boolean>
+  beforeDeactivate?: (options?: { switchingHost?: boolean }) => Promise<boolean>
+  confirmDeleteSessions?: (sessionPaths: string[]) => Promise<boolean>
 }
 export type ServiceUI = {
   serviceId: string

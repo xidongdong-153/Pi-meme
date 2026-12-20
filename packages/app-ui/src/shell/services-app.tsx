@@ -102,10 +102,11 @@ export function ServicesApp({
       source?.setError(disabledReason)
       return Promise.resolve(false)
     }
+    const sourceId = activeRef.current
     const transaction = ++navigation.current
     return (async () => {
       if (transaction !== navigation.current) return false
-      return source?.beforeDeactivate?.() ?? true
+      return source?.beforeDeactivate?.({ switchingHost: id !== sourceId }) ?? true
     })()
       .then((allowed) => {
         const target = controllers.current.get(id)
@@ -134,7 +135,11 @@ export function ServicesApp({
       return false
     }
     const transaction = ++navigation.current
-    if (!(await (source.beforeDeactivate?.() ?? true)) || transaction !== navigation.current) return false
+    if (
+      !(await (source.beforeDeactivate?.({ switchingHost: id !== sourceId }) ?? true)) ||
+      transaction !== navigation.current
+    )
+      return false
     const sourceKey = source.connection.sessionKey
     const draft = source.captureDraft()
     if (id !== sourceId && draft.composer.attachments.some((attachment) => attachment.type === 'file')) {
@@ -282,8 +287,11 @@ export function ServicesApp({
                 await controllers.current.get(id)?.refreshMenu()
               },
               onDeleteServiceSession: async (id, sessionPath) => {
+                const controller = controllers.current.get(id)
+                if (controller?.confirmDeleteSessions && !(await controller.confirmDeleteSessions([sessionPath])))
+                  return
                 const result = await registry.get(id).bridge.deleteSession(sessionPath)
-                await controllers.current.get(id)?.applyMenuDeletion(result)
+                await controller?.applyMenuDeletion(result)
               },
               onRenameServiceProject: async (id, targetCwd, name) => {
                 await registry.get(id).bridge.renameProject(targetCwd, name)

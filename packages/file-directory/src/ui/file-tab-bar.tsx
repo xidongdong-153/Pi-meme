@@ -1,0 +1,344 @@
+import { useEffect, useMemo, useRef, type WheelEvent } from 'react'
+import { ChevronDown, Copy, FolderSearch, Pin, X } from 'lucide-react'
+import { Button } from '@pi-meme/ui/components/ui/button'
+import { FileIcon } from '@pi-meme/ui/components/file-icon'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@pi-meme/ui/components/ui/context-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@pi-meme/ui/components/ui/dropdown-menu'
+import { cn } from '@pi-meme/ui/lib/utils'
+import type { FilePathFormat } from './file-path-menu'
+import { tabDirty, type FileTabState } from './file-store'
+
+function baseName(path: string): string {
+  const index = path.lastIndexOf('/')
+  return index >= 0 ? path.slice(index + 1) : path
+}
+
+function parentDir(path: string): string {
+  const index = path.lastIndexOf('/')
+  return index >= 0 ? path.slice(0, index) : ''
+}
+
+/**
+ * For tabs sharing the same basename, compute the shortest distinguishing parent suffix.
+ */
+function computeDisambiguators(tabs: FileTabState[]): Map<string, string> {
+  const groups = new Map<string, string[]>()
+  for (const tab of tabs) {
+    const name = baseName(tab.path)
+    const list = groups.get(name)
+    if (list) list.push(tab.path)
+    else groups.set(name, [tab.path])
+  }
+
+  const labels = new Map<string, string>()
+  for (const paths of groups.values()) {
+    if (paths.length < 2) continue
+    const segmentsList = paths.map((p) => parentDir(p).split('/').filter(Boolean))
+    for (let i = 0; i < paths.length; i += 1) {
+      const own = segmentsList[i]
+      if (!own.length) {
+        labels.set(paths[i], '.')
+        continue
+      }
+      let depth = 1
+      let candidate = own.slice(-depth).join('/')
+      while (depth < own.length) {
+        const collision = segmentsList.some((other, j) => j !== i && other.slice(-depth).join('/') === candidate)
+        if (!collision) break
+        depth += 1
+        candidate = own.slice(-depth).join('/')
+      }
+      labels.set(paths[i], candidate)
+    }
+  }
+  return labels
+}
+
+export type FileTabBarProps = {
+  tabs: FileTabState[]
+  activePath: string
+  hasAbsolutePath: boolean
+  mobile?: boolean
+  onActivate: (path: string) => void
+  onPin: (path: string) => void
+  onRequestClose: (paths: string[]) => void
+  onRevealInTree: (path: string) => void
+  onCopyPath: (path: string, format: FilePathFormat) => void
+}
+
+export function FileTabBar({
+  tabs,
+  activePath,
+  hasAbsolutePath,
+  mobile = false,
+  onActivate,
+  onPin,
+  onRequestClose,
+  onRevealInTree,
+  onCopyPath,
+}: FileTabBarProps) {
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+
+  const disambiguators = useMemo(() => computeDisambiguators(tabs), [tabs])
+
+  useEffect(() => {
+    if (!activePath) return
+    const node = tabRefs.current.get(activePath)
+    if (!node) return
+    node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activePath, tabs.length])
+
+  const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
+    const el = scrollerRef.current
+    if (!el) return
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      if (el.scrollWidth > el.clientWidth) {
+        el.scrollLeft += event.deltaY
+      }
+    }
+  }
+
+  if (!tabs.length) return null
+
+  const cleanTabPaths = tabs.filter((tab) => !tabDirty(tab)).map((tab) => tab.path)
+
+  return (
+    <div className="file-tab-bar flex shrink-0 items-stretch border-b border-border/70 bg-card/40">
+      <div
+        ref={scrollerRef}
+        role="tablist"
+        aria-label="已打开文件标签"
+        onWheel={handleWheel}
+        className="file-tab-scroller flex min-w-0 flex-1 items-stretch overflow-x-auto"
+      >
+        {tabs.map((tab, index) => {
+          const active = tab.path === activePath
+          const dirty = tabDirty(tab)
+          const preview = !tab.pinned
+          const name = baseName(tab.path)
+          const disambiguator = disambiguators.get(tab.path)
+          const otherPaths = tabs.filter((item) => item.path !== tab.path).map((item) => item.path)
+          const rightPaths = tabs.slice(index + 1).map((item) => item.path)
+
+          return (
+            <ContextMenu key={tab.path}>
+              <ContextMenuTrigger asChild>
+                <div
+                  ref={(el) => {
+                    if (el) tabRefs.current.set(tab.path, el)
+                    else tabRefs.current.delete(tab.path)
+                  }}
+                  role="tab"
+                  aria-selected={active}
+                  title={tab.path}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => onActivate(tab.path)}
+                  onDoubleClick={() => {
+                    if (preview) onPin(tab.path)
+                  }}
+                  onMouseDown={(event) => {
+                    if (event.button === 1) event.preventDefault()
+                  }}
+                  onAuxClick={(event) => {
+                    if (event.button === 1) {
+                      event.preventDefault()
+                      onRequestClose([tab.path])
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      onActivate(tab.path)
+                    } else if (event.key === 'ArrowRight') {
+                      const next = tabs[(index + 1) % tabs.length]
+                      if (next) onActivate(next.path)
+                    } else if (event.key === 'ArrowLeft') {
+                      const prev = tabs[(index - 1 + tabs.length) % tabs.length]
+                      if (prev) onActivate(prev.path)
+                    }
+                  }}
+                  className={cn(
+                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-border/50 px-2.5 text-xs transition-colors duration-120 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    mobile ? 'min-h-10 py-1.5' : 'h-9',
+                    active
+                      ? 'bg-background text-foreground'
+                      : 'text-muted-foreground hover:bg-secondary/45 hover:text-foreground',
+                  )}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-primary"
+                    />
+                  )}
+                  <FileIcon path={name} className="size-3.5 shrink-0" />
+                  <span
+                    className={cn(
+                      'max-w-[11rem] truncate',
+                      preview && 'italic',
+                      tab.deletedOnDisk && 'line-through text-muted-foreground',
+                    )}
+                  >
+                    {name}
+                  </span>
+                  {disambiguator && (
+                    <span className="max-w-[7rem] truncate text-[10px] text-muted-foreground/80">{disambiguator}</span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`关闭 ${name}`}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onRequestClose([tab.path])
+                    }}
+                    className={cn(
+                      'file-tab-close relative ml-0.5 inline-flex shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                      mobile ? 'size-9 -mr-1.5' : 'size-5',
+                    )}
+                  >
+                    {dirty && (
+                      <span
+                        aria-label="未保存"
+                        className={cn(
+                          'size-2 rounded-full bg-primary transition-opacity',
+                          mobile ? 'mr-0.5' : 'group-hover:opacity-0 group-focus-within:opacity-0',
+                        )}
+                      />
+                    )}
+                    <X
+                      className={cn(
+                        'size-3 transition-opacity',
+                        !mobile && dirty && 'absolute opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                        !mobile &&
+                          !dirty &&
+                          !active &&
+                          'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                      )}
+                    />
+                  </button>
+                </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent className="min-w-44">
+                <ContextMenuItem onSelect={() => onRequestClose([tab.path])}>关闭</ContextMenuItem>
+                <ContextMenuItem disabled={!otherPaths.length} onSelect={() => onRequestClose(otherPaths)}>
+                  关闭其他
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!rightPaths.length} onSelect={() => onRequestClose(rightPaths)}>
+                  关闭右侧
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!cleanTabPaths.length} onSelect={() => onRequestClose(cleanTabPaths)}>
+                  关闭已保存
+                </ContextMenuItem>
+                {preview && (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onSelect={() => onPin(tab.path)}>
+                      <Pin className="size-3.5" />
+                      固定标签
+                    </ContextMenuItem>
+                  </>
+                )}
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => onRevealInTree(tab.path)}>
+                  <FolderSearch className="size-3.5" />
+                  在目录中定位
+                </ContextMenuItem>
+                <ContextMenuItem onSelect={() => onCopyPath(tab.path, 'relative')}>
+                  <Copy className="size-3.5" />
+                  复制相对路径
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopyPath(tab.path, 'absolute')}>
+                  <Copy className="size-3.5" />
+                  复制绝对路径
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          )
+        })}
+      </div>
+
+      <div className="flex shrink-0 items-center border-l border-border/60 px-1">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`已打开文件（${tabs.length}）`}
+              className={cn('gap-1 px-1.5 text-[11px] text-muted-foreground', mobile ? 'min-h-9 min-w-9' : 'h-7')}
+            >
+              <span>{tabs.length}</span>
+              <ChevronDown className="size-3" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="bottom" className="max-h-80 w-72 overflow-y-auto">
+            <div className="flex items-center justify-between px-2 py-1 text-[11px] font-medium text-muted-foreground">
+              <span>已打开文件（{tabs.length}）</span>
+              {cleanTabPaths.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onRequestClose(cleanTabPaths)}
+                  className="text-primary hover:underline"
+                >
+                  关闭已保存
+                </button>
+              )}
+            </div>
+            <DropdownMenuSeparator />
+            {tabs.map((tab) => {
+              const name = baseName(tab.path)
+              const dir = parentDir(tab.path)
+              const dirty = tabDirty(tab)
+              const active = tab.path === activePath
+              return (
+                <DropdownMenuItem
+                  key={tab.path}
+                  onSelect={() => onActivate(tab.path)}
+                  className={cn('flex items-center gap-2 pr-1', active && 'bg-secondary/70 font-medium')}
+                >
+                  <FileIcon path={name} className="size-3.5 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={cn(
+                        'truncate text-xs',
+                        !tab.pinned && 'italic',
+                        tab.deletedOnDisk && 'line-through text-muted-foreground',
+                      )}
+                    >
+                      {name}
+                    </div>
+                    {dir && <div className="truncate text-[10px] text-muted-foreground">{dir}</div>}
+                  </div>
+                  {dirty && <span aria-label="未保存" className="size-1.5 shrink-0 rounded-full bg-primary" />}
+                  <button
+                    type="button"
+                    aria-label={`关闭 ${name}`}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onRequestClose([tab.path])
+                    }}
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-secondary text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </DropdownMenuItem>
+              )
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  )
+}

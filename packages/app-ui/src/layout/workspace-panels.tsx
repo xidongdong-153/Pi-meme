@@ -102,6 +102,8 @@ export function WorkspacePanels({
   onSideChatContainer,
   onSideChatVisibilityChange,
   onChatVisibilityChange,
+  preserveToolOnUnifiedRef,
+  exitFullWidthRequest,
   children,
 }: {
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
@@ -152,6 +154,8 @@ export function WorkspacePanels({
   onSideChatContainer?: (element: HTMLDivElement | null) => void
   onSideChatVisibilityChange?: (visible: boolean) => void
   onChatVisibilityChange?: (visible: boolean) => void
+  preserveToolOnUnifiedRef?: { current: boolean }
+  exitFullWidthRequest?: number
   children: ReactNode
 }) {
   const { open: sidebarOpen, width: sidebarWidth, change: onSidebar } = sidebarLayout
@@ -445,8 +449,20 @@ export function WorkspacePanels({
     previousUnified.current = unified
     // 顶栏、快捷键和设置共用切换行为；首次恢复时保留已选工具。
     if (!unified && activeTool) setLayout((value) => ({ ...value, open: true }))
-    setToolActive(false)
-  }, [unified, activeTool, setLayout, setToolActive])
+    if (unified && preserveToolOnUnifiedRef?.current) {
+      preserveToolOnUnifiedRef.current = false
+      setToolActive(true)
+    } else {
+      setToolActive(false)
+    }
+  }, [unified, activeTool, setLayout, setToolActive, preserveToolOnUnifiedRef])
+  useEffect(() => {
+    if (!exitFullWidthRequest) return
+    if (unified && showTool) {
+      setToolActive(false)
+      tabList.current?.querySelector<HTMLButtonElement>('[role="tab"]')?.focus()
+    }
+  }, [exitFullWidthRequest])
   const workspaceWidth = Math.max(0, containerWidth - (sidebarOpen ? sidebarWidth : 0))
   const maxWidth = Math.max(0, workspaceWidth - Math.min(480, containerWidth * 0.6))
   const rightWidth = Math.min(layout.width, maxWidth)
