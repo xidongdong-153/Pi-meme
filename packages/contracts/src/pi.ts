@@ -89,8 +89,73 @@ export const piPluginMentionsEntryType = 'pi-meme.plugin-mentions'
 export type PiPluginMention = { id: string; name: string; offset?: number }
 export type PiThinkingTiming = { startedAt: number; durationMs?: number }
 export type PiModelRequestFailure = { entryId: string; timestamp: number; errorMessage: string }
+export type PiTurnOriginKind = 'user' | 'swarm_continuation' | 'goal_continuation' | 'recovery'
+export type PiTurnOrigin = {
+  kind: PiTurnOriginKind
+  triggerEntryId?: string
+  triggerCustomType?: string
+  teamId?: string
+  postSeqs?: number[]
+  reason?: string
+}
+export type CollaborationContinuationMeta = {
+  teamId?: string
+  postSeqs?: number[]
+  reason?: string
+}
+/** 后台 Swarm 协调续跑在无需向用户汇报时使用的静默收口标记。 */
+export const swarmSilentReplyMarker = '[SWARM_SILENT]'
+export function isSwarmSilentReply(text: string): boolean {
+  const normalized = text
+    .trim()
+    .replace(/^`+|`+$/g, '')
+    .trim()
+  return normalized === swarmSilentReplyMarker
+}
+function assistantVisibleText(message: PiMessage): string {
+  if (message.role !== 'assistant' || !Array.isArray(message.content)) return ''
+  return message.content
+    .filter((part): part is TextContent => part.type === 'text')
+    .map((part) => part.text)
+    .join('')
+    .trim()
+}
+function isLegacySwarmInternalAck(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed || trimmed.length > 240) return false
+  if (/^(?:#{1,6}\s|```|\|)/m.test(trimmed)) return false
+  if (trimmed.split('\n').filter((line) => line.trim()).length > 3) return false
+  const compact = trimmed.replace(/\s+/g, ' ')
+  if (
+    /^(?:已读|收到|已确认|了解|已知悉)(?: ?Swarm)?(?: ?(?:消息板|帖子|通知|交接))? ?#\d+(?: ?[,，、\-–—~至到] ?#?\d+)*[。！!.]?$/i.test(
+      compact,
+    )
+  )
+    return true
+  const startsWithAck = /^(?:已读|收到|已确认|了解|已知悉|忽略)/.test(compact)
+  const mentionsNoAction =
+    /(?:无需|不用|不必|不需要)(?:向用户)?(?:重复|额外|再次)?(?:处理|操作|行动|回复|汇报|展开|跟进)|已[被在由].{0,24}(?:覆盖|交付|处理|汇总|包含)|仅[做作]?内部(?:确认|同步|记录)/.test(
+      compact,
+    )
+  return Boolean(mentionsNoAction && (startsWithAck || (/#\d+/.test(compact) && compact.length <= 140)))
+}
+/** 判断是否属于后台 Swarm 续跑产生的静默或纯内部确认回复（不含面向用户的实质交付）。 */
+export function isInternalSwarmContinuationReply(message: PiMessage): boolean {
+  if (
+    message.role !== 'assistant' ||
+    message.turnOrigin?.kind !== 'swarm_continuation' ||
+    message.stopReason === 'toolUse' ||
+    message.stopReason === 'error' ||
+    message.stopReason === 'aborted'
+  )
+    return false
+  const text = assistantVisibleText(message)
+  return !text || isSwarmSilentReply(text) || isLegacySwarmInternalAck(text)
+}
 export type PiMessage = AgentSession['messages'][number] & {
   source?: PiUiSource
+  /** 触发该助手/工具消息所属回合的来源（用户对话、Swarm 后台续跑、目标续跑或恢复）。 */
+  turnOrigin?: PiTurnOrigin
   /** 客户端观测到的思考流区间；没有精确记录的历史消息不补造耗时。 */
   thinkingTimings?: Record<number, PiThinkingTiming>
   /** 自动重试从模型上下文省略的请求失败，供聊天按发生时间展示。 */
@@ -388,7 +453,14 @@ type PiCoreEvent =
       >
     > & { runIntervals?: PiRunInterval[]; source?: PiUiSource })
   | { type: 'execution_phase'; phase: SessionExecutionPhase }
-  | { type: 'agent_settled'; aborted?: boolean; runIntervals?: PiRunInterval[]; recovery?: PiRecoveryState }
+  | {
+      type: 'agent_settled'
+      aborted?: boolean
+      runIntervals?: PiRunInterval[]
+      recovery?: PiRecoveryState
+      turnOrigin?: PiTurnOrigin
+      silent?: boolean
+    }
   | { type: 'recovery_start'; removedMessageTimestamps: number[] }
   | {
       type: 'pause_update'

@@ -14,6 +14,7 @@ import type {
   PiRetryState,
   PiState,
   PiSessionEntries,
+  PiTurnOrigin,
   PiUiSource,
 } from '@pi-meme/contracts/pi'
 
@@ -182,6 +183,8 @@ export type TurnChunk =
       repliedAt?: number
       /** 子代理详情把协作工具当成黑盒，只保留协作状态。 */
       hideAgentOperations?: boolean
+      /** 轮次触发来源，区分用户输入与 Swarm 等后台续跑。 */
+      origin?: PiTurnOrigin
       isLive: boolean
       key: string
     }

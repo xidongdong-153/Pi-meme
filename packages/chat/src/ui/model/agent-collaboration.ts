@@ -1,9 +1,10 @@
 import { activeAgentStatuses, resolveAgentTarget, type AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { PiMessage } from '@pi-meme/contracts/pi'
+import { swarmEntryToolName, swarmToolNames } from '@pi-meme/contracts/swarm'
 import { formatAgentName } from '@pi-meme/ui/lib/agent-name'
 import { groupAdjacentActivities } from './activity-summary'
 import { groupConversationTurns } from './conversation-turns'
-import { isAgentInteraction, type AgentOperationItem } from './agent-operations'
+import { isAgentInteraction, isSwarmOperation, type AgentOperationItem } from './agent-operations'
 import { extractImages, parseToolMeta } from './tool-details'
 import { modelChangesForConversation } from './model-changes'
 import type {
@@ -33,7 +34,7 @@ type AgentName = Pick<AgentSummary, 'agentId' | 'taskPath' | 'name'>
 type ToolRun = NonNullable<ToolActivity['children']>[number]
 
 /** 协作工具以专用操作与状态行呈现，不再重复渲染原始调用行。 */
-const agentOperationTools = new Set([
+const agentOperationTools = new Set<string>([
   'spawn_agent',
   'send_message',
   'followup_task',
@@ -42,6 +43,8 @@ const agentOperationTools = new Set([
   'list_agent_models',
   'wait_agent',
   'finish_agent',
+  swarmEntryToolName,
+  ...swarmToolNames,
 ])
 
 function isAgentOperation(item: ActivityItem): boolean {
@@ -447,6 +450,7 @@ export function groupAgentActivities(
   hideAgentOperations = false,
   agentStatuses: AgentStatusEvent[] = [],
   finalTextId?: string,
+  hideSwarmOperations = hideAgentOperations,
 ): AgentActivitySegment[] {
   const shown = (item: ActivityItem): ActivityItem | undefined => {
     if (hideAgentOperations && isAgentOperation(item)) return undefined
@@ -478,6 +482,7 @@ export function groupAgentActivities(
     pending = []
   }
   const append = (item: ActivityItem) => {
+    if (hideSwarmOperations && isSwarmOperation(item)) return
     const segment: AgentActivitySegment | undefined = isAgentInteraction(item)
       ? { type: 'agent_operation', item }
       : isQuestion(item)

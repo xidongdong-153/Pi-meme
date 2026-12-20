@@ -3,9 +3,8 @@ import { swarmEntryToolName, swarmToolNames } from '@pi-meme/contracts/swarm'
 import type { AgentMailboxMessage, AgentSummary, CollaborationResults } from '@pi-meme/contracts/collaboration'
 import type { ChatState, TurnChunk } from './types'
 
-const collaborationTools = new Set([
-  swarmEntryToolName,
-  ...swarmToolNames,
+const swarmTools = new Set<string>([swarmEntryToolName, ...swarmToolNames])
+const legacySubagentTools = new Set<string>([
   'spawn_agent',
   'send_message',
   'followup_task',
@@ -14,6 +13,7 @@ const collaborationTools = new Set([
   'wait_agent',
   'finish_agent',
 ])
+const collaborationTools = new Set([...swarmTools, ...legacySubagentTools])
 const terminalLabels = {
   completed: '已完成',
   failed: '失败',
@@ -25,8 +25,31 @@ const aliasedLiveViews = new WeakMap<PiMessage, ChatState['live']>()
 const messageLists = new WeakMap<PiMessage[], PiMessage[]>()
 const statusViews = new WeakMap<
   PiMessage[],
-  { agents: ChatState['agents']; messages: ChatState['agentMessages']; statuses: AgentStatusTurn[] }
+  {
+    agents: ChatState['agents']
+    messages: ChatState['agentMessages']
+    swarmAgentIds?: ReadonlySet<string>
+    statuses: AgentStatusTurn[]
+  }
 >()
+
+function isPureSwarmSession(messages: readonly PiMessage[]): boolean {
+  let hasSwarm = false
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      if (message.turnOrigin?.kind === 'swarm_continuation') hasSwarm = true
+      for (const part of message.content) {
+        if (part.type !== 'toolCall') continue
+        if (legacySubagentTools.has(part.name)) return false
+        if (swarmTools.has(part.name)) hasSwarm = true
+      }
+    } else if (message.role === 'toolResult') {
+      if (legacySubagentTools.has(message.toolName)) return false
+      if (swarmTools.has(message.toolName)) hasSwarm = true
+    }
+  }
+  return hasSwarm
+}
 
 export function mainMessage(message: PiMessage): PiMessage | undefined {
   if (
@@ -47,6 +70,7 @@ export function mainMessage(message: PiMessage): PiMessage | undefined {
 /** 只改变主对话的显示内容，原消息、草稿和发送目标继续由会话状态保存。 */
 export function projectMainConversation(
   chat: Pick<ChatState, 'messages' | 'live' | 'tools' | 'agents' | 'agentMessages'>,
+  options?: { swarmAgentIds?: ReadonlySet<string> },
 ) {
   let messages = messageLists.get(chat.messages)
   if (!messages) {
@@ -66,22 +90,35 @@ export function projectMainConversation(
     }
     live = isolated
   }
+  const swarmAgentIds = options?.swarmAgentIds
   let cached = statusViews.get(chat.messages)
-  if (!cached || cached.agents !== chat.agents || cached.messages !== chat.agentMessages) {
+  if (
+    !cached ||
+    cached.agents !== chat.agents ||
+    cached.messages !== chat.agentMessages ||
+    cached.swarmAgentIds !== swarmAgentIds
+  ) {
     cached = {
       agents: chat.agents,
       messages: chat.agentMessages,
-      statuses: mainAgentStatuses(chat),
+      swarmAgentIds,
+      statuses: mainAgentStatuses(chat, swarmAgentIds),
     }
     statusViews.set(chat.messages, cached)
   }
   return { messages, live, tools: chat.tools, agentStatuses: cached.statuses }
 }
 
-function mainAgentStatuses(chat: Pick<ChatState, 'messages' | 'agents' | 'agentMessages'>): AgentStatusTurn[] {
+function mainAgentStatuses(
+  chat: Pick<ChatState, 'messages' | 'agents' | 'agentMessages'>,
+  swarmAgentIds?: ReadonlySet<string>,
+): AgentStatusTurn[] {
+  // Swarm 成员运行状态统一在右侧 Swarm UI 面板展示，主会话只保留旧子代理状态行。
+  if (isPureSwarmSession(chat.messages)) return []
   const byRun = new Map<string, AgentStatusTurn>()
   const agents = new Map(chat.agents?.map((agent) => [agent.agentId, agent]))
   const started = (agentId: string, name: string, startedAt?: string, avatar?: AgentSummary['avatar']) => {
+    if (swarmAgentIds?.has(agentId)) return
     if (!startedAt) return
     const timestamp = Date.parse(startedAt)
     if (!Number.isFinite(timestamp)) return
@@ -141,6 +178,7 @@ function mainAgentStatuses(chat: Pick<ChatState, 'messages' | 'agents' | 'agentM
   )
   for (const message of [...(chat.agentMessages ?? []), ...nativeResults, ...currentResults]) {
     if (message.kind !== 'result' || !message.fromAgentId) continue
+    if (swarmAgentIds?.has(message.fromAgentId)) continue
     const agent = agents.get(message.fromAgentId)
     if (agent?.detachedRunId && message.runId === agent.detachedRunId) continue
     const currentRun = agent && (!message.runId || message.runId === agent.runId)

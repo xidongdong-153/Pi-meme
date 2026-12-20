@@ -538,6 +538,12 @@ export class HostCollaborationBridge {
       await this.persist(record)
       this.rootBindings.set(record.summary.agentId, signature)
     }
+    if (ref && !record.swarmRef) {
+      const existing = await this.swarm.readBySessionId(ref.sessionId)
+      if (existing && this.sameSwarmRoot(existing.team.root, ref)) {
+        await this.linkSwarmRoot(record, ref)
+      }
+    }
     if (record.swarmRef) await this.swarm.bind(record.summary.agentId)
     return { ...record.summary }
   }
@@ -1121,7 +1127,7 @@ export class HostCollaborationBridge {
         await this.persist(root)
         request.assertCurrent()
         this.changed(root)
-        await session.continueCollaborationTask(request.message, policy.mode)
+        await session.continueCollaborationTask(request.message, policy.mode, request.continuationMeta)
       } catch (cause) {
         if (root.summary.runId === run.runId) {
           root.settled = true
@@ -1898,7 +1904,7 @@ export class HostCollaborationBridge {
         if (!ack?.persisted) throw new Error('Swarm 消息尚未写入成员会话')
         assertStarting()
       }
-      await record.session.continueCollaborationTask(message, record.summary.mode)
+      await record.session.continueCollaborationTask(message, record.summary.mode, swarmStart.continuationMeta)
     } else {
       const receipt = await record.session.prompt(message, undefined, [], {
         mode: record.summary.mode,

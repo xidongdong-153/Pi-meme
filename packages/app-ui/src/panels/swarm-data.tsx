@@ -28,6 +28,15 @@ export function useSwarmConnection(bridge: DesktopBridge) {
   return connection
 }
 
+export type SwarmFeed = {
+  snapshot?: SwarmSnapshot
+  resolved: boolean
+  error: string
+  refresh: () => void
+  accept: (snapshot: SwarmSnapshot) => void
+  acceptPost: (teamId: string, post: SwarmPost) => void
+}
+
 export function useSwarmFeed({
   api,
   events,
@@ -40,40 +49,58 @@ export function useSwarmFeed({
   session?: SessionRef
   connected: boolean
   visible: boolean
-}) {
-  const [view, setView] = useState<{ snapshot?: SwarmSnapshot; resolved: boolean; error: string }>({
+}): SwarmFeed {
+  const sessionKey = session ? `${session.hostId}:${session.sessionId}` : ''
+  const [view, setView] = useState<{ sessionKey: string; snapshot?: SwarmSnapshot; resolved: boolean; error: string }>({
+    sessionKey,
     resolved: false,
     error: '',
   })
+  if (view.sessionKey !== sessionKey) {
+    setView({ sessionKey, resolved: false, error: '' })
+  }
+  const activeView = view.sessionKey === sessionKey ? view : { sessionKey, resolved: false, error: '' }
   const request = useRef<() => void>(undefined)
   const refresh = useCallback(() => request.current?.(), [])
-  const accept = useCallback((snapshot: SwarmSnapshot) => {
-    setView((current) => {
-      const previous = current.snapshot
-      if (previous?.team.teamId !== snapshot.team.teamId) {
-        return { snapshot, resolved: true, error: '' }
-      }
-      if (previous.latestSeq > snapshot.latestSeq) {
-        return current
-      }
-      const latestPost = snapshot.posts.at(-1)?.seq ?? 0
-      const confirmedPosts = previous.posts.filter((post) => post.seq > latestPost)
-      return {
-        snapshot: confirmedPosts.length ? { ...snapshot, posts: [...snapshot.posts, ...confirmedPosts] } : snapshot,
-        resolved: true,
-        error: '',
-      }
-    })
-  }, [])
-  const acceptPost = useCallback((teamId: string, post: SwarmPost) => {
-    setView((current) => {
-      const snapshot = current.snapshot
-      if (snapshot?.team.teamId !== teamId || snapshot.posts.some((entry) => entry.postId === post.postId)) {
-        return current
-      }
-      return { ...current, snapshot: { ...snapshot, posts: [...snapshot.posts, post].sort((a, b) => a.seq - b.seq) } }
-    })
-  }, [])
+  const accept = useCallback(
+    (snapshot: SwarmSnapshot) => {
+      setView((current) => {
+        if (current.sessionKey !== sessionKey) return { sessionKey, snapshot, resolved: true, error: '' }
+        const previous = current.snapshot
+        if (previous?.team.teamId !== snapshot.team.teamId) {
+          return { sessionKey, snapshot, resolved: true, error: '' }
+        }
+        if (previous.latestSeq > snapshot.latestSeq) {
+          return current
+        }
+        const latestPost = snapshot.posts.at(-1)?.seq ?? 0
+        const confirmedPosts = previous.posts.filter((post) => post.seq > latestPost)
+        return {
+          sessionKey,
+          snapshot: confirmedPosts.length ? { ...snapshot, posts: [...snapshot.posts, ...confirmedPosts] } : snapshot,
+          resolved: true,
+          error: '',
+        }
+      })
+    },
+    [sessionKey],
+  )
+  const acceptPost = useCallback(
+    (teamId: string, post: SwarmPost) => {
+      setView((current) => {
+        if (current.sessionKey !== sessionKey) return current
+        const snapshot = current.snapshot
+        if (snapshot?.team.teamId !== teamId || snapshot.posts.some((entry) => entry.postId === post.postId)) {
+          return current
+        }
+        return {
+          ...current,
+          snapshot: { ...snapshot, posts: [...snapshot.posts, post].sort((a, b) => a.seq - b.seq) },
+        }
+      })
+    },
+    [sessionKey],
+  )
 
   useEffect(() => {
     if (!api || !session || !visible || !connected) {
@@ -101,12 +128,12 @@ export function useSwarmFeed({
             if (snapshot) {
               accept(snapshot)
             } else {
-              setView({ resolved: true, error: '' })
+              setView({ sessionKey, resolved: true, error: '' })
             }
           }
         } catch (cause) {
           if (active) {
-            setView((current) => ({ ...current, error: String(cause) }))
+            setView((current) => ({ ...current, sessionKey, error: String(cause) }))
           }
         }
       }
@@ -147,9 +174,16 @@ export function useSwarmFeed({
       window.removeEventListener('focus', onFocus)
       window.clearInterval(fallback)
     }
-  }, [api, events, session, connected, visible, accept])
+  }, [api, events, session, sessionKey, connected, visible, accept])
 
-  return { ...view, refresh, accept, acceptPost }
+  return {
+    snapshot: activeView.snapshot,
+    resolved: activeView.resolved,
+    error: activeView.error,
+    refresh,
+    accept,
+    acceptPost,
+  }
 }
 
 export function useSwarmHistory({

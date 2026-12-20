@@ -62,6 +62,7 @@ export function WorkspacePanels({
   panels,
   onClosePanel,
   chatAnnotationCount = 0,
+  swarmStatus,
   focusComposerRequest,
   activity,
   dataFacts = {},
@@ -105,6 +106,7 @@ export function WorkspacePanels({
 }: {
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
   chatAnnotationCount?: number
+  swarmStatus?: { active: boolean; runningCount: number; allTasksDone: boolean }
   focusComposerRequest?: number
   panels: UiPanel[]
   activity?: { count: number; known: boolean }
@@ -619,6 +621,19 @@ export function WorkspacePanels({
                   {icon}
                 </span>
                 <span className={`${directory ? 'max-w-48' : 'max-w-28'} min-w-0 truncate`}>{title}</span>
+                {id === 'builtin:swarm' && swarmStatus?.active && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground tabular-nums"
+                    title={swarmStatus.allTasksDone ? 'Swarm 任务已完成，仍在监听消息板' : 'Swarm 运行中'}
+                    aria-label={swarmStatus.allTasksDone ? '任务已完成，待关闭' : '运行中'}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`size-1.5 rounded-full ${swarmStatus.allTasksDone ? 'bg-amber-500' : 'bg-[var(--color-success)]'}`}
+                    />
+                    {swarmStatus.runningCount > 0 && <span>{swarmStatus.runningCount}</span>}
+                  </span>
+                )}
               </button>
               <button
                 type="button"

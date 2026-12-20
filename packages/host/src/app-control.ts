@@ -2516,7 +2516,7 @@ export async function createAppControl(options: Options) {
     track(
       serial(session.sessionId, async () => {
         if (isDetached()) return
-        if (isRoot && piEvent?.type === 'agent_settled' && options.memorySettled) {
+        if (isRoot && piEvent?.type === 'agent_settled' && !piEvent.silent && options.memorySettled) {
           try {
             await sync(session, view)
             await options.memorySettled(session, eventKey, Boolean(piEvent.aborted))

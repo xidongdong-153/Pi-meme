@@ -55,7 +55,7 @@ export async function readSessionHistory(
     const data = await projectSessionHistory(filePath, entries)
     const after = await stat(filePath)
     data.historyRevision = createHash('sha256')
-      .update(`5:${getPiVersion()}:${before.dev}:${before.ino}:${before.size}:${before.mtimeMs}:${before.ctimeMs}`)
+      .update(`6:${getPiVersion()}:${before.dev}:${before.ino}:${before.size}:${before.mtimeMs}:${before.ctimeMs}`)
       .digest('hex')
     data.historyDetails = 'complete'
     data.totalMessages = data.messages.length

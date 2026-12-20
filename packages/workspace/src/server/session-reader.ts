@@ -3,6 +3,7 @@ import { open } from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { FileEntry, SessionHeader } from '@earendil-works/pi-coding-agent'
+import { isInternalSwarmContinuationReply } from '@pi-meme/contracts/pi'
 import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
 import { readSessionHistory } from '@pi-meme/pi-runtime/session-history'
 
@@ -129,7 +130,10 @@ export async function readSessionSummaryIndex(
       // 普通线性追加不加载正文；分支、压缩、隐藏或编辑使用与聊天相同的 SDK 投影。
       const history = await readSessionHistory(filePath)
       const completed = history.messages.findLast(
-        (message) => message.role === 'assistant' && message.stopReason !== 'toolUse',
+        (message) =>
+          message.role === 'assistant' &&
+          message.stopReason !== 'toolUse' &&
+          !isInternalSwarmContinuationReply(message),
       )
       const timestamp = completed && (completed.completedAt ?? completed.timestamp)
       view.completedAt =

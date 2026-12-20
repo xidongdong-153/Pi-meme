@@ -1,4 +1,4 @@
-import { sessionExecutionPhase, type PiMessage, type PiState } from './pi'
+import { isInternalSwarmContinuationReply, sessionExecutionPhase, type PiMessage, type PiState } from './pi'
 
 export const taskStepStatuses = ['pending', 'in_progress', 'completed', 'skipped', 'failed', 'blocked'] as const
 export type TaskStepStatus = (typeof taskStepStatuses)[number]
@@ -113,7 +113,9 @@ export function isTaskContinuation(message: PiMessage) {
   return (
     message.role === 'custom' &&
     !message.display &&
-    (message.customType === 'pi-meme-stopped-control' || message.customType === 'pi-meme-recovery-control')
+    (message.customType === 'pi-meme-stopped-control' ||
+      message.customType === 'pi-meme-recovery-control' ||
+      message.customType === 'pi-meme-collaboration-control')
   )
 }
 
@@ -146,10 +148,12 @@ export function projectTaskProgress(messages: readonly PiMessage[], execution: E
     if (message.role === 'user') owner = message.sourceEntry?.id
     if (message.role === 'toolResult' && !owner) owner = readTaskProgress(message)?.userEntryId
     const resumed = isTaskContinuation(message)
+    const isSwarmContinuation =
+      message.role === 'custom' && !message.display && message.customType === 'pi-meme-collaboration-control'
     if (message.role === 'assistant' && owner) {
       if (message.stopReason === 'aborted' || message.stopReason === 'error') interrupted.add(owner)
-      else interrupted.delete(owner)
-    } else if (resumed && owner) interrupted.delete(owner)
+      else if (!isInternalSwarmContinuationReply(message)) interrupted.delete(owner)
+    } else if (resumed && !isSwarmContinuation && owner) interrupted.delete(owner)
     if (message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult' || resumed)
       lastActivity = message
   }

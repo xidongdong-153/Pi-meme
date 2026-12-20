@@ -1,3 +1,4 @@
+import type { PiTurnOrigin } from '@pi-meme/contracts/pi'
 import type { AgentCollaborationStatus, AgentStatusEvent, ToolRun, TurnActivity, TurnChunk } from './types'
 
 export function sameItems<T>(left: readonly T[], right: readonly T[]) {
@@ -100,6 +101,13 @@ function retainCollaboration(previous: AgentCollaborationStatus[] | undefined, n
   )
 }
 
+function retainOrigin(previous: PiTurnOrigin | undefined, next: PiTurnOrigin): PiTurnOrigin {
+  if (!previous || previous === next) return next
+  const postSeqs = next.postSeqs ? retainItems(previous.postSeqs, next.postSeqs) : undefined
+  const candidate = postSeqs ? { ...next, postSeqs } : next
+  return sameFields(previous, candidate) ? previous : candidate
+}
+
 /** 全量回退和增量路径共享同一个等价标准，不忽略来源、终态或后补字段。 */
 export function retainTurns(previous: TurnChunk[], next: TurnChunk[]): TurnChunk[] {
   const lookup = new Map(previous.map((turn) => [turn.key, turn]))
@@ -117,6 +125,7 @@ export function retainTurns(previous: TurnChunk[], next: TurnChunk[]): TurnChunk
         ...(turn.finalReplyMessages
           ? { finalReplyMessages: retainItems(old.finalReplyMessages, turn.finalReplyMessages) }
           : {}),
+        ...(turn.origin ? { origin: retainOrigin(old.origin, turn.origin) } : {}),
       }
       return sameFields(old, candidate) ? old : candidate
     }

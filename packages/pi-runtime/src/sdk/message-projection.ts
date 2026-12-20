@@ -3,10 +3,12 @@ import {
   modelServiceTier,
   piPluginMentionsEntryType,
   updateModelServiceTier,
+  type CollaborationContinuationMeta,
   type ModelServiceTiers,
   type PiMessage,
   type PiModel,
   type PiPluginMention,
+  type PiTurnOrigin,
 } from '@pi-meme/contracts/pi'
 import { toolOutputReceipt } from '../extensions/tool-output'
 import { readServiceTierEntry } from '../session-service-tier'
@@ -16,6 +18,55 @@ import { loadPiSdk, type PiSdk } from './load'
 import { withModelRetryFailures } from './model-retry-history'
 
 export const promptRequestEntry = 'pi-meme.prompt-request'
+
+export function normalizePostSeqs(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const seqs = [
+    ...new Set(
+      value.filter((item): item is number => typeof item === 'number' && Number.isSafeInteger(item) && item > 0),
+    ),
+  ].sort((a, b) => a - b)
+  return seqs.length ? seqs : undefined
+}
+
+export function normalizeCollaborationContinuationMeta(value: unknown): CollaborationContinuationMeta | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const raw = value as Partial<CollaborationContinuationMeta>
+  const teamId = typeof raw.teamId === 'string' && raw.teamId.trim() ? raw.teamId.trim() : undefined
+  const postSeqs = normalizePostSeqs(raw.postSeqs)
+  const reason = typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : undefined
+  if (!teamId && !postSeqs?.length && !reason) return undefined
+  return {
+    ...(teamId ? { teamId } : {}),
+    ...(postSeqs?.length ? { postSeqs } : {}),
+    ...(reason ? { reason } : {}),
+  }
+}
+
+function extractSwarmPostSeqsFromContent(content: unknown): number[] {
+  const text =
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content
+            .filter(
+              (part): part is { type: 'text'; text: string } =>
+                Boolean(part) &&
+                typeof part === 'object' &&
+                (part as { type?: unknown }).type === 'text' &&
+                typeof (part as { text?: unknown }).text === 'string',
+            )
+            .map((part) => part.text)
+            .join('\n')
+        : ''
+  if (!text) return []
+  const seqs: number[] = []
+  for (const match of text.matchAll(/Swarm #(\d+)/g)) {
+    const seq = Number(match[1])
+    if (Number.isSafeInteger(seq) && seq > 0) seqs.push(seq)
+  }
+  return seqs
+}
 
 export function readPromptRequest(entry: SessionEntry) {
   if (entry.type !== 'custom' || entry.customType !== promptRequestEntry) return
@@ -124,12 +175,97 @@ export function projectConversationEntries(
   }
 }
 
+function stepTurnOrigin(
+  entry: SessionEntry,
+  state: { current?: PiTurnOrigin; pendingSwarmSeqs: number[]; pendingSwarmTeamId?: string },
+): PiTurnOrigin | undefined {
+  if (entry.type === 'custom_message') {
+    if (entry.customType === 'pi-meme-collaboration') {
+      const meta = normalizeCollaborationContinuationMeta(entry.details)
+      if (meta?.teamId) state.pendingSwarmTeamId = meta.teamId
+      const seqs = meta?.postSeqs?.length ? meta.postSeqs : extractSwarmPostSeqsFromContent(entry.content)
+      if (seqs.length) state.pendingSwarmSeqs.push(...seqs)
+    } else if (entry.customType === 'pi-meme-collaboration-control') {
+      const meta = normalizeCollaborationContinuationMeta(entry.details)
+      const postSeqs = meta?.postSeqs?.length ? meta.postSeqs : normalizePostSeqs(state.pendingSwarmSeqs)
+      const teamId = meta?.teamId ?? state.pendingSwarmTeamId
+      const reason = meta?.reason
+      state.current = {
+        kind: 'swarm_continuation',
+        triggerEntryId: entry.id,
+        triggerCustomType: entry.customType,
+        ...(teamId ? { teamId } : {}),
+        ...(postSeqs?.length ? { postSeqs } : {}),
+        ...(reason ? { reason } : {}),
+      }
+      state.pendingSwarmSeqs = []
+      state.pendingSwarmTeamId = undefined
+    } else if (entry.customType === 'pi-meme-goal-control') {
+      state.current = {
+        kind: 'goal_continuation',
+        triggerEntryId: entry.id,
+        triggerCustomType: entry.customType,
+      }
+      state.pendingSwarmSeqs = []
+      state.pendingSwarmTeamId = undefined
+    } else if (entry.customType === 'pi-meme-recovery-control' || entry.customType === 'pi-meme-stopped-control') {
+      state.current = {
+        kind: 'recovery',
+        triggerEntryId: entry.id,
+        triggerCustomType: entry.customType,
+      }
+      state.pendingSwarmSeqs = []
+      state.pendingSwarmTeamId = undefined
+    }
+    return undefined
+  }
+  if (entry.type === 'message') {
+    if (entry.message.role === 'user') {
+      state.current = { kind: 'user', triggerEntryId: entry.id }
+      state.pendingSwarmSeqs = []
+      state.pendingSwarmTeamId = undefined
+      return undefined
+    }
+    if (entry.message.role === 'assistant' || entry.message.role === 'toolResult') {
+      const assigned = state.current
+      if (entry.message.role === 'assistant') {
+        state.pendingSwarmSeqs = []
+        state.pendingSwarmTeamId = undefined
+      }
+      return assigned
+    }
+  }
+  return undefined
+}
+
+/** 计算指定叶节点所在分支当前的有效回合来源（用于实时流与快照同步打标）。 */
+export function resolveBranchTurnOrigin(
+  entries: readonly SessionEntry[],
+  leafId: string | null = entries.at(-1)?.id ?? null,
+): PiTurnOrigin | undefined {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  let cursor = leafId ? byId.get(leafId) : undefined
+  const seen = new Set<string>()
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id)
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined
+  }
+  const state: { current?: PiTurnOrigin; pendingSwarmSeqs: number[]; pendingSwarmTeamId?: string } = {
+    pendingSwarmSeqs: [],
+  }
+  for (const id of [...seen].reverse()) {
+    stepTurnOrigin(byId.get(id)!, state)
+  }
+  return state.current
+}
+
 /** 使用原生投影的来源条目，不以时间戳或展示顺序猜测消息身份。 */
 export function projectStableMessageMetadata(
   entries: readonly SessionEntry[],
   projection: Pick<SessionProjection, 'entries'> & { edits?: ReturnType<typeof conversationEdits> },
   leafId: string | null = entries.at(-1)?.id ?? null,
   initialModel?: Pick<PiModel, 'provider' | 'id'>,
+  initialTurnOrigin?: PiTurnOrigin,
 ): PiMessage[] {
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   let cursor = leafId ? byId.get(leafId) : undefined
@@ -142,6 +278,11 @@ export function projectStableMessageMetadata(
   const speeds = new Map<string, NonNullable<PiMessage['sourceEntry']>['speed']>()
   const promptRequests = new Map<string, string>()
   const pluginMentionsByEntry = new Map<string, PiPluginMention[]>()
+  const turnOrigins = new Map<string, PiTurnOrigin>()
+  const turnOriginState: { current?: PiTurnOrigin; pendingSwarmSeqs: number[]; pendingSwarmTeamId?: string } = {
+    current: initialTurnOrigin,
+    pendingSwarmSeqs: [],
+  }
   let model = initialModel
   let selections: ModelServiceTiers | undefined
   const branch = [...seen].reverse().map((id) => byId.get(id)!)
@@ -156,8 +297,12 @@ export function projectStableMessageMetadata(
       if (mentions) pluginMentionsByEntry.set(mentions.entryId, mentions.mentions)
       const data = readServiceTierEntry(entry)
       if (data) selections = updateModelServiceTier(data, data.tier, selections)
-    } else if (model && entry.type === 'message' && entry.message.role === 'user')
-      speeds.set(id, { ...model, tier: modelServiceTier(model, selections) })
+    } else {
+      if (model && entry.type === 'message' && entry.message.role === 'user')
+        speeds.set(id, { ...model, tier: modelServiceTier(model, selections) })
+      const assigned = stepTurnOrigin(entry, turnOriginState)
+      if (assigned) turnOrigins.set(id, assigned)
+    }
   }
   const messages: PiMessage[] = projection.entries.flatMap(({ sourceEntry, messages }) => {
     const edit = edits.get(sourceEntry.id)
@@ -169,10 +314,16 @@ export function projectStableMessageMetadata(
       sourceEntry.type === 'message' && sourceEntry.message.role === 'user'
         ? pluginMentionsByEntry.get(sourceEntry.id)
         : undefined
+    const turnOrigin =
+      sourceEntry.type === 'message' &&
+      (sourceEntry.message.role === 'assistant' || sourceEntry.message.role === 'toolResult')
+        ? turnOrigins.get(sourceEntry.id)
+        : undefined
     return messages.map((message) =>
       stable
         ? {
             ...(original ? sourceEntry.message : message),
+            ...(turnOrigin ? { turnOrigin } : {}),
             ...(pluginMentions?.length ? { pluginMentions } : {}),
             sourceEntry: {
               id: sourceEntry.id,

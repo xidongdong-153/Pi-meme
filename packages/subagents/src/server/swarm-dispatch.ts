@@ -8,6 +8,7 @@ import {
   type AgentRunRef,
   type AgentSummary,
 } from '@pi-meme/contracts/collaboration'
+import { swarmSilentReplyMarker, type CollaborationContinuationMeta } from '@pi-meme/contracts/pi'
 import {
   parseSwarmCommand,
   swarmGoalLimit,
@@ -84,12 +85,22 @@ type Waiter = {
 type Wake = { waiter: string; sequence: number; result: SwarmWaitResult; stallKey?: string }
 type Launch = {
   entry: DispatchEntry
+  entries: DispatchEntry[]
   member: SwarmMember
   parent?: SwarmMember
   posts: SwarmPost[]
   deliveryIds: string[]
   task?: SwarmTask
 }
+
+const activeSubMemberStatuses = new Set([
+  'queued',
+  'starting',
+  'running',
+  'waiting_children',
+  'waiting_input',
+  'waiting',
+])
 
 const depthLimit = 3
 function scopeFields({ rootTaskId, epoch, mode, accessMode, accessRevision }: SwarmScope) {
@@ -239,6 +250,7 @@ export class SwarmDispatch {
   private readonly waiters = new Map<string, Map<string, Waiter>>()
   private readonly lastStall = new Map<string, string>()
   private readonly launching = new Map<string, Map<string, string>>()
+  private readonly launchBatches = new Map<string, Set<string>>()
   private readonly turning = new Set<string>()
   private readonly scheduled = new Set<string>()
   private readonly changedAgents = new Map<string, Set<string>>()
@@ -271,6 +283,10 @@ export class SwarmDispatch {
 
   private key(rootId: string) {
     return this.rootRefs.get(rootId)?.sessionId ?? rootId
+  }
+
+  readBySessionId(sessionId: string) {
+    return this.ledger.read(sessionId)
   }
 
   read(rootId: string, teamId?: string) {
@@ -791,7 +807,7 @@ export class SwarmDispatch {
       this.blockEntries(tx, (entry) => entry.taskId === task.taskId, '原派发已由新的任务操作取代')
     if (member && (reassign || !existing) && input.status !== 'in_review' && input.status !== 'cancelled')
       this.queueTask(tx, rootId, task, member, operation, description ?? title)
-    else
+    else {
       tx.append({
         type: 'task_updated',
         task: {
@@ -802,6 +818,8 @@ export class SwarmDispatch {
           status: member ? task.status : (input.status ?? 'pending'),
         },
       })
+      if (input.status === 'cancelled') this.settleCoordinatorThreadPending(tx, task.threadId)
+    }
   }
 
   private retryTask(
@@ -896,6 +914,21 @@ export class SwarmDispatch {
       type: 'task_updated',
       task: { ...task, status: 'completed', report: text, error: undefined, updatedAt: now, completedAt: now },
     })
+    this.settleCoordinatorThreadPending(tx, task.threadId)
+  }
+
+  private settleCoordinatorThreadPending(tx: SwarmLedgerTransaction, threadId: string, exceptRunId?: string) {
+    const board = requireBoard(tx)
+    const coordinatorId = board.team.coordinatorMemberId
+    const postsById = new Map(board.posts.map((post) => [post.postId, post]))
+    for (const entry of tx.dispatches) {
+      if (entry.status !== 'pending' || entry.taskId || entry.memberId !== coordinatorId || !entry.postId) continue
+      const post = postsById.get(entry.postId)
+      if (!post || post.threadId !== threadId || post.author.kind === 'user') continue
+      if (exceptRunId && post.author.kind === 'member' && post.author.run?.runId === exceptRunId) continue
+      tx.setDispatch({ ...entry, status: 'settled' })
+      this.updateDelivery(tx, post.postId, coordinatorId, 'history_only')
+    }
   }
 
   private finishMember(
@@ -930,6 +963,7 @@ export class SwarmDispatch {
   private blockEntries(tx: SwarmLedgerTransaction, matches: (entry: DispatchEntry) => boolean, reason: string) {
     for (const entry of tx.dispatches) {
       if (!['claimed', 'pending'].includes(entry.status) || !matches(entry)) continue
+      if (entry.status === 'claimed') this.launchBatches.delete(entry.runId)
       tx.setDispatch({ ...entry, status: entry.status === 'claimed' ? 'interrupted' : 'blocked', reason })
       if (entry.postId) this.updateDelivery(tx, entry.postId, entry.memberId, 'blocked', undefined, reason)
       if (entry.taskId) {
@@ -1116,6 +1150,31 @@ export class SwarmDispatch {
       throw new Error('Swarm 等待游标或超时无效')
     if (board.team.status !== 'active') return { ...boardPage(board, { afterSeq }), reason: 'stopped' as const }
     guard()
+    const explicitAfterSeq = input.afterSeq !== undefined
+    if (explicitAfterSeq || afterSeq > 0) {
+      await this.system(rootId, (tx) => {
+        const current = tx.snapshot
+        const currentMember = current?.members.find((value) => value.memberId === member.memberId)
+        if (!current || current.team.status !== 'active' || !currentMember || !liveMember(currentMember)) return
+        const watermark = explicitAfterSeq
+          ? Math.min(afterSeq, latestPost(current))
+          : (currentMember.readThroughSeq ?? 0)
+        if (explicitAfterSeq && watermark > (currentMember.readThroughSeq ?? 0)) {
+          tx.markRead(currentMember.memberId, watermark)
+        }
+        if (watermark <= 0) return
+        const postsById = new Map(current.posts.map((post) => [post.postId, post]))
+        for (const entry of tx.dispatches) {
+          if (entry.status !== 'pending' || entry.taskId || entry.memberId !== currentMember.memberId || !entry.postId)
+            continue
+          const post = postsById.get(entry.postId)
+          if (!post || post.seq > watermark) continue
+          tx.setDispatch({ ...entry, status: 'settled' })
+          this.updateDelivery(tx, post.postId, currentMember.memberId, 'history_only')
+        }
+      })
+      guard()
+    }
     let waiters = this.waiters.get(rootId)
     if (!waiters) this.waiters.set(rootId, (waiters = new Map()))
     if (waiters.has(run.agentId)) throw new Error('该成员已经在等待消息')
@@ -1217,6 +1276,85 @@ export class SwarmDispatch {
     }
   }
 
+  private isTeamConverged(
+    rootId: string,
+    board: SwarmSnapshot,
+    agents: AgentState[],
+    dispatches: readonly DispatchEntry[],
+  ) {
+    if (board.team.status !== 'active' || board.tasks.length === 0) return false
+    if (board.tasks.some((task) => task.status !== 'completed' && task.status !== 'cancelled')) return false
+    const coordinatorId = board.team.coordinatorMemberId
+    if (
+      board.members.some(
+        (member) => member.role === 'member' && liveMember(member) && activeSubMemberStatuses.has(member.status),
+      )
+    )
+      return false
+    if (agents.some((agent) => agent.summary.agentId !== rootId && (this.active(agent) || agent.cleanupPending)))
+      return false
+    const launching = this.launching.get(rootId)
+    if (launching && [...launching.keys()].some((agentId) => agentId !== rootId)) return false
+    if (
+      dispatches.some(
+        (entry) =>
+          (entry.status === 'pending' || entry.status === 'claimed') &&
+          (Boolean(entry.taskId) || entry.memberId !== coordinatorId),
+      )
+    )
+      return false
+    return true
+  }
+
+  private maxCoordinatorReadSeq(board: SwarmSnapshot, coordinator: SwarmMember) {
+    let maxSeq = coordinator.readThroughSeq ?? 0
+    for (const delivery of board.deliveries) {
+      if (delivery.memberId === coordinator.memberId && delivery.readAt && delivery.postSeq > maxSeq) {
+        maxSeq = delivery.postSeq
+      }
+    }
+    return maxSeq
+  }
+
+  private isHistoricalConvergedPost(
+    board: SwarmSnapshot,
+    coordinator: SwarmMember,
+    post: SwarmPost,
+    dispatches: readonly DispatchEntry[],
+  ) {
+    if (post.author.kind === 'user') return false
+    if (post.seq <= this.maxCoordinatorReadSeq(board, coordinator)) return true
+    const author = post.author
+    if (author.kind !== 'member' || !author.run?.runId) return false
+    const runId = author.run.runId
+    const dispatchForRun = dispatches.find((entry) => entry.runId === runId && entry.memberId === author.memberId)
+    const taskForRun = dispatchForRun?.taskId
+      ? board.tasks.find((task) => task.taskId === dispatchForRun.taskId)
+      : post.threadId
+        ? board.tasks.find((task) => task.threadId === post.threadId && task.run?.runId === runId)
+        : undefined
+    // 非任务派发（如任务收敛后的延续运行）产生的新帖不属于历史任务残留，必须继续唤醒协调者。
+    if (!dispatchForRun?.taskId && !taskForRun) return false
+    if (!taskForRun) return true
+    if (taskForRun.status === 'cancelled') return true
+    if (taskForRun.status !== 'completed') return false
+    if (taskForRun.run?.runId !== runId) return true
+    const alreadyReadRunPost = board.posts.some((candidate) => {
+      if (
+        candidate.postId === post.postId ||
+        candidate.author.kind !== 'member' ||
+        candidate.author.memberId !== author.memberId ||
+        candidate.author.run?.runId !== runId
+      )
+        return false
+      const delivery = board.deliveries.find(
+        (item) => item.postId === candidate.postId && item.memberId === coordinator.memberId,
+      )
+      return Boolean(delivery?.readAt)
+    })
+    return alreadyReadRunPost
+  }
+
   private next(rootId: string, tx: SwarmLedgerTransaction): Launch | Wake | undefined {
     const board = tx.snapshot
     const root = this.runtime.root(rootId)
@@ -1232,7 +1370,33 @@ export class SwarmDispatch {
     const agents = this.runtime.agents(rootId)
     const waiters = this.waiters.get(rootId)
     const pending = tx.dispatches.filter((entry) => entry.status === 'pending').sort((a, b) => a.order - b.order)
+    const postsById = new Map(board.posts.map((post) => [post.postId, post]))
+    const deliveriesByKey = new Map(
+      board.deliveries.map((delivery) => [`${delivery.postId}:${delivery.memberId}`, delivery]),
+    )
+    const settledIds = new Set<string>()
+    const converged = this.isTeamConverged(rootId, board, agents, tx.dispatches)
+    const shouldSkipIdlePost = (member: SwarmMember, post: SwarmPost | undefined) => {
+      if (!post) return true
+      const delivery = deliveriesByKey.get(`${post.postId}:${member.memberId}`)
+      if (post.seq <= (member.readThroughSeq ?? 0) || delivery?.readAt !== undefined) return true
+      if (
+        member.role === 'coordinator' &&
+        converged &&
+        this.isHistoricalConvergedPost(board, member, post, tx.dispatches)
+      )
+        return true
+      return false
+    }
+    const settleSkipped = (entry: DispatchEntry, member: SwarmMember, post: SwarmPost | undefined) => {
+      tx.setDispatch({ ...entry, status: 'settled' })
+      settledIds.add(entry.runId)
+      if (!post) return
+      const delivery = deliveriesByKey.get(`${post.postId}:${member.memberId}`)
+      if (delivery?.state === 'pending') this.updateDelivery(tx, post.postId, member.memberId, 'history_only')
+    }
     for (const entry of pending) {
+      if (settledIds.has(entry.runId)) continue
       const member = memberOf(board, entry.memberId)
       const agentId = member.agentId
       if (!agentId || !liveMember(member) || !scoped(entry, root)) {
@@ -1249,7 +1413,14 @@ export class SwarmDispatch {
       if (actual?.cleanupPending) continue
       const wait = waiters?.get(agentId)
       if (wait && entry.postId) {
-        const post = board.posts.find((item) => item.postId === entry.postId)
+        const post = postsById.get(entry.postId)
+        if (!entry.taskId && post) {
+          const delivery = deliveriesByKey.get(`${post.postId}:${member.memberId}`)
+          if (post.seq <= (member.readThroughSeq ?? 0) || delivery?.readAt !== undefined) {
+            settleSkipped(entry, member, post)
+            continue
+          }
+        }
         if (!post || post.seq <= wait.afterSeq || !actual || !permitsWake(entry, actual.summary)) continue
         const result = this.takeWaitPosts(rootId, tx, board, wait, pending)
         if (result) return { waiter: agentId, sequence: wait.sequence, result }
@@ -1259,24 +1430,71 @@ export class SwarmDispatch {
         this.blockEntries(tx, (value) => value.runId === entry.runId, '消息权限低于当前根会话，请从板上读取')
         continue
       }
-      const post = entry.postId ? board.posts.find((item) => item.postId === entry.postId) : undefined
+      const post = entry.postId ? postsById.get(entry.postId) : undefined
       const task = entry.taskId ? taskOf(board, entry.taskId) : undefined
-      const run = { agentId, rootTaskId: entry.rootTaskId, epoch: entry.epoch, runId: entry.runId }
-      const claim = tx.setDispatch({ ...entry, agentId, status: 'claimed' })
-      if (task)
+      if (task) {
+        const run = { agentId, rootTaskId: entry.rootTaskId, epoch: entry.epoch, runId: entry.runId }
+        const claim = tx.setDispatch({ ...entry, agentId, status: 'claimed' })
         tx.append({
           type: 'task_updated',
           task: { ...task, run, status: 'running', error: undefined, updatedAt: time() },
         })
+        tx.append({ type: 'member_updated', member: { ...member, run, status: 'starting', updatedAt: time() } })
+        if (post) this.updateDelivery(tx, post.postId, member.memberId, 'pending', run)
+        return {
+          entry: claim,
+          entries: [claim],
+          member,
+          task,
+          parent,
+          posts: post ? [post] : [],
+          deliveryIds: post ? [post.postId] : [],
+        }
+      }
+      if (shouldSkipIdlePost(member, post)) {
+        settleSkipped(entry, member, post)
+        continue
+      }
+      const batchEntries: DispatchEntry[] = []
+      const batchPosts: SwarmPost[] = []
+      const seenPostIds = new Set<string>()
+      for (const candidate of pending) {
+        if (settledIds.has(candidate.runId) || candidate.taskId || candidate.memberId !== entry.memberId) continue
+        if (
+          candidate.rootTaskId !== entry.rootTaskId ||
+          candidate.epoch !== entry.epoch ||
+          candidate.mode !== entry.mode ||
+          candidate.accessMode !== entry.accessMode ||
+          candidate.accessRevision !== entry.accessRevision ||
+          !scoped(candidate, root) ||
+          (agentId === rootId && !permitsWake(candidate, root.scope))
+        )
+          continue
+        const candidatePost = candidate.postId ? postsById.get(candidate.postId) : undefined
+        if (shouldSkipIdlePost(member, candidatePost)) {
+          settleSkipped(candidate, member, candidatePost)
+          continue
+        }
+        batchEntries.push(candidate)
+        if (candidatePost && !seenPostIds.has(candidatePost.postId)) {
+          seenPostIds.add(candidatePost.postId)
+          batchPosts.push(candidatePost)
+        }
+      }
+      if (!batchEntries.length) continue
+      batchPosts.sort((a, b) => a.seq - b.seq)
+      const primary = batchEntries[0]!
+      const run = { agentId, rootTaskId: primary.rootTaskId, epoch: primary.epoch, runId: primary.runId }
+      const claimed = batchEntries.map((item) => tx.setDispatch({ ...item, agentId, status: 'claimed' }))
       tx.append({ type: 'member_updated', member: { ...member, run, status: 'starting', updatedAt: time() } })
-      if (post) this.updateDelivery(tx, post.postId, member.memberId, 'pending', run)
+      for (const itemPost of batchPosts) this.updateDelivery(tx, itemPost.postId, member.memberId, 'pending', run)
       return {
-        entry: claim,
+        entry: claimed[0]!,
+        entries: claimed,
         member,
-        task,
         parent,
-        posts: post ? [post] : [],
-        deliveryIds: post ? [post.postId] : [],
+        posts: batchPosts,
+        deliveryIds: batchPosts.map((itemPost) => itemPost.postId),
       }
     }
     if (!waiters) return
@@ -1372,6 +1590,9 @@ export class SwarmDispatch {
     let active = this.launching.get(rootId)
     if (!active) this.launching.set(rootId, (active = new Map()))
     active.set(agentId, launch.entry.runId)
+    if (launch.entries.length > 1) {
+      this.launchBatches.set(launch.entry.runId, new Set(launch.entries.map((item) => item.runId)))
+    }
     const work = this.execute(rootId, launch)
       .catch((cause: unknown) => {
         console.error('Swarm 运行状态写入失败', cause)
@@ -1446,14 +1667,21 @@ export class SwarmDispatch {
       }
       const continuation = !task
       const source = posts[0]
+      const postSeqs = posts.map((post) => post.seq)
       const assigned = task && taskOf(board, task.taskId)
       const groupId = taskGroupId(board, assigned)
       const group = groupId && board.groups.find((item) => item.groupId === groupId)
+      const postRefText =
+        postSeqs.length > 1
+          ? `原帖 ${postSeqs.map((seq) => `#${seq}`).join('、')}（共 ${postSeqs.length} 条已合并）。`
+          : source
+            ? `原帖 #${source.seq}。`
+            : undefined
       const context = [
         `Swarm 成员 @${member.name}。`,
         assigned ? `当前任务 ${assigned.title}（${assigned.taskId}）。` : '消息板有新的点名。',
         group && `交付组 ${group.name}（${group.groupId}）。`,
-        source && `原帖 #${source.seq}。`,
+        postRefText,
       ]
         .filter(Boolean)
         .join(' ')
@@ -1474,6 +1702,30 @@ export class SwarmDispatch {
             createdAt: post.createdAt,
           }))
         : []
+      const hasUserPost = posts.some((post) => post.author.kind === 'user')
+      const continuationMeta: CollaborationContinuationMeta | undefined = continuation
+        ? {
+            teamId: board.team.teamId,
+            postSeqs: postSeqs.length ? postSeqs : undefined,
+            reason: hasUserPost ? 'user_mention' : 'board_mention',
+          }
+        : undefined
+      const continuationMessage = (() => {
+        if (member.role === 'coordinator') {
+          const hasOpenTasks = board.tasks.some((item) => item.status !== 'completed' && item.status !== 'cancelled')
+          return [
+            context,
+            '上述 Swarm 帖子已随本轮一起送达，请先区分哪些是有待推进的新交接/用户点名，哪些是已被此前交付覆盖的迟到或重复通知。',
+            hasOpenTasks
+              ? '如有待推进的任务、需要回复成员或需要向用户汇报的新进展，请直接处理；若所有任务已确认完成且不再需要团队协作，请先调用 swarm（action: close）收口后再向用户汇报最终结果。'
+              : '当前所有 Swarm 任务均已处于终态；除非存在需要向用户汇报的新结论或用户显式要求，否则不要向用户输出“已读 #N”“无需重复处理”等确认文本。',
+            `如果这些消息已被之前的交付覆盖或无需向用户汇报，请不要向用户输出“已读 #N 无需处理”等说明，只回复 ${swarmSilentReplyMarker} 即可静默结束。`,
+          ].join('\n')
+        }
+        return posts.length > 1
+          ? `${context}\n上述多条 Swarm 帖子已合并送达，请结合上下文处理这次交接；如重复或已被先前处理覆盖，直接调用 finish 收口。`
+          : `${context}\n请读取消息板并处理这次交接。`
+      })()
       await this.runtime.start(rootId, {
         run,
         agentId,
@@ -1481,7 +1733,7 @@ export class SwarmDispatch {
         name: member.name,
         avatar: member.avatar,
         message: continuation
-          ? `${context}\n请读取消息板并处理这次交接。`
+          ? continuationMessage
           : `${context}\n\n${source?.text ?? task?.description ?? task?.title ?? ''}`,
         scope: entry,
         policy,
@@ -1489,6 +1741,7 @@ export class SwarmDispatch {
         fork: entry.fork === 'all',
         messages,
         continuation,
+        continuationMeta,
         delegation,
         assertCurrent,
       })
@@ -1505,10 +1758,12 @@ export class SwarmDispatch {
       })
     } catch (cause) {
       await this.system(rootId, (tx) => {
-        const active = tx.dispatches.find((value) => value.runId === entry.runId)
-        if (active?.status !== 'claimed') return
+        const batchIds = new Set(launch.entries.map((item) => item.runId))
+        const activeEntries = tx.dispatches.filter((value) => batchIds.has(value.runId) && value.status === 'claimed')
+        if (!activeEntries.length) return
         const reason = cause instanceof Error ? cause.message : String(cause)
-        tx.setDispatch({ ...active, status: 'interrupted', reason })
+        for (const active of activeEntries) tx.setDispatch({ ...active, status: 'interrupted', reason })
+        this.launchBatches.delete(entry.runId)
         const board = requireBoard(tx)
         const current = memberOf(board, member.memberId)
         if (liveMember(current))
@@ -1534,6 +1789,7 @@ export class SwarmDispatch {
         const member = tx.snapshot.members.find((entry) => entry.agentId === summary.agentId)
         if (!member || !liveMember(member) || (member.status === 'stopped' && summary.agentId !== rootId)) continue
         const actualRun = this.ref(summary)
+        const batchRunIds = actualRun ? this.launchBatches.get(actualRun.runId) : undefined
         if (actualRun && !this.active(state)) {
           const undelivered = new Set(
             tx.snapshot.deliveries
@@ -1550,6 +1806,7 @@ export class SwarmDispatch {
             (value) =>
               value.memberId === member.memberId &&
               value.runId !== actualRun.runId &&
+              !batchRunIds?.has(value.runId) &&
               value.status === 'claimed' &&
               Boolean(value.postId && undelivered.has(value.postId)),
             '运行已结束，Pi 尚未确认收到等待结果',
@@ -1584,8 +1841,30 @@ export class SwarmDispatch {
             },
           })
         }
-        if (!entry || !actualRun) continue
-        const taskId = entry.taskId ?? entry.completion?.taskId
+        const deliveredForRun = actualRun
+          ? new Set(
+              tx.snapshot.deliveries
+                .filter(
+                  (delivery) =>
+                    delivery.memberId === member.memberId &&
+                    delivery.state === 'delivered' &&
+                    delivery.run?.runId === actualRun.runId,
+                )
+                .map((delivery) => delivery.postId),
+            )
+          : new Set<string>()
+        const mergedEntries = actualRun
+          ? tx.dispatches.filter(
+              (value) =>
+                value.status === 'claimed' &&
+                !value.taskId &&
+                value.memberId === member.memberId &&
+                value.runId !== actualRun.runId &&
+                (batchRunIds?.has(value.runId) || Boolean(value.postId && deliveredForRun.has(value.postId))),
+            )
+          : []
+        if ((!entry && !mergedEntries.length) || !actualRun) continue
+        const taskId = entry ? (entry.taskId ?? entry.completion?.taskId) : undefined
         const task = taskId ? taskOf(requireBoard(tx), taskId) : undefined
         if (this.active(state)) {
           if (task && task.status !== (state.parked ? 'waiting' : 'running'))
@@ -1602,11 +1881,20 @@ export class SwarmDispatch {
         const failed = summary.status === 'failed'
         const now = time()
         const reason = completed ? undefined : (summary.error ?? 'Swarm 运行已中断')
-        const report = entry.completion?.report ?? summary.report
-        tx.setDispatch({ ...entry, status: completed ? 'settled' : 'interrupted', reason })
-        if (task && task.status !== 'completed') {
+        const report = entry?.completion?.report ?? summary.report
+        if (entry) tx.setDispatch({ ...entry, status: completed ? 'settled' : 'interrupted', reason })
+        for (const merged of mergedEntries) {
+          tx.setDispatch({ ...merged, status: completed ? 'settled' : 'interrupted', reason })
+          if (merged.postId && reason)
+            this.updateDelivery(tx, merged.postId, member.memberId, failed ? 'failed' : 'blocked', actualRun, reason)
+          if (merged.postId && completed)
+            this.updateDelivery(tx, merged.postId, member.memberId, 'delivered', actualRun)
+        }
+        this.launchBatches.delete(actualRun.runId)
+        const taskAlreadyCompleted = task?.status === 'completed'
+        if (task && !taskAlreadyCompleted) {
           const status = completed
-            ? entry.completion?.completeTask
+            ? entry?.completion?.completeTask
               ? 'completed'
               : 'in_review'
             : failed
@@ -1624,24 +1912,92 @@ export class SwarmDispatch {
               error: reason,
             },
           })
+          if (status === 'completed') this.settleCoordinatorThreadPending(tx, task.threadId, actualRun.runId)
         }
-        if (entry.postId && reason)
+        if (entry?.postId && reason)
           this.updateDelivery(tx, entry.postId, member.memberId, failed ? 'failed' : 'blocked', actualRun, reason)
-        if (entry.postId && completed) this.updateDelivery(tx, entry.postId, member.memberId, 'delivered', actualRun)
-        if (task && (report || reason) && tx.snapshot.team.status === 'active' && scoped(entry, root)) {
-          const recipient = member.parentMemberId ?? tx.snapshot.team.coordinatorMemberId
-          const source = tx.snapshot.posts.find((item) => item.postId === entry.postId)
-          const post = tx.post(
-            { kind: 'member', memberId: member.memberId, run: actualRun },
-            {
-              text: `${task.title}\n\n${(report ?? reason)!.slice(0, 30_000)}`,
-              mentions: [recipient],
-              references: source ? [source.seq] : undefined,
-              threadId: task.threadId,
-            },
-            { literalMentions: true },
+        if (entry?.postId && completed) this.updateDelivery(tx, entry.postId, member.memberId, 'delivered', actualRun)
+        if (completed) {
+          const currentBoard = requireBoard(tx)
+          const currentMember = memberOf(currentBoard, member.memberId)
+          const deliveredPostIds = new Set(
+            currentBoard.deliveries
+              .filter(
+                (delivery) =>
+                  delivery.memberId === member.memberId &&
+                  delivery.state === 'delivered' &&
+                  delivery.run?.runId === actualRun.runId &&
+                  !delivery.readAt,
+              )
+              .map((delivery) => delivery.postId),
           )
-          this.route(tx, rootId, post, summary.agentId, entry)
+          if (deliveredPostIds.size > 0) {
+            let cursor = currentMember.readThroughSeq ?? 0
+            for (const item of currentBoard.posts.slice(cursor)) {
+              if (!deliveredPostIds.has(item.postId)) break
+              cursor = item.seq
+            }
+            const observed = currentBoard.posts
+              .filter((item) => deliveredPostIds.has(item.postId))
+              .map((item) => item.seq)
+            if (observed.length > 0) tx.markRead(member.memberId, cursor, observed)
+          }
+        }
+        if (entry && task && (report || reason) && tx.snapshot.team.status === 'active' && scoped(entry, root)) {
+          const recipient = member.parentMemberId ?? tx.snapshot.team.coordinatorMemberId
+          const recipientMember = memberOf(tx.snapshot, recipient)
+          const source = tx.snapshot.posts.find((item) => item.postId === entry.postId)
+          const priorPost = completed
+            ? tx.snapshot.posts.findLast(
+                (item) =>
+                  item.threadId === task.threadId &&
+                  item.author.kind === 'member' &&
+                  item.author.memberId === member.memberId &&
+                  item.author.run?.runId === actualRun.runId &&
+                  item.recipientMemberIds.includes(recipient),
+              )
+            : undefined
+          const skipDuplicatePost = (() => {
+            if (completed && taskAlreadyCompleted) return true
+            if (!priorPost) return false
+            const recipientReplied = tx.snapshot.posts.some(
+              (item) =>
+                item.seq > priorPost.seq &&
+                item.threadId === task.threadId &&
+                item.author.kind === 'member' &&
+                item.author.memberId === recipient,
+            )
+            if (recipientReplied) return false
+            const recipientWait = recipientMember.agentId
+              ? this.waiters.get(rootId)?.get(recipientMember.agentId)
+              : undefined
+            if (recipientWait && recipientWait.afterSeq >= priorPost.seq) return false
+            const priorPending = tx.dispatches.some(
+              (value) =>
+                value.status === 'pending' &&
+                !value.taskId &&
+                value.memberId === recipient &&
+                value.postId === priorPost.postId,
+            )
+            if (priorPending) return true
+            const priorDelivery = tx.snapshot.deliveries.find(
+              (item) => item.postId === priorPost.postId && item.memberId === recipient,
+            )
+            return priorDelivery !== undefined && priorDelivery.state !== 'failed' && priorDelivery.state !== 'blocked'
+          })()
+          if (!skipDuplicatePost) {
+            const post = tx.post(
+              { kind: 'member', memberId: member.memberId, run: actualRun },
+              {
+                text: `${task.title}\n\n${(report ?? reason)!.slice(0, 30_000)}`,
+                mentions: [recipient],
+                references: source ? [source.seq] : undefined,
+                threadId: task.threadId,
+              },
+              { literalMentions: true },
+            )
+            this.route(tx, rootId, post, summary.agentId, entry)
+          }
         }
       }
     })
@@ -1725,17 +2081,18 @@ export class SwarmDispatch {
       if (!board || !member || !liveMember(member)) return
       for (const delivery of board.deliveries) {
         if (delivery.memberId !== member.memberId || !ids.has(delivery.postId)) continue
-        const receipt = tx.dispatches.find(
+        const receipts = tx.dispatches.filter(
           (entry) =>
             entry.memberId === member.memberId &&
             entry.postId === delivery.postId &&
             !entry.taskId &&
-            ((entry.status === 'claimed' && delivery.run?.runId === run.runId) ||
+            ((entry.status === 'claimed' && entry.runId !== run.runId && delivery.run?.runId === run.runId) ||
               (!wait && entry.status === 'pending')),
         )
-        if (!receipt) continue
-        tx.setDispatch({ ...receipt, status: 'settled' })
-        this.updateDelivery(tx, delivery.postId, member.memberId, 'delivered', run)
+        for (const receipt of receipts) {
+          tx.setDispatch({ ...receipt, status: 'settled' })
+          this.updateDelivery(tx, delivery.postId, member.memberId, 'delivered', run)
+        }
       }
       let cursor = member.readThroughSeq ?? 0
       for (const post of board.posts.slice(cursor)) {

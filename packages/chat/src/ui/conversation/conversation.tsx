@@ -31,6 +31,7 @@ import { TurnChangesCard } from './turn-changes'
 import { MarkdownFileSessionContext, MarkdownWorkingDirectoryContext } from '../content/markdown-link'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import { groupTurnImageGenerations } from '../model/turn-image-generations'
+import { classifyBackgroundSwarmTurns } from '../model/swarm-turns'
 import { projectTaskProgress } from '@pi-meme/contracts/task-progress'
 
 function noSubscription() {
@@ -83,6 +84,8 @@ export const Conversation = React.memo(
     onForkReply,
     onCopyError,
     onOpenAgent,
+    onOpenSwarmPanel,
+    swarmAgentIds,
     sessionKey,
     scrollResetVersion,
     scrollToBottomVersion,
@@ -113,6 +116,8 @@ export const Conversation = React.memo(
     onForkReply: (timestamp: number) => void
     onCopyError: (message: string) => void
     onOpenAgent?: (agentId: string) => void
+    onOpenSwarmPanel?: () => void
+    swarmAgentIds?: ReadonlySet<string>
     plugins?: readonly UserMessagePluginInfo[]
     /** 当前会话标识，用于按会话恢复滚动位置。 */
     sessionKey?: string
@@ -151,14 +156,17 @@ export const Conversation = React.memo(
       () =>
         readOnly
           ? { messages: chat.messages, tools: chat.tools, agentStatuses: [] }
-          : projectMainConversation({
-              messages: chat.messages,
-              live: null,
-              tools: chat.tools,
-              agents: chat.agents,
-              agentMessages: chat.agentMessages,
-            }),
-      [chat.messages, chat.tools, chat.agents, chat.agentMessages, readOnly],
+          : projectMainConversation(
+              {
+                messages: chat.messages,
+                live: null,
+                tools: chat.tools,
+                agents: chat.agents,
+                agentMessages: chat.agentMessages,
+              },
+              { swarmAgentIds },
+            ),
+      [chat.messages, chat.tools, chat.agents, chat.agentMessages, readOnly, swarmAgentIds],
     )
     const memberView = agentOnly && Boolean(agent)
     const modelChanges = React.useMemo(
@@ -196,28 +204,38 @@ export const Conversation = React.memo(
               modelChanges,
               chat.retry?.kind === 'model' ? chat.retry : undefined,
             )
+      const backgroundTurnKeys = agentOnly ? new Set<string>() : classifyBackgroundSwarmTurns(grouped)
       const finalReplyKeys = new Set<string>()
       let canBeFinal = true
       // 压缩与模型变更等边界可能切分展示段，每条用户输入仅最后一个已完成的助手段保留消息操作。
+      // 后台 Swarm 静默同步不在主会话渲染，也不抢占正式交付的操作与变更卡片；有实质正文的 Swarm 同步保留独立操作。
       for (let index = grouped.length - 1; index >= 0; index--) {
         const turn = grouped[index]!
         if (turn.type === 'user') canBeFinal = true
         else if (turn.type === 'assistant_turn') {
+          if (backgroundTurnKeys.has(turn.key)) continue
+          if (turn.origin?.kind === 'swarm_continuation') {
+            if (!turn.isLive) finalReplyKeys.add(turn.key)
+            continue
+          }
           if (canBeFinal && !turn.isLive) finalReplyKeys.add(turn.key)
           canBeFinal = false
         }
       }
+      const visibleGrouped = backgroundTurnKeys.size
+        ? grouped.filter((turn) => !backgroundTurnKeys.has(turn.key))
+        : grouped
       return {
-        imageGenerations: groupTurnImageGenerations(grouped),
+        imageGenerations: groupTurnImageGenerations(visibleGrouped),
         turns: agentOnly
-          ? grouped.filter(
+          ? visibleGrouped.filter(
               (turn) =>
                 turn.type !== 'user' &&
                 !(turn.type === 'custom' && turn.message.customType === 'pi-meme-collaboration'),
             )
           : preview
-            ? [...grouped, { type: 'user' as const, key: preview.requestId, message: preview.message }]
-            : grouped,
+            ? [...visibleGrouped, { type: 'user' as const, key: preview.requestId, message: preview.message }]
+            : visibleGrouped,
         finalReplyKeys,
       }
     }, [chat, readOnly, agentOnly, agent, stableView, modelChanges, groupTurns, pendingPrompt, sessionKey])
@@ -561,6 +579,7 @@ export const Conversation = React.memo(
                       mobile={mobile}
                       turn={turn}
                       hideAgentOperations={!readOnly || agentOnly || turn.hideAgentOperations}
+                      hideSwarmOperations={!agentOnly && !readOnly}
                       imageGenerations={imageGenerations.get(turn.key)}
                       taskProgress={
                         turn.userEntryId && progressTurns.get(turn.userEntryId) === turn.key
@@ -575,6 +594,7 @@ export const Conversation = React.memo(
                       onFork={readOnly ? undefined : onForkReply}
                       onCopyError={onCopyError}
                       onOpenAgent={onOpenAgent}
+                      onOpenSwarmPanel={agentOnly ? undefined : onOpenSwarmPanel}
                       agents={chat.agents}
                       caller={agent}
                       onActivityToggle={handleActivityToggle}

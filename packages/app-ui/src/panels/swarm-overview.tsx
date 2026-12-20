@@ -35,6 +35,7 @@ import type { SwarmRetryRequest } from './swarm-management'
 type SwarmOverviewProps = {
   snapshot: SwarmSnapshot
   disabledReason?: string
+  allTasksDone?: boolean
   children: ReactNode
   onOpenMember: (memberId: string) => void
   onOpenMembers: () => void
@@ -45,6 +46,7 @@ type SwarmOverviewProps = {
   onEditTask: (task: SwarmTask) => void
   onRetryTask?: (request: SwarmRetryRequest) => void
   onStartSwarm?: () => void
+  onCloseSwarm?: () => void
 }
 
 const taskPreviewLimit = 8
@@ -225,6 +227,7 @@ function TaskRow({
 export function SwarmOverview({
   snapshot,
   disabledReason,
+  allTasksDone = false,
   children,
   onOpenMember,
   onOpenMembers,
@@ -235,6 +238,7 @@ export function SwarmOverview({
   onEditTask,
   onRetryTask,
   onStartSwarm,
+  onCloseSwarm,
 }: SwarmOverviewProps) {
   const { team, tasks, groups, members, threads } = snapshot
   const id = useId()
@@ -333,11 +337,15 @@ export function SwarmOverview({
         <section aria-label="蜂群目标" className="swarm-card swarm-goal px-3.5 py-3">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <h3 className="swarm-caption">目标</h3>
-            {onStartSwarm && (
+            {onStartSwarm ? (
               <Button size="xs" variant="ghost" onClick={onStartSwarm}>
                 <Plus /> 发起新目标
               </Button>
-            )}
+            ) : allTasksDone && onCloseSwarm && !disabledReason ? (
+              <Button size="xs" variant="outline" onClick={onCloseSwarm}>
+                结束 Swarm
+              </Button>
+            ) : null}
           </div>
           <div className={cn('select-text [overflow-wrap:anywhere]', longGoal && !showGoal && 'line-clamp-3')}>
             <p className="text-[15px] font-semibold leading-relaxed">{headline}</p>

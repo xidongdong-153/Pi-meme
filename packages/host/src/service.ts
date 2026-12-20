@@ -875,7 +875,7 @@ export async function createHost(options: HostOptions = {}) {
               known.add(`${run.goalId}:${run.cycleId}`)
               admittedGoalRuns.set(session, known)
             } else goalRuns.delete(session)
-            if (actor.depth === 0) {
+            if (actor.depth === 0 && promptOrigin !== 'collaboration') {
               try {
                 await memoryCoordinator.begin(
                   actor.rootSessionKey,

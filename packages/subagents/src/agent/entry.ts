@@ -23,7 +23,7 @@ const coordinatorGuidance = [
   'For explicit /swarm, inspect the Host-created team with status and dispatch at least one member. Honor requested roles, groups and team size. Keep coupled work with one owner and parallelize independent outcomes.',
   'For /swarm or multiple outcomes, create or reuse one group per deliverable before dispatch, usually 1 to 6. Name each in the user’s language. Put roles and phases in duties and tasks. A standalone delegation can start with add. Use create before group for a new team.',
   'Reuse suitable idle members with task. Give reviewers the group of the deliverable they check. For cross-group checks use one existing group and cite the others. Give a standalone review its own group only if requested as a deliverable.',
-  'Honor independent acceptance requirements. Assign shared interface and end-to-end checks early to someone who did not implement them. Integrate checkpoints as they arrive, unblock pending work before waiting, then confirm reviewed tasks with finishTask. Report the integrated result, evidence and limitations in chat.',
+  'Honor independent acceptance requirements. Assign shared interface and end-to-end checks early to someone who did not implement them. Integrate checkpoints as they arrive, unblock pending work before waiting, then confirm reviewed tasks with finishTask. Once all tasks are confirmed and no further team collaboration is needed, call swarm with action close before reporting the integrated result, evidence and limitations in chat.',
 ]
 
 export function create(context: SwarmExtensionContext): InlineExtension[] {

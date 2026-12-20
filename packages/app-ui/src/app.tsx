@@ -26,6 +26,8 @@ import { GitMenu } from '@pi-meme/git/ui/git-menu'
 import { LocationSelector } from './shell/location-selector'
 import { serviceAddress, serviceLabel, serviceStatus, type ServiceUI } from './shell/service-ui'
 import { SwarmPanel } from './panels/subagents-panel'
+import { useSwarmFeed } from './panels/swarm-data'
+import { summarizeSwarmStatus } from './panels/swarm-status'
 import { createResourceClient } from '@pi-meme/client/resource-client'
 import { appendSkillInvocation, invokeSkillInNewSession } from './settings/invoke-skill'
 import { AccessSettings } from '@pi-meme/permissions/ui/access-settings'
@@ -997,6 +999,18 @@ function AppContent({
     [call, appSession, pluginProps.target, mobileWeb, chat.setError],
   )
   const ready = chat.connection.status === 'ready' || chat.connection.status === 'idle'
+  const swarmFeed = useSwarmFeed({
+    api: chat.swarmSupported ? host.swarm : undefined,
+    events: host.events,
+    session: appSession,
+    connected: ready && !remoteOffline,
+    visible: active && Boolean(appSession),
+  })
+  const swarmStatus = useMemo(() => summarizeSwarmStatus(swarmFeed.snapshot), [swarmFeed.snapshot])
+  const swarmAgentIds = useMemo(() => {
+    const ids = swarmFeed.snapshot?.members.flatMap((member) => (member.agentId ? [member.agentId] : []))
+    return ids?.length ? new Set(ids) : undefined
+  }, [swarmFeed.snapshot?.members])
   const bootComplete = !chat.loading && (ready || chat.connection.status === 'disconnected' || Boolean(chat.error))
   useEffect(() => {
     if (active && bootComplete) onBootComplete?.()
@@ -1868,6 +1882,8 @@ function AppContent({
             onForkReply: (timestamp) => void chat.forkReply(timestamp),
             onCopyError: chat.setError,
             onOpenAgent: openAgent,
+            onOpenSwarmPanel: chat.swarmSupported || subagents.length > 0 ? openSwarmPanel : undefined,
+            swarmAgentIds,
             sessionKey: chat.connection.sessionKey,
             models: chat.models,
             plugins: conversationPlugins,
@@ -1974,6 +1990,13 @@ function AppContent({
     const revision = Math.max(Date.now(), agentRequestRevision.current + 1)
     agentRequestRevision.current = revision
     openSwarm(session, revision, agentId)
+  }
+  function openSwarmPanel() {
+    const session = pluginProps.target.session
+    if (!session) return
+    const revision = Math.max(Date.now(), agentRequestRevision.current + 1)
+    agentRequestRevision.current = revision
+    openSwarm(session, revision)
   }
   const historyPanels = historyPanelsAvailable(chat.chat, chat.historyDetailsDeferred, sources.length)
   const hasHistory = (chat.chat.totalMessages ?? 0) > 0 || chat.chat.messages.length > 0
@@ -2191,6 +2214,7 @@ function AppContent({
           files={host.files}
           fileSession={props.target.session}
           swarm={chat.swarmSupported ? host.swarm : undefined}
+          feed={swarmFeed}
           capabilityPending={chat.swarmSupported === undefined}
           taskRetrySupported={chat.swarmTaskRetrySupported}
           models={host.models}
@@ -2606,7 +2630,7 @@ function AppContent({
               {
                 id: 'swarm' as const,
                 label: 'Swarm',
-                badge: subagents.length,
+                badge: swarmStatus.active ? swarmStatus.runningCount || subagents.length || 1 : subagents.length,
                 content: (visible: boolean) => (
                   <SwarmPanel
                     key={appSession?.sessionId ?? runtimeSessionKey}
@@ -2615,6 +2639,7 @@ function AppContent({
                     fileSession={appSession}
                     sessionKey={runtimeSessionKey}
                     swarm={chat.swarmSupported ? host.swarm : undefined}
+                    feed={swarmFeed}
                     capabilityPending={chat.swarmSupported === undefined}
                     taskRetrySupported={chat.swarmTaskRetrySupported}
                     models={host.models}
@@ -3354,6 +3379,15 @@ function AppContent({
             }
             shortcutEnabled={chatVisible && chatShortcutsAvailable}
             panels={panels}
+            swarmStatus={
+              swarmStatus.active
+                ? {
+                    active: true,
+                    runningCount: swarmStatus.runningCount,
+                    allTasksDone: swarmStatus.allTasksDone,
+                  }
+                : undefined
+            }
             activity={{
               count: activities.count,
               known:

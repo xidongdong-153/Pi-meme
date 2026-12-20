@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
-import type { PiBranchEntry, PiMessage } from '@pi-meme/contracts/pi'
+import type { PiBranchEntry, PiMessage, PiTurnOrigin } from '@pi-meme/contracts/pi'
 import { projectBranchPlans } from '@pi-meme/contracts/plan'
 import type { SessionHistoryData, SessionWindow } from '@pi-meme/contracts/sessions'
 import { projectSessionWindow, projectSessionDetails } from '@pi-meme/contracts/session-window'
@@ -24,7 +24,7 @@ type Row = Location & {
   edit?: Location
   metadata: Pick<
     PiMessage,
-    'sourceEntry' | 'source' | 'completedAt' | 'nestedInteractions' | 'retryFailures' | 'pluginMentions'
+    'sourceEntry' | 'source' | 'turnOrigin' | 'completedAt' | 'nestedInteractions' | 'retryFailures' | 'pluginMentions'
   >
 }
 type Index = {
@@ -158,6 +158,7 @@ async function build(file: string, expected: string, version: string): Promise<I
         metadata: {
           ...(message.sourceEntry ? { sourceEntry: message.sourceEntry } : {}),
           ...(message.source ? { source: message.source } : {}),
+          ...(message.turnOrigin ? { turnOrigin: message.turnOrigin } : {}),
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
           ...(message.pluginMentions?.length ? { pluginMentions: message.pluginMentions } : {}),
@@ -227,8 +228,23 @@ async function appendIndex(file: string, previous: Index, expected: string): Pro
   if (!entries.length) return
   const sdk = await loadPiSdk()
   // 增量路径只接受普通线性追加，不含压缩或编辑，沿用 SDK 投影及模型设置。
+  let initialTurnOrigin: PiTurnOrigin | undefined
+  for (let index = previous.rows.length - 1; index >= 0; index -= 1) {
+    const row = previous.rows[index]!
+    if (row.role === 'user') {
+      initialTurnOrigin = {
+        kind: 'user',
+        ...(row.metadata.sourceEntry?.id ? { triggerEntryId: row.metadata.sourceEntry.id } : {}),
+      }
+      break
+    }
+    if (row.metadata.turnOrigin) {
+      initialTurnOrigin = row.metadata.turnOrigin
+      break
+    }
+  }
   const projection = sdk.buildSessionProjection(entries)
-  const messages = projectStableMessageMetadata(entries, projection, parent, previous.summary.model)
+  const messages = projectStableMessageMetadata(entries, projection, parent, previous.summary.model, initialTurnOrigin)
   let position = 0
   const added = projection.entries.flatMap(({ sourceEntry, messages: projected }) =>
     projected.map((_, part): Row => {
@@ -240,6 +256,7 @@ async function appendIndex(file: string, previous: Index, expected: string): Pro
         metadata: {
           ...(message.sourceEntry ? { sourceEntry: message.sourceEntry } : {}),
           ...(message.source ? { source: message.source } : {}),
+          ...(message.turnOrigin ? { turnOrigin: message.turnOrigin } : {}),
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
           ...(message.pluginMentions?.length ? { pluginMentions: message.pluginMentions } : {}),
@@ -310,7 +327,7 @@ async function readIndex(
   if (!cacheDirectory) return
   const target = indexFile(file, cacheDirectory)
   const expected = await signature(file)
-  const version = `10:${getPiVersion()}`
+  const version = `11:${getPiVersion()}`
   const retained = cache.get(file)
   if (retained?.signature === expected && retained.version === version) {
     remember(file, retained)

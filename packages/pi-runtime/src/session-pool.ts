@@ -1179,7 +1179,7 @@ export class PiSessionPool implements PiRuntime {
     }
     if (event.type === 'agent_settled') {
       if (!record.running) return
-      if (completedTurn) record.completedAt = new Date().toISOString()
+      if (completedTurn && !event.silent) record.completedAt = new Date().toISOString()
       this.setExecutionPhase(record, 'idle')
     } else if (
       event.type === 'agent_start' ||

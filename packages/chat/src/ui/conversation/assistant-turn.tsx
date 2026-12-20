@@ -2,8 +2,8 @@ import { VisualizationRenderer } from '@pi-meme/ui/components/visualization-rend
 import { MarkdownHiddenImagesContext, MarkdownHiddenVisualizationsContext } from '../content/markdown-components'
 import { createTurnSegmentProjector } from '../model/turn-visualizations'
 import * as React from 'react'
-import { ChevronDown } from 'lucide-react'
-import type { PiPauseInterval } from '@pi-meme/contracts/pi'
+import { ChevronDown, Hexagon } from 'lucide-react'
+import { isSwarmSilentReply, type PiPauseInterval } from '@pi-meme/contracts/pi'
 import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
 import type { ActivityItem, TurnChunk } from '../model/types'
@@ -11,6 +11,7 @@ import { AttachmentPreview } from '../content/attachment-preview'
 import { MarkdownContent } from '../content/markdown-content'
 import { ActivityElapsedTime, ActivityGroup } from './activity-group'
 import { groupAgentActivities } from '../model/agent-collaboration'
+import { hasTurnSwarmActivity, isSwarmSilentReplyPrefix } from '../model/swarm-turns'
 import { AgentCollaborationRow } from './agent-collaboration-row'
 import { AgentStatusRow } from './agent-status-row'
 import { AgentOperationRow } from './agent-operation-row'
@@ -31,8 +32,14 @@ const emptyAgents: readonly AgentSummary[] = []
 // 流式正文可以跨多个请求延续。只让正文位置订阅文本，其他过程块复用同一组节点。
 const ReplyTextContext = React.createContext('')
 
-function ReplyMarkdown({ isStreaming }: { isStreaming: boolean }) {
+function ReplyMarkdown({ isStreaming, isSwarmOrigin }: { isStreaming: boolean; isSwarmOrigin?: boolean }) {
   const text = React.useContext(ReplyTextContext)
+  if (isSwarmSilentReply(text)) {
+    return <p className="text-xs text-muted-foreground">已静默确认，无需向用户重复汇报</p>
+  }
+  if (isSwarmOrigin && isStreaming && isSwarmSilentReplyPrefix(text)) {
+    return <p className="text-xs text-muted-foreground">正在静默确认…</p>
+  }
   return <MarkdownContent isStreaming={isStreaming}>{text}</MarkdownContent>
 }
 
@@ -71,6 +78,7 @@ function AssistantTurnContent({
   turn,
   isFinalReply = !turn.isLive,
   hideAgentOperations = turn.hideAgentOperations,
+  hideSwarmOperations = hideAgentOperations,
   className,
   isPaused = false,
   pauseIntervals,
@@ -79,6 +87,7 @@ function AssistantTurnContent({
   onFork,
   onCopyError,
   onOpenAgent,
+  onOpenSwarmPanel,
   agents = emptyAgents,
   caller,
   onActivityToggle,
@@ -91,6 +100,7 @@ function AssistantTurnContent({
   turn: Extract<TurnChunk, { type: 'assistant_turn' }>
   isFinalReply?: boolean
   hideAgentOperations?: boolean
+  hideSwarmOperations?: boolean
   className?: string
   isPaused?: boolean
   pauseIntervals?: PiPauseInterval[]
@@ -99,6 +109,7 @@ function AssistantTurnContent({
   onFork?: (timestamp: number) => void
   onCopyError?: (message: string) => void
   onOpenAgent?: (agentId: string) => void
+  onOpenSwarmPanel?: () => void
   agents?: readonly AgentSummary[]
   caller?: AgentSummary
   onActivityToggle?: () => void
@@ -115,8 +126,8 @@ function AssistantTurnContent({
     () => new Set(generated.flatMap((item) => (item.image && item.path ? [item.path] : []))),
     [generated],
   )
-  const hasReplyContent =
-    !reply && isFinalReply && !turn.isLive && (Boolean(turn.finalText.trim()) || turn.images.length > 0)
+  const hasCopyableText = Boolean(turn.finalText.trim()) && !isSwarmSilentReply(turn.finalText)
+  const hasReplyContent = !reply && isFinalReply && !turn.isLive && (hasCopyableText || turn.images.length > 0)
   const projectSegments = React.useMemo(createTurnSegmentProjector, [])
   const hasFinalText = Boolean(turn.finalText)
   const segments = React.useMemo(() => {
@@ -135,6 +146,7 @@ function AssistantTurnContent({
         hideAgentOperations,
         turn.agentStatuses,
         turn.finalTextId,
+        hideSwarmOperations,
       ),
     )
     if (!taskProgress?.length) return base
@@ -150,6 +162,7 @@ function AssistantTurnContent({
     turn.finalTextId,
     turn.collaboration,
     hideAgentOperations,
+    hideSwarmOperations,
     turn.agentStatuses,
     turn.isLive,
     taskProgress,
@@ -260,7 +273,12 @@ function AssistantTurnContent({
             ) : segment.type === 'agent_status' ? (
               <AgentStatusRow agents={segment.item.agents} status={segment.item.status} onOpenAgent={onOpenAgent} />
             ) : segment.type === 'reply' ? (
-              reply || <ReplyMarkdown isStreaming={isLive && index === lastTextIndex} />
+              reply || (
+                <ReplyMarkdown
+                  isStreaming={isLive && index === lastTextIndex}
+                  isSwarmOrigin={turn.origin?.kind === 'swarm_continuation'}
+                />
+              )
             ) : segment.type === 'text' ? (
               <MarkdownContent isStreaming={isLive && index === lastTextIndex} imagePresentation="activity">
                 {segment.text}
@@ -288,11 +306,13 @@ function AssistantTurnContent({
     caller,
     isLive,
     isPaused,
+    turn.origin?.kind,
     onOpenAgent,
     onActivityToggle,
     handleActivityToggle,
     reply,
   ])
+  const showSwarmEntry = Boolean(onOpenSwarmPanel) && hasTurnSwarmActivity(turn)
   const elapsedTime = (
     <ActivityElapsedTime
       isLive={turn.isLive}
@@ -350,6 +370,18 @@ function AssistantTurnContent({
           {generated.length > 0 && <TurnImageGallery generations={generated} isLive={isLive} isPaused={isPaused} />}
         </div>
         {changes}
+        {showSwarmEntry && (
+          <div className="mt-1.5">
+            <button
+              type="button"
+              onClick={onOpenSwarmPanel}
+              className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded-sm text-xs font-medium text-primary transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Hexagon className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>打开 Swarm UI</span>
+            </button>
+          </div>
+        )}
         {hasReplyContent && (
           <div
             className={cn(
@@ -363,7 +395,7 @@ function AssistantTurnContent({
               mobile={mobile}
               onCopy={() => navigator.clipboard.writeText(turn.finalText)}
               onCopyError={onCopyError}
-              canCopy={Boolean(turn.finalText.trim())}
+              canCopy={hasCopyableText}
               onFork={onFork && typeof turn.userTimestamp === 'number' ? () => onFork(turn.userTimestamp!) : undefined}
               canFork={Boolean(canFork && !turn.isLive && typeof turn.userTimestamp === 'number')}
               unavailableReason={forkUnavailable}

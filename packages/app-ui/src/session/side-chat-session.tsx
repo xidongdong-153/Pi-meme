@@ -348,6 +348,9 @@ export function SideChatSession({
     ) : null,
     model,
   }
+  const hasSwarm =
+    chat.swarmSupported ||
+    chat.chat.agents?.some((agent) => agent.parentAgentId && agent.rootSessionKey === chat.connection.sessionKey)
   const conversation = (
     <Conversation
       chat={chat.chat}
@@ -368,6 +371,7 @@ export function SideChatSession({
         setAgentRequest({ sessionKey: chat.connection.sessionKey, agentId, revision })
         setView('swarm')
       }}
+      onOpenSwarmPanel={hasSwarm ? () => setView('swarm') : undefined}
       sessionKey={chat.connection.sessionKey}
       models={chat.models}
       plugins={conversationPlugins}
@@ -419,9 +423,6 @@ export function SideChatSession({
   const hasConversation = Boolean(
     chat.chat.messages.length || chat.chat.live || chat.chat.running || chat.pendingPrompt,
   )
-  const hasSwarm =
-    chat.swarmSupported ||
-    chat.chat.agents?.some((agent) => agent.parentAgentId && agent.rootSessionKey === chat.connection.sessionKey)
   const notice = (
     <>
       {(currentPlan || hasSwarm || view !== 'chat') && (

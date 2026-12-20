@@ -1,5 +1,6 @@
 import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
 import type { AgentAvatarScene, AgentMailboxMessage, AgentRunRef, AgentSummary } from '@pi-meme/contracts/collaboration'
+import type { CollaborationContinuationMeta } from '@pi-meme/contracts/pi'
 import type { TaskMode } from '@pi-meme/contracts/plan'
 import type { SwarmWorkspaceMode } from '@pi-meme/contracts/swarm'
 
@@ -26,6 +27,7 @@ export type SwarmExecutionRequest = {
   fork: boolean
   messages: AgentMailboxMessage[]
   continuation: boolean
+  continuationMeta?: CollaborationContinuationMeta
   delegation: AgentRunRef[]
   assertCurrent: () => void
 }

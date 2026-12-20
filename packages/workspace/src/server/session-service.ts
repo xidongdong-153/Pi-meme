@@ -14,7 +14,8 @@ type CachedFile = {
   summary: PiSessionSummary | null
   index: SessionSummaryIndex
 }
-type SerializedCache = { version: 5; files: [string, CachedFile][] }
+const SESSION_CACHE_VERSION = 6 as const
+type SerializedCache = { version: typeof SESSION_CACHE_VERSION; files: [string, CachedFile][] }
 
 export class SessionService {
   private fileCache = new Map<string, CachedFile>()
@@ -37,7 +38,7 @@ export class SessionService {
     try {
       const data = JSON.parse(await readFile(this.cacheFile, 'utf8')) as SerializedCache
       if (
-        data.version === 5 &&
+        data.version === SESSION_CACHE_VERSION &&
         Array.isArray(data.files) &&
         data.files.every(
           ([file, item]) =>
@@ -78,7 +79,10 @@ export class SessionService {
     if (this.cacheFile && this.cacheDirty) {
       this.cacheDirty = false
       const cacheFile = this.cacheFile
-      const text = JSON.stringify({ version: 5, files: [...this.fileCache] } satisfies SerializedCache)
+      const text = JSON.stringify({
+        version: SESSION_CACHE_VERSION,
+        files: [...this.fileCache],
+      } satisfies SerializedCache)
       this.saving = this.saving
         .then(async () => {
           const temporary = `${cacheFile}.tmp`

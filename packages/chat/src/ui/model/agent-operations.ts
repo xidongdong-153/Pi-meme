@@ -1,6 +1,7 @@
 import { resolveAgentTarget, type AgentSummary } from '@pi-meme/contracts/collaboration'
 import { swarmEntryToolName, swarmToolNames, type SwarmToolAction } from '@pi-meme/contracts/swarm'
 import { formatAgentName } from '@pi-meme/ui/lib/agent-name'
+import { formatSwarmSeqRange } from './swarm-turns'
 import { formatDetailValue } from './tool-details'
 import type { ActivityItem } from './types'
 
@@ -43,8 +44,34 @@ export function isAgentInteraction(item: ActivityItem): item is AgentOperationIt
   return item.type !== 'thinking' && item.type !== 'narration' && Object.hasOwn(operationLabels, item.name ?? '')
 }
 
+export function isSwarmOperation(item: ActivityItem): item is AgentOperationItem {
+  return isAgentInteraction(item) && swarmOperations.has(item.name)
+}
+
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function extractPostSeqs(args: Record<string, unknown>, details: Record<string, unknown>): number[] {
+  const seqs = new Set<number>()
+  if (typeof details.seq === 'number' && Number.isInteger(details.seq) && details.seq > 0) seqs.add(details.seq)
+  if (Array.isArray(details.posts)) {
+    for (const post of details.posts) {
+      const seq = object(post).seq
+      if (typeof seq === 'number' && Number.isInteger(seq) && seq > 0) seqs.add(seq)
+    }
+  }
+  if (Array.isArray(details.postSeqs)) {
+    for (const seq of details.postSeqs) {
+      if (typeof seq === 'number' && Number.isInteger(seq) && seq > 0) seqs.add(seq)
+    }
+  }
+  if (!seqs.size && Array.isArray(args.seqs)) {
+    for (const seq of args.seqs) {
+      if (typeof seq === 'number' && Number.isInteger(seq) && seq > 0) seqs.add(seq)
+    }
+  }
+  return [...seqs].sort((a, b) => a - b)
 }
 
 export function agentOperation(
@@ -114,6 +141,9 @@ export function agentOperation(
           : 'success'
   const queued = item.name === 'followup_task' && details.queued === true
   const historyOnly = item.name === 'send_message' && details.deliveryState === 'history_only'
+  const postSeqs = newSwarmTool ? extractPostSeqs(args, details) : []
+  const seqRange = formatSwarmSeqRange(postSeqs)
+  const compactSeqRange = formatSwarmSeqRange(postSeqs, { showCount: false })
   let summary: string = labels.complete
   if (status === 'running') summary = labels.running
   else if (status === 'error') summary = `${labels.action}失败`
@@ -131,7 +161,16 @@ export function agentOperation(
   else if (historyOnly) summary = '已保存发往 1 个成员的消息'
   else if (isRoot && item.name === 'send_message') summary = '已向协调者发送消息'
   else if (item.name === 'post_message' && typeof details.seq === 'number') summary = `已发布消息 #${details.seq}`
-  else if (item.name === 'swarm_wait' && details.reason === 'message') summary = '已收到 Swarm 消息'
+  else if (item.name === 'read_board') {
+    const postsCount = Array.isArray(details.posts) ? details.posts.length : postSeqs.length
+    if (postsCount > 0 && compactSeqRange) summary = `已读取 ${postsCount} 条消息（${compactSeqRange}）`
+    else if (postsCount > 0) summary = `已读取 ${postsCount} 条消息`
+    else if (Array.isArray(details.posts)) summary = '已读取消息板（无新消息）'
+    else if (typeof args.after_seq === 'number') summary = `已读取 #${args.after_seq} 之后的消息`
+    else summary = labels.complete
+  } else if (item.name === 'swarm_wait' && details.reason === 'message') {
+    summary = seqRange ? `已收到 Swarm 消息（${seqRange}）` : '已收到 Swarm 消息'
+  }
   const note =
     status === 'inactive'
       ? running

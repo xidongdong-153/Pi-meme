@@ -2,7 +2,7 @@ import { readTaskProgress } from '@pi-meme/contracts/task-progress'
 import { messageText } from './message-text'
 import { nestedTools, toolTreeIndex } from './nested-tools'
 import { retainTurns, sameItems } from './stable-turns'
-import type { PiImage, PiMessage, PiRunInterval } from '@pi-meme/contracts/pi'
+import type { PiImage, PiMessage, PiRunInterval, PiTurnOrigin } from '@pi-meme/contracts/pi'
 import type { ActivityItem, AgentStatusEvent, ChatState, TurnActivity, TurnChunk } from './types'
 
 type RawTurnItem =
@@ -14,6 +14,29 @@ const emptyCompleted: Record<number, boolean> = {}
 const emptyIntervals: readonly PiRunInterval[] = []
 const emptyStatuses: Array<Extract<TurnChunk, { type: 'agent_status' }>> = []
 const emptyChanges: Array<Extract<TurnChunk, { type: 'model_change' }>> = []
+
+function sameOrigin(left?: PiTurnOrigin, right?: PiTurnOrigin) {
+  if (left === right) return true
+  if (!left || !right) return false
+  return (
+    left.kind === right.kind &&
+    left.triggerEntryId === right.triggerEntryId &&
+    left.triggerCustomType === right.triggerCustomType &&
+    left.teamId === right.teamId &&
+    left.reason === right.reason &&
+    sameItems(left.postSeqs ?? [], right.postSeqs ?? [])
+  )
+}
+
+function crossesOriginBoundary(current: PiTurnOrigin | undefined, next: PiTurnOrigin | undefined) {
+  if (!next) return false
+  if (next.kind === 'swarm_continuation') {
+    if (current?.kind !== 'swarm_continuation') return true
+    if (next.triggerEntryId || current.triggerEntryId) return next.triggerEntryId !== current.triggerEntryId
+    return !sameOrigin(current, next)
+  }
+  return current?.kind === 'swarm_continuation'
+}
 
 /** 按交互轮次（Turn）聚合整个对话流中的所有思考、工具调用与最终文本 */
 export function groupConversationTurns(
@@ -69,6 +92,7 @@ export function groupConversationTurns(
   let turnStartTimestamp: number | undefined
   let turnEndTimestamp: number | undefined
   let turnKey = ''
+  let turnOrigin: PiTurnOrigin | undefined
   // 压缩、模型变更和可见自定义消息仍切开展示段；分叉始终保留打开这轮的用户消息。
   let userMessageTimestamp: number | undefined
   let userEntryId: string | undefined
@@ -183,6 +207,7 @@ export function groupConversationTurns(
       const replyMessage = finalReplyMessages.at(-1)
       const repliedAt = replyMessage?.completedAt ?? replyMessage?.timestamp ?? turnEndTimestamp
 
+      const attachUserOrigin = turnOrigin?.kind !== 'swarm_continuation'
       chunks.push({
         type: 'assistant_turn',
         activities,
@@ -195,9 +220,12 @@ export function groupConversationTurns(
         errorMessage: turnErrorMessage,
         durationMs,
         startedAt: turnStartTimestamp,
-        ...(typeof userMessageTimestamp === 'number' ? { userTimestamp: userMessageTimestamp } : {}),
-        ...(userEntryId ? { userEntryId } : {}),
+        ...(attachUserOrigin && typeof userMessageTimestamp === 'number'
+          ? { userTimestamp: userMessageTimestamp }
+          : {}),
+        ...(attachUserOrigin && userEntryId ? { userEntryId } : {}),
         ...(repliedAt !== undefined ? { repliedAt } : {}),
+        ...(turnOrigin ? { origin: turnOrigin } : {}),
         isLive,
         key: turnKey || `turn-assistant-${chunks.length}`,
       })
@@ -211,6 +239,7 @@ export function groupConversationTurns(
     turnStartTimestamp = undefined
     turnEndTimestamp = undefined
     turnKey = ''
+    turnOrigin = undefined
   }
 
   const retryFailures = allMessages.flatMap((message) => message.retryFailures ?? [])
@@ -298,11 +327,30 @@ export function groupConversationTurns(
 
     if (msg.role === 'toolResult') {
       // Older snapshots may lack source metadata on the user message. The committed tool result carries its native ID.
-      userEntryId ??= readTaskProgress(msg)?.userEntryId
+      if (turnOrigin?.kind !== 'swarm_continuation' && msg.turnOrigin?.kind !== 'swarm_continuation') {
+        userEntryId ??= readTaskProgress(msg)?.userEntryId
+      }
       if (msg.timestamp) {
         turnEndTimestamp = Math.max(turnEndTimestamp || 0, msg.timestamp)
       }
       continue
+    }
+
+    if (crossesOriginBoundary(turnOrigin, msg.turnOrigin)) {
+      if (turnItems.length > 0 || sourceMessages.length > 0) flushTurn(false, msg.timestamp)
+      else {
+        turnKey = ''
+        turnStartTimestamp = undefined
+        turnEndTimestamp = undefined
+      }
+    }
+    if (msg.turnOrigin && !turnOrigin) {
+      turnOrigin = msg.turnOrigin
+      if (msg.turnOrigin.kind === 'swarm_continuation') {
+        turnKey = msg.turnOrigin.triggerEntryId
+          ? `turn-swarm-${msg.turnOrigin.triggerEntryId}`
+          : `turn-swarm-${msg.timestamp ?? i}-${i + messageOffset}`
+      }
     }
 
     if (!turnKey) {
@@ -497,6 +545,7 @@ function updateLiveTail(turns: TurnChunk[], before: PiMessage | null, live: PiMe
     before.thinkingTimings !== live.thinkingTimings ||
     before.retryFailures !== live.retryFailures ||
     before.sourceEntry !== live.sourceEntry ||
+    !sameOrigin(before.turnOrigin, live.turnOrigin) ||
     before.stopReason !== live.stopReason ||
     before.errorMessage !== live.errorMessage ||
     before.content.length !== live.content.length

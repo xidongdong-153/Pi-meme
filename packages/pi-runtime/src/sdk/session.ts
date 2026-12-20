@@ -37,15 +37,18 @@ import type {
 } from '@earendil-works/pi-coding-agent'
 import { effectiveAgentAccess, canUseExternalAgentTools, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
 import type {
+  CollaborationContinuationMeta,
   PiEvent,
   PiExtensionUIResponse,
   PiImage,
+  PiMessage,
   PiModel,
   PiPauseInterval,
   PiRunInterval,
   PiRetryState,
   PiSlashCommand,
   PiState,
+  PiTurnOrigin,
   SessionThinkingLevel,
   PiPluginMention,
   ServiceTier,
@@ -53,6 +56,7 @@ import type {
 import {
   builtinCommand,
   freshSessionCommandError,
+  isInternalSwarmContinuationReply,
   isSessionThinkingLevel,
   modelServiceTier,
   piPluginMentionsEntryType,
@@ -123,7 +127,13 @@ import { createDesktopInstructionLoader } from './context-files'
 import { ExtensionUiBridge } from './ui-bridge'
 import { freezeResourceLoader, snapshotSkills } from './resource-loader'
 import { eventUiSource, persistMessageSource } from './ui-source'
-import { projectStableMessageMetadata, projectStableMessages, promptRequestEntry } from './message-projection'
+import {
+  normalizeCollaborationContinuationMeta,
+  projectStableMessageMetadata,
+  projectStableMessages,
+  promptRequestEntry,
+  resolveBranchTurnOrigin,
+} from './message-projection'
 import { defaultModelConfiguration, modelPreferenceThinkingLevel, readModelPreferences } from '../session-metadata'
 import {
   appendSessionThinkingSelection,
@@ -306,6 +316,8 @@ export class SdkSession {
   private admission?: AbortController
   private swarmActive = false
   private swarmRecoveryContext?: { session: AgentSession; text: string }
+  private activeTurnOrigin?: PiTurnOrigin
+  private runLastAssistant?: PiMessage
   private pendingDeliveries = new Set<string>()
   private collaborationRevision = 0
   private visibleCollaborationMessages = new Set<string>()
@@ -1089,6 +1101,21 @@ export class SdkSession {
         manager.getLeafId(),
       ).find((item) => item.sourceEntry?.id === entryId)
       if (!message) return
+      if (
+        (entry?.type === 'message' && entry.message.role === 'user') ||
+        (entry?.type === 'custom_message' &&
+          [
+            'pi-meme-collaboration-control',
+            'pi-meme-goal-control',
+            'pi-meme-recovery-control',
+            'pi-meme-stopped-control',
+          ].includes(entry.customType))
+      ) {
+        this.activeTurnOrigin =
+          resolveBranchTurnOrigin(manager.getEntries(), manager.getLeafId()) ?? this.activeTurnOrigin
+      } else if (message.role === 'assistant' && this.running) {
+        this.runLastAssistant = message
+      }
       publishedEntries.add(entryId)
       publishSavedFile()
       const committed: PiEvent = { type: 'message_end', message }
@@ -1233,20 +1260,29 @@ export class SdkSession {
         }
         this.emitQueue()
       } else if (desktopEvent) {
+        const turnOrigin =
+          'message' in desktopEvent &&
+          (desktopEvent.message.role === 'assistant' || desktopEvent.message.role === 'toolResult')
+            ? (resolveBranchTurnOrigin(session.sessionManager.getEntries(), session.sessionManager.getLeafId()) ??
+              this.activeTurnOrigin)
+            : undefined
         const source = eventUiSource(desktopEvent, session, this.policy.agentSources)
-        if (source) {
-          queueMicrotask(() => {
-            if (current()) persistMessageSource(session, desktopEvent, source)
-          })
+        if (source || turnOrigin) {
+          if (source) {
+            queueMicrotask(() => {
+              if (current()) persistMessageSource(session, desktopEvent, source)
+            })
+          }
           this.handleEvent({
             ...desktopEvent,
-            source,
+            ...(source ? { source } : {}),
             ...('message' in desktopEvent
               ? {
                   message: {
                     ...desktopEvent.message,
-                    source,
-                    ...(desktopEvent.message.role === 'custom' && source.customType
+                    ...(source ? { source } : {}),
+                    ...(turnOrigin ? { turnOrigin } : {}),
+                    ...(source && desktopEvent.message.role === 'custom' && source.customType
                       ? { customType: source.customType }
                       : {}),
                   },
@@ -1343,7 +1379,13 @@ export class SdkSession {
       event = { ...event, message: { ...event.message, completedAt: Date.now() } }
     if (event.type === 'agent_start' || event.type === 'compaction_start') {
       if (event.type === 'agent_start') {
-        this.cancelComposerHint()
+        this.runLastAssistant = undefined
+        if (this.activeTurnOrigin?.kind === 'swarm_continuation') {
+          this.hintController?.abort()
+          this.hintController = undefined
+        } else {
+          this.cancelComposerHint()
+        }
         this.toolStarts.clear()
       }
       this.compactionError = undefined
@@ -1385,6 +1427,36 @@ export class SdkSession {
         pause.endedAt = interval?.endedAt ?? Date.now()
         this.emitPause()
       }
+      const branchOrigin = this.runtime
+        ? resolveBranchTurnOrigin(
+            this.runtime.session.sessionManager.getEntries(),
+            this.runtime.session.sessionManager.getLeafId(),
+          )
+        : undefined
+      const turnOrigin = branchOrigin ?? this.activeTurnOrigin
+      let lastAssistant: PiMessage | undefined
+      if (turnOrigin?.kind === 'swarm_continuation' && this.runtime) {
+        const manager = this.runtime.session.sessionManager
+        const projected = projectStableMessageMetadata(
+          manager.getEntries(),
+          manager.buildSessionProjection(),
+          manager.getLeafId(),
+        )
+        lastAssistant = projected.findLast(
+          (item) =>
+            item.role === 'assistant' &&
+            item.turnOrigin?.kind === 'swarm_continuation' &&
+            (!turnOrigin.triggerEntryId || item.turnOrigin.triggerEntryId === turnOrigin.triggerEntryId),
+        )
+      }
+      lastAssistant ??= this.runLastAssistant
+      const silent = Boolean(
+        !aborted &&
+        turnOrigin?.kind === 'swarm_continuation' &&
+        (!lastAssistant || isInternalSwarmContinuationReply(lastAssistant)),
+      )
+      this.activeTurnOrigin = undefined
+      this.runLastAssistant = undefined
       const candidate = this.findRecovery()
       if (!aborted && candidate && this.activeMode)
         this.session.sessionManager.appendCustomEntry(recoveryEntryType, {
@@ -1395,6 +1467,8 @@ export class SdkSession {
         ...event,
         runIntervals: structuredClone(this.runIntervals),
         recovery: aborted ? undefined : this.recoveryState(),
+        ...(turnOrigin ? { turnOrigin } : {}),
+        ...(silent ? { silent: true } : {}),
       }
       this.activityRevision += 1
       this.activeMode = undefined
@@ -1404,7 +1478,7 @@ export class SdkSession {
           void this.advanceQueue()
             .catch((cause: unknown) => this.report(String(cause)))
             .finally(() => {
-              if (!forceSettled && !aborted && !this.goalRun) void this.refreshComposerHint()
+              if (!forceSettled && !aborted && !silent && !this.goalRun) void this.refreshComposerHint()
             })
         })
     }
@@ -1434,6 +1508,8 @@ export class SdkSession {
   private teardownRuntime() {
     this.toolStarts.clear()
     this.swarmRecoveryContext = undefined
+    this.activeTurnOrigin = undefined
+    this.runLastAssistant = undefined
     this.viewProjection = undefined
     this.retry = undefined
     this.compactionError = undefined
@@ -1600,10 +1676,14 @@ export class SdkSession {
     const projected = cached.value.messages
     if (generation !== this.generation) throw new Error('Pi 连接已更换')
     const streaming = this.frozenView ? undefined : this.session.state.streamingMessage
+    const streamingOrigin =
+      streaming?.role === 'assistant'
+        ? (resolveBranchTurnOrigin(entries.entries, entries.leafId) ?? this.activeTurnOrigin)
+        : undefined
     const uncommitted =
       streaming?.role === 'assistant' &&
       !entries.entries.some((entry) => entry.type === 'message' && entry.message === streaming)
-        ? streaming
+        ? ({ ...streaming, ...(streamingOrigin ? { turnOrigin: streamingOrigin } : {}) } as PiMessage)
         : undefined
     return projectSessionDetails(
       projectSessionWindow(
@@ -1813,6 +1893,7 @@ export class SdkSession {
     expectedGoal?: GoalControl,
     failureEntryId?: string,
     hostSubmission?: number,
+    collaborationMeta?: CollaborationContinuationMeta,
   ) {
     if (options?.visualization) {
       validateVisualizationContext(options.visualization)
@@ -2020,6 +2101,7 @@ export class SdkSession {
             receipt,
             swarmRecoveryContext,
             pluginMentions,
+            collaborationMeta,
           )) === 'handled'
       recovery = undefined
       if (revision === this.promptRevision) {
@@ -2038,6 +2120,8 @@ export class SdkSession {
         if (recovery || failedBeforeStart) {
           this.running = false
           this.activeMode = undefined
+          this.activeTurnOrigin = undefined
+          this.runLastAssistant = undefined
           this.changing = false
           this.activityRevision += 1
           if (stoppedBeforePrompt) {
@@ -2073,8 +2157,8 @@ export class SdkSession {
     )
   }
 
-  continueCollaborationTask(message: string, mode: TaskMode) {
-    return this.prompt(message, undefined, [], { mode }, true)
+  continueCollaborationTask(message: string, mode: TaskMode, meta?: CollaborationContinuationMeta) {
+    return this.prompt(message, undefined, [], { mode }, true, false, undefined, undefined, undefined, meta)
   }
 
   private async sendPrompt(
@@ -2085,6 +2169,7 @@ export class SdkSession {
     receipt?: PromptReceipt & { requestId: string },
     swarmRecoveryContext?: string,
     pluginMentions?: readonly PiPluginMention[],
+    collaborationMeta?: CollaborationContinuationMeta,
   ) {
     const generation = this.generation
     await this.ready
@@ -2092,7 +2177,23 @@ export class SdkSession {
     if (generation !== this.generation || this.status !== 'ready' || this.queueCancelled)
       throw new Error('Pi 尚未连接或消息发送已取消')
     const session = this.session
-    if (continuation)
+    if (continuation) {
+      const normalizedMeta =
+        continuation === true ? normalizeCollaborationContinuationMeta(collaborationMeta) : undefined
+      const customType =
+        continuation === 'goal'
+          ? 'pi-meme-goal-control'
+          : continuation === 'recovery'
+            ? 'pi-meme-recovery-control'
+            : continuation === 'stopped'
+              ? 'pi-meme-stopped-control'
+              : 'pi-meme-collaboration-control'
+      this.activeTurnOrigin =
+        continuation === 'goal'
+          ? { kind: 'goal_continuation', triggerCustomType: customType }
+          : continuation === 'recovery' || continuation === 'stopped'
+            ? { kind: 'recovery', triggerCustomType: customType }
+            : { kind: 'swarm_continuation', triggerCustomType: customType, ...(normalizedMeta ?? {}) }
       return new Promise<'started'>((resolve, reject) => {
         let started = false
         const unsubscribe = session.subscribe((event) => {
@@ -2107,19 +2208,13 @@ export class SdkSession {
         void session
           .sendCustomMessage(
             {
-              customType:
-                continuation === 'goal'
-                  ? 'pi-meme-goal-control'
-                  : continuation === 'recovery'
-                    ? 'pi-meme-recovery-control'
-                    : continuation === 'stopped'
-                      ? 'pi-meme-stopped-control'
-                      : 'pi-meme-collaboration-control',
+              customType,
               content: message,
               display: false,
               details: {
                 kind: 'continuation',
                 ...(this.goalRun ? { goalId: this.goalRun.goalId, cycleId: this.goalRun.cycleId } : {}),
+                ...(normalizedMeta ?? {}),
               },
             },
             { triggerTurn: true },
@@ -2129,6 +2224,8 @@ export class SdkSession {
             if (!started) reject(new Error(`Pi 操作失败：${String(cause)}`))
           })
       })
+    }
+    this.activeTurnOrigin = { kind: 'user' }
     return new Promise<'handled' | 'queued' | 'started'>((resolve, reject) => {
       let started = false
       let dispatched = false

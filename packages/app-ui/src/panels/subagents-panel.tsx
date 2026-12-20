@@ -23,7 +23,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 import { AgentConversationStore } from './agent-conversation-store'
 import type { SwarmPostRequest } from './swarm-board'
 import { SwarmBoard } from './swarm-board'
-import { useSwarmConnection, useSwarmFeed, useSwarmHistory } from './swarm-data'
+import { useSwarmConnection, useSwarmFeed, useSwarmHistory, type SwarmFeed } from './swarm-data'
 import { SwarmGraphs, type SwarmReplayRequest } from './swarm-graphs'
 import type { SwarmManagementRequest, SwarmRetryRequest } from './swarm-management'
 import { SwarmManagement } from './swarm-management'
@@ -32,6 +32,7 @@ import { memberStatuses, SwarmMembers } from './swarm-members'
 import { SwarmOverview } from './swarm-overview'
 import { SwarmProgress } from './swarm-progress'
 import { createReplayTimeline } from './swarm-replay'
+import { summarizeSwarmStatus, swarmSyncLabel } from './swarm-status'
 import './swarm-panel.css'
 
 const tabs = [
@@ -42,11 +43,14 @@ const tabs = [
 ] as const
 type Tab = (typeof tabs)[number]['id']
 
+export type SwarmOpenRequest = { agentId: string; revision: number }
+
 type FileScope = { files: HostApi['files']; fileSession?: SessionRef }
 export type SwarmPanelProps = FileScope & {
   bridge: DesktopBridge
   sessionKey?: string
   swarm?: HostApi['swarm']
+  feed?: SwarmFeed
   taskRetrySupported?: boolean
   capabilityPending?: boolean
   events?: HostApi['events']
@@ -55,7 +59,7 @@ export type SwarmPanelProps = FileScope & {
   visible?: boolean
   connected?: boolean
   onStartSwarm?: () => void
-  openRequest?: { agentId: string; revision: number }
+  openRequest?: SwarmOpenRequest
 }
 
 type ConversationTarget = { agentId: string; memberId?: string; returnTo?: 'graphs' }
@@ -321,6 +325,7 @@ function SwarmTeamViews({
   connected,
   visible,
   disabledReason,
+  allTasksDone,
   onOpenMember,
   onOpenMembers,
   onOpenConversation,
@@ -329,6 +334,7 @@ function SwarmTeamViews({
   onRetryTask,
   onSelectGraphs,
   onStartSwarm,
+  onCloseSwarm,
 }: {
   id: string
   tab: Tab
@@ -338,6 +344,7 @@ function SwarmTeamViews({
   connected: boolean
   visible: boolean
   disabledReason?: string
+  allTasksDone: boolean
   onOpenMember: (memberId: string) => void
   onOpenMembers: () => void
   onOpenConversation: (memberId: string) => boolean
@@ -346,6 +353,7 @@ function SwarmTeamViews({
   onRetryTask?: (request: SwarmRetryRequest) => void
   onSelectGraphs: () => void
   onStartSwarm?: () => void
+  onCloseSwarm?: () => void
 }) {
   const [replayRequest, setReplayRequest] = useState<SwarmReplayRequest>()
   const history = useSwarmHistory({
@@ -375,6 +383,7 @@ function SwarmTeamViews({
         <SwarmOverview
           snapshot={snapshot}
           disabledReason={disabledReason}
+          allTasksDone={allTasksDone}
           onOpenMember={onOpenMember}
           onOpenMembers={onOpenMembers}
           onOpenPost={onOpenPost}
@@ -384,6 +393,7 @@ function SwarmTeamViews({
           onEditTask={(task) => onManage({ kind: 'task', task })}
           onRetryTask={onRetryTask}
           onStartSwarm={connected && snapshot.team.status === 'closed' ? onStartSwarm : undefined}
+          onCloseSwarm={onCloseSwarm}
         >
           <SwarmProgress
             snapshot={snapshot}
@@ -453,6 +463,7 @@ function SwarmContent({
   files,
   fileSession,
   swarm,
+  feed: externalFeed,
   taskRetrySupported,
   capabilityPending = false,
   events,
@@ -465,8 +476,16 @@ function SwarmContent({
   const id = useId()
   const connection = useSwarmConnection(bridge)
   const connected = hostConnected ?? (connection?.status !== 'connecting' && connection?.status !== 'disconnected')
-  const feed = useSwarmFeed({ api: swarm, events, session: fileSession, connected, visible })
+  const localFeed = useSwarmFeed({
+    api: externalFeed ? undefined : swarm,
+    events: externalFeed ? undefined : events,
+    session: externalFeed ? undefined : fileSession,
+    connected,
+    visible,
+  })
+  const feed = externalFeed ?? localFeed
   const snapshot = swarm && fileSession ? feed.snapshot : undefined
+  const statusSummary = useMemo(() => summarizeSwarmStatus(snapshot), [snapshot])
   const teamId = snapshot?.team.teamId
   const historyConfirmed = !capabilityPending && (!swarm || (feed.resolved && !feed.error))
   const loadingNotice = capabilityPending
@@ -482,7 +501,7 @@ function SwarmContent({
       : '连接已断开。'
     : loadingNotice
   const legacy = useLegacyRoster(bridge, sessionKey, visible, connected)
-  const [tab, setTab] = useState<Tab>(openRequest ? 'members' : 'overview')
+  const [tab, setTab] = useState<Tab>(() => (openRequest ? 'members' : 'overview'))
   const [lastOpen, setLastOpen] = useState(openRequest?.revision)
   const [conversation, setConversation] = useState<ConversationTarget | undefined>(() =>
     openRequest ? { agentId: openRequest.agentId } : undefined,
@@ -611,13 +630,7 @@ function SwarmContent({
     return updated
   }
 
-  const syncLabel = !connected
-    ? '离线'
-    : feed.error
-      ? '同步失败'
-      : snapshot?.team.status === 'closed'
-        ? '已结束'
-        : '实时'
+  const syncLabel = swarmSyncLabel(connected, feed.error, snapshot)
   if (!snapshot && !(historyConfirmed && legacyAgents.length > 0) && !emptyNotice && !feed.error) {
     return (
       <section aria-label="Swarm" className="swarm-panel flex min-h-0 min-w-0 flex-1 flex-col">
@@ -673,7 +686,11 @@ function SwarmContent({
                   aria-hidden="true"
                   className={cn(
                     'size-1.5 rounded-full',
-                    syncLabel === '实时' ? 'bg-[var(--color-success)]' : 'bg-muted-foreground',
+                    syncLabel === '实时运行中'
+                      ? 'bg-[var(--color-success)]'
+                      : syncLabel === '任务已完成·待关闭'
+                        ? 'bg-amber-500'
+                        : 'bg-muted-foreground',
                   )}
                 />
                 {syncLabel}
@@ -782,6 +799,7 @@ function SwarmContent({
           connected={connected}
           visible={visible}
           disabledReason={disabledReason}
+          allTasksDone={statusSummary.allTasksDone}
           onOpenMember={openMember}
           onOpenMembers={openMembers}
           onOpenConversation={(memberId) => {
@@ -796,6 +814,7 @@ function SwarmContent({
             document.getElementById(`${id}-tab-graphs`)?.focus()
           }}
           onStartSwarm={onStartSwarm}
+          onCloseSwarm={!disabledReason ? () => setManagement({ kind: 'close' }) : undefined}
         />
       ) : (
         <>
