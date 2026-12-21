@@ -22,6 +22,7 @@ export function useCommandCompletion({
   onGoalCommand,
   onCompact,
   onNameCommand,
+  swarmEnabled = true,
   sessionStarted = true,
   projectPath,
   loadProjectFiles,
@@ -44,6 +45,7 @@ export function useCommandCompletion({
   | 'onPlanCommand'
   | 'onGoalCommand'
   | 'onCompact'
+  | 'swarmEnabled'
   | 'projectPath'
   | 'loadProjectFiles'
   | 'draft'
@@ -87,7 +89,7 @@ export function useCommandCompletion({
     }
   }, [focusVersion])
 
-  const query = completionQuery(draft, draftCaret)
+  const query = completionQuery(draft, draftCaret, { swarmEnabled })
   const projectFiles = Boolean(projectPath && loadProjectFiles)
   const fileCompletion = !mobile && suggestionsOpen && query?.kind === 'file' && projectFiles
   const fileQuery = query?.kind === 'file' ? query.query : undefined
@@ -177,6 +179,7 @@ export function useCommandCompletion({
     const top = !editing
       ? commands.flatMap<CompletionItem>((command) => {
           if (command.source === 'skill') return []
+          if (!swarmEnabled && command.source === 'builtin' && command.name === 'swarm') return []
           if (
             !sessionStarted &&
             command.source === 'builtin' &&
@@ -232,6 +235,7 @@ export function useCommandCompletion({
     query?.kind,
     query?.query,
     sessionStarted,
+    swarmEnabled,
     suggestionsOpen,
     agentPlugins?.options,
     currentMcp,

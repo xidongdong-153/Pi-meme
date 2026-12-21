@@ -705,6 +705,8 @@ export async function createHost(options: HostOptions = {}) {
           : (parentSessionKey && temporaryPathsBySessionKey.get(parentSessionKey)) ||
             (sessionKey && temporaryPathsBySessionKey.get(sessionKey)) ||
             paths
+      const isTemporary = Boolean(effectivePaths.temporaryRoot)
+      const swarmAllowed = () => !isTemporary && settings.settings.subagentsEnabled !== false
       const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode) => {
         const contextCaptureTargets = new Map<string, { ref: SessionRef; agent?: ContextWindowAgent }>()
         let contextCaptureClosed = false
@@ -763,7 +765,7 @@ export async function createHost(options: HostOptions = {}) {
           tools: {
             codemodeEnabled: true,
             mcpEnabled: Boolean(settings.settings.mcpEnabled),
-            subagentsEnabled: settings.settings.subagentsEnabled !== false,
+            subagentsEnabled: swarmAllowed(),
           },
           instructions: await instructions.snapshot(cwd),
         })
@@ -812,7 +814,7 @@ export async function createHost(options: HostOptions = {}) {
           },
           notifyMcpCredential,
           dataRoot: root,
-          settings: settings.settings,
+          settings: isTemporary ? { ...settings.settings, subagentsEnabled: false } : settings.settings,
           agentEntries: lease.agentEntries,
           resourceSnapshot: snapshot,
           promptTemplates: await readPiPrompts(root),
@@ -895,7 +897,7 @@ export async function createHost(options: HostOptions = {}) {
               }
             }
             const swarm =
-              actor.depth === 0 && settings.settings.subagentsEnabled !== false
+              actor.depth === 0 && swarmAllowed()
                 ? await collaboration
                     .swarmAdmission(session, origin === 'recovery' || origin === 'stopped')
                     .catch((cause: unknown) => {
@@ -1152,18 +1154,17 @@ export async function createHost(options: HostOptions = {}) {
               terminal,
               canWrite: isBuiltinAgentToolAllowed('system_write', effectiveAgentAccess(actor.accessMode, actor.mode)),
               identity: JSON.stringify([ref, actor.rootTaskId, actor.runId, actor.epoch, actor.executionGeneration]),
-              swarm:
-                settings.settings.subagentsEnabled === false
-                  ? undefined
-                  : (invocation) => {
-                      assertActive()
-                      return collaboration.dispatchSwarm(
-                        session,
-                        { ...invocation, id: randomUUID() },
-                        signal,
-                        request.write ? undefined : { peekBoard: true },
-                      )
-                    },
+              swarm: swarmAllowed()
+                ? (invocation) => {
+                    assertActive()
+                    return collaboration.dispatchSwarm(
+                      session,
+                      { ...invocation, id: randomUUID() },
+                      signal,
+                      request.write ? undefined : { peekBoard: true },
+                    )
+                  }
+                : undefined,
               results: readResults,
               clientUnavailableReason: () => (initiatingClient() ? 'not-supported' : 'disconnected'),
               clientAvailable: (operation) => systemClients.supports(initiatingClient(), operation),
@@ -1371,6 +1372,7 @@ export async function createHost(options: HostOptions = {}) {
           recordTurnChange: (change) => collaboration.recordTurnChange(session, change),
           activity: (request, signal) => activityBridge.dispatch(session, request, signal),
           swarm: async (request, signal) => {
+            if (isTemporary) throw new Error('临时会话不支持 Swarm')
             if (settings.settings.subagentsEnabled === false) {
               const settling =
                 request.method === 'read_board' ||
@@ -3080,6 +3082,7 @@ export async function createHost(options: HostOptions = {}) {
                 if (key && command) pi.assertExecutionPolicyRevision(key, accessRevision)
                 let result: unknown
                 if (swarm) {
+                  if (isTempTarget) throw new Error('临时会话不支持 Swarm')
                   if (request.method !== 'pi:prompt' || !request.sessionId || key !== request.sessionId)
                     throw new Error('Swarm 目标只能向指定会话直接发送')
                   const ref = await appControl!.sessionForRuntime(key)

@@ -26,7 +26,6 @@ import { PlanCard } from '../panels/plan-card'
 import { PlanDecision } from '../panels/plan-decision'
 import { PlanPanel } from '../panels/plan-panel'
 import { SideChatPanel } from '../panels/side-chat-panel'
-import { SwarmPanel } from '../panels/subagents-panel'
 import { useAgentPluginSelection } from '../plugins/use-agent-plugin-selection'
 import { usePluginComposerController } from '../plugins/plugin-composer-adapter'
 import { beforeSendHookAvailable, pluginUiGranted, type UiPluginRegistry } from '../plugins/plugin-registry'
@@ -84,8 +83,7 @@ export function SideChatSession({
   onFocusState: (focused: boolean) => void
   onOpenMcpSettings: (location: import('@pi-meme/mcp/ui/mcp-settings').McpSettingsLocation) => void
 }) {
-  const [view, setView] = useState<'chat' | 'plan' | 'swarm'>('chat')
-  const [agentRequest, setAgentRequest] = useState<{ sessionKey: string; agentId: string; revision: number }>()
+  const [view, setView] = useState<'chat' | 'plan'>('chat')
   const conversationPlugins = useMemo(
     () =>
       plugins.map((plugin) => ({
@@ -100,19 +98,13 @@ export function SideChatSession({
     hostId,
     workspaceEnabled: false,
     persistDrafts: false,
+    swarmEnabled: false,
     resolvePluginName: (id) => {
       const plugin = plugins.find((entry) => entry.id === id)
       return plugin?.display?.name ?? plugin?.id
     },
-    onSwarmStarted: () => {
-      if (target && !closing) {
-        setAgentRequest(undefined)
-        setView('swarm')
-      }
-    },
   })
   const session = chat.appSession
-  const agentRequestRevision = useRef(0)
   const [focused, setFocused] = useState(false)
   const [openModelsVersion, setOpenModelsVersion] = useState(0)
   const [dismissedPlan, setDismissedPlan] = useState('')
@@ -131,13 +123,6 @@ export function SideChatSession({
   const currentPlan = chat.planDocuments[0]
   const ready = chat.connection.status === 'idle' || chat.connection.status === 'ready'
   const locked = closing || Boolean(closeError)
-  const canStartSwarm = chat.swarmSupported && ready && !locked && !chat.inputDisabled && chat.canStartSwarm
-  function prepareSwarm() {
-    if (canStartSwarm && chat.activateSwarm()) {
-      setView('chat')
-      chat.focusDraft()
-    }
-  }
   const focusDraft = useRef(chat.focusDraft)
   const leaveComposer = useRef(onLeaveComposer)
   const reportFocus = useRef(onFocusState)
@@ -278,6 +263,7 @@ export function SideChatSession({
     onPlanCommand: chat.inputDisabled || locked ? undefined : chat.activatePlan,
     onGoalCommand: chat.goalsSupported && !chat.inputDisabled && !locked ? chat.activateGoal : undefined,
     onCompact: chat.inputDisabled || locked ? undefined : () => void chat.compactNow(),
+    swarmEnabled: false,
     sessionStarted: chat.chat.messages.length > 0 || chat.chat.live !== null,
     [chat.goalDraft ? 'goalControl' : 'goalBanner']: chat.goalsSupported ? (
       <GoalControl
@@ -369,9 +355,6 @@ export function SideChatSession({
     ) : null,
     model,
   }
-  const hasSwarm =
-    chat.swarmSupported ||
-    chat.chat.agents?.some((agent) => agent.parentAgentId && agent.rootSessionKey === chat.connection.sessionKey)
   const conversation = (
     <Conversation
       chat={chat.chat}
@@ -386,13 +369,6 @@ export function SideChatSession({
       onUndoMessage={setUndoTarget}
       onForkReply={() => {}}
       onCopyError={chat.setError}
-      onOpenAgent={(agentId) => {
-        if (!chat.connection.sessionKey) return
-        const revision = ++agentRequestRevision.current
-        setAgentRequest({ sessionKey: chat.connection.sessionKey, agentId, revision })
-        setView('swarm')
-      }}
-      onOpenSwarmPanel={hasSwarm ? () => setView('swarm') : undefined}
       sessionKey={chat.connection.sessionKey}
       models={chat.models}
       plugins={conversationPlugins}
@@ -446,7 +422,7 @@ export function SideChatSession({
   )
   const notice = (
     <>
-      {(currentPlan || hasSwarm || view !== 'chat') && (
+      {(currentPlan || view !== 'chat') && (
         <div className="flex shrink-0 items-center gap-1 px-2 py-1">
           {view !== 'chat' && (
             <Button size="sm" variant="ghost" onClick={() => setView('chat')}>
@@ -456,11 +432,6 @@ export function SideChatSession({
           {currentPlan && view !== 'plan' && (
             <Button size="sm" variant="ghost" onClick={() => setView('plan')}>
               计划
-            </Button>
-          )}
-          {hasSwarm && view !== 'swarm' && (
-            <Button size="sm" variant="ghost" onClick={() => setView('swarm')}>
-              Swarm
             </Button>
           )}
         </div>
@@ -539,30 +510,7 @@ export function SideChatSession({
         >
           <SideChatPanel
             hasConversation={hasConversation || view !== 'chat'}
-            conversation={
-              view === 'plan' ? (
-                <PlanPanel documents={chat.planDocuments} />
-              ) : view === 'swarm' ? (
-                <SwarmPanel
-                  bridge={bridge}
-                  sessionKey={chat.connection.sessionKey}
-                  openRequest={agentRequest?.sessionKey === chat.connection.sessionKey ? agentRequest : undefined}
-                  files={host.files}
-                  fileSession={session ?? undefined}
-                  swarm={chat.swarmSupported ? host.swarm : undefined}
-                  capabilityPending={chat.swarmSupported === undefined}
-                  taskRetrySupported={chat.swarmTaskRetrySupported}
-                  models={host.models}
-                  events={host.events}
-                  gitAvailability={host.git.availability}
-                  connected={ready}
-                  visible={Boolean(target) && !closing}
-                  onStartSwarm={canStartSwarm ? prepareSwarm : undefined}
-                />
-              ) : (
-                conversation
-              )
-            }
+            conversation={view === 'plan' ? <PlanPanel documents={chat.planDocuments} /> : conversation}
             composer={view === 'chat' ? input : undefined}
             closing={closing}
             closeError={closeError}

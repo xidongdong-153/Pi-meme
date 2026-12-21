@@ -58,6 +58,7 @@ export function ComposerEditor({
   onPlanCommand,
   onGoalCommand,
   onCompact,
+  swarmEnabled = true,
   sessionStarted = true,
   sessionBusy = false,
   onError,
@@ -92,6 +93,7 @@ export function ComposerEditor({
   | 'onPlanCommand'
   | 'onGoalCommand'
   | 'onCompact'
+  | 'swarmEnabled'
   | 'sessionStarted'
   | 'sessionName'
   | 'sessionNameSuggestion'
@@ -199,6 +201,7 @@ export function ComposerEditor({
     onPlanCommand,
     onGoalCommand,
     onCompact,
+    swarmEnabled,
     onNameCommand: onRenameSession
       ? () => {
           if (sessionBusy) {
@@ -238,6 +241,8 @@ export function ComposerEditor({
   const nativeEdit = useRef(false)
   const pluginOptions = useRef(plugins)
   pluginOptions.current = plugins
+  const swarmEnabledRef = useRef(swarmEnabled)
+  swarmEnabledRef.current = swarmEnabled
 
   function acceptInput() {
     const element = editor.current
@@ -294,7 +299,7 @@ export function ComposerEditor({
     composerStore?.setSelection(editorSelection(element))
     const caret = editorCaret(element)
     setDraftCaret(caret)
-    if (namingOpen.current && completionQuery(text, caret)?.kind === 'command') setNamingSession(null)
+    if (namingOpen.current && completionQuery(text, caret, { swarmEnabled })?.kind === 'command') setNamingSession(null)
     setSuggestionsOpen(true)
   }
 
@@ -320,7 +325,7 @@ export function ComposerEditor({
     }
     positions.current.draft = draft
     const pendingFocus = composerStore?.consumePendingFocusSelection() ?? null
-    if (editorMatchesDraft(element, value)) {
+    if (editorMatchesDraft(element, value, swarmEnabled)) {
       if (pendingFocus) {
         element.focus()
         setEditorSelection(element, pendingFocus)
@@ -330,7 +335,7 @@ export function ComposerEditor({
     const focused = document.activeElement === element
     const caret = focused ? editorCaret(element) : 0
     const existingSelection = focused && composerStore ? composerStore.getSnapshot().selection : null
-    element.replaceChildren(...editorDraftNodes(value, plugins))
+    element.replaceChildren(...editorDraftNodes(value, plugins, swarmEnabled))
     if (pendingFocus) {
       element.focus()
       setEditorSelection(element, pendingFocus)
@@ -346,6 +351,7 @@ export function ComposerEditor({
     fileReferenceAnchors,
     sessionKey,
     pluginRevision,
+    swarmEnabled,
     editor,
     composerStore,
   ])
@@ -398,7 +404,14 @@ export function ComposerEditor({
         if (!element.getClientRects().length) return selection ?? composerStore.getSnapshot().selection
         nativeEdit.current = true
         try {
-          return applyEditorTransaction(element, composerStore.getSnapshot(), next, pluginOptions.current, selection)
+          return applyEditorTransaction(
+            element,
+            composerStore.getSnapshot(),
+            next,
+            pluginOptions.current,
+            selection,
+            swarmEnabledRef.current,
+          )
         } finally {
           nativeEdit.current = false
         }
@@ -621,9 +634,11 @@ export function ComposerEditor({
               return
             }
           }
-          const swarm = swarmCommandTokens(draft).find((token) =>
-            event.key === 'Backspace' ? token.end === caret : event.key === 'Delete' && token.start === caret,
-          )
+          const swarm = swarmEnabled
+            ? swarmCommandTokens(draft).find((token) =>
+                event.key === 'Backspace' ? token.end === caret : event.key === 'Delete' && token.start === caret,
+              )
+            : undefined
           if (window.getSelection()?.isCollapsed && swarm) {
             event.preventDefault()
             onDraft(draft.slice(0, swarm.start) + draft.slice(swarm.end))

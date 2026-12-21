@@ -1030,6 +1030,9 @@ export async function createAppControl(options: Options) {
     await publishSession(session)
     await startNext(session, view)
   }
+  const assertSwarmSupported = (session: AppSession) => {
+    if (session.temporary) throw new Error('临时会话不支持 Swarm')
+  }
   const submitInput = async (
     session: AppSession,
     view: ClientView,
@@ -1091,6 +1094,7 @@ export async function createAppControl(options: Options) {
     if (input.delivery === 'steer' && !running) throw new Error('会话未运行，不能 steer')
     pi.assertExecutionPolicyRevision(key, input.accessRevision)
     if (swarm) {
+      assertSwarmSupported(session)
       if (!clientId) throw new Error('缺少 Swarm 发起客户端')
       if (!options.swarmEnabled()) throw new Error('请先在设置中启用 Swarm 工具')
       if (input.delivery !== 'start' || input.plan) throw new Error('Swarm 目标只能在空闲会话直接开始')
@@ -1154,6 +1158,7 @@ export async function createAppControl(options: Options) {
     operationId: string,
     clientId: string,
   ) => {
+    assertSwarmSupported(session)
     const fields = record(rawSwarm, ['goal', 'title'], 'Swarm 目标')
     if (typeof fields.goal !== 'string' || !fields.goal.trim()) throw new Error('请输入 Swarm 目标')
     const goal = fields.goal.trim()
@@ -2222,18 +2227,23 @@ export async function createAppControl(options: Options) {
       get: (ref, teamId) =>
         readTarget(
           ref,
-          (_key, session) =>
-            collaboration.swarmSnapshot(
+          (_key, session) => {
+            assertSwarmSupported(session)
+            return collaboration.swarmSnapshot(
               session.sessionId,
               teamId === undefined || teamId === null ? undefined : readString(teamId, '团队 ID', 128),
-            ),
+            )
+          },
           clientId,
           contextReader,
         ),
       read: (ref, input) =>
         readTarget(
           ref,
-          (_key, session) => collaboration.swarmEvents(session.sessionId, input),
+          (_key, session) => {
+            assertSwarmSupported(session)
+            return collaboration.swarmEvents(session.sessionId, input)
+          },
           clientId,
           contextReader,
         ),
@@ -2261,6 +2271,7 @@ export async function createAppControl(options: Options) {
           target(
             ref,
             async (key, session) => {
+              assertSwarmSupported(session)
               await options.bindRoot(key, { hostId, sessionId: session.sessionId })
               return collaboration.postSwarm(key, readString(teamId, '团队 ID', 128), input, {
                 clientId,
@@ -2275,6 +2286,7 @@ export async function createAppControl(options: Options) {
           target(
             ref,
             async (key, session) => {
+              assertSwarmSupported(session)
               await options.bindRoot(key, { hostId, sessionId: session.sessionId })
               return collaboration.manageSwarm(key, readString(teamId, '团队 ID', 128), input, {
                 clientId,
@@ -2287,12 +2299,14 @@ export async function createAppControl(options: Options) {
       memberHistory: (ref, teamId, memberId) =>
         readTarget(
           ref,
-          (_key, session) =>
-            collaboration.swarmMemberHistory(
+          (_key, session) => {
+            assertSwarmSupported(session)
+            return collaboration.swarmMemberHistory(
               session.sessionId,
               readString(teamId, '团队 ID', 128),
               readString(memberId, '成员 ID', 128),
-            ),
+            )
+          },
           clientId,
           contextReader,
         ),
@@ -2988,10 +3002,9 @@ export async function createAppControl(options: Options) {
     publishSwarmChange(ref: SessionRef, value: SwarmChange) {
       if (closing || ref.hostId !== hostId) return
       const session = store.state.sessions.find((item) => item.sessionId === ref.sessionId)
-      if (!session) return
+      if (!session || session.temporary) return
       const notice = { type: 'swarm' as const, sessionId: ref.sessionId, projectId: session.project?.projectId, value }
-      if (session.temporary) store.publishLive(notice)
-      else track(store.publish(notice).catch(options.onError))
+      track(store.publish(notice).catch(options.onError))
     },
     publish: store.publish.bind(store),
     publishLive: store.publishLive.bind(store),

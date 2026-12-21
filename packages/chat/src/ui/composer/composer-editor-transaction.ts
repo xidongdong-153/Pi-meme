@@ -19,11 +19,11 @@ type EditorInline =
   | { kind: 'file-ref'; id: string; ref: FileCodeReference }
 
 /** 将引用锚点对齐到 @"path" / /swarm 等内联原子 Token 边界外，确保 units() 与 editorMatchesDraft() 严格一致。 */
-function alignFileRefOffset(draft: string, rawOffset: number): number {
+function alignFileRefOffset(draft: string, rawOffset: number, swarmEnabled = true): number {
   const clamped = Math.max(0, Math.min(draft.length, rawOffset))
   const ranges = [
     ...composerReferences(draft).map((reference) => ({ start: reference.start, end: reference.end })),
-    ...swarmCommandTokens(draft).map((token) => ({ start: token.start, end: token.end })),
+    ...(swarmEnabled ? swarmCommandTokens(draft).map((token) => ({ start: token.start, end: token.end })) : []),
   ]
   for (const range of ranges) {
     if (clamped > range.start && clamped < range.end) {
@@ -33,13 +33,13 @@ function alignFileRefOffset(draft: string, rawOffset: number): number {
   return clamped
 }
 
-function units(value: ComposerDraftData) {
+function units(value: ComposerDraftData, swarmEnabled = true) {
   const base: EditorInline[] = composerDocument(value).flatMap<EditorInline>((part) => {
     if (part.kind !== 'text') return [part]
     const result: EditorInline[] = []
     const textUnits = (text: string) => Array.from(text, (text): EditorInline => ({ kind: 'text', text }))
     const inlineTokens = [
-      ...swarmCommandTokens(part.text).map((token) => ({ kind: 'swarm' as const, ...token })),
+      ...(swarmEnabled ? swarmCommandTokens(part.text).map((token) => ({ kind: 'swarm' as const, ...token })) : []),
       ...composerReferences(part.text).map((reference) => ({
         kind: 'file' as const,
         text: reference.text,
@@ -58,7 +58,11 @@ function units(value: ComposerDraftData) {
   if (!value.fileReferences.length) return base
   const byOffset = new Map<number, FileCodeReference[]>()
   for (const ref of value.fileReferences) {
-    const offset = alignFileRefOffset(value.draft, value.fileReferenceAnchors[ref.id] ?? value.draft.length)
+    const offset = alignFileRefOffset(
+      value.draft,
+      value.fileReferenceAnchors[ref.id] ?? value.draft.length,
+      swarmEnabled,
+    )
     const list = byOffset.get(offset)
     if (list) list.push(ref)
     else byOffset.set(offset, [ref])
@@ -141,10 +145,10 @@ function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPl
   }
   return result
 }
-export function editorDraftNodes(value: ComposerDraftData, plugins: AgentPluginOption[]) {
-  return nodes(units(value), value, plugins)
+export function editorDraftNodes(value: ComposerDraftData, plugins: AgentPluginOption[], swarmEnabled = true) {
+  return nodes(units(value, swarmEnabled), value, plugins)
 }
-export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftData) {
+export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftData, swarmEnabled = true) {
   if (readEditorText(element) !== value.draft) return false
   const files = [...element.querySelectorAll<HTMLElement>('[data-file-token]')]
   const references = composerReferences(value.draft)
@@ -154,9 +158,11 @@ export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftDat
   )
     return false
   const swarms = [...element.querySelectorAll<HTMLElement>('[data-swarm-token]')]
-  const expectedSwarms = swarmCommandTokens(value.draft).filter(
-    (token) => !references.some((reference) => reference.start <= token.start && reference.end > token.start),
-  )
+  const expectedSwarms = swarmEnabled
+    ? swarmCommandTokens(value.draft).filter(
+        (token) => !references.some((reference) => reference.start <= token.start && reference.end > token.start),
+      )
+    : []
   if (
     swarms.length !== expectedSwarms.length ||
     swarms.some((token, index) => token.dataset.swarmToken !== expectedSwarms[index].text)
@@ -180,7 +186,11 @@ export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftDat
     value.fileReferences.some((ref) => {
       const node = fileRefNodes.find((item) => item.dataset.fileRefId === ref.id)
       const expectedLabel = `${fileReferenceBasename(ref.path)} ${fileReferenceLocationLabel(ref)}`.trim()
-      const expectedOffset = alignFileRefOffset(value.draft, value.fileReferenceAnchors[ref.id] ?? value.draft.length)
+      const expectedOffset = alignFileRefOffset(
+        value.draft,
+        value.fileReferenceAnchors[ref.id] ?? value.draft.length,
+        swarmEnabled,
+      )
       return !node || node.dataset.fileRefLabel !== expectedLabel || fileRefPositions.get(ref.id) !== expectedOffset
     })
   )
@@ -199,10 +209,11 @@ export function applyEditorTransaction(
   next: ComposerDraftData,
   plugins: AgentPluginOption[],
   requested?: Selection,
+  swarmEnabled = true,
 ): Selection | null {
-  if (!editorMatchesDraft(element, before)) throw new Error('编辑器尚未同步当前草稿，请重新读取后操作')
-  const old = units(before)
-  const updated = units(next)
+  if (!editorMatchesDraft(element, before, swarmEnabled)) throw new Error('编辑器尚未同步当前草稿，请重新读取后操作')
+  const old = units(before, swarmEnabled)
+  const updated = units(next, swarmEnabled)
   let start = 0
   while (start < old.length && start < updated.length && key(old[start]) === key(updated[start])) start++
   let oldEnd = old.length

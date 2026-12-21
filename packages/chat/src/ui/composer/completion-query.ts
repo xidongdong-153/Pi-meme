@@ -21,8 +21,12 @@ export function fileReferences(text: string) {
     .map(({ text, path, start, end }) => ({ text, path, start, end }))
 }
 
-export function completionQuery(draft: string, caret: number) {
-  if (swarmCommandTokens(draft).some((swarm) => caret > swarm.start && caret <= swarm.end)) return null
+export function completionQuery(draft: string, caret: number, options?: { swarmEnabled?: boolean }) {
+  if (
+    options?.swarmEnabled !== false &&
+    swarmCommandTokens(draft).some((swarm) => caret > swarm.start && caret <= swarm.end)
+  )
+    return null
   if (composerReferences(draft).some((reference) => caret > reference.start && caret <= reference.end)) return null
   const before = draft.slice(0, caret)
   const file = before.match(/(?:^|\s|\uFFFC)(@"([^"]*)|@([^\s"@]*))$/)

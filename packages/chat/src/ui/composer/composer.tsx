@@ -51,6 +51,7 @@ export type ComposerProps = {
   onPlanCommand?: (text: string) => void
   onGoalCommand?: (text: string) => void
   onCompact?: () => void
+  swarmEnabled?: boolean
   /** 已有对话后才提供压缩和命名。默认提供，避免未接线的调用方把命令藏掉。 */
   sessionStarted?: boolean
   sessionName?: string
@@ -131,6 +132,7 @@ export function Composer({
   onPlanCommand,
   onGoalCommand,
   onCompact,
+  swarmEnabled = true,
   sessionStarted,
   sessionName,
   sessionNameSuggestion,
@@ -417,6 +419,7 @@ export function Composer({
             onPlanCommand={onPlanCommand}
             onGoalCommand={onGoalCommand}
             onCompact={onCompact}
+            swarmEnabled={swarmEnabled}
             sessionStarted={sessionStarted}
             sessionBusy={queuesMessage}
             onError={onError}

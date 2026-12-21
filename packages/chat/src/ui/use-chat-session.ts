@@ -120,6 +120,7 @@ export type ChatSessionOptions = {
   submitPlan?: (sessionKey: string, text: string, options: MessageOptions, idempotencyKey: string) => Promise<void>
   submitSwarm?: (sessionKey: string, input: SubmissionInput, idempotencyKey: string) => Promise<SubmissionReceipt>
   onSwarmStarted?: (session: SessionRef) => void
+  swarmEnabled?: boolean
   bridge: ChatBridge
   configuration?: () => MessageConfiguration
   commands: PiSlashCommand[]
@@ -543,7 +544,8 @@ export function useChatSession(options: ChatSessionOptions) {
 
   const activateSwarm = useCallback(() => {
     const { draft, composing, selection, pluginAnchors, fileReferenceAnchors } = composerStore.getSnapshot()
-    if (!optionsRef.current.submitSwarm || composing || queueEdit.current) return false
+    if (optionsRef.current.swarmEnabled === false || !optionsRef.current.submitSwarm || composing || queueEdit.current)
+      return false
     const command = parseSwarmCommand(draft)
     const prefix = '/swarm '
     if (!command) {
@@ -684,7 +686,10 @@ export function useChatSession(options: ChatSessionOptions) {
       const source = composerStore.getSnapshot()
       const sourceRevision = source.revision
       const planAction = prepared?.plan
-      const swarm = !feedback && !planAction ? parseSwarmCommand(source.draft) : undefined
+      const swarm =
+        optionsRef.current.swarmEnabled !== false && !feedback && !planAction
+          ? parseSwarmCommand(source.draft)
+          : undefined
       const editing = queueEdit.current !== null
       const {
         draft,
@@ -785,7 +790,13 @@ export function useChatSession(options: ChatSessionOptions) {
         setDraft(normalized.text)
         return false
       }
-      if (!swarm && !planAction && !feedback && parseSwarmCommand(normalized.text)) {
+      if (
+        optionsRef.current.swarmEnabled !== false &&
+        !swarm &&
+        !planAction &&
+        !feedback &&
+        parseSwarmCommand(normalized.text)
+      ) {
         onError('请在输入框中确认 Swarm 目标后发送')
         return false
       }
@@ -1195,7 +1206,8 @@ export function useChatSession(options: ChatSessionOptions) {
       const initialPolicyRevision = optionsRef.current.currentExecutionPolicy()?.accessRevision
       const integration = submissionIntegration.current
       if (source.composing || composerFiles.isUploading() || integration?.blocked()) return false
-      const swarmCommand = !plan && !feedback ? parseSwarmCommand(source.draft) : undefined
+      const swarmCommand =
+        optionsRef.current.swarmEnabled !== false && !plan && !feedback ? parseSwarmCommand(source.draft) : undefined
       if (swarmCommand && !optionsRef.current.submitSwarm) {
         optionsRef.current.onError('当前服务不支持 Swarm')
         return false
@@ -1673,7 +1685,7 @@ export function useChatSession(options: ChatSessionOptions) {
       requestSubmit(undefined, text, true, structuredClone(context)),
     submitPlan: (plan: PlanAction, text?: string) => requestSubmit(plan, text),
     taskControl,
-    canStartSwarm: canStartSwarm(chat) && !editingQueue && !pendingTask && !undoing,
+    canStartSwarm: options.swarmEnabled !== false && canStartSwarm(chat) && !editingQueue && !pendingTask && !undoing,
     queuesMessage: queuesMessage(chat),
     resumeQueue: () => queueAction('resume'),
     selectedConfiguration,

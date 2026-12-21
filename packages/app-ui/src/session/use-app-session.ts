@@ -81,6 +81,7 @@ export function useAppSession(
     host,
     onPlanSaved,
     onSwarmStarted,
+    swarmEnabled = true,
     persistDrafts = true,
     foreground = true,
     resolvePluginName,
@@ -91,6 +92,7 @@ export function useAppSession(
     host?: HostApi
     onPlanSaved?: (document: PlanDocument, sessionKey: string | undefined) => void
     onSwarmStarted?: (session: SessionRef) => void
+    swarmEnabled?: boolean
     persistDrafts?: boolean
     foreground?: boolean
     resolvePluginName?: (id: string) => string | undefined
@@ -115,12 +117,13 @@ export function useAppSession(
     supported: boolean
     taskRetrySupported: boolean
   }>()
-  const currentSwarmCapability = host?.swarm && swarmCapability?.host === host ? swarmCapability : undefined
-  const swarmSupported = host?.swarm ? currentSwarmCapability?.supported : false
-  const swarmTaskRetrySupported = currentSwarmCapability?.taskRetrySupported ?? false
+  const currentSwarmCapability =
+    swarmEnabled && host?.swarm && swarmCapability?.host === host ? swarmCapability : undefined
+  const swarmSupported = swarmEnabled && host?.swarm ? currentSwarmCapability?.supported : false
+  const swarmTaskRetrySupported = swarmEnabled ? (currentSwarmCapability?.taskRetrySupported ?? false) : false
   const connected = connection.status === 'ready' || connection.status === 'idle'
   useEffect(() => {
-    if (!host?.swarm || !connected || !foreground) return
+    if (!swarmEnabled || !host?.swarm || !connected || !foreground) return
     let active = true
     void host.capabilities().then(
       (capabilities) => {
@@ -138,7 +141,7 @@ export function useAppSession(
     return () => {
       active = false
     }
-  }, [host, connected, foreground])
+  }, [swarmEnabled, host, connected, foreground])
   const [uiPlugins, setUiPlugins] = useState<Snapshot['uiPlugins']>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -613,7 +616,8 @@ export function useAppSession(
         }
       : undefined,
     submitSwarm: swarmSupported ? submitHostInput : undefined,
-    onSwarmStarted,
+    onSwarmStarted: swarmEnabled ? onSwarmStarted : undefined,
+    swarmEnabled,
     bridge: chatBridge,
     configuration: () => activeConfiguration,
     refresh,
@@ -1985,7 +1989,7 @@ export function useAppSession(
     activatePlan: chat.activatePlan,
     activateGoal: chat.activateGoal,
     activateSwarm: chat.activateSwarm,
-    canStartSwarm: chat.canStartSwarm,
+    canStartSwarm: swarmEnabled && chat.canStartSwarm,
     swarmSupported,
     swarmTaskRetrySupported,
     compactNow: chat.compactNow,
