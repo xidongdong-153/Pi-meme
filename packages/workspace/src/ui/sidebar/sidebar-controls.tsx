@@ -1,7 +1,8 @@
-import { useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
-import { ArrowDownUp, ChevronRight, Folder, GripVertical, List, PanelLeft, SlidersHorizontal } from 'lucide-react'
+import { useId, useRef, type ReactNode } from 'react'
+import { ArrowDownUp, ChevronRight, Folder, List, PanelLeft, SlidersHorizontal } from 'lucide-react'
 import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contracts/settings'
 import * as Dropdown from '@pi-meme/ui/components/ui/dropdown-menu'
+import { useReorderableList, type ReorderableListItemProps } from '@pi-meme/ui/lib/use-reorderable-list'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { reorderSidebarItems } from './sidebar-model'
 
@@ -159,113 +160,104 @@ export function SidebarPreferencesMenu({
   )
 }
 export type SidebarDragProps = Pick<
-  HTMLAttributes<HTMLElement>,
-  'draggable' | 'onPointerDownCapture' | 'onDragStart' | 'onDragEnd' | 'onKeyDown'
+  ReorderableListItemProps,
+  'onPointerDown' | 'onClickCapture' | 'onKeyDown' | 'data-list-sortable'
 >
 
-export function SidebarSortable({
-  itemKey,
-  listKey,
-  keys,
+export function SidebarSortableList<T>({
+  entries,
+  getKey,
+  allKeys,
   enabled,
+  getLabel,
   onReorder,
-  children,
+  className,
+  renderItem,
+  footer,
 }: {
-  itemKey: string
-  listKey: string
-  keys: string[]
+  entries: readonly T[]
+  getKey: (entry: T) => string
+  allKeys: string[]
   enabled: boolean
-  onReorder: (keys: string[]) => void
-  children: ReactNode | ((dragProps: SidebarDragProps) => ReactNode)
+  getLabel?: (entry: T) => string
+  onReorder: (nextAllKeys: string[]) => void
+  className?: string
+  renderItem: (entry: T, dragProps: SidebarDragProps) => ReactNode
+  footer?: ReactNode
 }) {
-  const dragBlocked = useRef(false)
-  const [dragOver, setDragOver] = useState(false)
-  const dragType = `application/x-pi-sidebar-${encodeURIComponent(listKey).toLowerCase()}`
-  const move = (key: string, targetKey: string) => {
-    const next = reorderSidebarItems(keys, key, targetKey)
-    if (next !== keys) onReorder(next)
-  }
-  const rowDrag = typeof children === 'function'
-  const dragProps: SidebarDragProps = {
-    draggable: enabled,
-    onPointerDownCapture: (event) => {
-      dragBlocked.current = Boolean((event.target as HTMLElement).closest('[data-sidebar-drag-ignore]'))
+  const listContainerRef = useRef<HTMLDivElement>(null)
+  const itemElementsRef = useRef<Map<string, HTMLElement>>(new Map())
+  const visibleKeys = entries.map(getKey)
+  const entryByKey = new Map(entries.map((entry, index) => [visibleKeys[index]!, entry]))
+
+  const reorder = useReorderableList<string>({
+    items: visibleKeys,
+    listContainerRef,
+    disabled: !enabled,
+    getItemLabel: getLabel
+      ? (key) => {
+          const entry = entryByKey.get(key)
+          return entry ? getLabel(entry) : ''
+        }
+      : undefined,
+    onReorder: (sourceKey, targetVisibleIndex) => {
+      const targetKey = visibleKeys[targetVisibleIndex]
+      if (targetKey === undefined || targetKey === sourceKey) return
+      const next = reorderSidebarItems(allKeys, sourceKey, targetKey)
+      if (next !== allKeys) onReorder(next)
     },
-    onDragStart: (event) => {
-      event.stopPropagation()
-      if (!enabled || dragBlocked.current || (event.target as HTMLElement).closest('[data-sidebar-drag-ignore]')) {
-        event.preventDefault()
-        return
-      }
-      event.dataTransfer.effectAllowed = 'move'
-      event.dataTransfer.setData(dragType, JSON.stringify({ listKey, key: itemKey }))
-    },
-    onDragEnd: () => {
-      setDragOver(false)
-    },
-    onKeyDown: (event) => {
-      if (!enabled || (event.target as HTMLElement).closest('[data-sidebar-drag-ignore]')) return
-      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-      event.preventDefault()
-      event.stopPropagation()
-      const index = keys.indexOf(itemKey)
-      const target = keys[index + (event.key === 'ArrowUp' ? -1 : 1)]
-      if (index >= 0 && target !== undefined) move(itemKey, target)
-    },
-  }
+  })
+
   return (
-    <div
-      className={cn(
-        'group/sortable relative min-w-0 rounded-lg transition-shadow duration-100',
-        enabled && !rowDrag && 'pr-3',
-        dragOver && 'ring-1 ring-primary/60 bg-primary/5',
-      )}
-      data-sidebar-item-key={itemKey}
-      data-drag-over={dragOver || undefined}
-      onDragOver={(event) => {
-        if (enabled && event.dataTransfer.types.includes(dragType)) {
-          event.preventDefault()
-          event.stopPropagation()
-          event.dataTransfer.dropEffect = 'move'
-          if (!dragOver) setDragOver(true)
+    <div ref={listContainerRef} className={cn('relative space-y-0.5', className)}>
+      {reorder.orderedItems.map((entryKey) => {
+        const entry = entryByKey.get(entryKey)
+        if (!entry) return null
+        const itemProps = reorder.getItemProps(entryKey)
+        const dragProps: SidebarDragProps = {
+          onPointerDown: itemProps.onPointerDown,
+          onClickCapture: itemProps.onClickCapture,
+          onKeyDown: (event) => {
+            const trigger = event.target instanceof HTMLElement ? event.target : null
+            itemProps.onKeyDown(event)
+            if (event.defaultPrevented && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+              window.requestAnimationFrame(() => {
+                const wrapper = itemElementsRef.current.get(entryKey)
+                wrapper?.scrollIntoView?.({ block: 'nearest' })
+                if (trigger && wrapper?.contains(trigger) && document.activeElement !== trigger) {
+                  trigger.focus({ preventScroll: true })
+                }
+              })
+            }
+          },
+          'data-list-sortable': itemProps['data-list-sortable'],
         }
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false)
-      }}
-      onDrop={(event) => {
-        setDragOver(false)
-        if (!enabled || !event.dataTransfer.types.includes(dragType)) return
-        event.preventDefault()
-        event.stopPropagation()
-        try {
-          const payload: unknown = JSON.parse(event.dataTransfer.getData(dragType))
-          if (
-            payload &&
-            typeof payload === 'object' &&
-            'listKey' in payload &&
-            payload.listKey === listKey &&
-            'key' in payload &&
-            typeof payload.key === 'string'
-          )
-            move(payload.key, itemKey)
-        } catch {
-          event.dataTransfer.dropEffect = 'none'
-        }
-      }}
-    >
-      {enabled && !rowDrag && (
-        <button
-          {...dragProps}
-          type="button"
-          aria-label="拖动排序，方向键上下移动"
-          className="absolute right-0 top-1.5 z-10 rounded text-muted-foreground opacity-0 group-hover/sortable:opacity-100 group-focus-within/sortable:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-grab active:cursor-grabbing"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <GripVertical className="size-3" />
-        </button>
+        return (
+          <div
+            key={entryKey}
+            ref={(el) => {
+              reorder.setItemRef(entryKey, el)
+              if (el) itemElementsRef.current.set(entryKey, el)
+              else itemElementsRef.current.delete(entryKey)
+            }}
+            data-sidebar-item-key={entryKey}
+            data-list-dragging={itemProps['data-list-dragging']}
+            data-list-detent={itemProps['data-list-detent']}
+            data-list-settled={itemProps['data-list-settled']}
+            onClickCapture={itemProps.onClickCapture}
+            className="relative min-w-0 rounded-lg"
+          >
+            {renderItem(entry, dragProps)}
+          </div>
+        )
+      })}
+      {reorder.dropIndicator.visible && (
+        <div aria-hidden="true" className="ui-list-drop-indicator" style={{ top: reorder.dropIndicator.top }} />
       )}
-      {typeof children === 'function' ? children(dragProps) : children}
+      <span role="status" aria-live="polite" className="sr-only">
+        {reorder.announcement}
+      </span>
+      {footer}
     </div>
   )
 }

@@ -5,11 +5,12 @@ import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contr
 import { cn } from '@pi-meme/ui/lib/utils'
 import { ProjectItem } from '@pi-meme/workspace/ui/sidebar/project-item'
 import { SessionItem } from '@pi-meme/workspace/ui/sidebar/session-item'
+import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
 import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
 import {
   SidebarPreferencesMenu,
   SidebarSection,
-  SidebarSortable,
+  SidebarSortableList,
   type SidebarDragProps,
 } from '@pi-meme/workspace/ui/sidebar/sidebar-controls'
 import type {
@@ -297,20 +298,8 @@ export function MultiServiceSidebar({
       </SidebarMenus>
     )
   }
-  const renderEntry = (entry: SidebarEntry, listKey: string, keys: string[], pinned = false) => (
-    <SidebarSortable
-      key={entry.key}
-      itemKey={entry.key}
-      listKey={listKey}
-      keys={keys}
-      enabled={listKey === 'recents' ? manual : preferencesLoaded}
-      onReorder={(next) => saveOrder(listKey, next)}
-    >
-      {entry.kind === 'project'
-        ? (dragProps) => renderProject(entry, pinned, dragProps)
-        : (dragProps) => renderSession(entry, pinned, dragProps)}
-    </SidebarSortable>
-  )
+  const entryLabel = (entry: SidebarEntry) =>
+    entry.kind === 'project' ? entry.project.name : formatSessionTitle(entry.session)
   const visibleProjects = showAllProjects
     ? model.projects
     : model.projects.filter(
@@ -450,9 +439,19 @@ export function MultiServiceSidebar({
                 onToggle={() => toggleSection('pinned')}
                 persistentActions={preferencesMenu}
               >
-                <div className="space-y-0.5">
-                  {model.pinned.map((entry) => renderEntry(entry, 'pinned', pinnedKeys, true))}
-                </div>
+                <SidebarSortableList
+                  entries={model.pinned}
+                  getKey={(entry) => entry.key}
+                  allKeys={pinnedKeys}
+                  enabled={preferencesLoaded}
+                  getLabel={entryLabel}
+                  onReorder={(next) => saveOrder('pinned', next)}
+                  renderItem={(entry, dragProps) =>
+                    entry.kind === 'project'
+                      ? renderProject(entry, true, dragProps)
+                      : renderSession(entry, true, dragProps)
+                  }
+                />
               </SidebarSection>
             )}
             {preferences.groupMode === 'projects' && (
@@ -477,18 +476,26 @@ export function MultiServiceSidebar({
                 }
                 persistentActions={!hasPinned ? preferencesMenu : undefined}
               >
-                <div className="space-y-0.5">
-                  {visibleProjects.map((entry) => renderEntry(entry, 'projects', projectKeys))}
-                  {showProjectsToggle && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllProjects((value) => !value)}
-                      className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
-                    >
-                      <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
-                    </button>
-                  )}
-                </div>
+                <SidebarSortableList
+                  entries={visibleProjects}
+                  getKey={(entry) => entry.key}
+                  allKeys={projectKeys}
+                  enabled={preferencesLoaded}
+                  getLabel={entryLabel}
+                  onReorder={(next) => saveOrder('projects', next)}
+                  renderItem={(entry, dragProps) => renderProject(entry, false, dragProps)}
+                  footer={
+                    showProjectsToggle && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllProjects((value) => !value)}
+                        className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                      >
+                        <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
+                      </button>
+                    )
+                  }
+                />
               </SidebarSection>
             )}
             <SidebarSection
@@ -519,21 +526,31 @@ export function MultiServiceSidebar({
                 </>
               }
             >
-              <div className="space-y-0.5">
-                {visibleRecents.map((entry) => renderEntry(entry, 'recents', recentKeys))}
-                {showRecentsToggle && (
-                  <button
-                    type="button"
-                    onClick={() => setRecentsLimit(hiddenRecentsCount > 0 ? model.recents.length : 8)}
-                    className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
-                  >
-                    <span>{hiddenRecentsCount > 0 ? `再显示 ${hiddenRecentsCount} 项` : '收起'}</span>
-                  </button>
-                )}
-                {model.recents.length === 0 && !sessionsLoading && (
-                  <div className="px-2 py-1.5 text-xs text-muted-foreground/60">暂无历史会话</div>
-                )}
-              </div>
+              <SidebarSortableList
+                entries={visibleRecents}
+                getKey={(entry) => entry.key}
+                allKeys={recentKeys}
+                enabled={manual}
+                getLabel={entryLabel}
+                onReorder={(next) => saveOrder('recents', next)}
+                renderItem={(entry, dragProps) => renderSession(entry, false, dragProps)}
+                footer={
+                  <>
+                    {showRecentsToggle && (
+                      <button
+                        type="button"
+                        onClick={() => setRecentsLimit(hiddenRecentsCount > 0 ? model.recents.length : 8)}
+                        className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                      >
+                        <span>{hiddenRecentsCount > 0 ? `再显示 ${hiddenRecentsCount} 项` : '收起'}</span>
+                      </button>
+                    )}
+                    {model.recents.length === 0 && !sessionsLoading && (
+                      <div className="px-2 py-1.5 text-xs text-muted-foreground/60">暂无历史会话</div>
+                    )}
+                  </>
+                }
+              />
             </SidebarSection>
           </div>
         )}

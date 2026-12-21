@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
+import { formatSessionTitle } from './session-title'
 import type { SidebarSessionEntry } from './sidebar-model'
-import { SidebarSection, SidebarSortable } from './sidebar-controls'
+import { SidebarSection, SidebarSortableList } from './sidebar-controls'
 import { SessionItem } from './session-item'
 import type { SidebarProps } from './sidebar'
 
@@ -70,44 +71,43 @@ export function RecentsSection({
       actions={actions}
       persistentActions={persistentActions}
     >
-      <div className="space-y-0.5">
-        {visibleRecents.map((entry) => (
-          <SidebarSortable
-            key={entry.key}
-            itemKey={entry.key}
-            listKey="recents"
-            keys={keys}
-            enabled={sortable}
-            onReorder={onReorder}
-          >
-            {(dragProps) => (
-              <SessionItem
-                dragProps={dragProps}
-                session={entry.session}
-                projectName={entry.projectName}
-                variant="recent"
-                isActive={activeSessionId === entry.session.id || activeSessionPath === entry.session.path}
-                onSwitchSession={onSwitchSession}
-                onTogglePin={onTogglePin}
-                onMarkUnread={onMarkUnread ? () => onMarkUnread(entry.session.path) : undefined}
-                onPrefetchSession={onPrefetchSession}
-              />
+      <SidebarSortableList
+        entries={visibleRecents}
+        getKey={(entry) => entry.key}
+        allKeys={keys}
+        enabled={sortable}
+        getLabel={(entry) => formatSessionTitle(entry.session)}
+        onReorder={onReorder}
+        renderItem={(entry, dragProps) => (
+          <SessionItem
+            dragProps={dragProps}
+            session={entry.session}
+            projectName={entry.projectName}
+            variant="recent"
+            isActive={activeSessionId === entry.session.id || activeSessionPath === entry.session.path}
+            onSwitchSession={onSwitchSession}
+            onTogglePin={onTogglePin}
+            onMarkUnread={onMarkUnread ? () => onMarkUnread(entry.session.path) : undefined}
+            onPrefetchSession={onPrefetchSession}
+          />
+        )}
+        footer={
+          <>
+            {showExpandToggle && (
+              <button
+                type="button"
+                onClick={() => onChangeLimit(hiddenCount > 0 ? entries.length : 8)}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+              >
+                <span>{hiddenCount > 0 ? `再显示 ${hiddenCount} 项` : '收起'}</span>
+              </button>
             )}
-          </SidebarSortable>
-        ))}
-        {showExpandToggle && (
-          <button
-            type="button"
-            onClick={() => onChangeLimit(hiddenCount > 0 ? entries.length : 8)}
-            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
-          >
-            <span>{hiddenCount > 0 ? `再显示 ${hiddenCount} 项` : '收起'}</span>
-          </button>
-        )}
-        {entries.length === 0 && !sessionsLoading && (
-          <div className="px-2 py-1.5 text-xs text-muted-foreground/60">暂无历史会话</div>
-        )}
-      </div>
+            {entries.length === 0 && !sessionsLoading && (
+              <div className="px-2 py-1.5 text-xs text-muted-foreground/60">暂无历史会话</div>
+            )}
+          </>
+        }
+      />
     </SidebarSection>
   )
 }

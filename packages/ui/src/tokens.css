@@ -749,3 +749,136 @@ textarea {
     display: none;
   }
 }
+
+/* 可排序纵向列表：方案 A「磁轨微光 · Magnetic Glide」 */
+@keyframes ui-list-detent-pulse {
+  0% {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
+@keyframes ui-list-sheen-down {
+  0% {
+    opacity: 0.9;
+    transform: translateY(-110%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(130%);
+  }
+}
+
+@keyframes ui-list-sheen-up {
+  0% {
+    opacity: 0.9;
+    transform: translateY(130%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-110%);
+  }
+}
+
+[data-list-dragging='true'] {
+  position: relative;
+  z-index: 20;
+  cursor: grabbing !important;
+  background-color: color-mix(in srgb, var(--color-elevated) 92%, var(--primary) 8%);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.34),
+    0 0 0 1px color-mix(in srgb, var(--primary) 42%, var(--border)),
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 12%, transparent);
+  transition:
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+:root[data-appearance='light'] [data-list-dragging='true'] {
+  background-color: color-mix(in srgb, var(--color-surface) 94%, var(--primary) 6%);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.14),
+    0 0 0 1px color-mix(in srgb, var(--primary) 46%, var(--border)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+[data-list-detent='true'] {
+  animation: ui-list-detent-pulse 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-list-settled='up'],
+[data-list-settled='down'] {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-list-settled='up']::after,
+[data-list-settled='down']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  height: 70%;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--primary) 24%, transparent) 50%,
+    transparent 100%
+  );
+}
+
+:root[data-appearance='light'] [data-list-settled='up']::after,
+:root[data-appearance='light'] [data-list-settled='down']::after {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--primary) 18%, transparent) 50%,
+    transparent 100%
+  );
+}
+
+[data-list-settled='down']::after {
+  animation: ui-list-sheen-down 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-list-settled='up']::after {
+  animation: ui-list-sheen-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ui-list-drop-indicator {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 25;
+  height: 2px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+:root[data-reduced-motion='true'] [data-list-detent='true'],
+:root[data-reduced-motion='true'] [data-list-settled='up']::after,
+:root[data-reduced-motion='true'] [data-list-settled='down']::after {
+  animation: none !important;
+}
+
+:root[data-reduced-motion='true'] [data-list-settled='up']::after,
+:root[data-reduced-motion='true'] [data-list-settled='down']::after {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion]) [data-list-detent='true'],
+  :root:not([data-reduced-motion]) [data-list-settled='up']::after,
+  :root:not([data-reduced-motion]) [data-list-settled='down']::after {
+    animation: none !important;
+  }
+
+  :root:not([data-reduced-motion]) [data-list-settled='up']::after,
+  :root:not([data-reduced-motion]) [data-list-settled='down']::after {
+    display: none;
+  }
+}

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
+import { formatSessionTitle } from './session-title'
 import type { SidebarEntry } from './sidebar-model'
-import { SidebarSection, SidebarSortable } from './sidebar-controls'
+import { SidebarSection, SidebarSortableList } from './sidebar-controls'
 import { ProjectItem, type ProjectItemProps } from './project-item'
 import { SessionItem } from './session-item'
 
@@ -57,55 +58,50 @@ export function PinnedSection({
       actions={actions}
       persistentActions={persistentActions}
     >
-      <div className="space-y-0.5">
-        {entries.map((entry) => (
-          <SidebarSortable
-            key={entry.key}
-            itemKey={entry.key}
-            listKey="pinned"
-            keys={keys}
-            enabled={reorderEnabled}
-            onReorder={onReorder}
-          >
-            {(dragProps) =>
-              entry.kind === 'project' ? (
-                <ProjectItem
-                  dragProps={dragProps}
-                  {...projectProps}
-                  project={entry.project}
-                  isExpanded={expandedProjects.has(entry.project.cwd)}
-                  isPinned
-                  isItemsExpandedAll={expandedProjectItemLimits.has(entry.project.cwd)}
-                  onToggle={() => toggleProject(entry.project.cwd)}
-                  onToggleItems={() => toggleProjectItems(entry.project.cwd)}
-                  sortable={{
-                    serviceId: entry.serviceId,
-                    enabled: sortable,
-                    onReorder: (keys) => onReorderSessions(`project:${entry.key}`, keys),
-                  }}
-                />
-              ) : (
-                <SessionItem
-                  dragProps={dragProps}
-                  session={entry.session}
-                  projectName={entry.projectName}
-                  variant="pinned"
-                  isActive={
-                    entry.session.path === projectProps.activeSessionPath ||
-                    entry.session.id === projectProps.activeSessionId
-                  }
-                  onSwitchSession={projectProps.onSwitchSession}
-                  onTogglePin={projectProps.onTogglePin}
-                  onMarkUnread={
-                    projectProps.onMarkUnread ? () => projectProps.onMarkUnread?.(entry.session.path) : undefined
-                  }
-                  onPrefetchSession={projectProps.onPrefetchSession}
-                />
-              )
-            }
-          </SidebarSortable>
-        ))}
-      </div>
+      <SidebarSortableList
+        entries={entries}
+        getKey={(entry) => entry.key}
+        allKeys={keys}
+        enabled={reorderEnabled}
+        getLabel={(entry) => (entry.kind === 'project' ? entry.project.name : formatSessionTitle(entry.session))}
+        onReorder={onReorder}
+        renderItem={(entry, dragProps) =>
+          entry.kind === 'project' ? (
+            <ProjectItem
+              dragProps={dragProps}
+              {...projectProps}
+              project={entry.project}
+              isExpanded={expandedProjects.has(entry.project.cwd)}
+              isPinned
+              isItemsExpandedAll={expandedProjectItemLimits.has(entry.project.cwd)}
+              onToggle={() => toggleProject(entry.project.cwd)}
+              onToggleItems={() => toggleProjectItems(entry.project.cwd)}
+              sortable={{
+                serviceId: entry.serviceId,
+                enabled: sortable,
+                onReorder: (keys) => onReorderSessions(`project:${entry.key}`, keys),
+              }}
+            />
+          ) : (
+            <SessionItem
+              dragProps={dragProps}
+              session={entry.session}
+              projectName={entry.projectName}
+              variant="pinned"
+              isActive={
+                entry.session.path === projectProps.activeSessionPath ||
+                entry.session.id === projectProps.activeSessionId
+              }
+              onSwitchSession={projectProps.onSwitchSession}
+              onTogglePin={projectProps.onTogglePin}
+              onMarkUnread={
+                projectProps.onMarkUnread ? () => projectProps.onMarkUnread?.(entry.session.path) : undefined
+              }
+              onPrefetchSession={projectProps.onPrefetchSession}
+            />
+          )
+        }
+      />
     </SidebarSection>
   )
 }

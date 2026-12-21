@@ -4,8 +4,9 @@ import type { SidebarSource } from './sidebar-source'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { PiProjectGroup } from '@pi-meme/contracts/sessions'
 import { SessionItem } from './session-item'
+import { formatSessionTitle } from './session-title'
 import { SidebarTitle } from './sidebar-title'
-import { SidebarSortable, type SidebarDragProps } from './sidebar-controls'
+import { SidebarSortableList, type SidebarDragProps } from './sidebar-controls'
 import { sidebarItemKey } from './sidebar-model'
 
 export type ProjectItemProps = {
@@ -83,7 +84,7 @@ export function ProjectItem({
               : 'text-foreground/90 hover:bg-secondary/45 hover:text-foreground',
             'has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
             source && !source.connected && 'opacity-65',
-            dragProps?.draggable && 'cursor-grab active:cursor-grabbing',
+            dragProps?.['data-list-sortable'] === 'true' && 'cursor-grab active:cursor-grabbing',
           )}
           data-project-cwd={project.cwd}
         >
@@ -163,46 +164,42 @@ export function ProjectItem({
           )}
         >
           <div className="min-h-0 overflow-hidden">
-            <div className="space-y-0.5 pl-5 py-0.5">
-              {visibleSessions.map((session) => (
-                <SidebarSortable
-                  key={session.path}
-                  itemKey={sidebarItemKey(serviceId, 'session', session.path)}
-                  listKey={`project:${sidebarItemKey(serviceId, 'project', project.cwd)}`}
-                  keys={sessionKeys}
-                  enabled={sortable?.enabled ?? false}
-                  onReorder={(keys) => sortable?.onReorder(keys)}
-                >
-                  {(sessionDragProps) => (
-                    <SessionItem
-                      dragProps={sessionDragProps}
-                      session={session}
-                      variant="project"
-                      projectName={project.name}
-                      projectCwd={project.cwd}
-                      source={source}
-                      isActive={activeSessionId === session.id || activeSessionPath === session.path}
-                      isPinned={pinnedSet?.has(session.path) ?? false}
-                      onSwitchSession={onSwitchSession}
-                      onTogglePin={onTogglePin}
-                      onMarkUnread={onMarkUnread ? () => onMarkUnread(session.path) : undefined}
-                      onPrefetchSession={onPrefetchSession}
-                    />
-                  )}
-                </SidebarSortable>
-              ))}
-
-              {/* 项目内部展开/收起更多会话 */}
-              {showExpandToggle && (
-                <button
-                  type="button"
-                  onClick={() => onToggleItems()}
-                  className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
-                >
-                  <span>{isItemsExpandedAll ? '收起' : `再显示 ${hiddenSessionsCount} 项`}</span>
-                </button>
+            <SidebarSortableList
+              entries={visibleSessions}
+              getKey={(session) => sidebarItemKey(serviceId, 'session', session.path)}
+              allKeys={sessionKeys}
+              enabled={sortable?.enabled ?? false}
+              getLabel={(session) => formatSessionTitle(session)}
+              onReorder={(keys) => sortable?.onReorder(keys)}
+              className="pl-5 py-0.5"
+              renderItem={(session, sessionDragProps) => (
+                <SessionItem
+                  dragProps={sessionDragProps}
+                  session={session}
+                  variant="project"
+                  projectName={project.name}
+                  projectCwd={project.cwd}
+                  source={source}
+                  isActive={activeSessionId === session.id || activeSessionPath === session.path}
+                  isPinned={pinnedSet?.has(session.path) ?? false}
+                  onSwitchSession={onSwitchSession}
+                  onTogglePin={onTogglePin}
+                  onMarkUnread={onMarkUnread ? () => onMarkUnread(session.path) : undefined}
+                  onPrefetchSession={onPrefetchSession}
+                />
               )}
-            </div>
+              footer={
+                showExpandToggle && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleItems()}
+                    className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                  >
+                    <span>{isItemsExpandedAll ? '收起' : `再显示 ${hiddenSessionsCount} 项`}</span>
+                  </button>
+                )
+              }
+            />
           </div>
         </div>
       )}

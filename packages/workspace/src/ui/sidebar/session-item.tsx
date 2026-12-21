@@ -154,7 +154,10 @@ export function SessionItem({
         {...dragProps}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        onPointerDown={closePreview}
+        onPointerDown={(event) => {
+          closePreview()
+          dragProps?.onPointerDown?.(event)
+        }}
         className={cn(
           'group sidebar-row-fade relative flex w-full min-w-0 items-center rounded-lg px-2 py-1.5 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
           isActive
@@ -164,7 +167,7 @@ export function SessionItem({
               : 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground',
           'data-[state=open]:bg-secondary/45 data-[state=open]:text-foreground has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
           source && !source.connected && 'opacity-65',
-          dragProps?.draggable && 'cursor-grab active:cursor-grabbing',
+          dragProps?.['data-list-sortable'] === 'true' && 'cursor-grab active:cursor-grabbing',
         )}
         data-session-path={session.path}
       >

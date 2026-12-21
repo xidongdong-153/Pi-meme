@@ -1,7 +1,7 @@
 import { FolderPlus } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SidebarProjectEntry } from './sidebar-model'
-import { SidebarSection, SidebarSortable } from './sidebar-controls'
+import { SidebarSection, SidebarSortableList } from './sidebar-controls'
 import { ProjectItem, type ProjectItemProps } from './project-item'
 
 export function ProjectsSection({
@@ -95,46 +95,43 @@ export function ProjectsSection({
       }
       persistentActions={persistentActions}
     >
-      <div className="space-y-0.5">
-        {visibleProjects.map(({ key, serviceId, project }) => (
-          <SidebarSortable
-            key={key}
-            itemKey={key}
-            listKey="projects"
-            keys={keys}
-            enabled={reorderEnabled}
-            onReorder={onReorder}
-          >
-            {(dragProps) => (
-              <ProjectItem
-                {...projectProps}
-                dragProps={dragProps}
-                project={project}
-                isExpanded={expandedProjects.has(project.cwd)}
-                isPinned={false}
-                isItemsExpandedAll={expandedProjectItemLimits.has(project.cwd)}
-                onToggle={() => toggleProject(project.cwd)}
-                onToggleItems={() => toggleProjectItems(project.cwd)}
-                onSelectProject={onSelectProject}
-                sortable={{
-                  serviceId,
-                  enabled: sortable,
-                  onReorder: (keys) => onReorderSessions(`project:${key}`, keys),
-                }}
-              />
-            )}
-          </SidebarSortable>
-        ))}
-        {showExpandToggle && (
-          <button
-            type="button"
-            onClick={onToggleAllProjects}
-            className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
-          >
-            <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
-          </button>
+      <SidebarSortableList
+        entries={visibleProjects}
+        getKey={(entry) => entry.key}
+        allKeys={keys}
+        enabled={reorderEnabled}
+        getLabel={(entry) => entry.project.name}
+        onReorder={onReorder}
+        renderItem={({ key, serviceId, project }, dragProps) => (
+          <ProjectItem
+            {...projectProps}
+            dragProps={dragProps}
+            project={project}
+            isExpanded={expandedProjects.has(project.cwd)}
+            isPinned={false}
+            isItemsExpandedAll={expandedProjectItemLimits.has(project.cwd)}
+            onToggle={() => toggleProject(project.cwd)}
+            onToggleItems={() => toggleProjectItems(project.cwd)}
+            onSelectProject={onSelectProject}
+            sortable={{
+              serviceId,
+              enabled: sortable,
+              onReorder: (keys) => onReorderSessions(`project:${key}`, keys),
+            }}
+          />
         )}
-      </div>
+        footer={
+          showExpandToggle && (
+            <button
+              type="button"
+              onClick={onToggleAllProjects}
+              className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+            >
+              <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
+            </button>
+          )
+        }
+      />
     </SidebarSection>
   )
 }
