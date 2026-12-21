@@ -332,10 +332,23 @@ img.swarm-avatar {
   }
 
   .swarm-member-identity {
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    align-items: baseline;
+  }
+
+  .swarm-member-identity:has(.swarm-member-duty) {
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  }
+
+  .swarm-member-identity:has(.swarm-member-status):has(.swarm-member-duty) {
+    grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
   }
 
   .swarm-member-meta {
+    flex-shrink: 0;
     max-inline-size: 48%;
     margin-inline-start: auto;
   }

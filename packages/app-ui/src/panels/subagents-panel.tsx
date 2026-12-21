@@ -28,7 +28,7 @@ import { SwarmGraphs, type SwarmReplayRequest } from './swarm-graphs'
 import type { SwarmManagementRequest, SwarmRetryRequest } from './swarm-management'
 import { SwarmManagement } from './swarm-management'
 import type { SwarmMemberRequest } from './swarm-members'
-import { memberStatuses, SwarmMembers } from './swarm-members'
+import { isRetiredMemberStatus, memberStatuses, SwarmMembers } from './swarm-members'
 import { SwarmOverview } from './swarm-overview'
 import { SwarmProgress } from './swarm-progress'
 import { createReplayTimeline } from './swarm-replay'
@@ -722,7 +722,9 @@ function SwarmContent({
                 key === 'board'
                   ? (snapshot?.posts.length ?? 0)
                   : key === 'members'
-                    ? (snapshot?.members.length ?? 0) + legacyAgents.length
+                    ? (snapshot?.members.filter(
+                        (member) => member.role === 'coordinator' || !isRetiredMemberStatus(member.status),
+                      ).length ?? 0) + legacyAgents.length
                     : 0
               return (
                 <Button

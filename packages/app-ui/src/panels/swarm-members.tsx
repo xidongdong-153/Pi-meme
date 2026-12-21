@@ -6,6 +6,7 @@ import type {
   SwarmMemberStatus,
   SwarmPost,
   SwarmSnapshot,
+  SwarmTeam,
   SwarmWorkspaceMode,
 } from '@pi-meme/contracts/swarm'
 import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
@@ -36,6 +37,44 @@ export const memberStatuses: Record<SwarmMemberStatus, string> = {
   queued: '排队中',
   waiting: '等待唤醒',
   removed: '已移除',
+}
+
+export function isRetiredMemberStatus(status: SwarmMemberStatus): boolean {
+  return status === 'stopped' || status === 'removed'
+}
+
+const memberNameOrder = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+const activeStatusTier: Record<SwarmMemberStatus, number> = {
+  failed: 0,
+  interrupted: 0,
+  waiting_input: 0,
+  running: 1,
+  starting: 1,
+  waiting_children: 1,
+  waiting: 1,
+  queued: 1,
+  completed: 2,
+  idle: 2,
+  stopped: 3,
+  removed: 3,
+}
+const retiredStatusTier: Record<SwarmMemberStatus, number> = {
+  stopped: 0,
+  removed: 1,
+  failed: 2,
+  interrupted: 2,
+  waiting_input: 2,
+  running: 2,
+  starting: 2,
+  waiting_children: 2,
+  waiting: 2,
+  queued: 2,
+  completed: 2,
+  idle: 2,
+}
+
+function normalizeSearchQuery(value: string) {
+  return value.trim().replace(/^@/, '').toLocaleLowerCase()
 }
 
 export const workspaceLabels: Record<SwarmWorkspaceMode, string> = {
@@ -94,6 +133,9 @@ function MemberRow({
   const statusColor = `var(--swarm-graph-${memberGraphStatus[member.status].tone})`
   const needsAttention =
     member.status === 'failed' || member.status === 'interrupted' || member.status === 'waiting_input'
+  const showInlineLabel = coordinator
+    ? needsAttention
+    : member.status !== 'completed' && member.status !== 'idle' && member.status !== 'stopped'
   const roleOrDuty = coordinator ? '协调者' : member.duty?.trim()
   const model = member.model
     ? `${member.model.provider}/${member.model.id}${member.thinkingLevel ? `:${member.thinkingLevel}` : ''}`
@@ -129,7 +171,7 @@ function MemberRow({
           className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-background"
           style={{ backgroundColor: statusColor }}
         />
-        {!needsAttention && <span className="sr-only">{status}</span>}
+        {!showInlineLabel && <span className="sr-only">{status}</span>}
       </div>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="swarm-member-heading">
@@ -148,14 +190,20 @@ function MemberRow({
                 @{member.name}
               </span>
             )}
-            {roleOrDuty && (
-              <span className="min-w-0 truncate text-xs text-muted-foreground" title={roleOrDuty}>
-                {roleOrDuty}
+            {showInlineLabel && (
+              <span
+                className={cn(
+                  'swarm-member-status shrink-0 text-[11px] font-medium',
+                  member.status === 'removed' && 'text-muted-foreground',
+                )}
+                style={member.status === 'removed' ? undefined : { color: statusColor }}
+              >
+                {status}
               </span>
             )}
-            {needsAttention && (
-              <span className="shrink-0 text-[11px]" style={{ color: statusColor }}>
-                {status}
+            {roleOrDuty && (
+              <span className="swarm-member-duty min-w-0 truncate text-xs text-muted-foreground" title={roleOrDuty}>
+                {roleOrDuty}
               </span>
             )}
           </div>
@@ -247,18 +295,21 @@ export function SwarmMembers({
   const id = useId()
   const scroll = useRef<HTMLDivElement>(null)
   const handled = useRef<number>(undefined)
-  const [search, setSearch] = useState({ value: '', revision: memberRequest?.revision })
-  const searchText = search.revision === memberRequest?.revision ? search.value : ''
-  const query = searchText.trim().replace(/^@/, '').toLocaleLowerCase()
   const revision = memberRequest?.revision
-  const [retiredChoice, setRetiredChoice] = useState<{ query: string; revision?: number; open: boolean }>()
-  const retiredOpen =
-    retiredChoice && retiredChoice.query === query && retiredChoice.revision === revision
-      ? retiredChoice.open
-      : Boolean(
-          query ||
-          snapshot.members.some((member) => member.status === 'removed' && member.memberId === memberRequest?.memberId),
-        )
+  const teamStatus = snapshot.team.status
+  const [search, setSearch] = useState({ value: '', revision })
+  const searchText = search.revision === revision ? search.value : ''
+  const query = normalizeSearchQuery(searchText)
+  const [retiredChoice, setRetiredChoice] = useState<{
+    open: boolean
+    revision?: number
+    teamStatus: SwarmTeam['status']
+  }>()
+  const [searchRetiredChoice, setSearchRetiredChoice] = useState<{
+    query: string
+    revision?: number
+    open: boolean
+  }>()
   const groups = useMemo(() => new Map(snapshot.groups.map((group) => [group.groupId, group.name])), [snapshot.groups])
   const lastPostByMember = useMemo(() => {
     const latest = new Map<string, SwarmPost>()
@@ -270,27 +321,42 @@ export function SwarmMembers({
     return latest
   }, [snapshot.posts])
 
-  const matching = snapshot.members
-    .filter((member) =>
-      [member.name, member.duty, groups.get(member.groupId ?? '')].some((value) =>
-        value?.toLocaleLowerCase().includes(query),
-      ),
-    )
-    .sort((a, b) => (lastPostByMember.get(b.memberId)?.seq ?? 0) - (lastPostByMember.get(a.memberId)?.seq ?? 0))
-  const teamSize = snapshot.members.filter((member) => member.role === 'member' && member.status !== 'removed').length
-  const sections = [
-    { key: 'coordinator', title: '协调者', entries: matching.filter((member) => member.role === 'coordinator') },
-    {
-      key: 'members',
-      title: '团队成员',
-      entries: matching.filter((member) => member.role === 'member' && member.status !== 'removed'),
-    },
-    {
-      key: 'retired',
-      title: '已移除成员',
-      entries: matching.filter((member) => member.role === 'member' && member.status === 'removed'),
-    },
-  ]
+  const compareByTier = (tiers: Record<SwarmMemberStatus, number>) => (a: SwarmMember, b: SwarmMember) =>
+    tiers[a.status] - tiers[b.status] ||
+    (lastPostByMember.get(b.memberId)?.seq ?? 0) - (lastPostByMember.get(a.memberId)?.seq ?? 0) ||
+    memberNameOrder.compare(a.name, b.name)
+
+  const matching = snapshot.members.filter((member) =>
+    [member.name, member.duty, groups.get(member.groupId ?? '')].some((value) =>
+      value?.toLocaleLowerCase().includes(query),
+    ),
+  )
+  const coordinatorEntries = matching
+    .filter((member) => member.role === 'coordinator')
+    .toSorted(compareByTier(activeStatusTier))
+  const activeEntries = matching
+    .filter((member) => member.role === 'member' && !isRetiredMemberStatus(member.status))
+    .toSorted(compareByTier(activeStatusTier))
+  const retiredEntries = matching
+    .filter((member) => member.role === 'member' && isRetiredMemberStatus(member.status))
+    .toSorted(compareByTier(retiredStatusTier))
+  const totalWorkerCount = snapshot.members.filter((member) => member.role === 'member').length
+  const autoExpandForRequest = snapshot.members.some(
+    (member) =>
+      member.role === 'member' && isRetiredMemberStatus(member.status) && member.memberId === memberRequest?.memberId,
+  )
+  const retiredOpen = query
+    ? searchRetiredChoice && searchRetiredChoice.query === query && searchRetiredChoice.revision === revision
+      ? searchRetiredChoice.open
+      : true
+    : retiredChoice && retiredChoice.revision === revision && retiredChoice.teamStatus === teamStatus
+      ? retiredChoice.open
+      : autoExpandForRequest || teamStatus === 'closed' || activeEntries.length === 0
+  const showCoordinatorSection = !query || coordinatorEntries.length > 0
+  const showActiveSection = query ? activeEntries.length > 0 : activeEntries.length > 0 || teamStatus !== 'closed'
+  const showRetiredSection = retiredEntries.length > 0
+  const showClosedEmptyWorkers =
+    !query && teamStatus === 'closed' && activeEntries.length === 0 && retiredEntries.length === 0
 
   useLayoutEffect(() => {
     if (!visible || !memberRequest || handled.current === memberRequest.revision || !scroll.current) {
@@ -303,6 +369,25 @@ export function SwarmMembers({
       scroll.current.scrollTop += member.getBoundingClientRect().top - scroll.current.getBoundingClientRect().top - 8
     }
   }, [id, visible, memberRequest, snapshot.members, retiredOpen])
+
+  const renderRows = (entries: SwarmMember[]) => (
+    <ul className="space-y-0.5">
+      {entries.map((member) => (
+        <MemberRow
+          key={member.memberId}
+          id={`${id}-${member.memberId}`}
+          member={member}
+          focused={member.memberId === memberRequest?.memberId}
+          lastPost={lastPostByMember.get(member.memberId)}
+          group={groups.get(member.groupId ?? '')}
+          disabledReason={disabledReason}
+          onAction={onAction}
+          onOpenConversation={onOpenConversation}
+          onOpenPost={onOpenPost}
+        />
+      ))}
+    </ul>
+  )
 
   return (
     <div
@@ -318,9 +403,14 @@ export function SwarmMembers({
             className="min-w-28 flex-1"
             value={searchText}
             placeholder="搜索成员"
-            onChange={(value) => setSearch({ value, revision })}
+            onChange={(value) => {
+              setSearch({ value, revision })
+              if (normalizeSearchQuery(value) === '') {
+                setSearchRetiredChoice(undefined)
+              }
+            }}
           />
-          {snapshot.team.status !== 'closed' && (
+          {teamStatus !== 'closed' && (
             <Button
               size="sm"
               variant="outline"
@@ -337,70 +427,59 @@ export function SwarmMembers({
             没有匹配的成员。
           </p>
         )}
-        {sections.map(({ key, title, entries }) => {
-          if (!entries.length && (query || key === 'retired')) return null
-          const rows = (
-            <ul className="space-y-0.5">
-              {entries.map((member) => (
-                <MemberRow
-                  key={member.memberId}
-                  id={`${id}-${member.memberId}`}
-                  member={member}
-                  focused={member.memberId === memberRequest?.memberId}
-                  lastPost={lastPostByMember.get(member.memberId)}
-                  group={groups.get(member.groupId ?? '')}
-                  disabledReason={disabledReason}
-                  onAction={onAction}
-                  onOpenConversation={onOpenConversation}
-                  onOpenPost={onOpenPost}
-                />
-              ))}
-            </ul>
-          )
-          if (key === 'retired')
-            return (
-              <Collapsible
-                key={key}
-                open={retiredOpen}
-                onOpenChange={(open) => setRetiredChoice({ query, revision, open })}
-              >
-                <CollapsibleTrigger asChild>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    className="group w-full justify-start text-muted-foreground [&_svg]:size-3.5"
-                  >
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-                    />
-                    {title} · {entries.length}
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent>{rows}</CollapsibleContent>
-              </Collapsible>
-            )
-          return (
-            <section
-              key={key}
-              aria-label={title}
-              className={cn('space-y-1', key === 'coordinator' && 'border-b border-border pb-2')}
+        {showCoordinatorSection && (
+          <section aria-label="协调者" className="space-y-1 border-b border-border pb-2">
+            {coordinatorEntries.length ? (
+              renderRows(coordinatorEntries)
+            ) : (
+              <p className="text-xs text-muted-foreground">协调者尚未就绪。</p>
+            )}
+          </section>
+        )}
+        {showClosedEmptyWorkers && <p className="px-1.5 text-xs text-muted-foreground">没有其他成员。</p>}
+        {showActiveSection && (
+          <section aria-label="活跃" className="space-y-1">
+            <h3 className="swarm-caption flex items-baseline gap-1.5 px-1.5">
+              活跃 <span className="font-mono font-normal tabular-nums">{activeEntries.length}</span>
+            </h3>
+            {activeEntries.length ? (
+              renderRows(activeEntries)
+            ) : (
+              <p className="px-1.5 text-xs text-muted-foreground">
+                {totalWorkerCount === 0 ? '还没有其他成员。' : '暂无活跃成员。'}
+              </p>
+            )}
+          </section>
+        )}
+        {showRetiredSection && (
+          <section aria-label="已停用" className={cn(showActiveSection && 'border-t border-border/70 pt-2')}>
+            <Collapsible
+              open={retiredOpen}
+              onOpenChange={(open) =>
+                query
+                  ? setSearchRetiredChoice({ query, revision, open })
+                  : setRetiredChoice({ open, revision, teamStatus })
+              }
             >
-              {key === 'members' && (
-                <h3 className="swarm-caption flex items-baseline gap-1.5 px-1.5">
-                  {title} <span className="font-mono tabular-nums">{teamSize}</span>
-                </h3>
-              )}
-              {entries.length ? (
-                rows
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {key === 'members' ? '还没有其他成员。' : '协调者尚未就绪。'}
-                </p>
-              )}
-            </section>
-          )
-        })}
+              <CollapsibleTrigger asChild>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="group w-full justify-between px-1.5 text-muted-foreground [&_svg]:size-3.5"
+                >
+                  <span className="swarm-caption flex items-baseline gap-1.5">
+                    已停用 <span className="font-mono font-normal tabular-nums">{retiredEntries.length}</span>
+                  </span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                  />
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>{renderRows(retiredEntries)}</CollapsibleContent>
+            </Collapsible>
+          </section>
+        )}
         {!query && history}
       </div>
     </div>
