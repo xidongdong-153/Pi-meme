@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
+import { useReorderableTabs } from '@pi-meme/ui/lib/use-reorderable-tabs'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { FilePathFormat } from './file-path-menu'
 import { tabDirty, type FileTabState } from './file-store'
@@ -75,6 +76,7 @@ export type FileTabBarProps = {
   onRequestClose: (paths: string[]) => void
   onRevealInTree: (path: string) => void
   onCopyPath: (path: string, format: FilePathFormat) => void
+  onReorder?: (sourcePath: string, targetIndex: number) => void
   onOpenExternalFile?: (path: string) => void
 }
 
@@ -87,6 +89,7 @@ export function FileTabBar({
   onRequestClose,
   onRevealInTree,
   onCopyPath,
+  onReorder,
   onOpenExternalFile,
 }: FileTabBarProps) {
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -95,6 +98,46 @@ export function FileTabBar({
   const [menuOpen, setMenuOpen] = useState(false)
 
   const disambiguators = useMemo(() => computeDisambiguators(tabs), [tabs])
+  const tabPaths = useMemo(() => tabs.map((tab) => tab.path), [tabs])
+  const tabsByPath = useMemo(() => {
+    const map = new Map<string, FileTabState>()
+    for (const tab of tabs) map.set(tab.path, tab)
+    return map
+  }, [tabs])
+
+  const getItemLabel = useCallback(
+    (path: string) => {
+      const name = baseName(path)
+      const disambiguator = disambiguators.get(path)
+      return disambiguator ? `${name} (${disambiguator})` : name
+    },
+    [disambiguators],
+  )
+
+  const handleReorder = useCallback(
+    (sourcePath: string, targetIndex: number) => {
+      onReorder?.(sourcePath, targetIndex)
+    },
+    [onReorder],
+  )
+
+  const reorder = useReorderableTabs({
+    items: tabPaths,
+    pinnedCount: 0,
+    scrollContainerRef: scrollerRef,
+    disabled: !onReorder,
+    getItemLabel,
+    onReorder: handleReorder,
+  })
+
+  const renderedTabs = useMemo(() => {
+    const list: FileTabState[] = []
+    for (const path of reorder.orderedItems) {
+      const tab = tabsByPath.get(path)
+      if (tab) list.push(tab)
+    }
+    return list
+  }, [reorder.orderedItems, tabsByPath])
 
   const updateOverflow = useCallback(() => {
     const el = scrollerRef.current
@@ -105,13 +148,13 @@ export function FileTabBar({
   }, [])
 
   useEffect(() => {
-    if (!activePath) return
+    if (!activePath || reorder.isDragging) return
     const node = tabRefs.current.get(activePath)
     if (!node) return
     node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     const raf = requestAnimationFrame(updateOverflow)
     return () => cancelAnimationFrame(raf)
-  }, [activePath, tabs.length, updateOverflow])
+  }, [activePath, tabs.length, reorder.isDragging, updateOverflow])
 
   useEffect(() => {
     const el = scrollerRef.current
@@ -122,6 +165,11 @@ export function FileTabBar({
     observer.observe(el)
     return () => observer.disconnect()
   }, [tabs.length, updateOverflow])
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(updateOverflow)
+    return () => cancelAnimationFrame(raf)
+  }, [tabPaths, updateOverflow])
 
   const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
     const el = scrollerRef.current
@@ -148,25 +196,29 @@ export function FileTabBar({
         data-fade-right={overflow.right ? 'true' : undefined}
         onWheel={handleWheel}
         onScroll={updateOverflow}
-        className="file-tab-scroller flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        className="file-tab-scroller relative flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
-        {tabs.map((tab, index) => {
+        {renderedTabs.map((tab, index) => {
           const active = tab.path === activePath
           const dirty = tabDirty(tab)
           const name = baseName(tab.path)
           const disambiguator = disambiguators.get(tab.path)
-          const otherPaths = tabs.filter((item) => item.path !== tab.path).map((item) => item.path)
-          const rightPaths = tabs.slice(index + 1).map((item) => item.path)
+          const otherPaths = renderedTabs.filter((item) => item.path !== tab.path).map((item) => item.path)
+          const rightPaths = renderedTabs.slice(index + 1).map((item) => item.path)
+          const itemProps = reorder.getItemProps(tab.path)
 
           return (
             <ContextMenu key={tab.path}>
               <ContextMenuTrigger asChild>
                 <div
+                  {...itemProps}
                   ref={(el) => {
                     if (el) tabRefs.current.set(tab.path, el)
                     else tabRefs.current.delete(tab.path)
+                    reorder.setItemRef(tab.path, el)
                   }}
                   role="tab"
+                  aria-roledescription="可排序标签"
                   aria-selected={active}
                   title={tab.path}
                   tabIndex={active ? 0 : -1}
@@ -181,19 +233,21 @@ export function FileTabBar({
                     }
                   }}
                   onKeyDown={(event) => {
+                    itemProps.onKeyDown(event)
+                    if (event.defaultPrevented) return
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       onActivate(tab.path)
                     } else if (event.key === 'ArrowRight') {
                       event.preventDefault()
-                      const next = tabs[(index + 1) % tabs.length]
+                      const next = renderedTabs[(index + 1) % renderedTabs.length]
                       if (next) {
                         onActivate(next.path)
                         tabRefs.current.get(next.path)?.focus()
                       }
                     } else if (event.key === 'ArrowLeft') {
                       event.preventDefault()
-                      const prev = tabs[(index - 1 + tabs.length) % tabs.length]
+                      const prev = renderedTabs[(index - 1 + renderedTabs.length) % renderedTabs.length]
                       if (prev) {
                         onActivate(prev.path)
                         tabRefs.current.get(prev.path)?.focus()
@@ -225,6 +279,7 @@ export function FileTabBar({
                   )}
                   <button
                     type="button"
+                    data-tab-no-drag="true"
                     aria-label={`关闭 ${name}`}
                     onClick={(event) => {
                       event.stopPropagation()
@@ -295,6 +350,12 @@ export function FileTabBar({
             </ContextMenu>
           )
         })}
+        {reorder.dropIndicator.visible && (
+          <span aria-hidden="true" className="ui-tab-drop-indicator" style={{ left: reorder.dropIndicator.left }} />
+        )}
+      </div>
+      <div role="status" aria-live="polite" className="sr-only">
+        {reorder.announcement}
       </div>
 
       <div className="flex shrink-0 items-center border-l border-border/60 px-1">

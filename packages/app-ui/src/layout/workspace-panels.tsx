@@ -26,6 +26,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
+import { useReorderableTabs } from '@pi-meme/ui/lib/use-reorderable-tabs'
 import type { UiContributionProps, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
 import { PageHeader, PageHeaderNavigation, PageHeaderSidebar } from './page-header'
 import type { SidebarLayout } from './use-sidebar-layout'
@@ -38,11 +39,13 @@ import {
 } from './workspace-sidebar'
 import { useShortcutHandlers } from '../shortcuts/shortcut-provider'
 import {
+  chatTabId,
   closePanel,
   defaultPanelLayout,
   openPanel,
   panelStorageKey,
   readPanelLayout,
+  reorderPanelTabs,
   sanitizePanelLayout,
   sideChatTabId,
   toolsTabId,
@@ -262,6 +265,10 @@ export function WorkspacePanels({
         ?.focus()
   })
   const tabList = useRef<HTMLDivElement>(null)
+  const chatTabRef = useRef<HTMLDivElement>(null)
+  const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const pendingKeyboardFocusRef = useRef<string | null>(null)
+  const [pinnedAnnouncement, setPinnedAnnouncement] = useState('')
   useEffect(() => {
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(sanitizePanelLayout({ ...layout, toolActive })))
@@ -353,6 +360,41 @@ export function WorkspacePanels({
   )
   const tabs = unified || visibleTabs.length ? visibleTabs : [toolsTabId]
   const active = tabs.includes(layout.active) ? layout.active : tabs[0]
+  const getTabLabel = useCallback(
+    (id: string) => {
+      const panel = available.find((entry) => entry.id === id)
+      const isSideChat = id === sideChatTabId
+      const directory = id === 'builtin:terminal' ? terminalCwd : undefined
+      return directory || (isSideChat ? (panel?.title ?? '侧边聊天') : (panel?.title ?? '新标签页'))
+    },
+    [available, terminalCwd],
+  )
+  const handleReorder = useCallback(
+    (sourceId: string, targetIndex: number) => {
+      setPinnedAnnouncement('')
+      setLayout((value) => reorderPanelTabs(value, sourceId, targetIndex, visibleTabs))
+      if (pendingKeyboardFocusRef.current === sourceId) {
+        pendingKeyboardFocusRef.current = null
+        requestAnimationFrame(() => {
+          const btn = tabButtonRefs.current.get(sourceId)
+          btn?.focus()
+          btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        })
+      }
+    },
+    [setLayout, visibleTabs],
+  )
+  const reorder = useReorderableTabs({
+    items: tabs,
+    pinnedCount: unified ? 1 : 0,
+    pinnedBoundaryRef: unified ? chatTabRef : undefined,
+    scrollContainerRef: tabList,
+    disabled: tabs.length <= 1,
+    isItemDisabled: isClosingTab,
+    getItemLabel: getTabLabel,
+    onReorder: handleReorder,
+  })
+  const liveAnnouncement = pinnedAnnouncement || reorder.announcement
   const selected = available.find((panel) => panel.id === active)
   const activeTool = toolActive && tabs.includes(layout.active)
   const isSubpage = activeView === 'subpage'
@@ -558,12 +600,14 @@ export function WorkspacePanels({
         ref={tabList}
         role="tablist"
         aria-label={unified ? '工作区标签' : '右侧栏标签'}
-        className="flex min-w-0 items-center gap-1 overflow-x-auto no-drag"
+        className="relative flex min-w-0 items-center gap-1 overflow-x-auto no-drag"
         style={{ scrollbarWidth: 'none' }}
         onKeyDown={(event) => {
+          if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-          const navigationTabs = unified ? ['chat', ...tabs] : tabs
-          const index = navigationTabs.indexOf(unified && !showTool ? 'chat' : active)
+          const orderedTabs = reorder.orderedItems
+          const navigationTabs = unified ? [chatTabId, ...orderedTabs] : orderedTabs
+          const index = navigationTabs.indexOf(unified && !showTool ? chatTabId : active)
           const next =
             event.key === 'Home'
               ? 0
@@ -577,6 +621,8 @@ export function WorkspacePanels({
       >
         {unified && (
           <div
+            ref={chatTabRef}
+            {...reorder.pinnedBoundaryProps}
             className={`group flex shrink-0 items-center rounded-lg ${!showTool ? 'bg-background/80 text-foreground shadow-xs' : 'text-muted-foreground hover:bg-background/40'}`}
           >
             <button
@@ -586,10 +632,23 @@ export function WorkspacePanels({
               aria-selected={!showTool}
               aria-controls="chat-workspace"
               tabIndex={!showTool ? 0 : -1}
-              onClick={() => selectTab('chat')}
+              onClick={() => selectTab(chatTabId)}
+              onKeyDown={(event) => {
+                if (
+                  event.ctrlKey &&
+                  event.shiftKey &&
+                  !event.altKey &&
+                  !event.metaKey &&
+                  ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+                ) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setPinnedAnnouncement('会话标签页已固定在首位，无法移动')
+                }
+              }}
               className="flex h-7 w-40 max-w-60 items-center gap-1.5 pl-2.5 pr-1 text-xs"
             >
-              <span aria-hidden="true" className={tabIconClassName}>
+              <span aria-hidden="true" data-tab-pinned-icon="" className={tabIconClassName}>
                 <MessageCircle />
               </span>
               <span className="min-w-0 flex-1 truncate">{sessionTitle}</span>
@@ -605,16 +664,22 @@ export function WorkspacePanels({
             {menu}
           </div>
         )}
-        {tabs.map((id) => {
+        {reorder.orderedItems.map((id) => {
           const panel = available.find((entry) => entry.id === id)
           const isSideChat = id === sideChatTabId
           const directory = id === 'builtin:terminal' ? terminalCwd : undefined
           const title = directory || (isSideChat ? (panel?.title ?? '侧边聊天') : (panel?.title ?? '新标签页'))
           const closing = isClosingTab(id)
           const icon = panel?.icon ?? (isSideChat ? <MessageSquarePlus /> : <Grid2X2 />)
+          const itemProps = reorder.getItemProps(id)
           const tabChip = (
             <div
               key={id}
+              ref={(el) => reorder.setItemRef(id, el)}
+              data-tab-dragging={itemProps['data-tab-dragging']}
+              data-tab-detent={itemProps['data-tab-detent']}
+              data-tab-settled={itemProps['data-tab-settled']}
+              onClickCapture={itemProps.onClickCapture}
               onAuxClick={(event) => {
                 if (event.button === 1) {
                   event.preventDefault()
@@ -624,12 +689,32 @@ export function WorkspacePanels({
               className={`group flex min-w-0 shrink-0 items-center rounded-md ${active === id && (!unified || showTool) ? 'bg-background/80 text-foreground shadow-xs' : 'text-muted-foreground hover:bg-background/40'}`}
             >
               <button
+                ref={(el) => {
+                  if (el) tabButtonRefs.current.set(id, el)
+                  else tabButtonRefs.current.delete(id)
+                }}
                 type="button"
                 role="tab"
                 aria-selected={active === id && (!unified || showTool)}
+                aria-posinset={itemProps['aria-posinset']}
+                aria-setsize={itemProps['aria-setsize']}
                 id={`workspace-tool-tab-${id}`}
                 aria-controls="right-tool-content"
                 tabIndex={active === id && (!unified || showTool) ? 0 : -1}
+                onPointerDown={itemProps.onPointerDown}
+                onKeyDown={(event) => {
+                  if (
+                    event.ctrlKey &&
+                    event.shiftKey &&
+                    !event.altKey &&
+                    !event.metaKey &&
+                    ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+                  ) {
+                    setPinnedAnnouncement('')
+                    pendingKeyboardFocusRef.current = id
+                  }
+                  itemProps.onKeyDown(event)
+                }}
                 onClick={() => selectTab(id)}
                 className={`flex h-7 min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs ${directory ? 'min-w-28 max-w-56' : unified ? 'min-w-20 max-w-36' : ''}`}
               >
@@ -653,6 +738,7 @@ export function WorkspacePanels({
               </button>
               <button
                 type="button"
+                data-tab-no-drag="true"
                 aria-label={closing ? `正在关闭标签页：${title}` : `关闭标签页：${title}`}
                 disabled={closing}
                 aria-busy={closing || undefined}
@@ -677,7 +763,13 @@ export function WorkspacePanels({
             </ContextMenu>
           )
         })}
+        {reorder.dropIndicator.visible && (
+          <div aria-hidden="true" className="ui-tab-drop-indicator" style={{ left: reorder.dropIndicator.left }} />
+        )}
       </div>
+      <span role="status" aria-live="polite" className="sr-only">
+        {liveAnnouncement}
+      </span>
       <div
         className={`flex items-center gap-1 shrink-0 no-drag ${unified ? '[&>button]:size-6 [&>button>svg]:size-3.5' : ''}`}
       >

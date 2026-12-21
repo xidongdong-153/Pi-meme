@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+export { useReducedMotion } from '@pi-meme/ui/lib/use-reduced-motion'
+
 /** 与 `.workspace-panes` 的过渡时长一致。 */
 export const paneMotionMs = 280
 
@@ -24,31 +26,6 @@ export function settlePane(value: number, min: number, max: number): PaneSettle 
   if (value <= min - paneCollapsePull) return { collapse: true, width: min }
   const ceiling = Math.max(min, max)
   return { collapse: false, width: Math.round(Math.min(ceiling, Math.max(min, value))) }
-}
-
-export function useReducedMotion() {
-  const [reduced, setReduced] = useState(() => {
-    const preference = document.documentElement.dataset.reducedMotion
-    return preference === undefined
-      ? window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
-      : preference === 'true'
-  })
-  useEffect(() => {
-    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-    const update = () => {
-      const preference = document.documentElement.dataset.reducedMotion
-      setReduced(preference === undefined ? media?.matches === true : preference === 'true')
-    }
-    const observer = new MutationObserver(update)
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-reduced-motion'] })
-    update()
-    media?.addEventListener('change', update)
-    return () => {
-      observer.disconnect()
-      media?.removeEventListener('change', update)
-    }
-  }, [])
-  return reduced
 }
 
 /**

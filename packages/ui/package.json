@@ -38,6 +38,8 @@
     "./lib/markdown-table-layout": "./src/lib/markdown-table-layout.ts",
     "./lib/codemirror-titles": "./src/lib/codemirror-titles.ts",
     "./lib/use-highlighter": "./src/lib/use-highlighter.ts",
+    "./lib/use-reduced-motion": "./src/lib/use-reduced-motion.ts",
+    "./lib/use-reorderable-tabs": "./src/lib/use-reorderable-tabs.ts",
     "./lib/mermaid-renderer": "./src/lib/mermaid-renderer.ts",
     "./lib/agent-access-choices": "./src/lib/agent-access-choices.ts",
     "./lib/agent-name": "./src/lib/agent-name.ts",

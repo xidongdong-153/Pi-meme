@@ -78,12 +78,22 @@
   mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
 }
 
+.file-tab[data-tab-dragging='true'] {
+  border-right-color: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .file-tab,
   .file-tab-close,
   .file-tree-row {
     transition: none;
   }
+}
+
+:root[data-reduced-motion='true'] .file-tab,
+:root[data-reduced-motion='true'] .file-tab-close,
+:root[data-reduced-motion='true'] .file-tree-row {
+  transition: none;
 }
 
 /* ---- 顶部元数据与目录容器 ---- */

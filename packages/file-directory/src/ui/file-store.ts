@@ -762,6 +762,25 @@ export class FileStore {
     this.update(root, { tabs }, true)
   }
 
+  reorderTab(
+    root: WorkspaceRef,
+    sourcePath: string,
+    targetIndex: number,
+    opts?: { immediatePersist?: boolean },
+  ): boolean {
+    const current = this.state(root)
+    const fromIndex = current.tabs.findIndex((tab) => tab.path === sourcePath)
+    if (fromIndex < 0) return false
+    const toIndex = Math.max(0, Math.min(Math.trunc(targetIndex), current.tabs.length - 1))
+    if (fromIndex === toIndex) return false
+    const nextTabs = [...current.tabs]
+    const [moved] = nextTabs.splice(fromIndex, 1)
+    nextTabs.splice(toIndex, 0, moved)
+    this.update(root, { tabs: nextTabs }, false)
+    this.persist(root, opts?.immediatePersist ?? true)
+    return true
+  }
+
   closeTabs(root: WorkspaceRef, paths: string[]): void {
     if (!paths.length) return
     const toClose = new Set(paths)

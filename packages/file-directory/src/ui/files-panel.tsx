@@ -1166,6 +1166,7 @@ function Browser({
             onRequestClose={handleRequestClose}
             onRevealInTree={handleRevealInTree}
             onCopyPath={(path, format) => void copyPath(path, format)}
+            onReorder={(sourcePath, targetIndex) => store.reorderTab(root, sourcePath, targetIndex)}
             onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
           />
 
