@@ -565,6 +565,13 @@ export function ThemeSettings({
                 ))}
               </div>
             </AppearanceRow>
+            <AppearanceRow label="下雪限定" description="在输入框上方飘落雪花并慢慢积起薄雪">
+              <Switch
+                label="下雪限定"
+                checked={Boolean(value.snowfall)}
+                onChange={(next) => change({ snowfall: next })}
+              />
+            </AppearanceRow>
             {(!mobile || advancedOpen) && (
               <AppearanceRow
                 label="分别设置浅色和深色模式"

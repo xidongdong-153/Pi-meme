@@ -52,6 +52,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Composer } from '@pi-meme/chat/ui/composer/composer'
+import { ComposerSnowfallCap } from '@pi-meme/chat/ui/composer/composer-snowfall'
 import { UndoMessageDialog } from '@pi-meme/chat/ui/conversation/undo-message-dialog'
 import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
 import { Sidebar } from '@pi-meme/workspace/ui/sidebar/sidebar'
@@ -1811,6 +1812,7 @@ function AppContent({
   }
 
   const modelFallback = chat.state?.modelFallback
+  const snowfallEnabled = Boolean(appearance.snapshot?.settings.appearance?.snowfall)
   const showDesktopWorkspaceShell = showWorkspaceSlot && !mobileWeb
   const composer = (
     <div data-testid="composer-area">
@@ -1836,7 +1838,7 @@ function AppContent({
       <div
         className={
           showDesktopWorkspaceShell
-            ? 'composer-workspace-shell rounded-[14px] border border-border/70 shadow-xs'
+            ? 'composer-workspace-shell relative rounded-[14px] border border-border/70 shadow-xs'
             : undefined
         }
         style={
@@ -1845,6 +1847,7 @@ function AppContent({
             : undefined
         }
       >
+        {showDesktopWorkspaceShell && snowfallEnabled && <ComposerSnowfallCap />}
         <div
           data-testid="workspace-card"
           style={
@@ -1997,10 +2000,10 @@ function AppContent({
                   chat.focusDraft()
                 }}
               >
-                <Composer {...composerProps} />
+                <Composer {...composerProps} snowfall={snowfallEnabled} snowfallCap={!showDesktopWorkspaceShell} />
               </PlanDecision>
             ) : (
-              <Composer {...composerProps} />
+              <Composer {...composerProps} snowfall={snowfallEnabled} snowfallCap={!showDesktopWorkspaceShell} />
             )}
           </MessageImageLoaderContext>
         </div>
@@ -3654,6 +3657,7 @@ function AppContent({
               onOpenFileReference={(ref) => void openFileReference(ref)}
               showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
               showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
+              snowfall={snowfallEnabled}
               closing={sideChat.closing}
               closeError={sideChat.closeError}
               onOpenMcpSettings={openMcpSettings}

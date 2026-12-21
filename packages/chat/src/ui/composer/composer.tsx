@@ -20,6 +20,7 @@ import { ComposerToolbar } from './composer-toolbar'
 import type { TaskControl } from './task-control'
 import { ComposerAttachments } from './composer-attachments'
 import { ComposerQueues } from './composer-queues'
+import { ComposerSnowfallCap, ComposerSnowfallFrost } from './composer-snowfall'
 
 export type AgentPluginOption = {
   id: string
@@ -118,6 +119,8 @@ export type ComposerProps = {
   access: ReactNode
   contextUsage: ReactNode
   onCancelEdit: () => void
+  snowfall?: boolean
+  snowfallCap?: boolean
 }
 
 export function Composer({
@@ -190,6 +193,8 @@ export function Composer({
   access,
   contextUsage,
   onCancelEdit,
+  snowfall = false,
+  snowfallCap = true,
 }: ComposerProps) {
   const [dragging, setDragging] = React.useState(false)
   const ownedFiles = useComposerFiles({
@@ -273,6 +278,8 @@ export function Composer({
         }}
         onDrop={drop}
       >
+        {snowfall && snowfallCap && <ComposerSnowfallCap />}
+        {snowfall && <ComposerSnowfallFrost />}
         {/* 隐藏的附件文件选择器 */}
         <input
           ref={fileInputRef}

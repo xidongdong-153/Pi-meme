@@ -20,10 +20,14 @@ export function defaultAppearance(): AppearanceSettings {
     reducedMotion: 'system',
     translucentSidebar: false,
     contrast: 50,
+    snowfall: false,
   }
 }
 export function migrateAppearance(settings: DesktopSettings, themes: Theme[]): AppearanceSettings {
-  if (settings.appearance) return structuredClone(settings.appearance)
+  if (settings.appearance) {
+    const cloned = structuredClone(settings.appearance)
+    return { ...defaultAppearance(), ...cloned, snowfall: cloned.snowfall ?? false }
+  }
   const theme = themes.find((entry) => entry.id === settings.themeId) ?? builtinThemes[0]
   return { ...defaultAppearance(), mode: theme.appearance, [`${theme.appearance}ThemeId`]: theme.id }
 }
@@ -41,6 +45,7 @@ export function validateAppearance(value: unknown): asserts value is AppearanceS
     !['system', 'on', 'off'].includes(value.reducedMotion) ||
     typeof value.separate !== 'boolean' ||
     typeof value.translucentSidebar !== 'boolean' ||
+    (value.snowfall !== undefined && typeof value.snowfall !== 'boolean') ||
     typeof value.lightThemeId !== 'string' ||
     typeof value.darkThemeId !== 'string'
   )
@@ -61,6 +66,7 @@ export function validateAppearance(value: unknown): asserts value is AppearanceS
           'reducedMotion',
           'translucentSidebar',
           'contrast',
+          'snowfall',
         ].includes(key),
     ) ||
     [value.lightThemeId, value.darkThemeId].some((id) => !id.trim() || id.length > 256)

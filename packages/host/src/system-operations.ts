@@ -573,7 +573,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     [
       'appearance.save',
       '修改发起客户端的外观',
-      '[patch,revision]；patch 支持 mode:"light"|"dark"|"system"、uiSize、codeSize、reducedMotion',
+      '[patch,revision]；patch 支持 mode:"light"|"dark"|"system"、uiSize、codeSize、reducedMotion、snowfall',
       true,
     ],
   ] as const)

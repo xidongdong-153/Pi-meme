@@ -53,6 +53,7 @@ export function SideChatSession({
   onOpenFileReference,
   showComposerHint,
   showContextUsage,
+  snowfall,
   closing,
   closeError,
   onRetryClose,
@@ -76,6 +77,7 @@ export function SideChatSession({
   onOpenFileReference?: (reference: FileCodeReference) => void
   showComposerHint: boolean
   showContextUsage: boolean
+  snowfall?: boolean
   closing: boolean
   closeError: string
   onRetryClose: () => void
@@ -354,6 +356,7 @@ export function SideChatSession({
       <ContextUsageRing stats={chat.sessionStats} generationMetrics={generationMetrics} />
     ) : null,
     model,
+    snowfall,
   }
   const conversation = (
     <Conversation

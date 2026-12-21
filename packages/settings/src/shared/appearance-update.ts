@@ -7,7 +7,15 @@ import type {
 } from '@pi-meme/contracts/settings'
 import { defaultAppearance, selectAppearanceTheme, toggleSeparate, validateAppearance } from './appearance'
 
-const scalarKeys = ['mode', 'uiSize', 'codeSize', 'reducedMotion', 'translucentSidebar', 'contrast'] as const
+const scalarKeys = [
+  'mode',
+  'uiSize',
+  'codeSize',
+  'reducedMotion',
+  'translucentSidebar',
+  'contrast',
+  'snowfall',
+] as const
 const scopes = ['shared', 'light', 'dark'] as const
 const groups = {
   colors: ['background', 'text', 'accent'],

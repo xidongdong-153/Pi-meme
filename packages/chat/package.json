@@ -12,6 +12,7 @@
     "./ui/composer/composer-attachments": "./src/ui/composer/composer-attachments.tsx",
     "./ui/composer/composer-editor": "./src/ui/composer/composer-editor.tsx",
     "./ui/composer/composer-queues": "./src/ui/composer/composer-queues.tsx",
+    "./ui/composer/composer-snowfall": "./src/ui/composer/composer-snowfall.tsx",
     "./ui/composer/composer-toolbar": "./src/ui/composer/composer-toolbar.tsx",
     "./ui/composer/image-attachment": "./src/ui/composer/image-attachment.ts",
     "./ui/composer/rich-draft": "./src/ui/composer/rich-draft.ts",

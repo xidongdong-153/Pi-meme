@@ -242,6 +242,8 @@ export class SettingsStore {
     if (next.defaultAgentPlugins) next.defaultAgentPlugins = [...new Set(next.defaultAgentPlugins)]
     if (!input.appearance && input.themeId !== undefined)
       next.appearance = migrateAppearance({ ...next, appearance: undefined }, this.themes)
+    else if (next.appearance)
+      next.appearance = { ...defaultAppearance(), ...next.appearance, snowfall: next.appearance.snowfall ?? false }
     return next
   }
 
@@ -442,7 +444,12 @@ export class SettingsStore {
       if (input.expectedRevision !== this.snapshot().appearanceRevision)
         return { status: 'conflict', snapshot: this.snapshot() }
       validateAppearance(input.appearance)
-      const snapshot = await this.commitAppearance(structuredClone(input.appearance), 'legacy-migration')
+      const normalized = {
+        ...defaultAppearance(),
+        ...structuredClone(input.appearance),
+        snowfall: input.appearance.snowfall ?? false,
+      }
+      const snapshot = await this.commitAppearance(normalized, 'legacy-migration')
       this.migrationApplied = true
       return { status: 'applied', snapshot }
     })

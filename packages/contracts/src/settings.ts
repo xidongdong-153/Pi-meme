@@ -146,6 +146,7 @@ export type AppearanceSettings = {
   reducedMotion: 'system' | 'on' | 'off'
   translucentSidebar: boolean
   contrast: number
+  snowfall?: boolean
 }
 type OverridePatch<T> = { [K in keyof T]?: T[K] | null }
 export type AppearanceOverridesPatch = {
@@ -156,7 +157,10 @@ export type AppearanceOverridesPatch = {
   background?: OverridePatch<NonNullable<AppearanceOverrides['background']>>
 }
 export type AppearancePatch = Partial<
-  Pick<AppearanceSettings, 'mode' | 'uiSize' | 'codeSize' | 'reducedMotion' | 'translucentSidebar' | 'contrast'>
+  Pick<
+    AppearanceSettings,
+    'mode' | 'uiSize' | 'codeSize' | 'reducedMotion' | 'translucentSidebar' | 'contrast' | 'snowfall'
+  >
 > & {
   shared?: AppearanceOverridesPatch
   light?: AppearanceOverridesPatch

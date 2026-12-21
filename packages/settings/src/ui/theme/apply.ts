@@ -44,4 +44,5 @@ export function applyAppearance(
     value.reducedMotion === 'on' || (value.reducedMotion === 'system' && systemMotion),
   )
   root.dataset.translucentSidebar = String(value.translucentSidebar)
+  root.dataset.snowfall = String(Boolean(value.snowfall))
 }
