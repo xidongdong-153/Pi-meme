@@ -15,7 +15,8 @@
     "vitest": "5.0.5"
   },
   "peerDependencies": {
-    "react": "^19.3.0"
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
   },
   "dependencies": {
     "@pi-meme/contracts": "workspace:*",

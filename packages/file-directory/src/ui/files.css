@@ -7,6 +7,9 @@
   overflow: auto;
   font-family: var(--font-code);
 }
+.file-editor .cm-content {
+  user-select: text;
+}
 .file-editor .cm-gutters {
   background: var(--card);
   color: var(--muted-foreground);
