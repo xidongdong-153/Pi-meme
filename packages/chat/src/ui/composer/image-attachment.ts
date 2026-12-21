@@ -1,5 +1,6 @@
 import { annotationText, parseAnnotations, type BrowserAnnotation } from '@pi-meme/contracts/browser-annotations'
 import type { ChatFileUpload, ChatUploadedFile } from '@pi-meme/contracts/chat-attachments'
+import { fileReferencesBlockText, type FileCodeReference } from '@pi-meme/contracts/file-references'
 import type { PiImage } from '@pi-meme/contracts/pi'
 import { attachmentReferencesHeading } from '../model/message-attachments'
 
@@ -35,7 +36,14 @@ export async function fileToAttachment(
   }
 }
 
-export function messageWithAttachments(text: string, attachments: ComposerAttachment[]) {
+export function messageWithAttachments(
+  text: string,
+  attachments: ComposerAttachment[],
+  fileRefs?: {
+    items: readonly FileCodeReference[]
+    resolveOffset?: (ref: FileCodeReference) => number | undefined
+  },
+) {
   const files = attachments.filter(
     (attachment): attachment is Extract<ComposerAttachment, { type: 'file' }> =>
       attachment.type === 'file' && !attachment.browserAnnotation,
@@ -49,13 +57,16 @@ export function messageWithAttachments(text: string, attachments: ComposerAttach
   const annotations = attachments.flatMap((attachment) =>
     attachment.browserAnnotation ? [attachment.browserAnnotation] : [],
   )
-  if (annotations.length && !text.trim()) text = '请分析所附的网页批注。'
+  if (annotations.length && !text.trim() && !fileRefs?.items.length) text = '请分析所附的网页批注。'
+  // 严格序列化顺序：正文 → fileReferences → browserAnnotations → chat-attachments
+  const fileRefBlock = fileRefs?.items.length ? fileReferencesBlockText(fileRefs.items, fileRefs.resolveOffset) : ''
+  const bodyWithFileRefs = [text, fileRefBlock].filter(Boolean).join('\n\n')
   const annotationBlock = annotationText(annotations, images.length)
   images.push(...annotations.flatMap((annotation) => (annotation.image ? [annotation.image] : [])))
   const references = files.length
     ? `${attachmentReferencesHeading}\n${files.map(({ name, path }) => `- ${JSON.stringify(name)}：${JSON.stringify(path)}`).join('\n')}`
     : ''
-  return { message: [text + annotationBlock, references].filter(Boolean).join('\n\n'), images }
+  return { message: [bodyWithFileRefs + annotationBlock, references].filter(Boolean).join('\n\n'), images }
 }
 
 export function annotationAttachment(annotation: BrowserAnnotation): ComposerAttachment {

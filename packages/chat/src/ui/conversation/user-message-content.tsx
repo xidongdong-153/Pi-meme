@@ -1,8 +1,15 @@
-import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import {
+  fileReferenceBasename,
+  fileReferenceLocationLabel,
+  formatFileReferenceFullLabel,
+  type FileCodeReference,
+} from '@pi-meme/contracts/file-references'
 import type { PiPluginMention } from '@pi-meme/contracts/pi'
 import { findSwarmCommandTokens } from '@pi-meme/contracts/swarm'
 import { skillMarker, skillMessageParts } from '@pi-meme/contracts/skills'
+import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { composerReferences } from '../composer/completion-query'
 import {
@@ -12,6 +19,7 @@ import {
   inlineTokenResourceClassName,
 } from '../composer/editor-token-style'
 import { FileReferences } from '../content/file-reference'
+import { MarkdownLinkContext } from '../content/markdown-link'
 
 export type UserMessagePluginInfo = {
   id: string
@@ -20,7 +28,47 @@ export type UserMessagePluginInfo = {
 }
 
 type UserMessagePart =
-  { type: 'text'; text: string } | { type: 'skill'; name: string } | { type: 'plugin'; mention: PiPluginMention }
+  | { type: 'text'; text: string }
+  | { type: 'skill'; name: string }
+  | { type: 'plugin'; mention: PiPluginMention }
+  | { type: 'file-ref'; reference: FileCodeReference }
+
+function FileReferencePill({ reference }: { reference: FileCodeReference }) {
+  const { openFile, openFileReference } = useContext(MarkdownLinkContext)
+  const fullLabel = formatFileReferenceFullLabel(reference)
+  const location = fileReferenceLocationLabel(reference)
+  const canOpen = Boolean(openFileReference || openFile)
+  const handleClick = () => {
+    if (openFileReference) {
+      void openFileReference(reference)
+      return
+    }
+    if (!openFile) return
+    const session =
+      'sessionId' in reference.root ? { hostId: reference.root.hostId, sessionId: reference.root.sessionId } : undefined
+    void openFile(reference.path, {
+      line: reference.startLine !== undefined ? String(reference.startLine) : undefined,
+      session,
+    })
+  }
+  return (
+    <button
+      type="button"
+      disabled={!canOpen}
+      onClick={handleClick}
+      aria-label={`打开代码引用：${fullLabel}`}
+      title={fullLabel}
+      className={cn(
+        'composer-file-ref-pill disabled:cursor-default',
+        !canOpen && 'hover:bg-[color-mix(in_srgb,var(--chat-token-resource)_11%,transparent)]',
+      )}
+    >
+      <FileIcon path={reference.path} className="size-3.5 shrink-0" />
+      <span className="composer-file-ref-name">{fileReferenceBasename(reference.path)}</span>
+      {location && <span className="composer-file-ref-loc">{location}</span>}
+    </button>
+  )
+}
 
 function SkillToken({ name }: { name: string }) {
   const icon = editorResourceIcon('skill', name)
@@ -82,10 +130,15 @@ function alignOffsetOutsideAtomicTokens(text: string, localOffset: number): numb
   return localOffset
 }
 
+type OffsetInlineItem =
+  | { kind: 'plugin'; mention: PiPluginMention; offset: number; index: number }
+  | { kind: 'file-ref'; reference: FileCodeReference; offset: number; index: number }
+
 function userMessageParts(
   text: string,
   pendingSkills?: string[],
   pluginMentions?: readonly PiPluginMention[],
+  fileReferences?: readonly FileCodeReference[],
 ): UserMessagePart[] {
   const base: UserMessagePart[] = !pendingSkills
     ? skillMessageParts(text).map((part) =>
@@ -99,19 +152,33 @@ function userMessageParts(
         return name ? [{ type: 'skill' as const, name }, ...parts] : parts
       })
 
-  if (!pluginMentions?.length) return base
+  const ordered: OffsetInlineItem[] = [
+    ...(pluginMentions ?? []).map((mention, index) => ({
+      kind: 'plugin' as const,
+      mention,
+      offset: mention.offset ?? 0,
+      index,
+    })),
+    ...(fileReferences ?? []).map((reference, index) => ({
+      kind: 'file-ref' as const,
+      reference,
+      offset: reference.offset ?? text.length,
+      index: (pluginMentions?.length ?? 0) + index,
+    })),
+  ].sort((left, right) => left.offset - right.offset || left.index - right.index)
 
-  const ordered = pluginMentions
-    .map((mention, index) => ({ mention, offset: mention.offset ?? 0, index }))
-    .sort((left, right) => left.offset - right.offset || left.index - right.index)
+  if (!ordered.length) return base
 
   const result: UserMessagePart[] = []
   let cursor = 0
-  let nextMention = 0
+  let nextItem = 0
+
+  const toPart = (item: OffsetInlineItem): UserMessagePart =>
+    item.kind === 'plugin' ? { type: 'plugin', mention: item.mention } : { type: 'file-ref', reference: item.reference }
 
   const emitAtOrBefore = (limit: number) => {
-    while (nextMention < ordered.length && ordered[nextMention]!.offset <= limit) {
-      result.push({ type: 'plugin', mention: ordered[nextMention++]!.mention })
+    while (nextItem < ordered.length && ordered[nextItem]!.offset <= limit) {
+      result.push(toPart(ordered[nextItem++]!))
     }
   }
 
@@ -127,27 +194,27 @@ function userMessageParts(
       continue
     }
     const end = cursor + part.text.length
-    const segmentMentions: Array<{ mention: PiPluginMention; localOffset: number; index: number }> = []
-    while (nextMention < ordered.length && ordered[nextMention]!.offset < end) {
-      const item = ordered[nextMention++]!
+    const segmentItems: Array<{ item: OffsetInlineItem; localOffset: number; index: number }> = []
+    while (nextItem < ordered.length && ordered[nextItem]!.offset < end) {
+      const item = ordered[nextItem++]!
       const rawLocal = Math.max(0, item.offset - cursor)
       const alignedLocal = alignOffsetOutsideAtomicTokens(part.text, rawLocal)
-      segmentMentions.push({ mention: item.mention, localOffset: alignedLocal, index: item.index })
+      segmentItems.push({ item, localOffset: alignedLocal, index: item.index })
     }
-    segmentMentions.sort((left, right) => left.localOffset - right.localOffset || left.index - right.index)
+    segmentItems.sort((left, right) => left.localOffset - right.localOffset || left.index - right.index)
     let localStart = 0
-    for (const item of segmentMentions) {
-      const splitAt = Math.max(localStart, item.localOffset)
+    for (const entry of segmentItems) {
+      const splitAt = Math.max(localStart, entry.localOffset)
       if (splitAt > localStart) result.push({ type: 'text', text: part.text.slice(localStart, splitAt) })
-      result.push({ type: 'plugin', mention: item.mention })
+      result.push(toPart(entry.item))
       localStart = splitAt
     }
     if (localStart < part.text.length) result.push({ type: 'text', text: part.text.slice(localStart) })
     cursor = end
   }
 
-  while (nextMention < ordered.length) {
-    result.push({ type: 'plugin', mention: ordered[nextMention++]!.mention })
+  while (nextItem < ordered.length) {
+    result.push(toPart(ordered[nextItem++]!))
   }
 
   return result
@@ -158,11 +225,13 @@ export const UserMessageContent = memo(
     text,
     pendingSkills,
     pluginMentions,
+    fileReferences,
     plugins,
   }: {
     text: string
     pendingSkills?: string[]
     pluginMentions?: readonly PiPluginMention[]
+    fileReferences?: readonly FileCodeReference[]
     plugins?: readonly UserMessagePluginInfo[]
   }) => {
     const contentId = useId()
@@ -181,16 +250,18 @@ export const UserMessageContent = memo(
       const observer = new ResizeObserver(measure)
       observer.observe(element)
       return () => observer.disconnect()
-    }, [text, pluginMentions])
+    }, [text, pluginMentions, fileReferences])
 
     return (
       <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
         <div id={contentId} ref={content} className={cn('pi-content', !expanded && 'max-h-[12lh] overflow-hidden')}>
-          {userMessageParts(text, pendingSkills, pluginMentions).map((part, index) =>
+          {userMessageParts(text, pendingSkills, pluginMentions, fileReferences).map((part, index) =>
             part.type === 'text' ? (
               <FileReferences key={index} text={part.text} />
             ) : part.type === 'skill' ? (
               <SkillToken key={index} name={part.name} />
+            ) : part.type === 'file-ref' ? (
+              <FileReferencePill key={part.reference.id} reference={part.reference} />
             ) : (
               <PluginToken
                 key={index}

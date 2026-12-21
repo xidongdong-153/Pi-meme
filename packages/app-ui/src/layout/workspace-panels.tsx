@@ -65,6 +65,7 @@ export function WorkspacePanels({
   panels,
   onClosePanel,
   chatAnnotationCount = 0,
+  chatFileReferenceCount = 0,
   swarmStatus,
   focusComposerRequest,
   activity,
@@ -111,6 +112,7 @@ export function WorkspacePanels({
 }: {
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
   chatAnnotationCount?: number
+  chatFileReferenceCount?: number
   swarmStatus?: { active: boolean; runningCount: number; allTasksDone: boolean }
   focusComposerRequest?: number
   panels: UiPanel[]
@@ -652,12 +654,17 @@ export function WorkspacePanels({
                 <MessageCircle />
               </span>
               <span className="min-w-0 flex-1 truncate">{sessionTitle}</span>
-              {showTool && chatAnnotationCount > 0 && (
+              {showTool && chatAnnotationCount + chatFileReferenceCount > 0 && (
                 <span
-                  aria-label={`${chatAnnotationCount} 条待发送批注`}
+                  aria-label={[
+                    chatAnnotationCount > 0 ? `${chatAnnotationCount} 条待发送批注` : '',
+                    chatFileReferenceCount > 0 ? `${chatFileReferenceCount} 处待发送引用` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('，')}
                   className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold tabular-nums text-primary"
                 >
-                  {chatAnnotationCount}
+                  {chatAnnotationCount + chatFileReferenceCount}
                 </span>
               )}
             </button>

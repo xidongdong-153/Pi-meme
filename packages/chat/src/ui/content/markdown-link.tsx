@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Check, Copy, ExternalLink, Globe, ScanEye } from 'lucide-react'
+import type { FileCodeReference } from '@pi-meme/contracts/file-references'
 import type { LinkPreview } from '@pi-meme/contracts/link-preview'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -15,6 +16,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 export const MarkdownLinkContext = React.createContext<{
   loadPreview?: (url: string) => Promise<LinkPreview>
   openFile?: (path: string, location?: { line?: string; column?: string; session?: SessionRef }) => Promise<void>
+  openFileReference?: (reference: FileCodeReference) => Promise<void> | void
 }>({})
 export const MarkdownWorkingDirectoryContext = React.createContext<string | undefined>(undefined)
 export const MarkdownFileSessionContext = React.createContext<SessionRef | undefined>(undefined)

@@ -1,3 +1,4 @@
+import { parseFileReferencesBlock, type FileCodeReference } from '@pi-meme/contracts/file-references'
 import { restoreAnnotationAttachments } from './image-attachment'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { QueuedInput } from '@pi-meme/contracts/plan'
@@ -20,12 +21,14 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
     selectedSkills.push(skill)
     return skillMarker
   }
+  // 严格逆序剥离：chat-attachments → browserAnnotations → fileReferences
   const parts = messageAttachmentParts(input.text)
   const restored = restoreAnnotationAttachments(
     parts.text,
     (input.images ?? []).map((image) => ({ ...image, id: crypto.randomUUID() })),
   )
-  let draft = skillMessageParts(restored.text)
+  const parsedFileRefs = parseFileReferencesBlock(restored.text)
+  let draft = skillMessageParts(parsedFileRefs.text)
     .map((part) => {
       if (part.type === 'text') return part.text.replaceAll(skillMarker, restoreReference)
       const skill = commands.find(
@@ -58,5 +61,22 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
     pluginMentions.push(mention.id)
     pluginAnchors[mention.id] = Math.max(0, Math.min(draft.length, mention.offset ?? 0))
   }
-  return { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, mode: input.mode }
+  const fileReferences: FileCodeReference[] = []
+  const fileReferenceAnchors: Record<string, number> = {}
+  for (const ref of parsedFileRefs.references) {
+    if (fileReferences.some((item) => item.id === ref.id)) continue
+    const { offset, ...clean } = ref
+    fileReferences.push(clean)
+    fileReferenceAnchors[ref.id] = Math.max(0, Math.min(draft.length, offset ?? draft.length))
+  }
+  return {
+    draft,
+    selectedSkills,
+    pluginMentions,
+    pluginAnchors,
+    fileReferences,
+    fileReferenceAnchors,
+    attachments,
+    mode: input.mode,
+  }
 }

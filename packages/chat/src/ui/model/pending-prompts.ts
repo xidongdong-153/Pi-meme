@@ -1,3 +1,4 @@
+import type { FileCodeReference } from '@pi-meme/contracts/file-references'
 import type { PiImage, PiMessage, PiPluginMention } from '@pi-meme/contracts/pi'
 import { skillMarker, type SkillReference } from '@pi-meme/contracts/skills'
 
@@ -8,6 +9,8 @@ export type PendingPrompt = {
   message: Extract<PiMessage, { role: 'user' }> & {
     /** 气泡按原始占位显示技能，大纲仍用 content 中的 $名称。 */
     pendingSkills?: { text: string; names: string[] }
+    /** 乐观气泡直接渲染代码引用标签，正式消息确认后由正文结尾块解析还原。 */
+    pendingFileReferences?: FileCodeReference[]
   }
   entryId?: string
 }
@@ -42,6 +45,7 @@ export class PendingPrompts {
     images: PiImage[],
     skills: SkillReference[],
     pluginMentions?: readonly PiPluginMention[],
+    fileReferences?: readonly FileCodeReference[],
   ) {
     const names = skills.map(({ name }) => name.replace(/^skill:/, ''))
     let index = 0
@@ -59,6 +63,7 @@ export class PendingPrompts {
         content: images.length ? [{ type: 'text', text: preview }, ...images] : preview,
         ...(names.length ? { pendingSkills: { text, names } } : {}),
         ...(pluginMentions?.length ? { pluginMentions: [...pluginMentions] } : {}),
+        ...(fileReferences?.length ? { pendingFileReferences: [...fileReferences] } : {}),
       },
     }
     this.publish([...this.prompts, prompt])

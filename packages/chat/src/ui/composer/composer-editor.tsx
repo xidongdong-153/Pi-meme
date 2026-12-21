@@ -1,6 +1,13 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
-import type { ClipboardEvent } from 'react'
-import { ImagePlus } from 'lucide-react'
+import type { ClipboardEvent, MouseEvent, PointerEvent } from 'react'
+import { Copy, ExternalLink, ImagePlus, Trash2 } from 'lucide-react'
+import {
+  formatFileReferenceClipboardText,
+  formatFileReferenceFullLabel,
+  type FileCodeReference,
+} from '@pi-meme/contracts/file-references'
+import { Button } from '@pi-meme/ui/components/ui/button'
+import { Popover, PopoverAnchor, PopoverContent } from '@pi-meme/ui/components/ui/popover'
 import type { AgentPluginOption, ComposerProps } from './composer'
 import { useCommandCompletion } from './use-command-completion'
 import { FileSuggestions } from './file-suggestions'
@@ -10,12 +17,35 @@ import { completionQuery, composerReferences } from './completion-query'
 import { skillMarker } from '@pi-meme/contracts/skills'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { editorCaret, editorSelection, readEditorText, setEditorCaret, setEditorSelection } from './rich-draft'
-import { adjacentPluginToken, editorPluginPositions, movePluginPositions } from './editor-plugin-tokens'
+import { adjacentAtomicToken, editorPluginPositions, movePluginPositions } from './editor-plugin-tokens'
+import { editorFileRefPositions } from './editor-file-ref-tokens'
 import { swarmCommandTokens } from './editor-swarm-token'
 import { applyEditorTransaction, editorDraftNodes, editorMatchesDraft } from './composer-editor-transaction'
 import type { ComposerDraftData } from './composer-state'
 
 const emptyPlugins: AgentPluginOption[] = []
+const emptyFileReferences: FileCodeReference[] = []
+const emptyFileReferenceAnchors: Record<string, number> = {}
+
+function readClipboardText(node: Node, fileRefsById: ReadonlyMap<string, FileCodeReference>): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+  if (node instanceof HTMLElement && node.dataset.fileRefId !== undefined) {
+    const ref = fileRefsById.get(node.dataset.fileRefId)
+    return ref ? formatFileReferenceClipboardText(ref) : ''
+  }
+  if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined) return ''
+  if (node instanceof HTMLElement && node.dataset.skillToken !== undefined) return skillMarker
+  if (node instanceof HTMLElement && node.dataset.fileToken !== undefined) return node.dataset.fileToken
+  if (node instanceof HTMLElement && node.dataset.swarmToken !== undefined) return node.dataset.swarmToken
+  if (node.nodeName === 'BR') return '\n'
+  let text = ''
+  for (const child of node.childNodes) {
+    if (child.nodeName === 'BR' && child === node.lastChild && node instanceof HTMLElement) continue
+    if ((child.nodeName === 'DIV' || child.nodeName === 'P') && text && !text.endsWith('\n')) text += '\n'
+    text += readClipboardText(child, fileRefsById)
+  }
+  return text
+}
 
 export function ComposerEditor({
   mobile = false,
@@ -38,6 +68,10 @@ export function ComposerEditor({
   loadProjectFiles,
   selectedSkills,
   onSkills,
+  fileReferences = emptyFileReferences,
+  fileReferenceAnchors = emptyFileReferenceAnchors,
+  onRemoveFileReference,
+  onOpenFileReference,
   draft,
   onDraft,
   hint,
@@ -88,6 +122,10 @@ export function ComposerEditor({
   editing?: boolean
   mobile?: boolean
   placeholder?: string
+  fileReferences?: FileCodeReference[]
+  fileReferenceAnchors?: Record<string, number>
+  onRemoveFileReference?: (id: string) => void
+  onOpenFileReference?: (ref: FileCodeReference) => void
   /** Escape 未被命令补全或队列清空消费时触发，例如取消排队消息编辑。 */
   onEscape?: () => void
 }) {
@@ -98,7 +136,40 @@ export function ComposerEditor({
   const naming = namingSession === (sessionKey ?? '')
   const namingOpen = useRef(false)
   namingOpen.current = naming
+  const [previewRef, setPreviewRef] = useState<FileCodeReference | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [fileRefNotice, setFileRefNotice] = useState<string | undefined>(undefined)
+  const previewAnchorRect = useRef<DOMRect>(new DOMRect())
+  const virtualAnchorRef = useRef<{ getBoundingClientRect: () => DOMRect }>({
+    getBoundingClientRect: () => previewAnchorRect.current,
+  })
+  const openPreviewTimer = useRef<number | undefined>(undefined)
+  const closePreviewTimer = useRef<number | undefined>(undefined)
+  const flashTimer = useRef<number | undefined>(undefined)
+  const noticeTimer = useRef<number | undefined>(undefined)
+  const fileRefsByIdRef = useRef(new Map<string, FileCodeReference>())
+  const fileRefsById = new Map(fileReferences.map((ref) => [ref.id, ref]))
+  fileRefsByIdRef.current = fileRefsById
   useEffect(() => setNamingSession(null), [sessionKey])
+  useEffect(() => {
+    setPreviewOpen(false)
+    setPreviewRef(null)
+  }, [sessionKey])
+  useEffect(() => {
+    if (previewRef && !fileRefsById.has(previewRef.id)) {
+      setPreviewOpen(false)
+      setPreviewRef(null)
+    }
+  }, [fileReferences])
+  useEffect(
+    () => () => {
+      if (openPreviewTimer.current) window.clearTimeout(openPreviewTimer.current)
+      if (closePreviewTimer.current) window.clearTimeout(closePreviewTimer.current)
+      if (flashTimer.current) window.clearTimeout(flashTimer.current)
+      if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
+    },
+    [],
+  )
   useEffect(() => {
     if (!sessionStarted || sessionBusy) setNamingSession(null)
   }, [sessionStarted, sessionBusy])
@@ -198,6 +269,16 @@ export function ComposerEditor({
       (skills.length !== selectedSkills.length || skills.some((skill, index) => skill !== selectedSkills[index]))
     )
       onSkills(skills)
+    const currentFileRefs = composerStore ? composerStore.getSnapshot().fileReferences : fileReferences
+    const presentFileRefs = editorFileRefPositions(element)
+    const remainingFileRefs = currentFileRefs.filter((ref) => presentFileRefs.has(ref.id))
+    const fileRefsChanged = remainingFileRefs.length !== currentFileRefs.length
+    const nextFileRefAnchors = Object.fromEntries(presentFileRefs)
+    if (fileRefsChanged && !composerStore && onRemoveFileReference) {
+      for (const ref of currentFileRefs) {
+        if (!presentFileRefs.has(ref.id)) onRemoveFileReference(ref.id)
+      }
+    }
     if (composerStore)
       composerStore.patch({
         draft: text,
@@ -206,6 +287,8 @@ export function ComposerEditor({
             ? selectedSkills
             : skills,
         pluginAnchors: Object.fromEntries(presentPlugins),
+        ...(fileRefsChanged ? { fileReferences: remainingFileRefs } : {}),
+        fileReferenceAnchors: nextFileRefAnchors,
       })
     else onDraft(text)
     composerStore?.setSelection(editorSelection(element))
@@ -221,21 +304,78 @@ export function ComposerEditor({
     if (positions.current.sessionKey !== sessionKey) positions.current = { sessionKey, draft, offsets: new Map() }
     if (composerStore) positions.current.offsets = new Map(Object.entries(composerStore.getSnapshot().pluginAnchors))
     else movePluginPositions(positions.current.offsets, positions.current.draft, draft)
+    const snapshotFileRefs = composerStore ? composerStore.getSnapshot().fileReferences : fileReferences
+    const snapshotFileRefAnchors = composerStore
+      ? composerStore.getSnapshot().fileReferenceAnchors
+      : fileReferenceAnchors
     const value: ComposerDraftData = {
       draft,
       selectedSkills,
       pluginMentions: plugins.map((plugin) => plugin.id),
       pluginAnchors: Object.fromEntries(positions.current.offsets),
+      fileReferences: snapshotFileRefs,
+      fileReferenceAnchors: snapshotFileRefAnchors,
       attachments: [],
       queueMode: 'followUp',
     }
     positions.current.draft = draft
-    if (editorMatchesDraft(element, value)) return
+    const pendingFocus = composerStore?.consumePendingFocusSelection() ?? null
+    if (editorMatchesDraft(element, value)) {
+      if (pendingFocus) {
+        element.focus()
+        setEditorSelection(element, pendingFocus)
+      }
+      return
+    }
     const focused = document.activeElement === element
-    const caret = editorCaret(element)
+    const caret = focused ? editorCaret(element) : 0
+    const existingSelection = focused && composerStore ? composerStore.getSnapshot().selection : null
     element.replaceChildren(...editorDraftNodes(value, plugins))
-    if (focused) setEditorCaret(element, Math.min(caret, draft.length))
-  }, [draft, selectedSkills, plugins, sessionKey, pluginRevision, editor])
+    if (pendingFocus) {
+      element.focus()
+      setEditorSelection(element, pendingFocus)
+    } else if (focused) {
+      if (existingSelection) setEditorSelection(element, existingSelection)
+      else setEditorCaret(element, Math.min(caret, draft.length))
+    }
+  }, [
+    draft,
+    selectedSkills,
+    plugins,
+    fileReferences,
+    fileReferenceAnchors,
+    sessionKey,
+    pluginRevision,
+    editor,
+    composerStore,
+  ])
+
+  useEffect(() => {
+    if (!composerStore) return
+    return composerStore.subscribeFileRefFeedback(() => {
+      const { flashIds, notice } = composerStore.getFileRefFeedback()
+      if (notice) {
+        setFileRefNotice(notice)
+        if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
+        noticeTimer.current = window.setTimeout(setFileRefNotice, 1800, undefined)
+      }
+      if (!flashIds.length || !editor.current) return
+      const elements: HTMLElement[] = []
+      for (const id of flashIds) {
+        const el = editor.current.querySelector<HTMLElement>(`[data-file-ref-id="${CSS.escape(id)}"]`)
+        if (el) {
+          el.dataset.fileRefFlash = 'true'
+          elements.push(el)
+        }
+      }
+      if (elements.length) {
+        if (flashTimer.current) window.clearTimeout(flashTimer.current)
+        flashTimer.current = window.setTimeout(() => {
+          for (const el of elements) delete el.dataset.fileRefFlash
+        }, 700)
+      }
+    })
+  }, [composerStore, editor])
 
   useLayoutEffect(() => {
     if (!composerStore) return
@@ -300,14 +440,89 @@ export function ComposerEditor({
     const selection = window.getSelection()
     if (!selection?.rangeCount || !editor.current?.contains(selection.getRangeAt(0).commonAncestorContainer)) return
     const contents = selection.getRangeAt(0).cloneContents()
-    if (!contents.querySelector('[data-file-token], [data-swarm-token]')) return
+    if (!contents.querySelector('[data-file-token], [data-swarm-token], [data-file-ref-id]')) return
     event.preventDefault()
-    event.clipboardData.setData('text/plain', readEditorText(contents))
+    event.clipboardData.setData('text/plain', readClipboardText(contents, fileRefsByIdRef.current))
     if (event.type === 'cut') {
       document.execCommand('delete')
       acceptInput()
     }
   }
+
+  function schedulePreviewOpen(target: HTMLElement, ref: FileCodeReference) {
+    if (mobile) return
+    if (closePreviewTimer.current) {
+      window.clearTimeout(closePreviewTimer.current)
+      closePreviewTimer.current = undefined
+    }
+    if (openPreviewTimer.current) window.clearTimeout(openPreviewTimer.current)
+    previewAnchorRect.current = target.getBoundingClientRect()
+    openPreviewTimer.current = window.setTimeout(() => {
+      previewAnchorRect.current = target.getBoundingClientRect()
+      setPreviewRef(ref)
+      setPreviewOpen(true)
+    }, 180)
+  }
+
+  function schedulePreviewClose() {
+    if (openPreviewTimer.current) {
+      window.clearTimeout(openPreviewTimer.current)
+      openPreviewTimer.current = undefined
+    }
+    if (closePreviewTimer.current) window.clearTimeout(closePreviewTimer.current)
+    closePreviewTimer.current = window.setTimeout(() => {
+      setPreviewOpen(false)
+    }, 140)
+  }
+
+  function handleEditorPointerOver(event: PointerEvent<HTMLDivElement>) {
+    if (mobile || event.pointerType !== 'mouse') return
+    const target = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-file-ref-id]') : null
+    if (!target || !editor.current?.contains(target)) return
+    const id = target.dataset.fileRefId
+    const ref = id ? fileRefsByIdRef.current.get(id) : undefined
+    if (ref) schedulePreviewOpen(target, ref)
+  }
+
+  function handleEditorPointerOut(event: PointerEvent<HTMLDivElement>) {
+    if (mobile) return
+    const fromPill =
+      event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-file-ref-id]') : null
+    if (!fromPill) return
+    const nextPill =
+      event.relatedTarget instanceof HTMLElement ? event.relatedTarget.closest<HTMLElement>('[data-file-ref-id]') : null
+    if (nextPill === fromPill) return
+    schedulePreviewClose()
+  }
+
+  function handleEditorClick(event: MouseEvent<HTMLDivElement>) {
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (!target || !editor.current?.contains(target)) return
+    const removeEl = target.closest<HTMLElement>('[data-file-ref-remove]')
+    if (removeEl) {
+      event.preventDefault()
+      event.stopPropagation()
+      const id = removeEl.dataset.fileRefRemove
+      if (id && !disabled) {
+        if (previewRef?.id === id) setPreviewOpen(false)
+        if (composerStore) composerStore.removeFileReference(id)
+        else onRemoveFileReference?.(id)
+      }
+      return
+    }
+    const pill = target.closest<HTMLElement>('[data-file-ref-id]')
+    if (!pill) return
+    const id = pill.dataset.fileRefId
+    const ref = id ? fileRefsByIdRef.current.get(id) : undefined
+    if (ref && onOpenFileReference) {
+      event.preventDefault()
+      event.stopPropagation()
+      setPreviewOpen(false)
+      onOpenFileReference(ref)
+    }
+  }
+
+  const activePreviewRef = previewRef ? (fileRefsById.get(previewRef.id) ?? previewRef) : null
 
   return (
     <div className="composer-editor relative w-full">
@@ -372,21 +587,35 @@ export function ComposerEditor({
           composing.current = false
           composerStore?.setComposing(false)
           acceptInput()
+          composerStore?.flushPendingFileReferences()
         }}
         onKeyUp={updateSelection}
         onMouseUp={updateSelection}
         onBlur={() => setSuggestionsOpen(false)}
+        onClick={handleEditorClick}
+        onPointerOver={handleEditorPointerOver}
+        onPointerOut={handleEditorPointerOut}
         onKeyDown={(event) => {
           if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
           const caret = editor.current ? editorCaret(editor.current) : 0
           if (editor.current && (event.key === 'Backspace' || event.key === 'Delete')) {
-            const plugin = adjacentPluginToken(editor.current, event.key === 'Backspace')
-            if (plugin) {
+            const atomic = adjacentAtomicToken(editor.current, event.key === 'Backspace')
+            if (atomic?.kind === 'file-ref') {
+              event.preventDefault()
+              const id = atomic.element.dataset.fileRefId
+              if (id && !disabled) {
+                if (previewRef?.id === id) setPreviewOpen(false)
+                if (composerStore) composerStore.removeFileReference(id)
+                else onRemoveFileReference?.(id)
+              }
+              return
+            }
+            if (atomic?.kind === 'plugin') {
               event.preventDefault()
               if (!disabled && agentPlugins && !agentPlugins.disabledReason)
                 void agentPlugins.change(
                   agentPlugins.selected
-                    .filter((entry) => entry.id !== plugin.dataset.pluginToken)
+                    .filter((entry) => entry.id !== atomic.element.dataset.pluginToken)
                     .map((entry) => entry.id),
                 )
               return
@@ -471,6 +700,100 @@ export function ComposerEditor({
             Tab
           </span>
         </>
+      )}
+      {fileRefNotice && (
+        <span role="status" className="sr-only">
+          {fileRefNotice}
+        </span>
+      )}
+      {!mobile && (
+        <Popover open={previewOpen && Boolean(activePreviewRef)} onOpenChange={setPreviewOpen}>
+          <PopoverAnchor virtualRef={virtualAnchorRef} />
+          <PopoverContent
+            side="top"
+            align="start"
+            collisionPadding={12}
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+            onPointerEnter={() => {
+              if (closePreviewTimer.current) {
+                window.clearTimeout(closePreviewTimer.current)
+                closePreviewTimer.current = undefined
+              }
+            }}
+            onPointerLeave={schedulePreviewClose}
+            className="w-[min(360px,calc(100vw-32px))] p-2.5 text-xs"
+          >
+            {activePreviewRef && (
+              <div className="space-y-2">
+                <div className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-foreground">
+                    {formatFileReferenceFullLabel(activePreviewRef)}
+                  </span>
+                  {(activePreviewRef.dirty || activePreviewRef.truncated) && (
+                    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {activePreviewRef.dirty ? '未保存' : '已截断'}
+                    </span>
+                  )}
+                </div>
+                {activePreviewRef.snippet ? (
+                  <pre className="max-h-44 overflow-auto rounded-md border border-border/70 bg-secondary/40 p-2 font-mono text-[11px] leading-relaxed text-foreground/90 whitespace-pre">
+                    {activePreviewRef.snippet}
+                  </pre>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">无代码片段预览</p>
+                )}
+                <div className="flex items-center justify-end gap-1 pt-0.5">
+                  {onOpenFileReference && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 gap-1 px-2 text-[11px]"
+                      onClick={() => {
+                        setPreviewOpen(false)
+                        onOpenFileReference(activePreviewRef)
+                      }}
+                    >
+                      <ExternalLink className="size-3" aria-hidden="true" />
+                      跳到文件
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 gap-1 px-2 text-[11px]"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(formatFileReferenceClipboardText(activePreviewRef))
+                      setFileRefNotice('已复制引用位置')
+                      setPreviewOpen(false)
+                    }}
+                  >
+                    <Copy className="size-3" aria-hidden="true" />
+                    复制位置
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={disabled}
+                    className="h-6 gap-1 px-2 text-[11px] text-destructive hover:text-destructive"
+                    onClick={() => {
+                      const id = activePreviewRef.id
+                      setPreviewOpen(false)
+                      if (composerStore) composerStore.removeFileReference(id)
+                      else onRemoveFileReference?.(id)
+                    }}
+                  >
+                    <Trash2 className="size-3" aria-hidden="true" />
+                    移除
+                  </Button>
+                </div>
+              </div>
+            )}
+          </PopoverContent>
+        </Popover>
       )}
       {dragging && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/10 text-xs font-medium text-primary">

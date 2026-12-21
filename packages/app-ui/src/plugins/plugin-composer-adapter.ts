@@ -21,6 +21,7 @@ import {
 } from '@pi-meme/chat/ui/composer/composer-document'
 import { ComposerPipeline } from '@pi-meme/chat/ui/composer/composer-submit'
 import type { ComposerDraftState } from '@pi-meme/chat/ui/composer/composer-state'
+import { movePluginPositions } from '@pi-meme/chat/ui/composer/editor-plugin-tokens'
 import type { useAppSession } from '../session/use-app-session'
 
 type Chat = ReturnType<typeof useAppSession>
@@ -381,9 +382,19 @@ export class PluginComposerController implements ComposerAdapter {
       Boolean(parseSwarmCommand(parsed.draft)) !== Boolean(parseSwarmCommand(source.draft))
     )
       throw new Error('发送前处理不能改变宿主命令')
+    let fileReferenceAnchors = source.fileReferenceAnchors
+    if (parsed.draft !== source.draft && source.fileReferences.length) {
+      const positions = new Map(Object.entries(fileReferenceAnchors))
+      movePluginPositions(positions, source.draft, parsed.draft)
+      fileReferenceAnchors = Object.fromEntries(
+        [...positions].map(([id, offset]) => [id, Math.max(0, Math.min(parsed.draft.length, offset))]),
+      )
+    }
     return {
       ...source,
       ...parsed,
+      fileReferences: source.fileReferences,
+      fileReferenceAnchors,
       attachments: input.attachmentIds.map((id) => source.attachments.find((attachment) => attachment.id === id)!),
     }
   }

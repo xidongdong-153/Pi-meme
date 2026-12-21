@@ -18,6 +18,7 @@
     "./ui/composer/composer-state": "./src/ui/composer/composer-state.ts",
     "./ui/composer/composer-document": "./src/ui/composer/composer-document.ts",
     "./ui/composer/composer-submit": "./src/ui/composer/composer-submit.ts",
+    "./ui/composer/editor-plugin-tokens": "./src/ui/composer/editor-plugin-tokens.ts",
     "./ui/composer/use-composer-files": "./src/ui/composer/use-composer-files.ts",
     "./ui/composer/use-command-completion": "./src/ui/composer/use-command-completion.ts",
     "./ui/content/attachment-preview": "./src/ui/content/attachment-preview.tsx",

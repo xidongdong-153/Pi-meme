@@ -5,6 +5,7 @@ import {
   parseAnnotations,
   type BrowserAnnotation,
 } from '@pi-meme/contracts/browser-annotations'
+import { parseFileReferencesBlock } from '@pi-meme/contracts/file-references'
 import { UserMessageContent, type UserMessagePluginInfo } from './user-message-content'
 import { userMessageBubbleClassName } from './user-message-bubble'
 import { UserMessageAttachments } from './user-message-attachments'
@@ -112,6 +113,10 @@ function ChatMessageContent({
   }
 
   const browserContent = userContent ? parseAnnotations(userContent.text, images) : undefined
+  const pendingFileRefs = pending && 'pendingFileReferences' in message ? message.pendingFileReferences : undefined
+  const parsedFileContent = browserContent ? parseFileReferencesBlock(browserContent.text) : undefined
+  const fileRefs = pendingFileRefs ?? parsedFileContent?.references ?? []
+  const displayUserText = parsedFileContent?.text ?? browserContent?.text ?? userContent?.text ?? ''
   const pluginMentions = isUser && 'pluginMentions' in message ? message.pluginMentions : undefined
 
   return (
@@ -128,7 +133,7 @@ function ChatMessageContent({
         {browserContent?.annotations.length ? (
           <MessageAnnotationSummary annotations={browserContent.annotations} />
         ) : null}
-        {(!userContent || (browserContent?.text ?? userContent.text) || Boolean(pluginMentions?.length)) && (
+        {(!userContent || displayUserText || Boolean(pluginMentions?.length) || Boolean(fileRefs.length)) && (
           <div
             data-message-body=""
             className={cn(
@@ -142,9 +147,10 @@ function ChatMessageContent({
 
             {userContent ? (
               <UserMessageContent
-                text={browserContent?.text ?? userContent.text}
+                text={displayUserText}
                 pendingSkills={pendingSkills?.names}
                 pluginMentions={pluginMentions}
+                fileReferences={fileRefs}
                 plugins={plugins}
               />
             ) : typeof content === 'string' ? (

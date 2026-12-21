@@ -1,4 +1,9 @@
 import type { ComposerSnapshot } from '@pi-meme/chat/ui/use-chat-session'
+import {
+  compactFileReferencesForStorage,
+  isValidFileCodeReference,
+  MAX_COMPOSER_FILE_REFERENCES,
+} from '@pi-meme/contracts/file-references'
 import { isServiceTier, sessionThinkingLevels, type PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { MessageConfiguration } from '@pi-meme/contracts/plan'
 
@@ -107,6 +112,7 @@ export class ComposerDrafts {
         current.goalDraft ||
         current.attachments.length ||
         current.selectedSkills.length ||
+        current.fileReferences?.length ||
         current.pluginMentions?.length)
     ) {
       this.persist(sessionKey)
@@ -140,6 +146,19 @@ export class ComposerDrafts {
         (value.queueMode !== 'steering' && value.queueMode !== 'followUp')
       )
         return
+      const fileReferences = Array.isArray(value.fileReferences)
+        ? value.fileReferences.filter(isValidFileCodeReference).slice(0, MAX_COMPOSER_FILE_REFERENCES)
+        : []
+      const fileRefIds = new Set(fileReferences.map((ref) => ref.id))
+      const fileReferenceAnchors =
+        value.fileReferenceAnchors && typeof value.fileReferenceAnchors === 'object'
+          ? Object.fromEntries(
+              Object.entries(value.fileReferenceAnchors).filter(
+                ([id, offset]) =>
+                  fileRefIds.has(id) && Number.isInteger(offset) && offset >= 0 && offset <= value.draft!.length,
+              ),
+            )
+          : undefined
       const composer: ComposerSnapshot = {
         draft: value.draft,
         ...(typeof value.planDraft === 'string' ? { planDraft: value.planDraft } : {}),
@@ -157,6 +176,12 @@ export class ComposerDrafts {
                     offset <= value.draft!.length,
                 ),
               ),
+            }
+          : {}),
+        ...(fileReferences.length
+          ? {
+              fileReferences,
+              ...(fileReferenceAnchors ? { fileReferenceAnchors } : {}),
             }
           : {}),
         attachments: [],
@@ -191,6 +216,7 @@ export class ComposerDrafts {
         composer.goalDraft ||
         composer.attachments.length ||
         composer.selectedSkills.length ||
+        composer.fileReferences?.length ||
         composer.pluginMentions?.length,
     ) || [...this.pending.values()].some((pending) => pending.size > 0)
 
@@ -198,7 +224,12 @@ export class ComposerDrafts {
     for (const [key, composer] of this.values) {
       if (
         composer.attachments.some((attachment) => !attachment.browserAnnotation) ||
-        ((composer.draft || composer.planDraft || composer.goalDraft || composer.pluginMentions?.length) &&
+        ((composer.draft ||
+          composer.planDraft ||
+          composer.goalDraft ||
+          composer.selectedSkills.length ||
+          composer.fileReferences?.length ||
+          composer.pluginMentions?.length) &&
           (!this.key(key) || this.failed.has(key)))
       )
         return true
@@ -227,7 +258,7 @@ export class ComposerDrafts {
     // 队列编辑不替换普通草稿；图片只在当前窗口内保留。
     let composer = current
     const planDraft = current?.planDraft
-    if (!composer?.draft && !composer?.pluginMentions?.length)
+    if (!composer?.draft && !composer?.pluginMentions?.length && !composer?.fileReferences?.length)
       composer = this.pending.get(sessionKey)?.values().next().value ?? composer
     try {
       if (
@@ -235,6 +266,8 @@ export class ComposerDrafts {
         (composer.draft ||
           planDraft ||
           composer.goalDraft ||
+          composer.selectedSkills.length ||
+          composer.fileReferences?.length ||
           composer.pluginMentions?.length ||
           composer.pendingConfiguration)
       )
@@ -249,6 +282,12 @@ export class ComposerDrafts {
               ? {
                   pluginMentions: composer.pluginMentions,
                   ...(composer.pluginAnchors ? { pluginAnchors: composer.pluginAnchors } : {}),
+                }
+              : {}),
+            ...(composer.fileReferences?.length
+              ? {
+                  fileReferences: compactFileReferencesForStorage(composer.fileReferences),
+                  ...(composer.fileReferenceAnchors ? { fileReferenceAnchors: composer.fileReferenceAnchors } : {}),
                 }
               : {}),
             queueMode: composer.queueMode,

@@ -32,6 +32,12 @@ export function transferDraft(composer: ComposerSnapshot, commands: PiSlashComma
       ...(composer.planDraft ? { planDraft: composer.planDraft } : {}),
       selectedSkills,
       ...(composer.goalDraft ? { goalDraft: composer.goalDraft } : {}),
+      ...(composer.fileReferences?.length
+        ? {
+            fileReferences: composer.fileReferences,
+            ...(composer.fileReferenceAnchors ? { fileReferenceAnchors: composer.fileReferenceAnchors } : {}),
+          }
+        : {}),
       attachments: composer.attachments,
       queueMode: composer.queueMode,
     },

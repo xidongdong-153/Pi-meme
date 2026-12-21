@@ -3,6 +3,7 @@ import { skillMarker } from '@pi-meme/contracts/skills'
 export function readEditorText(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
   if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined) return ''
+  if (node instanceof HTMLElement && node.dataset.fileRefId !== undefined) return ''
   if (node instanceof HTMLElement && node.dataset.skillToken !== undefined) return skillMarker
   if (node instanceof HTMLElement && node.dataset.fileToken !== undefined) return node.dataset.fileToken
   if (node instanceof HTMLElement && node.dataset.swarmToken !== undefined) return node.dataset.swarmToken
@@ -19,7 +20,12 @@ export function readEditorText(node: Node): string {
 function logicalEditorText(node: Node): string {
   if (node instanceof HTMLElement && node.dataset.fileToken !== undefined) return node.dataset.fileToken
   if (node instanceof HTMLElement && node.dataset.swarmToken !== undefined) return node.dataset.swarmToken
-  if (node instanceof HTMLElement && (node.dataset.pluginToken !== undefined || node.dataset.skillToken !== undefined))
+  if (
+    node instanceof HTMLElement &&
+    (node.dataset.pluginToken !== undefined ||
+      node.dataset.fileRefId !== undefined ||
+      node.dataset.skillToken !== undefined)
+  )
     return skillMarker
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
   if (node.nodeName === 'BR') return '\n'
@@ -73,6 +79,7 @@ export function setEditorSelection(editor: HTMLElement, input: { anchor: number;
         } else if (
           (node instanceof HTMLElement &&
             (node.dataset.pluginToken !== undefined ||
+              node.dataset.fileRefId !== undefined ||
               node.dataset.skillToken !== undefined ||
               node.dataset.fileToken !== undefined ||
               node.dataset.swarmToken !== undefined)) ||
@@ -109,11 +116,12 @@ export function setEditorCaret(editor: HTMLElement, offset: number) {
   let remaining = offset
   for (const node of editor.childNodes) {
     const length = readEditorText(node).length
-    if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined) continue
+    if (node instanceof HTMLElement && (node.dataset.pluginToken !== undefined || node.dataset.fileRefId !== undefined))
+      continue
     if (
       remaining === length &&
       node.nextSibling instanceof HTMLElement &&
-      node.nextSibling.dataset.pluginToken !== undefined
+      (node.nextSibling.dataset.pluginToken !== undefined || node.nextSibling.dataset.fileRefId !== undefined)
     ) {
       remaining = 0
       continue

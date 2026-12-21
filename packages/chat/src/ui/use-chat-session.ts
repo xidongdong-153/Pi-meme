@@ -22,9 +22,11 @@ import {
   type MessageOptions,
   type UndoMessageOptions,
 } from '@pi-meme/contracts/plan'
+import type { FileCodeReference } from '@pi-meme/contracts/file-references'
 import { skillMarker } from '@pi-meme/contracts/skills'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ComposerDraftStore, type ComposerDraftState } from './composer/composer-state'
+import { draftOffsetToLogicalOffset, logicalOffsetToDraftOffset } from './composer/editor-file-ref-tokens'
 import { useComposerFiles } from './composer/use-composer-files'
 import type { ComposerIntent, ComposerProcessingRecord } from '@pi-meme/plugin-sdk/composer'
 import type { ChatBridge, DesktopEvent, Snapshot } from '@pi-meme/contracts/desktop'
@@ -106,6 +108,8 @@ export type ComposerSnapshot = {
   selectedSkills: PiSlashCommand[]
   pluginMentions?: string[]
   pluginAnchors?: Record<string, number>
+  fileReferences?: FileCodeReference[]
+  fileReferenceAnchors?: Record<string, number>
   attachments: Attachment[]
   queueMode: QueueMode
   recoveredInputs?: QueuedInput[]
@@ -171,8 +175,26 @@ export function useChatSession(options: ChatSessionOptions) {
     composerStore.getSnapshot,
     composerStore.getSnapshot,
   )
-  const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } = composerState
-  const { setDraft, setSelectedSkills, setPluginMentions, setAttachments, setQueueMode } = composerStore
+  const {
+    draft,
+    selectedSkills,
+    pluginMentions,
+    pluginAnchors,
+    fileReferences,
+    fileReferenceAnchors,
+    attachments,
+    queueMode,
+  } = composerState
+  const {
+    setDraft,
+    setSelectedSkills,
+    setPluginMentions,
+    setFileReferences,
+    addFileReferences,
+    removeFileReference,
+    setAttachments,
+    setQueueMode,
+  } = composerStore
   const submissionIntegration = useRef<{
     blocked: () => string | undefined
     isPreparedCurrent?: () => boolean
@@ -225,6 +247,7 @@ export function useChatSession(options: ChatSessionOptions) {
     queueMode,
     pendingConfiguration,
     ...(pluginMentions.length ? { pluginMentions, pluginAnchors } : {}),
+    ...(fileReferences.length ? { fileReferences, fileReferenceAnchors } : {}),
   }
   const promptPending = useRef(false)
   const sendingPrompt = useRef<symbol | null>(null)
@@ -243,6 +266,8 @@ export function useChatSession(options: ChatSessionOptions) {
         selectedSkills: saved.selectedSkills,
         pluginMentions: saved.pluginMentions ?? [],
         pluginAnchors: saved.pluginAnchors ?? {},
+        fileReferences: saved.fileReferences ?? [],
+        fileReferenceAnchors: saved.fileReferenceAnchors ?? {},
         attachments: saved.attachments,
         queueMode: saved.queueMode,
       })
@@ -350,6 +375,7 @@ export function useChatSession(options: ChatSessionOptions) {
     setDraft('')
     setSelectedSkills([])
     setPluginMentions([])
+    setFileReferences([])
     setAttachments([])
     setRecoveredInputs([])
     setPendingConfiguration(undefined)
@@ -362,6 +388,7 @@ export function useChatSession(options: ChatSessionOptions) {
     setDraft('')
     setSelectedSkills([])
     setPluginMentions([])
+    setFileReferences([])
     setAttachments([])
     setSendingAttachments([])
     promptPending.current = false
@@ -515,47 +542,48 @@ export function useChatSession(options: ChatSessionOptions) {
   )
 
   const activateSwarm = useCallback(() => {
-    const { draft, composing, selection, pluginAnchors } = composerStore.getSnapshot()
+    const { draft, composing, selection, pluginAnchors, fileReferenceAnchors } = composerStore.getSnapshot()
     if (!optionsRef.current.submitSwarm || composing || queueEdit.current) return false
     const command = parseSwarmCommand(draft)
     const prefix = '/swarm '
     if (!command) {
-      const sortedAnchors = Object.values(pluginAnchors).sort((left, right) => left - right)
-      const toDraftOffset = (logical: number) => {
-        let offset = logical
-        for (const anchor of sortedAnchors) {
-          if (anchor < offset) offset -= 1
-          else break
-        }
-        return Math.max(0, Math.min(draft.length, offset))
-      }
-      const logicalEnd = draft.length + sortedAnchors.length
+      const logicalEnd = draft.length + Object.keys(pluginAnchors).length + Object.keys(fileReferenceAnchors).length
       const caret = selection ?? { anchor: logicalEnd, focus: logicalEnd }
       const logicalFrom = Math.min(caret.anchor, caret.focus)
       const logicalTo = Math.max(caret.anchor, caret.focus)
-      const from = toDraftOffset(logicalFrom)
-      const to = toDraftOffset(logicalTo)
+      const from = logicalOffsetToDraftOffset(draft.length, pluginAnchors, fileReferenceAnchors, logicalFrom)
+      const to = logicalOffsetToDraftOffset(draft.length, pluginAnchors, fileReferenceAnchors, logicalTo)
       const needLeadingSpace = from > 0 && !/[\s\uFFFC]/u.test(draft[from - 1])
       const hasTrailingSpace = to < draft.length && (draft[to] === ' ' || draft[to] === '\t')
       const insertion = `${needLeadingSpace ? ' ' : ''}/swarm${hasTrailingSpace ? '' : ' '}`
       const nextDraft = draft.slice(0, from) + insertion + draft.slice(to)
       const delta = insertion.length - (to - from)
-      const pluginsBeforeFrom = sortedAnchors.filter((anchor) => anchor < from).length
-      const nextAnchors = Object.fromEntries(
-        Object.entries(pluginAnchors).map(([id, offset]) => {
-          if (offset < from) return [id, offset]
-          if (offset === from && from === to && logicalFrom > from + pluginsBeforeFrom) return [id, offset]
-          if (offset >= to) return [id, offset + delta]
-          return [id, from + insertion.length]
-        }),
-      )
+      const anchorsBeforeFrom =
+        Object.values(pluginAnchors).filter((anchor) => anchor < from).length +
+        Object.values(fileReferenceAnchors).filter((anchor) => anchor < from).length
+      const shiftAnchors = (anchors: Readonly<Record<string, number>>) =>
+        Object.fromEntries(
+          Object.entries(anchors).map(([id, offset]) => {
+            if (offset < from) return [id, offset]
+            if (offset === from && from === to && logicalFrom > from + anchorsBeforeFrom) return [id, offset]
+            if (offset >= to) return [id, offset + delta]
+            return [id, from + insertion.length]
+          }),
+        )
+      const nextAnchors = shiftAnchors(pluginAnchors)
+      const nextFileRefAnchors = shiftAnchors(fileReferenceAnchors)
       const nextDraftCaret = from + insertion.length + (hasTrailingSpace ? 1 : 0)
-      const pluginsBeforeCaret = Object.values(nextAnchors).filter((anchor) => anchor < nextDraftCaret).length
-      const nextLogicalCaret = nextDraftCaret + pluginsBeforeCaret
+      const nextLogicalCaret = draftOffsetToLogicalOffset(
+        nextDraft.length,
+        nextAnchors,
+        nextFileRefAnchors,
+        nextDraftCaret,
+      )
       composerStore.applyEdit(
         {
           draft: nextDraft,
           pluginAnchors: nextAnchors,
+          fileReferenceAnchors: nextFileRefAnchors,
         },
         { anchor: nextLogicalCaret, focus: nextLogicalCaret },
       )
@@ -658,7 +686,16 @@ export function useChatSession(options: ChatSessionOptions) {
       const planAction = prepared?.plan
       const swarm = !feedback && !planAction ? parseSwarmCommand(source.draft) : undefined
       const editing = queueEdit.current !== null
-      const { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode } = prepared ?? source
+      const {
+        draft,
+        selectedSkills,
+        pluginMentions,
+        pluginAnchors,
+        fileReferences,
+        fileReferenceAnchors,
+        attachments,
+        queueMode,
+      } = prepared ?? source
       const {
         bridge,
         canSend,
@@ -784,6 +821,12 @@ export function useChatSession(options: ChatSessionOptions) {
         name: optionsRef.current.resolvePluginName?.(id) ?? id,
         offset: Math.max(0, Math.min(trimmedText.length, (mentionAnchors[id] ?? 0) - leadingShift)),
       }))
+      const activeFileRefs = swarm ? source.fileReferences : fileReferences
+      const activeFileRefAnchors = swarm ? source.fileReferenceAnchors : fileReferenceAnchors
+      const submittedFileRefs: FileCodeReference[] = activeFileRefs.map((ref) => ({
+        ...ref,
+        offset: Math.max(0, Math.min(trimmedText.length, (activeFileRefAnchors[ref.id] ?? 0) - leadingShift)),
+      }))
       const messageOptions = {
         mode: messageMode,
         ...(accessRevision === undefined ? {} : { accessRevision }),
@@ -791,7 +834,11 @@ export function useChatSession(options: ChatSessionOptions) {
         ...(submittedPluginMentions.length ? { pluginMentions: submittedPluginMentions } : {}),
         ...(planAction ? { plan: planAction } : {}),
       }
-      const { message, images } = messageWithAttachments(trimmedText, attachments)
+      const { message, images } = messageWithAttachments(
+        trimmedText,
+        attachments,
+        submittedFileRefs.length ? { items: submittedFileRefs } : undefined,
+      )
       const skills = draft.includes(skillMarker)
         ? selectedSkills.map(({ name, resourceId, resourceRevision }) => ({
             name,
@@ -803,7 +850,7 @@ export function useChatSession(options: ChatSessionOptions) {
         onError('技能引用已失效，请重新选择技能')
         return false
       }
-      if ((!message && !images.length && !skills.length) || !canSend()) return false
+      if ((!message && !images.length && !skills.length && !submittedFileRefs.length) || !canSend()) return false
       const currentChat = chatStream.getSnapshot()
       if (swarm) {
         if (!submitSwarm) {
@@ -901,10 +948,21 @@ export function useChatSession(options: ChatSessionOptions) {
             selectedSkills: source.selectedSkills,
             pluginMentions: source.pluginMentions,
             pluginAnchors: source.pluginAnchors,
+            fileReferences: source.fileReferences,
+            fileReferenceAnchors: source.fileReferenceAnchors,
             attachments: source.attachments,
             queueMode: source.queueMode,
           }
-        : { draft, selectedSkills, pluginMentions, pluginAnchors, attachments, queueMode }
+        : {
+            draft,
+            selectedSkills,
+            pluginMentions,
+            pluginAnchors,
+            fileReferences,
+            fileReferenceAnchors,
+            attachments,
+            queueMode,
+          }
       const finishSend =
         !feedback && !planAction ? optionsRef.current.onSendStarted?.(sessionKey, submittedDraft) : undefined
       const commandName = message.match(/^\/(\S+)/)?.[1]
@@ -920,13 +978,28 @@ export function useChatSession(options: ChatSessionOptions) {
         !slashCommand &&
         !extensionCommand &&
         promptReceiptsSupported.current
-          ? outgoing.start(sessionKey, optionsRef.current.sessionId, message, images, skills, submittedPluginMentions)
+          ? outgoing.start(
+              sessionKey,
+              optionsRef.current.sessionId,
+              message,
+              images,
+              skills,
+              submittedPluginMentions,
+              submittedFileRefs,
+            )
           : undefined
       if (attachments.length > 0) setSendingAttachments((current) => [...current, ...attachments])
       onError('')
       dismissComposerHint()
       if (!feedback && !planAction)
-        composerStore.patch({ draft: '', selectedSkills: [], pluginMentions: [], attachments: [] })
+        composerStore.patch({
+          draft: '',
+          selectedSkills: [],
+          pluginMentions: [],
+          fileReferences: [],
+          fileReferenceAnchors: {},
+          attachments: [],
+        })
       let accepted = false
       const clearedRevision = composerStore.getSnapshot().revision
       const request = running ? null : Symbol(sessionKey)
@@ -1112,6 +1185,8 @@ export function useChatSession(options: ChatSessionOptions) {
               selectedSkills: [],
               pluginMentions: [],
               pluginAnchors: {},
+              fileReferences: [],
+              fileReferenceAnchors: {},
               attachments: [],
             }
           : original
@@ -1141,6 +1216,16 @@ export function useChatSession(options: ChatSessionOptions) {
             draft: swarmCommand.goal,
             pluginAnchors: Object.fromEntries(
               Object.entries(source.pluginAnchors).map(([id, offset]) => {
+                let adjusted = offset
+                for (const range of strippedSwarm?.removed ?? []) {
+                  if (offset >= range.end) adjusted -= range.end - range.start
+                  else if (offset > range.start) adjusted -= offset - range.start
+                }
+                return [id, Math.max(0, adjusted - leadingTrim)]
+              }),
+            ),
+            fileReferenceAnchors: Object.fromEntries(
+              Object.entries(source.fileReferenceAnchors).map(([id, offset]) => {
                 let adjusted = offset
                 for (const range of strippedSwarm?.removed ?? []) {
                   if (offset >= range.end) adjusted -= range.end - range.start
@@ -1245,6 +1330,8 @@ export function useChatSession(options: ChatSessionOptions) {
             selectedSkills: restored.selectedSkills,
             pluginMentions: restored.pluginMentions,
             pluginAnchors: restored.pluginAnchors,
+            fileReferences: restored.fileReferences,
+            fileReferenceAnchors: restored.fileReferenceAnchors,
             attachments: restored.attachments,
           })
           composerStore.setSelection(caret)
@@ -1394,6 +1481,8 @@ export function useChatSession(options: ChatSessionOptions) {
           selectedSkills: restored.selectedSkills,
           pluginMentions: restored.pluginMentions,
           pluginAnchors: restored.pluginAnchors,
+          fileReferences: restored.fileReferences,
+          fileReferenceAnchors: restored.fileReferenceAnchors,
           attachments: restored.attachments,
         })
         setPendingConfiguration(input.configuration)
@@ -1424,7 +1513,7 @@ export function useChatSession(options: ChatSessionOptions) {
   }, [])
 
   const restoreQueuedInput = (input: QueuedInput) => {
-    if (draft.trim() || selectedSkills.length || attachments.length) {
+    if (draft.trim() || selectedSkills.length || fileReferences.length || attachments.length) {
       optionsRef.current.onError('请先发送或清空当前草稿，再恢复排队消息。')
       return
     }
@@ -1434,6 +1523,8 @@ export function useChatSession(options: ChatSessionOptions) {
       selectedSkills: restored.selectedSkills,
       pluginMentions: restored.pluginMentions,
       pluginAnchors: restored.pluginAnchors,
+      fileReferences: restored.fileReferences,
+      fileReferenceAnchors: restored.fileReferenceAnchors,
       attachments: restored.attachments,
     })
     changeMode(restored.mode)
@@ -1487,6 +1578,7 @@ export function useChatSession(options: ChatSessionOptions) {
         current.draft.trim() ||
         current.attachments.length ||
         current.selectedSkills.length ||
+        current.fileReferences.length ||
         current.pluginMentions.length
       )
         return
@@ -1495,6 +1587,8 @@ export function useChatSession(options: ChatSessionOptions) {
         selectedSkills: value.selectedSkills,
         pluginMentions: value.pluginMentions ?? [],
         pluginAnchors: value.pluginAnchors ?? {},
+        fileReferences: value.fileReferences ?? [],
+        fileReferenceAnchors: value.fileReferenceAnchors ?? {},
         attachments: value.attachments,
         queueMode: value.queueMode,
       })
@@ -1526,6 +1620,7 @@ export function useChatSession(options: ChatSessionOptions) {
       draft,
       skills: selectedSkills.length,
       attachments: attachments.length,
+      fileReferences: fileReferences.length,
       running: chat.running || chat.goal?.status === 'active',
       paused: Boolean(chat.paused || chat.queuePaused),
       queued: chat.steering.length > 0 || chat.followUp.length > 0,
@@ -1539,6 +1634,11 @@ export function useChatSession(options: ChatSessionOptions) {
     pluginMentions,
     pluginAnchors,
     setPluginMentions,
+    fileReferences,
+    fileReferenceAnchors,
+    setFileReferences,
+    addFileReferences,
+    removeFileReference,
     attachments,
     sendingAttachments,
     setAttachments,

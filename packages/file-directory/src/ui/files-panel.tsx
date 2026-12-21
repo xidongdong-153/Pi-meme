@@ -26,7 +26,9 @@ import {
   Search,
   X,
 } from 'lucide-react'
+import type { EditorView } from '@codemirror/view'
 import type { FileEntry, WorkspaceRef } from '@pi-meme/contracts/app-host'
+import { sameWorkspaceRoot, type FileCodeReference, type FileSelectionInput } from '@pi-meme/contracts/file-references'
 import type { UiContributionProps } from '@pi-meme/plugin-sdk/ui'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
@@ -45,7 +47,8 @@ import {
   writePathToClipboard,
 } from './file-path-menu'
 import { FileQuickOpen } from './file-quick-open'
-import { FileSelectionMenu, type FileSelectionContext } from './file-selection-menu'
+import type { FileEditorLineRange, FileEditorSelectionRange } from './file-editor'
+import { FileSelectionMenu } from './file-selection-menu'
 import {
   activeTabOf,
   ancestorDirectories,
@@ -61,7 +64,7 @@ import { extractTocHeadings, parseFrontmatter } from './markdown-utils'
 
 const FileEditor = lazy(() => import('./file-editor').then((module) => ({ default: module.FileEditor })))
 
-export type { FileSelectionContext }
+export type { FileSelectionInput }
 
 export type FilesPanelProps = Pick<UiContributionProps, 'target'> & {
   store: FileStore
@@ -69,11 +72,11 @@ export type FilesPanelProps = Pick<UiContributionProps, 'target'> & {
   visible?: boolean
   mobile?: boolean
   fullWidth?: boolean
+  fileReferences?: readonly FileCodeReference[]
   onToggleFullWidth?: () => void
   onRequestExitFullWidth?: () => void
-  onQuoteToComposer?: (context: FileSelectionContext) => void
-  onAskInChat?: (context: FileSelectionContext) => void
-  onAskSideChat?: (context: FileSelectionContext) => void
+  onQuoteToComposer?: (references: FileSelectionInput[]) => void
+  onAskSideChat?: (references: FileSelectionInput[]) => void
   onOpenExternalFile?: (relativePath: string) => void | Promise<void>
 }
 
@@ -84,10 +87,10 @@ export function FilesPanel({
   visible = true,
   mobile = false,
   fullWidth = false,
+  fileReferences,
   onToggleFullWidth,
   onRequestExitFullWidth,
   onQuoteToComposer,
-  onAskInChat,
   onAskSideChat,
   onOpenExternalFile,
 }: FilesPanelProps) {
@@ -108,10 +111,10 @@ export function FilesPanel({
       visible={visible}
       mobile={mobile}
       fullWidth={fullWidth}
+      fileReferences={fileReferences}
       onToggleFullWidth={onToggleFullWidth}
       onRequestExitFullWidth={onRequestExitFullWidth}
       onQuoteToComposer={onQuoteToComposer}
-      onAskInChat={onAskInChat}
       onAskSideChat={onAskSideChat}
       onOpenExternalFile={onOpenExternalFile}
     />
@@ -261,10 +264,10 @@ function Browser({
   visible,
   mobile,
   fullWidth,
+  fileReferences,
   onToggleFullWidth,
   onRequestExitFullWidth,
   onQuoteToComposer,
-  onAskInChat,
   onAskSideChat,
   onOpenExternalFile,
 }: {
@@ -274,11 +277,11 @@ function Browser({
   visible: boolean
   mobile: boolean
   fullWidth: boolean
+  fileReferences?: readonly FileCodeReference[]
   onToggleFullWidth?: () => void
   onRequestExitFullWidth?: () => void
-  onQuoteToComposer?: (context: FileSelectionContext) => void
-  onAskInChat?: (context: FileSelectionContext) => void
-  onAskSideChat?: (context: FileSelectionContext) => void
+  onQuoteToComposer?: (references: FileSelectionInput[]) => void
+  onAskSideChat?: (references: FileSelectionInput[]) => void
   onOpenExternalFile?: (relativePath: string) => void | Promise<void>
 }) {
   const state = useSyncExternalStore(store.subscribe, () => store.state(root))
@@ -288,6 +291,7 @@ function Browser({
   const panelRef = useRef<HTMLElement>(null)
   const treeRef = useRef<HTMLElement>(null)
   const contentAreaRef = useRef<HTMLDivElement>(null)
+  const editorViewRef = useRef<EditorView | null>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
   const prevVisibleRef = useRef(visible)
 
@@ -385,6 +389,59 @@ function Browser({
   const activeMarkdown = activeTab ? isMarkdownPath(activeTab.path) : false
   const activeCanWrite = store.canWrite(state)
   const activeDirty = tabDirty(activeTab)
+  const activeRevision =
+    activeTab?.preview?.kind === 'text' && activeTab.preview.revision ? activeTab.preview.revision : undefined
+
+  const activeReferencedRanges = useMemo<FileEditorLineRange[]>(() => {
+    if (!fileReferences?.length || !activeTab) return []
+    const ranges: FileEditorLineRange[] = []
+    for (const ref of fileReferences) {
+      if ((ref.pathScope ?? 'workspace') !== 'workspace') continue
+      if (ref.path !== activeTab.path) continue
+      if (!sameWorkspaceRoot(ref.root, root)) continue
+      if (ref.startLine === undefined) continue
+      ranges.push({
+        startLine: ref.startLine,
+        endLine: ref.endLine !== undefined && ref.endLine >= ref.startLine ? ref.endLine : ref.startLine,
+      })
+    }
+    return ranges
+  }, [fileReferences, activeTab?.path, root])
+
+  const handleReferenceLines = useCallback(
+    (ranges: FileEditorSelectionRange[]) => {
+      if (!activeTab || !onQuoteToComposer || !ranges.length) return
+      const inputs: FileSelectionInput[] = ranges.map((range) => ({
+        root,
+        path: activeTab.path,
+        pathScope: 'workspace',
+        source: 'code',
+        startLine: range.startLine,
+        endLine: range.endLine,
+        snippet: range.text,
+        ...(range.truncated ? { truncated: true } : {}),
+        ...(activeRevision ? { revision: activeRevision } : {}),
+        ...(activeDirty ? { dirty: true } : {}),
+      }))
+      onQuoteToComposer(inputs)
+    },
+    [activeTab?.path, activeRevision, activeDirty, root, onQuoteToComposer],
+  )
+
+  const buildWholeDocumentReference = useCallback((): FileSelectionInput[] => {
+    if (!activeTab) return []
+    return [
+      {
+        root,
+        path: activeTab.path,
+        pathScope: 'workspace',
+        source: activeMarkdown ? 'markdown' : 'file',
+        ...(activeMarkdown && activeHeadingId ? { headingId: activeHeadingId } : {}),
+        ...(activeRevision ? { revision: activeRevision } : {}),
+        ...(activeDirty ? { dirty: true } : {}),
+      },
+    ]
+  }, [activeTab?.path, activeMarkdown, activeHeadingId, activeRevision, activeDirty, root])
   const allowSplit = Boolean(
     activeMarkdown && activeTab?.preview?.kind === 'text' && activeCanWrite && !narrowTree && !mobile,
   )
@@ -1200,14 +1257,10 @@ function Browser({
             }}
             onCopyPath={(path, format) => void copyPath(path, format)}
             onQuoteDocument={
-              activeTab && onQuoteToComposer
-                ? () => onQuoteToComposer({ path: activeTab.path, headingId: activeHeadingId || undefined })
-                : undefined
+              activeTab && onQuoteToComposer ? () => onQuoteToComposer(buildWholeDocumentReference()) : undefined
             }
             onAskSideChatDocument={
-              activeTab && onAskSideChat
-                ? () => onAskSideChat({ path: activeTab.path, headingId: activeHeadingId || undefined })
-                : undefined
+              activeTab && onAskSideChat ? () => onAskSideChat(buildWholeDocumentReference()) : undefined
             }
             onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
           />
@@ -1334,12 +1387,15 @@ function Browser({
             {activeTab && activeTab.preview?.kind === 'text' && (
               <FileSelectionMenu
                 containerRef={contentAreaRef}
+                editorViewRef={editorViewRef}
+                root={root}
                 path={activeTab.path}
+                revision={activeRevision}
+                dirty={activeDirty}
                 activeHeadingId={activeMarkdown ? activeHeadingId : undefined}
                 enabled={visible}
                 mobile={mobile}
                 onQuoteToComposer={onQuoteToComposer}
-                onAskInChat={onAskInChat}
                 onAskSideChat={onAskSideChat}
                 onCopyText={(text) => void copyText(text)}
               />
@@ -1426,6 +1482,7 @@ function Browser({
                         editable={activeCanWrite}
                         onChange={(value) => store.editTab(root, activeTab.path, value)}
                         line={activeTab.pendingLine}
+                        endLine={activeTab.pendingEndLine}
                         column={activeTab.pendingColumn}
                         cacheKey={`${rootId}:${activeTab.path}`}
                         loadId={activeTab.loadId}
@@ -1433,6 +1490,9 @@ function Browser({
                         onScrollChange={handleScrollTopChange}
                         onLineHandled={handleClearPendingNav}
                         subscribeEvict={store.subscribeEvict}
+                        referencedRanges={activeReferencedRanges}
+                        onReferenceLines={onQuoteToComposer ? handleReferenceLines : undefined}
+                        editorViewRef={editorViewRef}
                       />
                     </Suspense>
                   </div>
@@ -1467,6 +1527,7 @@ function Browser({
                     editable={effectiveMode === 'edit' && activeCanWrite}
                     onChange={(value) => store.editTab(root, activeTab.path, value)}
                     line={activeTab.pendingLine}
+                    endLine={activeTab.pendingEndLine}
                     column={activeTab.pendingColumn}
                     cacheKey={`${rootId}:${activeTab.path}`}
                     loadId={activeTab.loadId}
@@ -1474,6 +1535,9 @@ function Browser({
                     onScrollChange={handleScrollTopChange}
                     onLineHandled={handleClearPendingNav}
                     subscribeEvict={store.subscribeEvict}
+                    referencedRanges={activeReferencedRanges}
+                    onReferenceLines={onQuoteToComposer ? handleReferenceLines : undefined}
+                    editorViewRef={editorViewRef}
                   />
                 </Suspense>
               )

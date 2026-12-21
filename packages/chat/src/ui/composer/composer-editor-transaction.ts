@@ -1,17 +1,40 @@
+import type { FileCodeReference } from '@pi-meme/contracts/file-references'
+import { fileReferenceBasename, fileReferenceLocationLabel } from '@pi-meme/contracts/file-references'
 import type { ComposerInline } from '@pi-meme/plugin-sdk/composer'
 import type { AgentPluginOption } from './composer'
 import type { ComposerDraftData, ComposerDraftState } from './composer-state'
 import { composerDocument } from './composer-document'
 import { createEditorToken, editorPluginPositions } from './editor-plugin-tokens'
+import { createFileRefEditorToken, editorFileRefPositions } from './editor-file-ref-tokens'
 import { editorSelection, readEditorText, setEditorSelection } from './rich-draft'
 import { fileReferenceNodes } from './editor-file-tokens'
 import { createSwarmEditorToken, swarmCommandTokens } from './editor-swarm-token'
 import { composerReferences } from './completion-query'
 
 type Selection = { anchor: number; focus: number }
-type EditorInline = ComposerInline | { kind: 'file'; text: string } | { kind: 'swarm'; text: string }
+type EditorInline =
+  | ComposerInline
+  | { kind: 'file'; text: string }
+  | { kind: 'swarm'; text: string }
+  | { kind: 'file-ref'; id: string; ref: FileCodeReference }
+
+/** 将引用锚点对齐到 @"path" / /swarm 等内联原子 Token 边界外，确保 units() 与 editorMatchesDraft() 严格一致。 */
+function alignFileRefOffset(draft: string, rawOffset: number): number {
+  const clamped = Math.max(0, Math.min(draft.length, rawOffset))
+  const ranges = [
+    ...composerReferences(draft).map((reference) => ({ start: reference.start, end: reference.end })),
+    ...swarmCommandTokens(draft).map((token) => ({ start: token.start, end: token.end })),
+  ]
+  for (const range of ranges) {
+    if (clamped > range.start && clamped < range.end) {
+      return clamped - range.start <= range.end - clamped ? range.start : range.end
+    }
+  }
+  return clamped
+}
+
 function units(value: ComposerDraftData) {
-  return composerDocument(value).flatMap<EditorInline>((part) => {
+  const base: EditorInline[] = composerDocument(value).flatMap<EditorInline>((part) => {
     if (part.kind !== 'text') return [part]
     const result: EditorInline[] = []
     const textUnits = (text: string) => Array.from(text, (text): EditorInline => ({ kind: 'text', text }))
@@ -32,8 +55,52 @@ function units(value: ComposerDraftData) {
     }
     return [...result, ...textUnits(part.text.slice(offset))]
   })
+  if (!value.fileReferences.length) return base
+  const byOffset = new Map<number, FileCodeReference[]>()
+  for (const ref of value.fileReferences) {
+    const offset = alignFileRefOffset(value.draft, value.fileReferenceAnchors[ref.id] ?? value.draft.length)
+    const list = byOffset.get(offset)
+    if (list) list.push(ref)
+    else byOffset.set(offset, [ref])
+  }
+  const merged: EditorInline[] = []
+  let draftOffset = 0
+  const emitFileRefs = (at: number) => {
+    const refs = byOffset.get(at)
+    if (!refs) return
+    byOffset.delete(at)
+    for (const ref of refs) merged.push({ kind: 'file-ref', id: ref.id, ref })
+  }
+  for (const part of base) {
+    if (part.kind === 'agent-plugin') {
+      merged.push(part)
+      continue
+    }
+    emitFileRefs(draftOffset)
+    merged.push(part)
+    if (part.kind === 'text' || part.kind === 'file' || part.kind === 'swarm') draftOffset += part.text.length
+    else draftOffset += 1
+  }
+  emitFileRefs(draftOffset)
+  for (const refs of byOffset.values()) {
+    for (const ref of refs) merged.push({ kind: 'file-ref', id: ref.id, ref })
+  }
+  return merged
 }
 function key(part: EditorInline) {
+  if (part.kind === 'file-ref') {
+    return JSON.stringify([
+      'file-ref',
+      part.id,
+      part.ref.path,
+      part.ref.startLine,
+      part.ref.endLine,
+      part.ref.headingId,
+      part.ref.side,
+      part.ref.dirty,
+      part.ref.revision,
+    ])
+  }
   return JSON.stringify(part)
 }
 function length(parts: EditorInline[]) {
@@ -54,6 +121,8 @@ function nodes(parts: EditorInline[], value: ComposerDraftData, plugins: AgentPl
       result.push(createSwarmEditorToken(part.text))
     } else if (part.kind === 'file') {
       result.push(...fileReferenceNodes(part.text))
+    } else if (part.kind === 'file-ref') {
+      result.push(createFileRefEditorToken(part.ref))
     } else if (part.kind === 'agent-plugin') {
       const plugin = plugins.find((entry) => entry.id === part.id)
       result.push(createEditorToken('plugin', part.id, plugin?.name ?? part.name, plugin?.iconUrl))
@@ -101,6 +170,19 @@ export function editorMatchesDraft(element: HTMLElement, value: ComposerDraftDat
         token.dataset.skillToken !== (value.selectedSkills[index].resourceId ?? value.selectedSkills[index].name) ||
         token.dataset.skillRevision !== (value.selectedSkills[index].resourceRevision ?? ''),
     )
+  )
+    return false
+  const fileRefNodes = [...element.querySelectorAll<HTMLElement>('[data-file-ref-id]')]
+  if (fileRefNodes.length !== value.fileReferences.length) return false
+  const fileRefPositions = editorFileRefPositions(element)
+  if (
+    fileRefPositions.size !== value.fileReferences.length ||
+    value.fileReferences.some((ref) => {
+      const node = fileRefNodes.find((item) => item.dataset.fileRefId === ref.id)
+      const expectedLabel = `${fileReferenceBasename(ref.path)} ${fileReferenceLocationLabel(ref)}`.trim()
+      const expectedOffset = alignFileRefOffset(value.draft, value.fileReferenceAnchors[ref.id] ?? value.draft.length)
+      return !node || node.dataset.fileRefLabel !== expectedLabel || fileRefPositions.get(ref.id) !== expectedOffset
+    })
   )
     return false
   const anchors = editorPluginPositions(element)

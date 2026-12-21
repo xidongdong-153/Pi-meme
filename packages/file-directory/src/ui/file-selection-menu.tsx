@@ -1,26 +1,25 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, MessageSquare, MessagesSquare, Quote } from 'lucide-react'
+import { Copy, MessagesSquare, Quote } from 'lucide-react'
+import type { EditorView } from '@codemirror/view'
+import type { WorkspaceRef } from '@pi-meme/contracts/app-host'
+import { truncateFileReferenceSnippet, type FileSelectionInput } from '@pi-meme/contracts/file-references'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { cn } from '@pi-meme/ui/lib/utils'
-
-export type FileSelectionContext = {
-  path: string
-  selection?: string
-  startLine?: number
-  endLine?: number
-  headingId?: string
-}
+import { extractEditorSelectionRanges } from './file-editor'
 
 export type FileSelectionMenuProps = {
   containerRef: React.RefObject<HTMLElement | null>
+  editorViewRef?: MutableRefObject<EditorView | null>
+  root: WorkspaceRef
   path: string
+  revision?: string
+  dirty?: boolean
   activeHeadingId?: string
   enabled: boolean
   mobile?: boolean
-  onQuoteToComposer?: (context: FileSelectionContext) => void
-  onAskInChat?: (context: FileSelectionContext) => void
-  onAskSideChat?: (context: FileSelectionContext) => void
+  onQuoteToComposer?: (references: FileSelectionInput[]) => void
+  onAskSideChat?: (references: FileSelectionInput[]) => void
   onCopyText: (text: string) => void
 }
 
@@ -35,8 +34,11 @@ type FloatingState = {
   text: string
   firstLine: RectBounds
   containerRect: RectBounds
+  inEditor: boolean
+  lineBadge: string
   startLine?: number
   endLine?: number
+  rangeCount: number
 }
 
 type MenuPosition = {
@@ -63,6 +65,9 @@ function isSameRect(a: RectBounds, b: RectBounds): boolean {
 function isSameFloating(a: FloatingState, b: FloatingState): boolean {
   return (
     a.text === b.text &&
+    a.inEditor === b.inEditor &&
+    a.lineBadge === b.lineBadge &&
+    a.rangeCount === b.rangeCount &&
     a.startLine === b.startLine &&
     a.endLine === b.endLine &&
     isSameRect(a.firstLine, b.firstLine) &&
@@ -110,37 +115,49 @@ function isValidSelectionInContainer(container: HTMLElement): { range: Range; te
   return { range, text }
 }
 
-function computeEditorLineRange(container: HTMLElement, range: Range): { startLine?: number; endLine?: number } {
+function isSelectionInsideEditor(container: HTMLElement, range: Range): boolean {
   const cmContent = container.querySelector('.cm-content')
-  if (!cmContent || !cmContent.contains(range.commonAncestorContainer)) return {}
+  return Boolean(cmContent && cmContent.contains(range.commonAncestorContainer))
+}
 
-  const lines = Array.from(cmContent.querySelectorAll('.cm-line'))
-  if (!lines.length) return {}
-
-  const findLineIndex = (node: Node): number => {
-    const el = node instanceof Element ? node : node.parentElement
-    const lineEl = el?.closest('.cm-line')
-    if (!lineEl) return -1
-    return lines.indexOf(lineEl)
+function findNearestHeadingId(container: HTMLElement, node: Node, fallback?: string): string | undefined {
+  let current: Node | null = node instanceof Element ? node : node.parentElement
+  while (current && container.contains(current)) {
+    if (current instanceof Element && /^H[1-6]$/.test(current.tagName) && current.id) {
+      return current.id
+    }
+    let sibling = current.previousSibling
+    while (sibling) {
+      if (sibling instanceof Element) {
+        if (/^H[1-6]$/.test(sibling.tagName) && sibling.id) return sibling.id
+        const nested = sibling.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]')
+        if (nested.length > 0) return nested[nested.length - 1]!.id
+      }
+      sibling = sibling.previousSibling
+    }
+    current = current.parentElement
   }
+  return fallback || undefined
+}
 
-  const startIdx = findLineIndex(range.startContainer)
-  const endIdx = findLineIndex(range.endContainer)
-  if (startIdx < 0) return {}
-  return {
-    startLine: startIdx + 1,
-    endLine: endIdx >= startIdx ? endIdx + 1 : startIdx + 1,
-  }
+function formatLineBadge(ranges: ReadonlyArray<{ startLine: number; endLine: number }>): string {
+  if (!ranges.length) return ''
+  if (ranges.length > 1) return `${ranges.length} 处`
+  const first = ranges[0]!
+  return first.endLine > first.startLine ? `#L${first.startLine}-L${first.endLine}` : `#L${first.startLine}`
 }
 
 export function FileSelectionMenu({
   containerRef,
+  editorViewRef,
+  root,
   path,
+  revision,
+  dirty,
   activeHeadingId,
   enabled,
   mobile = false,
   onQuoteToComposer,
-  onAskInChat,
   onAskSideChat,
   onCopyText,
 }: FileSelectionMenuProps) {
@@ -151,7 +168,6 @@ export function FileSelectionMenu({
   const [position, setPosition] = useState<MenuPosition | null>(null)
 
   const hasQuote = Boolean(onQuoteToComposer)
-  const hasAskInChat = Boolean(onAskInChat)
   const hasAskSideChat = Boolean(onAskSideChat)
 
   const hideMenu = useCallback(() => {
@@ -216,12 +232,20 @@ export function FileSelectionMenu({
         return
       }
 
-      const lines = computeEditorLineRange(currentContainer, valid.range)
+      const inEditor = isSelectionInsideEditor(currentContainer, valid.range)
+      const view = inEditor ? editorViewRef?.current : null
+      const cmRanges = view ? extractEditorSelectionRanges(view) : []
+      const firstCm = cmRanges[0]
+      const copyValue = cmRanges.length > 0 ? cmRanges.map((item) => item.text).join('\n') : valid.text
       const next: FloatingState = {
-        text: valid.text,
+        text: copyValue,
         firstLine,
         containerRect,
-        ...lines,
+        inEditor,
+        lineBadge: formatLineBadge(cmRanges),
+        startLine: firstCm?.startLine,
+        endLine: firstCm?.endLine,
+        rangeCount: cmRanges.length || 1,
       }
       isOpenRef.current = true
       setFloating((prev) => (prev && isSameFloating(prev, next) ? prev : next))
@@ -235,6 +259,7 @@ export function FileSelectionMenu({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target
       if (target instanceof Node && menuRef.current?.contains(target)) return
+      if (target instanceof Element && target.closest('[data-ref-line]')) return
       hideNow()
       const currentContainer = containerRef.current
       if (
@@ -319,7 +344,7 @@ export function FileSelectionMenu({
       window.removeEventListener('resize', onResize)
       window.removeEventListener('blur', resetPointerSelecting)
     }
-  }, [containerRef, enabled, hideMenu])
+  }, [containerRef, editorViewRef, enabled, hideMenu])
 
   useLayoutEffect(() => {
     if (!floating) {
@@ -355,25 +380,60 @@ export function FileSelectionMenu({
     const top = Math.max(VIEWPORT_PADDING, Math.min(viewportMaxTop, Math.round(rawTop)))
 
     setPosition((prev) => (prev && prev.top === top && prev.left === left ? prev : { top, left }))
-  }, [floating, mobile, hasQuote, hasAskInChat, hasAskSideChat])
+  }, [floating, mobile, hasQuote, hasAskSideChat])
 
   if (!floating || typeof document === 'undefined') return null
 
-  const buildContext = (): FileSelectionContext => ({
-    path,
-    selection: floating.text,
-    startLine: floating.startLine,
-    endLine: floating.endLine,
-    headingId: activeHeadingId || undefined,
-  })
+  const buildReferences = (): FileSelectionInput[] => {
+    const common = {
+      root,
+      path,
+      pathScope: 'workspace' as const,
+      ...(revision ? { revision } : {}),
+      ...(dirty ? { dirty: true } : {}),
+    }
 
-  const clearAndRun = (fn: () => void) => {
+    if (floating.inEditor) {
+      const view = editorViewRef?.current
+      const cmRanges = view ? extractEditorSelectionRanges(view) : []
+      if (cmRanges.length > 0) {
+        return cmRanges.map((range) => ({
+          ...common,
+          source: 'code' as const,
+          startLine: range.startLine,
+          endLine: range.endLine,
+          snippet: range.text,
+          ...(range.truncated ? { truncated: true } : {}),
+        }))
+      }
+    }
+
+    const container = containerRef.current
+    const sel = window.getSelection()
+    const startNode = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).startContainer : null
+    const headingId =
+      container && startNode
+        ? findNearestHeadingId(container, startNode, activeHeadingId)
+        : activeHeadingId || undefined
+    const clipped = truncateFileReferenceSnippet(floating.text)
+    return [
+      {
+        ...common,
+        source: 'markdown',
+        ...(headingId ? { headingId } : {}),
+        ...(clipped.snippet ? { snippet: clipped.snippet, ...(clipped.truncated ? { truncated: true } : {}) } : {}),
+      },
+    ]
+  }
+
+  const hideAndRun = (fn: () => void, clearSelection: boolean) => {
     fn()
     hideMenu()
-    window.getSelection()?.removeAllRanges()
+    if (clearSelection) window.getSelection()?.removeAllRanges()
   }
 
   const btnClass = mobile ? 'h-9 px-2.5 text-xs whitespace-nowrap' : 'h-7 px-2 text-[11px] whitespace-nowrap'
+  const quoteLabel = floating.lineBadge ? `引用 ${floating.lineBadge}` : '引用'
 
   return createPortal(
     <div
@@ -403,23 +463,10 @@ export function FileSelectionMenu({
           title="引用到输入框"
           aria-label="引用到输入框"
           className={cn(btnClass, 'gap-1')}
-          onClick={() => clearAndRun(() => onQuoteToComposer(buildContext()))}
+          onClick={() => hideAndRun(() => onQuoteToComposer(buildReferences()), false)}
         >
           <Quote className="size-3" />
-          引用
-        </Button>
-      )}
-      {onAskInChat && (
-        <Button
-          size="sm"
-          variant="ghost"
-          title="发给聊天解释"
-          aria-label="发给聊天解释"
-          className={cn(btnClass, 'gap-1')}
-          onClick={() => clearAndRun(() => onAskInChat(buildContext()))}
-        >
-          <MessageSquare className="size-3" />
-          解释
+          <span className="tabular-nums">{quoteLabel}</span>
         </Button>
       )}
       {onAskSideChat && (
@@ -429,7 +476,7 @@ export function FileSelectionMenu({
           title="发给侧边聊天"
           aria-label="发给侧边聊天"
           className={cn(btnClass, 'gap-1')}
-          onClick={() => clearAndRun(() => onAskSideChat(buildContext()))}
+          onClick={() => hideAndRun(() => onAskSideChat(buildReferences()), true)}
         >
           <MessagesSquare className="size-3" />
           侧边聊
@@ -441,7 +488,7 @@ export function FileSelectionMenu({
         title="复制选中文本"
         aria-label="复制选中文本"
         className={cn(btnClass, 'gap-1')}
-        onClick={() => clearAndRun(() => onCopyText(floating.text))}
+        onClick={() => hideAndRun(() => onCopyText(floating.text), true)}
       >
         <Copy className="size-3" />
         复制

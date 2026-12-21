@@ -1,6 +1,23 @@
-import { browserAnnotationSummary } from '@pi-meme/contracts/browser-annotations'
+import { parseAnnotations } from '@pi-meme/contracts/browser-annotations'
+import { messageAttachmentParts } from '@pi-meme/contracts/chat-attachments'
+import { formatFileReferenceLabel, parseFileReferencesBlock } from '@pi-meme/contracts/file-references'
 import { skillMessageText } from '@pi-meme/contracts/skills'
 import type { PiMessage } from '@pi-meme/contracts/pi'
+
+function summarizeUserText(text: string): string {
+  // 严格逆序剥离：chat-attachments → browserAnnotations → fileReferences
+  const withoutAttachments = messageAttachmentParts(text).text
+  const parsedAnnotations = parseAnnotations(withoutAttachments, [])
+  const parsedFileRefs = parseFileReferencesBlock(parsedAnnotations.text)
+  const parts = [
+    parsedFileRefs.text.trim(),
+    ...parsedFileRefs.references.map((ref) => formatFileReferenceLabel(ref)),
+    ...parsedAnnotations.annotations.map(
+      (item) => item.comment || `${item.title}：${item.name || item.text || item.tag || '区域截图'}`,
+    ),
+  ].filter(Boolean)
+  return skillMessageText(parts.join('\n'))
+}
 
 export function messageText(message?: PiMessage | null): string {
   if (!message) return ''
@@ -19,7 +36,7 @@ export function messageText(message?: PiMessage | null): string {
           .filter((part) => part.type === 'text')
           .map((part) => part.text)
           .join('')
-  return message.role === 'user' ? skillMessageText(browserAnnotationSummary(text)) : text
+  return message.role === 'user' ? summarizeUserText(text) : text
 }
 
 export { sameMessage } from '@pi-meme/contracts/pi'

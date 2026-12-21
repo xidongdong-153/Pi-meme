@@ -11,6 +11,7 @@
     "./git-review": "./src/git-review.ts",
     "./git-availability": "./src/git-availability.ts",
     "./chat-attachments": "./src/chat-attachments.ts",
+    "./file-references": "./src/file-references.ts",
     "./ipc": "./src/ipc.ts",
     "./model-config": "./src/model-config.ts",
     "./pi": "./src/pi.ts",

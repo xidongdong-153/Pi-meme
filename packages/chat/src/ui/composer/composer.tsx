@@ -2,6 +2,12 @@ import type { TaskMode, QueuedInput } from '@pi-meme/contracts/plan'
 import * as React from 'react'
 import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
 import { Lightbulb, Undo2, X } from 'lucide-react'
+import {
+  formatFileReferenceFullLabel,
+  formatFileReferenceLabel,
+  type FileCodeReference,
+} from '@pi-meme/contracts/file-references'
+import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import type { ChatBridge } from '@pi-meme/contracts/desktop'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { ChatState } from '../model/types'
@@ -62,6 +68,10 @@ export type ComposerProps = {
   loadProjectFiles?: ChatBridge['getProjectFiles']
   selectedSkills: PiSlashCommand[]
   onSkills: (skills: PiSlashCommand[]) => void
+  fileReferences?: FileCodeReference[]
+  fileReferenceAnchors?: Record<string, number>
+  onRemoveFileReference?: (id: string) => void
+  onOpenFileReference?: (ref: FileCodeReference) => void
   agentPlugins?: ComposerAgentPlugins
   mcp?: {
     load: import('@pi-meme/contracts/mcp').McpBridge['getMcpCatalog']
@@ -137,6 +147,10 @@ export function Composer({
   loadProjectFiles,
   selectedSkills,
   onSkills,
+  fileReferences = [],
+  fileReferenceAnchors = {},
+  onRemoveFileReference,
+  onOpenFileReference,
   agentPlugins,
   mcp,
   draft,
@@ -192,7 +206,7 @@ export function Composer({
     !taskControl?.pending &&
     !files.uploading &&
     !agentPlugins?.saving &&
-    Boolean(draft.trim() || selectedSkills.length || attachments.length)
+    Boolean(draft.trim() || selectedSkills.length || fileReferences.length || attachments.length)
 
   function cancelEdit() {
     files.cancel()
@@ -312,7 +326,7 @@ export function Composer({
             </button>
           </div>
         ))}
-        {mobile && (mode === 'plan' || selectedSkills.length > 0) && (
+        {mobile && (mode === 'plan' || selectedSkills.length > 0 || fileReferences.length > 0) && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             {mode === 'plan' && onMode && (
               <button
@@ -339,6 +353,34 @@ export function Composer({
                 <span className="truncate">/{skill.name}</span>
                 <X className="size-3 shrink-0 text-muted-foreground" />
               </button>
+            ))}
+            {fileReferences.map((ref) => (
+              <span
+                key={ref.id}
+                className="composer-file-ref-pill max-w-full py-1"
+                title={formatFileReferenceFullLabel(ref)}
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenFileReference?.(ref)}
+                  aria-label={`打开代码引用：${formatFileReferenceFullLabel(ref)}`}
+                  className="inline-flex min-w-0 items-center gap-1"
+                >
+                  <FileIcon path={ref.path} className="size-3.5 shrink-0" />
+                  <span className="truncate">{formatFileReferenceLabel(ref)}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    composerStore ? composerStore.removeFileReference(ref.id) : onRemoveFileReference?.(ref.id)
+                  }
+                  aria-label={`移除代码引用：${formatFileReferenceFullLabel(ref)}`}
+                  className="inline-flex size-4 shrink-0 items-center justify-center rounded-full opacity-75 active:opacity-100"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </span>
             ))}
           </div>
         )}
@@ -385,6 +427,10 @@ export function Composer({
             loadProjectFiles={loadProjectFiles}
             selectedSkills={selectedSkills}
             onSkills={onSkills}
+            fileReferences={fileReferences}
+            fileReferenceAnchors={fileReferenceAnchors}
+            onRemoveFileReference={onRemoveFileReference}
+            onOpenFileReference={onOpenFileReference}
             draft={draft}
             onDraft={onDraft}
             hint={hint}

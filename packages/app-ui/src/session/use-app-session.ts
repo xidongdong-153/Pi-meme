@@ -682,6 +682,7 @@ export function useAppSession(
           saved.planDraft ||
           saved.goalDraft ||
           saved.pluginMentions?.length ||
+          saved.fileReferences?.length ||
           saved.selectedSkills.length ||
           saved.attachments.length)
       )
@@ -738,6 +739,8 @@ export function useAppSession(
     chat.selectedSkills,
     chat.pluginMentions,
     chat.pluginAnchors,
+    chat.fileReferences,
+    chat.fileReferenceAnchors,
     chat.attachments,
     chat.queueMode,
     chat.pendingConfiguration,
@@ -2003,6 +2006,11 @@ export function useAppSession(
     dismissComposerHint: chat.dismissComposerHint,
     selectedSkills: chat.selectedSkills,
     setSelectedSkills: chat.setSelectedSkills,
+    fileReferences: chat.fileReferences,
+    fileReferenceAnchors: chat.fileReferenceAnchors,
+    setFileReferences: chat.setFileReferences,
+    addFileReferences: chat.addFileReferences,
+    removeFileReference: chat.removeFileReference,
     pluginMentions: chat.pluginMentions,
     setPluginMentions: chat.setPluginMentions,
     attachments: chat.attachments,

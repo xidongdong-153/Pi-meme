@@ -32,7 +32,10 @@ export function editorPluginPositions(editor: HTMLElement) {
   return positions
 }
 
-export function adjacentPluginToken(editor: HTMLElement, backward: boolean): HTMLElement | undefined {
+export function adjacentAtomicToken(
+  editor: HTMLElement,
+  backward: boolean,
+): { kind: 'plugin' | 'file-ref'; element: HTMLElement } | undefined {
   const selection = window.getSelection()
   if (!selection?.isCollapsed || !selection.anchorNode || !editor.contains(selection.anchorNode)) return
   let node: Node = selection.anchorNode
@@ -49,7 +52,10 @@ export function adjacentPluginToken(editor: HTMLElement, backward: boolean): HTM
   }
   while (node !== editor) {
     if (inspect) {
-      if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined) return node
+      if (node instanceof HTMLElement && node.dataset.fileRefId !== undefined)
+        return { kind: 'file-ref', element: node }
+      if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined)
+        return { kind: 'plugin', element: node }
       if (node instanceof HTMLElement && node.dataset.skillToken !== undefined) return
       if (node.nodeType === Node.TEXT_NODE && node.textContent) return
       // Chromium 在空的原子节点后补 BR；它与空文本节点都不阻挡退格定位。
@@ -70,6 +76,11 @@ export function adjacentPluginToken(editor: HTMLElement, backward: boolean): HTM
       inspect = false
     }
   }
+}
+
+export function adjacentPluginToken(editor: HTMLElement, backward: boolean): HTMLElement | undefined {
+  const hit = adjacentAtomicToken(editor, backward)
+  return hit?.kind === 'plugin' ? hit.element : undefined
 }
 
 export function createEditorToken(kind: 'skill' | 'plugin' | 'mcp', id: string, name: string, iconUrl?: string) {

@@ -164,3 +164,90 @@
     display: none;
   }
 }
+
+.composer-file-ref-pill {
+  display: inline-flex;
+  max-width: min(100%, 18rem);
+  align-items: center;
+  gap: 4px;
+  margin-inline: 1px 4px;
+  margin-block: 1px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--chat-token-resource) 24%, transparent);
+  background-color: color-mix(in srgb, var(--chat-token-resource) 11%, transparent);
+  color: var(--chat-token-resource);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  vertical-align: middle;
+  user-select: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 180ms ease;
+}
+
+.composer-file-ref-pill:hover {
+  background-color: color-mix(in srgb, var(--chat-token-resource) 18%, transparent);
+  border-color: color-mix(in srgb, var(--chat-token-resource) 38%, transparent);
+}
+
+.composer-file-ref-pill[data-file-ref-flash='true'] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-token-resource) 55%, transparent);
+  background-color: color-mix(in srgb, var(--chat-token-resource) 22%, transparent);
+}
+
+.composer-file-ref-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-file-ref-loc {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.composer-file-ref-remove {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-right: -2px;
+  border-radius: 9999px;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.65;
+  cursor: pointer;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease;
+}
+
+.composer-file-ref-pill:hover .composer-file-ref-remove {
+  opacity: 0.9;
+}
+
+.composer-file-ref-remove:hover {
+  opacity: 1;
+  background-color: color-mix(in srgb, var(--chat-token-resource) 22%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion]) .composer-file-ref-pill,
+  :root:not([data-reduced-motion]) .composer-file-ref-remove {
+    transition: none;
+  }
+}
+
+:root[data-reduced-motion='true'] .composer-file-ref-pill,
+:root[data-reduced-motion='true'] .composer-file-ref-remove {
+  transition: none;
+}

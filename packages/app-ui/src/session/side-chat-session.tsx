@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Undo2 } from 'lucide-react'
 import type { HostApi } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge } from '@pi-meme/contracts/desktop'
+import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
 import type { PiMessage } from '@pi-meme/contracts/pi'
 import type { ResourceClient } from '@pi-meme/client/resource-client'
 import type { UiPluginDescriptor } from '@pi-meme/plugin-sdk/ui'
@@ -21,7 +22,6 @@ import { ContextUsageRing } from '@pi-meme/models/ui/context-usage-ring'
 import { AgentAccessSelector } from '@pi-meme/permissions/ui/agent-access-selector'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { sessionUiTarget } from '../layout/panel-layout'
-import { appendDraftText } from '../panels/file-selection-prompt'
 import { PlanCard } from '../panels/plan-card'
 import { PlanDecision } from '../panels/plan-decision'
 import { PlanPanel } from '../panels/plan-panel'
@@ -49,7 +49,9 @@ export function SideChatSession({
   hooks,
   authorizationRevision,
   initialDraft,
+  initialReferences,
   appendDraft,
+  onOpenFileReference,
   showComposerHint,
   showContextUsage,
   closing,
@@ -70,7 +72,9 @@ export function SideChatSession({
   hooks: readonly RegisteredBeforeSendHook[]
   authorizationRevision: string
   initialDraft: string
-  appendDraft?: { text: string; revision: number }
+  initialReferences?: FileSelectionInput[]
+  appendDraft?: { references: FileSelectionInput[]; seq: number }
+  onOpenFileReference?: (reference: FileCodeReference) => void
   showComposerHint: boolean
   showContextUsage: boolean
   closing: boolean
@@ -154,23 +158,22 @@ export function SideChatSession({
     }
   }, [target])
   const restoredDraft = useRef(false)
-  const lastAppendedRevision = useRef(0)
+  const lastAppendedSeq = useRef(0)
   focusDraft.current = chat.focusDraft
   useEffect(() => {
     if (restoredDraft.current || chat.loading || !chat.connection.sessionKey) return
     restoredDraft.current = true
     if (initialDraft) chat.setDraft(initialDraft)
-  }, [chat.loading, chat.connection.sessionKey, chat.setDraft, initialDraft])
+    if (initialReferences?.length) chat.addFileReferences(initialReferences, { focus: false })
+  }, [chat.loading, chat.connection.sessionKey, chat.setDraft, chat.addFileReferences, initialDraft, initialReferences])
   useEffect(() => {
-    if (!appendDraft || appendDraft.revision === lastAppendedRevision.current) return
+    if (!appendDraft || appendDraft.seq === lastAppendedSeq.current) return
     if (chat.loading || !chat.connection.sessionKey) return
-    lastAppendedRevision.current = appendDraft.revision
-    const current = chat.composerStore.getSnapshot()
-    const nextDraft = appendDraftText(current.draft, appendDraft.text)
-    chat.composerStore.applyEdit({ draft: nextDraft }, { anchor: nextDraft.length, focus: nextDraft.length })
+    lastAppendedSeq.current = appendDraft.seq
+    if (appendDraft.references.length) chat.addFileReferences(appendDraft.references, { focus: true })
     setView('chat')
     if (!chat.inputDisabled && !locked) focusDraft.current()
-  }, [appendDraft, chat.loading, chat.connection.sessionKey, chat.composerStore, chat.inputDisabled, locked])
+  }, [appendDraft, chat.loading, chat.connection.sessionKey, chat.addFileReferences, chat.inputDisabled, locked])
   useEffect(() => {
     if (target && ready && !chat.inputDisabled && !locked) focusDraft.current()
   }, [target, ready, chat.inputDisabled, locked])
@@ -302,6 +305,10 @@ export function SideChatSession({
     access,
     selectedSkills: chat.selectedSkills,
     onSkills: chat.setSelectedSkills,
+    fileReferences: chat.fileReferences,
+    fileReferenceAnchors: chat.fileReferenceAnchors,
+    onRemoveFileReference: chat.removeFileReference,
+    onOpenFileReference,
     agentPlugins: selection,
     mcp: {
       load: bridge.getMcpCatalog,
@@ -500,7 +507,7 @@ export function SideChatSession({
           <Button
             size="sm"
             variant="ghost"
-            disabled={Boolean(chat.draft || chat.attachments.length)}
+            disabled={Boolean(chat.draft || chat.fileReferences.length || chat.attachments.length)}
             aria-label="恢复草稿"
             title="恢复草稿"
             onClick={() => chat.restoreFailedDraft(index)}

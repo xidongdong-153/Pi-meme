@@ -37,6 +37,7 @@ export type FileTabState = {
   lastAutoUpdatedAt?: number
   pendingHash?: string
   pendingLine?: number
+  pendingEndLine?: number
   pendingColumn?: number
   lastAccessedAt: number
   evicted?: boolean
@@ -49,6 +50,7 @@ export type OpenFileOptions = {
   activate?: boolean
   hash?: string
   line?: number
+  endLine?: number
   column?: number
 }
 
@@ -669,6 +671,7 @@ export class FileStore {
               mode: nextMode,
               pendingHash: activate ? (opts?.hash ?? tab.pendingHash) : tab.pendingHash,
               pendingLine: activate ? (opts?.line ?? tab.pendingLine) : tab.pendingLine,
+              pendingEndLine: activate ? (opts?.endLine ?? opts?.line ?? tab.pendingEndLine) : tab.pendingEndLine,
               pendingColumn: activate ? (opts?.column ?? tab.pendingColumn) : tab.pendingColumn,
               lastAccessedAt: now,
             }
@@ -695,6 +698,7 @@ export class FileStore {
     const newTab = createEmptyTab(path, true, wantEditMode ? 'edit' : 'preview', 0, now)
     newTab.pendingHash = opts?.hash
     newTab.pendingLine = opts?.line
+    newTab.pendingEndLine = opts?.endLine ?? opts?.line
     newTab.pendingColumn = opts?.column
 
     const tabs = [...current.tabs, newTab]
@@ -852,11 +856,12 @@ export class FileStore {
 
   clearPendingNavigation(root: WorkspaceRef, path: string): void {
     const tab = this.state(root).tabs.find((item) => item.path === path)
-    if (!tab || (!tab.pendingHash && !tab.pendingLine && !tab.pendingColumn)) return
+    if (!tab || (!tab.pendingHash && !tab.pendingLine && !tab.pendingEndLine && !tab.pendingColumn)) return
     this.updateTab(root, path, (item) => ({
       ...item,
       pendingHash: undefined,
       pendingLine: undefined,
+      pendingEndLine: undefined,
       pendingColumn: undefined,
     }))
   }

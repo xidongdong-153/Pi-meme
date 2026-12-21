@@ -69,10 +69,9 @@ import { ExtensionDialog } from '@pi-meme/interaction/ui/extension-dialog'
 import { UserInputPanel } from '@pi-meme/interaction/ui/user-input-panel'
 import { ExtensionNotices } from '@pi-meme/interaction/ui/extension-notices'
 import { GitPanel } from '@pi-meme/git/ui/git-panel'
+import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
 import { FileStore, type FileTabState } from '@pi-meme/file-directory/ui/file-store'
-import type { FileSelectionContext } from '@pi-meme/file-directory/ui/files-panel'
 import { FilesPanelHost } from './panels/files-panel-host'
-import { appendDraftText, formatFileSelectionPrompt } from './panels/file-selection-prompt'
 import { resolveWorkspaceRelativePath, splitPathHash } from './panels/workspace-file-path'
 import { activate as activateTerminal } from '@pi-meme/terminal/ui/entry'
 import { ProjectSelector } from '@pi-meme/workspace/ui/project-selector'
@@ -364,21 +363,23 @@ function AppContent({
     sessionKey?: string
     sourceSessionKey?: string
     draft: string
+    references: FileSelectionInput[]
     creationError: string
     closing: boolean
     closeError: string
-  }>({ open: false, draft: '', creationError: '', closing: false, closeError: '' })
+  }>({ open: false, draft: '', references: [], creationError: '', closing: false, closeError: '' })
   const sideChatCurrent = useRef(sideChat)
   sideChatCurrent.current = sideChat
   const sideChatOpening = useRef<Promise<import('@pi-meme/contracts/desktop').Snapshot> | null>(null)
   const sideChatClosing = useRef(false)
   const sideChatRevision = useRef(0)
+  const sideChatAppendSeq = useRef(0)
   const [sideChatTarget, setSideChatTarget] = useState<HTMLDivElement | null>(null)
   const [sideChatVisible, setSideChatVisible] = useState(false)
   const [sideChatFocused, setSideChatFocused] = useState(false)
-  const [sideChatAppendDraft, setSideChatAppendDraft] = useState<{ text: string; revision: number } | undefined>(
-    undefined,
-  )
+  const [sideChatAppendDraft, setSideChatAppendDraft] = useState<
+    { references: FileSelectionInput[]; seq: number } | undefined
+  >(undefined)
   const sideChatBridge = useMemo(
     () => (sideChat.sessionKey ? bridge.scopeSession?.(sideChat.sessionKey) : undefined),
     [bridge, sideChat.sessionKey],
@@ -447,7 +448,7 @@ function AppContent({
         if (!bridge.closeTemporarySession) throw new Error('当前服务不支持关闭临时聊天')
         await bridge.closeTemporarySession(key)
       }
-      setSideChat({ open: false, draft: '', creationError: '', closing: false, closeError: '' })
+      setSideChat({ open: false, draft: '', references: [], creationError: '', closing: false, closeError: '' })
       return true
     } catch (cause) {
       setSideChat((value) => ({ ...value, closing: false, closeError: String(cause) }))
@@ -1087,9 +1088,97 @@ function AppContent({
     })
   })
   const [preferredApp, setPreferredApp] = useState<ProjectApp['id']>('finder')
+  const openFileReference = useCallback(
+    async (reference: FileCodeReference) => {
+      if (reference.pathScope === 'linked') {
+        const session: SessionRef | undefined =
+          'sessionId' in reference.root
+            ? { hostId: reference.root.hostId, sessionId: reference.root.sessionId }
+            : appSession
+        if (!session) return
+        const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, reference.path])}`
+        const tab: LinkedFileTab = {
+          id,
+          path: reference.path,
+          session,
+          line: reference.startLine,
+        }
+        if (mobileWeb) {
+          setMobileWorkspaceFile(null)
+          setMobileLinkedFile(tab)
+          setMobileWorkSheetTab('file')
+          setMobileWorkSheetOpen(true)
+          return
+        }
+        setFileTabs((tabs) =>
+          tabs.some((item) => item.id === id) ? tabs.map((item) => (item.id === id ? tab : item)) : [...tabs, tab],
+        )
+        setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+        return
+      }
+      // 新聊天创建为正式会话后，引用对象仍携带旧的 ProjectRef；同 Host 下切到当前可见的 session 桶打开。
+      if (
+        'sessionId' in reference.root &&
+        appSession &&
+        (reference.root.hostId !== appSession.hostId || reference.root.sessionId !== appSession.sessionId)
+      ) {
+        const session: SessionRef = { hostId: reference.root.hostId, sessionId: reference.root.sessionId }
+        const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, reference.path])}`
+        const tab: LinkedFileTab = { id, path: reference.path, session, line: reference.startLine }
+        if (mobileWeb) {
+          setMobileWorkspaceFile(null)
+          setMobileLinkedFile(tab)
+          setMobileWorkSheetTab('file')
+          setMobileWorkSheetOpen(true)
+          return
+        }
+        setFileTabs((tabs) =>
+          tabs.some((item) => item.id === id) ? tabs.map((item) => (item.id === id ? tab : item)) : [...tabs, tab],
+        )
+        setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+        return
+      }
+      const root: WorkspaceRef =
+        appSession && !('sessionId' in reference.root) && reference.root.hostId === appSession.hostId
+          ? { hostId: appSession.hostId, sessionId: appSession.sessionId }
+          : reference.root
+      if (mobileWeb) {
+        const session = 'sessionId' in root ? { hostId: root.hostId, sessionId: root.sessionId } : appSession
+        if (!session) return
+        setMobileLinkedFile(null)
+        setMobileWorkspaceFile({
+          hostId: session.hostId,
+          sessionId: session.sessionId,
+          label: reference.path.split('/').at(-1) || '文件',
+        })
+        setMobileWorkSheetTab('file')
+        setMobileWorkSheetOpen(true)
+        await fileStore.openFile(root, reference.path, {
+          pinned: true,
+          activate: true,
+          line: reference.startLine,
+          endLine: reference.endLine,
+          hash: reference.headingId,
+        })
+        return
+      }
+      setSystemRequest({ id: 'builtin:files', revision: Date.now(), target: pluginProps.target })
+      await fileStore.openFile(root, reference.path, {
+        pinned: true,
+        activate: true,
+        line: reference.startLine,
+        endLine: reference.endLine,
+        hash: reference.headingId,
+      })
+    },
+    [appSession, fileStore, mobileWeb, pluginProps.target],
+  )
   const markdownLinks = useMemo(
     () => ({
       loadPreview: (url: string) => call<LinkPreview>('chat:link-preview', [url]),
+      openFileReference: (reference: FileCodeReference) => {
+        void openFileReference(reference)
+      },
       openFile: async (
         path: string,
         location?: { line?: string; column?: string; hash?: string; session?: SessionRef },
@@ -1145,53 +1234,30 @@ function AppContent({
         setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
       },
     }),
-    [call, appSession, cwd, fileStore, pluginProps.target, mobileWeb],
-  )
-  const appendToMainComposer = useCallback(
-    (text: string, focusChat: boolean) => {
-      const current = chat.composerStore.getSnapshot()
-      const nextDraft = appendDraftText(current.draft, text)
-      chat.composerStore.applyEdit({ draft: nextDraft }, { anchor: nextDraft.length, focus: nextDraft.length })
-      if (mobileWeb) {
-        if (focusChat) setMobileWorkSheetOpen(false)
-        requestAnimationFrame(() =>
-          chat.composerStore.editor?.focus({ anchor: nextDraft.length, focus: nextDraft.length }),
-        )
-        return
-      }
-      if (focusChat && workspaceView.unified) {
-        setComposerFocusRequest((value) => value + 1)
-      } else if (focusChat && !chat.inputDisabled) {
-        chat.composerStore.editor?.focus({ anchor: nextDraft.length, focus: nextDraft.length })
-      }
-    },
-    [chat.composerStore, chat.inputDisabled, mobileWeb, workspaceView.unified],
+    [call, appSession, cwd, fileStore, pluginProps.target, mobileWeb, openFileReference],
   )
   const handleQuoteToComposer = useCallback(
-    (context: FileSelectionContext) => {
-      appendToMainComposer(formatFileSelectionPrompt(context, 'quote'), false)
+    (references: FileSelectionInput[]) => {
+      if (!references.length) return
+      // focus: false 保留代码区选区与滚动位置，避免触发 selectionchange 清空选区。
+      chat.addFileReferences(references, { focus: false })
     },
-    [appendToMainComposer],
-  )
-  const handleAskInChat = useCallback(
-    (context: FileSelectionContext) => {
-      appendToMainComposer(formatFileSelectionPrompt(context, 'ask-chat'), true)
-    },
-    [appendToMainComposer],
+    [chat.addFileReferences],
   )
   const handleAskSideChat = useCallback(
-    (context: FileSelectionContext) => {
-      const text = formatFileSelectionPrompt(context, 'ask-side-chat')
+    (references: FileSelectionInput[]) => {
+      if (!references.length) return
       const current = sideChatCurrent.current
       if (!current.open) {
-        setSideChat((value) => ({ ...value, draft: appendDraftText(value.draft, text) }))
+        setSideChat((value) => ({ ...value, references: [...value.references, ...references] }))
         openSideChat()
         return
       }
       if (!current.sessionKey) {
-        setSideChat((value) => ({ ...value, draft: appendDraftText(value.draft, text) }))
+        setSideChat((value) => ({ ...value, references: [...value.references, ...references] }))
       } else {
-        setSideChatAppendDraft({ text, revision: Date.now() })
+        sideChatAppendSeq.current += 1
+        setSideChatAppendDraft({ references, seq: sideChatAppendSeq.current })
       }
       setSystemRequest({ id: sideChatTabId, revision: Date.now(), target: pluginProps.target })
     },
@@ -1329,7 +1395,7 @@ function AppContent({
     interaction?.source?.agentId && interaction.source.rootSessionKey !== interaction.sessionKey
       ? interaction.source.name
       : undefined
-  const cannotRestoreDraft = Boolean(chat.draft || chat.attachments.length)
+  const cannotRestoreDraft = Boolean(chat.draft || chat.fileReferences.length || chat.attachments.length)
   const pluginComposerStatus = (
     <div className="space-y-2 text-xs text-muted-foreground">
       {pluginComposer.availabilityReason && <p role="status">{pluginComposer.availabilityReason}</p>}
@@ -1623,6 +1689,10 @@ function AppContent({
     ),
     selectedSkills: chat.selectedSkills,
     onSkills: chat.setSelectedSkills,
+    fileReferences: chat.fileReferences,
+    fileReferenceAnchors: chat.fileReferenceAnchors,
+    onRemoveFileReference: chat.removeFileReference,
+    onOpenFileReference: (ref: FileCodeReference) => void openFileReference(ref),
     agentPlugins: agentPluginSelection,
     mcp: {
       load: bridge.getMcpCatalog,
@@ -2413,8 +2483,8 @@ function AppContent({
           onRequestExitFullWidth={() => {
             if (workspaceView.unified) setExitFullWidthRequest((value) => value + 1)
           }}
+          fileReferences={chat.fileReferences}
           onQuoteToComposer={handleQuoteToComposer}
-          onAskInChat={handleAskInChat}
           onAskSideChat={!mobileWeb ? handleAskSideChat : undefined}
           onOpenExternalFile={handleOpenExternalFile}
           executionPhase={chat.chat.executionPhase ?? (chat.chat.running ? 'running' : 'idle')}
@@ -2919,8 +2989,8 @@ function AppContent({
                     cwd={appSession?.cwd ?? cwd}
                     visible={mobileWorkSheetOpen && mobileWorkSheetTab === 'file'}
                     mobile
+                    fileReferences={chat.fileReferences}
                     onQuoteToComposer={handleQuoteToComposer}
-                    onAskInChat={handleAskInChat}
                     executionPhase={chat.chat.executionPhase ?? (chat.chat.running ? 'running' : 'idle')}
                   />
                 ),
@@ -3579,7 +3649,9 @@ function AppContent({
               hooks={beforeSendHooks}
               authorizationRevision={authorizationRevision}
               initialDraft={sideChat.draft}
+              initialReferences={sideChat.references}
               appendDraft={sideChatAppendDraft}
+              onOpenFileReference={(ref) => void openFileReference(ref)}
               showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
               showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
               closing={sideChat.closing}
@@ -3592,6 +3664,8 @@ function AppContent({
           )}
           <WorkspacePanels
             sessionTitle={title}
+            chatAnnotationCount={chat.attachments.filter((item) => Boolean(item.browserAnnotation)).length}
+            chatFileReferenceCount={chat.fileReferences.length}
             dataFacts={dataFacts}
             onDataRetry={retryPanelData}
             onToolsVisibilityChange={setToolsVisible}
