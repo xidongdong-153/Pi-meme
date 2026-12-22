@@ -149,4 +149,10 @@ export const READONLY_EDITING_SHORTCUTS: ReadonlyEditingShortcut[] = [
     keybinding: 'Mod+S',
     description: '在文件编辑面板中保存当前修改',
   },
+  {
+    id: 'find-in-file',
+    title: '在文件中查找',
+    keybinding: 'Mod+F',
+    description: '在打开的文本或 Markdown 文件中呼出搜索框，支持大小写、全字、正则与选区查找',
+  },
 ]

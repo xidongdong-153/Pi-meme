@@ -1125,13 +1125,81 @@
   opacity: 1;
 }
 
-/* ---- 阅读态文内搜索（CSS Custom Highlight API，零 DOM 改写） ---- */
+/* ---- 文内查找高亮（CodeMirror & Markdown CSS Custom Highlight API 统一语义） ---- */
+:root {
+  --file-find-match-bg: rgba(234, 179, 8, 0.28);
+  --file-find-active-bg: rgba(245, 158, 11, 0.52);
+  --file-find-active-outline: rgba(217, 119, 6, 0.88);
+  --file-find-scope-bg: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+.dark {
+  --file-find-match-bg: rgba(234, 179, 8, 0.24);
+  --file-find-active-bg: rgba(245, 158, 11, 0.46);
+  --file-find-active-outline: rgba(251, 191, 36, 0.9);
+  --file-find-scope-bg: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.file-editor .cm-find-scope {
+  background-color: var(--file-find-scope-bg);
+}
+
+.file-editor .cm-find-match {
+  background-color: var(--file-find-match-bg);
+  border-radius: 2px;
+}
+
+.file-editor .cm-find-match-active {
+  background-color: var(--file-find-active-bg);
+  outline: 1px solid var(--file-find-active-outline);
+  border-radius: 2px;
+}
+
+.file-editor .cm-find-match-zero {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  vertical-align: text-bottom;
+  background-color: var(--file-find-active-outline);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.file-editor .cm-find-match-zero-active {
+  opacity: 1;
+}
+
 ::highlight(file-find-matches) {
-  background-color: color-mix(in srgb, var(--primary) 26%, transparent);
+  background-color: var(--file-find-match-bg);
   color: inherit;
 }
 
 ::highlight(file-find-active) {
-  background-color: color-mix(in srgb, var(--primary) 65%, transparent);
-  color: var(--primary-foreground);
+  background-color: var(--file-find-active-bg);
+  color: inherit;
+}
+
+@keyframes file-find-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.file-find-floating {
+  animation: file-find-enter 120ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-find-floating {
+    animation: none;
+  }
+}
+
+:root[data-reduced-motion='true'] .file-find-floating {
+  animation: none;
 }

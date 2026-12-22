@@ -12,6 +12,8 @@ import {
   type ComponentPropsWithoutRef,
   type CSSProperties,
   type MouseEvent,
+  type MutableRefObject,
+  type ReactNode,
 } from 'react'
 import Markdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -288,6 +290,10 @@ export interface FileMarkdownProps {
   onActiveHeadingChange?: (id: string) => void
   canToggleTasks?: boolean
   onToggleTask?: (lineNumber: number, checked: boolean) => void
+  /** Exposes the scrollable markdown content element (excludes FileOutlineSidebar and overlays). */
+  contentRef?: MutableRefObject<HTMLDivElement | null>
+  /** Optional floating overlay anchored inside the markdown viewport (left of FileOutlineSidebar). */
+  overlay?: ReactNode
 }
 
 export const FileMarkdown = memo(
@@ -306,6 +312,8 @@ export const FileMarkdown = memo(
     onActiveHeadingChange,
     canToggleTasks = false,
     onToggleTask,
+    contentRef,
+    overlay,
   }: FileMarkdownProps) => {
     const containerRef = useRef<HTMLDivElement>(null)
     const imageCacheRef = useRef<Map<string, string>>(new Map())
@@ -1031,30 +1039,39 @@ export const FileMarkdown = memo(
 
     return (
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div ref={containerRef} className="file-markdown min-h-0 flex-1 overflow-auto px-5 py-6 text-sm select-text">
-          <article className="file-md-article">
-            {frontmatter && (
-              <div className="file-md-meta-stack">
-                <MarkdownFrontmatterCard entries={frontmatter.entries} />
-              </div>
-            )}
-            <Markdown
-              remarkPlugins={remarkPlugins}
-              rehypePlugins={rehypePlugins}
-              components={components}
-              urlTransform={urlTransform}
-            >
-              {body}
-            </Markdown>
-          </article>
-          <ImageViewer
-            images={lightboxImages}
-            activeIndex={lightbox ? 0 : null}
-            onActiveIndexChange={(index) => {
-              if (index === null) setLightbox(null)
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {overlay}
+          <div
+            ref={(el) => {
+              containerRef.current = el
+              if (contentRef) contentRef.current = el
             }}
-            triggerRef={lightboxTriggerRef}
-          />
+            className="file-markdown min-h-0 flex-1 overflow-auto px-5 py-6 text-sm select-text focus:outline-none"
+          >
+            <article className="file-md-article">
+              {frontmatter && (
+                <div className="file-md-meta-stack">
+                  <MarkdownFrontmatterCard entries={frontmatter.entries} />
+                </div>
+              )}
+              <Markdown
+                remarkPlugins={remarkPlugins}
+                rehypePlugins={rehypePlugins}
+                components={components}
+                urlTransform={urlTransform}
+              >
+                {body}
+              </Markdown>
+            </article>
+            <ImageViewer
+              images={lightboxImages}
+              activeIndex={lightbox ? 0 : null}
+              onActiveIndexChange={(index) => {
+                if (index === null) setLightbox(null)
+              }}
+              triggerRef={lightboxTriggerRef}
+            />
+          </div>
         </div>
         {showOutlineSidebar && tocHeadings.length > 0 && (
           <FileOutlineSidebar

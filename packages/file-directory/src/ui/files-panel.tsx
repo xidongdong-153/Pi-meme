@@ -39,6 +39,7 @@ import { FileBreadcrumb } from './file-breadcrumb'
 import { FileConflictDiffDialog } from './file-conflict-diff'
 import { FileFindBar } from './file-find-bar'
 import { FileMarkdown } from './file-markdown'
+import { useFileFind, type FileFindMode } from './use-file-find'
 import {
   absoluteFilePath,
   FileListPathMenu,
@@ -290,12 +291,15 @@ function Browser({
 
   const panelRef = useRef<HTMLElement>(null)
   const treeRef = useRef<HTMLElement>(null)
+  const treeSearchInputRef = useRef<HTMLInputElement>(null)
   const contentAreaRef = useRef<HTMLDivElement>(null)
+  const markdownContentRef = useRef<HTMLDivElement | null>(null)
   const editorViewRef = useRef<EditorView | null>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
   const prevVisibleRef = useRef(visible)
 
   const [containerWidth, setContainerWidth] = useState(0)
+  const [contentAreaWidth, setContentAreaWidth] = useState(0)
   const [resizing, setResizing] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(true)
@@ -305,7 +309,7 @@ function Browser({
   const [pendingClosePaths, setPendingClosePaths] = useState<string[]>()
   const [closingSaveBusy, setClosingSaveBusy] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
-  const [findOpen, setFindOpen] = useState(false)
+  const [docChangeSeq, setDocChangeSeq] = useState(0)
   const [crudDialog, setCrudDialog] = useState<CrudDialogState>()
   const [crudInput, setCrudInput] = useState('')
   const [crudError, setCrudError] = useState('')
@@ -319,13 +323,24 @@ function Browser({
 
   useEffect(() => () => revealCancelRef.current?.(), [])
 
-  // Observe panel container width strictly via ResizeObserver (never window.innerWidth / matchMedia).
+  // Observe panel & content area widths strictly via ResizeObserver (never window.innerWidth / matchMedia).
   useEffect(() => {
     const el = panelRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? 0
       setContainerWidth(Math.round(width))
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const el = contentAreaRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0
+      setContentAreaWidth(Math.round(width))
     })
     observer.observe(el)
     return () => observer.disconnect()
@@ -450,14 +465,28 @@ function Browser({
       ? 'edit'
       : activeTab.mode
     : 'preview'
-  const isReadingMarkdown = Boolean(
-    activeTab && activeTab.preview?.kind === 'text' && activeMarkdown && effectiveMode === 'preview',
+  const isTextTab = Boolean(
+    activeTab && activeTab.preview?.kind === 'text' && !(activeTab.deletedOnDisk && !activeDirty),
   )
-
-  // Close reading find bar when leaving Markdown reading mode.
-  useEffect(() => {
-    if (!isReadingMarkdown && findOpen) setFindOpen(false)
-  }, [isReadingMarkdown, findOpen])
+  const isTabLoading = Boolean(activeTab && activeTab.loading && !activeTab.preview)
+  const isReadingMarkdown = Boolean(isTextTab && activeMarkdown && effectiveMode === 'preview')
+  const findMode: FileFindMode = !isTextTab ? 'none' : isReadingMarkdown ? 'dom' : 'editor'
+  const fileFind = useFileFind({
+    mode: findMode,
+    loading: isTabLoading,
+    fileKey: activeTab ? `${rootId}:${activeTab.path}` : '',
+    visible,
+    editorViewRef,
+    domRootRef: markdownContentRef,
+  })
+  const handleEditorDocChanged = useCallback(() => {
+    setDocChangeSeq((seq) => seq + 1)
+  }, [])
+  const handleEditorEscapeFind = useCallback(() => fileFind.closeFind({ restoreFocus: true }), [fileFind.closeFind])
+  const findPaneWidth =
+    activeMarkdown && effectiveMode === 'split' ? Math.floor(contentAreaWidth / 2) : contentAreaWidth
+  const compactFind = mobile || (findPaneWidth > 0 && findPaneWidth < 480)
+  const findDocumentKey = `${activeTab?.path ?? ''}:${activeTab?.loadId ?? 0}:${activeTab?.syncVersion ?? 0}:${effectiveMode}:${docChangeSeq}:${activeTab?.draft.length ?? 0}`
 
   // Close narrow drawer automatically if panel grows wide.
   useEffect(() => {
@@ -532,23 +561,40 @@ function Browser({
     return () => window.removeEventListener('focus', onFocus)
   }, [store, root, visible])
 
-  // Fallback Escape handler when focus is on document.body (outside panelRef).
+  // Fallback keyboard handler when focus is on document.body (outside panelRef).
   useEffect(() => {
     if (!visible) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.defaultPrevented) return
       if (pendingClosePaths !== undefined || quickOpen || crudDialog !== undefined) return
-      if (document.activeElement !== document.body) return
       if (
         document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]')
       ) {
         return
       }
 
-      if (findOpen) {
+      if (document.activeElement !== document.body) return
+
+      const mod = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+
+      if (mod && !event.shiftKey && !event.altKey && key === 'f' && fullWidth && isTextTab) {
         event.preventDefault()
         event.stopPropagation()
-        setFindOpen(false)
+        fileFind.openFind()
+        return
+      }
+
+      if (fileFind.handleDocumentFindKeyDown(event)) {
+        return
+      }
+
+      if (event.key !== 'Escape') return
+
+      if (fileFind.open) {
+        event.preventDefault()
+        event.stopPropagation()
+        fileFind.closeFind({ restoreFocus: true })
         return
       }
 
@@ -572,10 +618,14 @@ function Browser({
     narrowTree,
     drawerOpen,
     fullWidth,
+    isTextTab,
     onRequestExitFullWidth,
     pendingClosePaths,
     quickOpen,
-    findOpen,
+    fileFind.open,
+    fileFind.openFind,
+    fileFind.closeFind,
+    fileFind.handleDocumentFindKeyDown,
     crudDialog,
   ])
 
@@ -602,10 +652,30 @@ function Browser({
         return
       }
 
-      if (mod && key === 'f' && isReadingMarkdown) {
-        event.preventDefault()
-        event.stopPropagation()
-        setFindOpen(true)
+      if (mod && !event.shiftKey && !event.altKey && key === 'f') {
+        if (isInsideInteractiveOverlay(event.target) || isInsideInteractiveOverlay(document.activeElement)) return
+        if (event.target === treeSearchInputRef.current) {
+          event.preventDefault()
+          event.stopPropagation()
+          treeSearchInputRef.current?.select()
+          return
+        }
+        if (isTextTab) {
+          event.preventDefault()
+          event.stopPropagation()
+          fileFind.openFind()
+          return
+        }
+        if (store.capabilities?.fileOperations?.includes('search') && treeSearchInputRef.current) {
+          event.preventDefault()
+          event.stopPropagation()
+          treeSearchInputRef.current.focus()
+          treeSearchInputRef.current.select()
+        }
+        return
+      }
+
+      if (fileFind.handleDocumentFindKeyDown(event.nativeEvent)) {
         return
       }
 
@@ -632,10 +702,10 @@ function Browser({
         if (pendingClosePaths !== undefined || quickOpen || crudDialog !== undefined) return
         if (isInsideInteractiveOverlay(event.target) || isInsideInteractiveOverlay(document.activeElement)) return
 
-        if (findOpen) {
+        if (fileFind.open) {
           event.preventDefault()
           event.stopPropagation()
-          setFindOpen(false)
+          fileFind.closeFind({ restoreFocus: true })
           return
         }
 
@@ -657,14 +727,17 @@ function Browser({
       store,
       root,
       visible,
-      isReadingMarkdown,
+      isTextTab,
       narrowTree,
       drawerOpen,
       fullWidth,
       onRequestExitFullWidth,
       pendingClosePaths,
       quickOpen,
-      findOpen,
+      fileFind.open,
+      fileFind.openFind,
+      fileFind.closeFind,
+      fileFind.handleDocumentFindKeyDown,
       crudDialog,
     ],
   )
@@ -995,6 +1068,7 @@ function Browser({
         <div className="relative min-w-0">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={treeSearchInputRef}
             aria-label="搜索文件名"
             placeholder="搜索文件名"
             autoFocus={false}
@@ -1248,7 +1322,15 @@ function Browser({
             onToggleOutlineSidebar={() => setOutlineOpen((open) => !open)}
             onNavigateHeading={handleNavigateHeading}
             onToggleFullWidth={onToggleFullWidth}
-            onOpenFind={isReadingMarkdown ? () => setFindOpen(true) : undefined}
+            findOpen={fileFind.open}
+            onOpenFind={
+              isTextTab
+                ? () => {
+                    if (fileFind.open) fileFind.controllerRef.current?.focusInput()
+                    else fileFind.openFind()
+                  }
+                : undefined
+            }
             onReload={() => {
               if (activeTab) void store.reloadTab(root, activeTab.path)
             }}
@@ -1265,13 +1347,24 @@ function Browser({
             onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
           />
 
-          <FileFindBar
-            open={findOpen && isReadingMarkdown}
-            containerRef={contentAreaRef}
-            documentKey={`${activeTab?.path ?? ''}:${activeTab?.loadId ?? 0}:${activeTab?.syncVersion ?? 0}`}
-            mobile={mobile}
-            onClose={() => setFindOpen(false)}
-          />
+          {compactFind && (
+            <FileFindBar
+              open={fileFind.open && isTextTab}
+              openSeq={fileFind.openSeq}
+              adapter={fileFind.adapter}
+              documentKey={findDocumentKey}
+              contentLength={activeTab?.draft.length ?? 0}
+              visible={visible}
+              compact
+              mobile={mobile}
+              options={fileFind.options}
+              onOptionsChange={fileFind.setOptions}
+              snapshot={fileFind.snapshot}
+              onSnapshotChange={fileFind.setSnapshot}
+              onClose={fileFind.closeFind}
+              controllerRef={fileFind.controllerRef}
+            />
+          )}
 
           {copyNotice && (
             <p
@@ -1394,6 +1487,7 @@ function Browser({
                 dirty={activeDirty}
                 activeHeadingId={activeMarkdown ? activeHeadingId : undefined}
                 enabled={visible}
+                dismissKey={fileFind.dismissSelectionSeq}
                 mobile={mobile}
                 onQuoteToComposer={onQuoteToComposer}
                 onAskSideChat={onAskSideChat}
@@ -1463,12 +1557,47 @@ function Browser({
                   onActiveHeadingChange={setActiveHeadingId}
                   canToggleTasks={activeCanWrite && !activeTab.externalConflict && !activeTab.deletedOnDisk}
                   onToggleTask={handleToggleMarkdownTask}
+                  contentRef={markdownContentRef}
+                  overlay={
+                    !compactFind ? (
+                      <FileFindBar
+                        open={fileFind.open && isTextTab}
+                        openSeq={fileFind.openSeq}
+                        adapter={fileFind.adapter}
+                        documentKey={findDocumentKey}
+                        contentLength={activeTab.draft.length}
+                        visible={visible}
+                        options={fileFind.options}
+                        onOptionsChange={fileFind.setOptions}
+                        snapshot={fileFind.snapshot}
+                        onSnapshotChange={fileFind.setSnapshot}
+                        onClose={fileFind.closeFind}
+                        controllerRef={fileFind.controllerRef}
+                      />
+                    ) : undefined
+                  }
                 >
                   {activeTab.draft}
                 </FileMarkdown>
               ) : activeMarkdown && effectiveMode === 'split' ? (
                 <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-border/70">
+                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-border/70">
+                    {!compactFind && (
+                      <FileFindBar
+                        open={fileFind.open && isTextTab}
+                        openSeq={fileFind.openSeq}
+                        adapter={fileFind.adapter}
+                        documentKey={findDocumentKey}
+                        contentLength={activeTab.draft.length}
+                        visible={visible}
+                        options={fileFind.options}
+                        onOptionsChange={fileFind.setOptions}
+                        snapshot={fileFind.snapshot}
+                        onSnapshotChange={fileFind.setSnapshot}
+                        onClose={fileFind.closeFind}
+                        controllerRef={fileFind.controllerRef}
+                      />
+                    )}
                     <Suspense
                       fallback={
                         <p role="status" className="p-5 text-muted-foreground">
@@ -1493,6 +1622,12 @@ function Browser({
                         referencedRanges={activeReferencedRanges}
                         onReferenceLines={onQuoteToComposer ? handleReferenceLines : undefined}
                         editorViewRef={editorViewRef}
+                        onRequestFind={fileFind.openFind}
+                        onRequestFindStep={fileFind.stepFind}
+                        onRequestFindClose={handleEditorEscapeFind}
+                        onDocChanged={handleEditorDocChanged}
+                        findRulerPositions={fileFind.snapshot.rulerPositions}
+                        findOpen={fileFind.open}
                       />
                     </Suspense>
                   </div>
@@ -1514,32 +1649,56 @@ function Browser({
                   </div>
                 </div>
               ) : (
-                <Suspense
-                  fallback={
-                    <p role="status" className="p-5 text-muted-foreground">
-                      正在加载编辑器…
-                    </p>
-                  }
-                >
-                  <FileEditor
-                    path={activeTab.path}
-                    content={activeTab.draft}
-                    editable={effectiveMode === 'edit' && activeCanWrite}
-                    onChange={(value) => store.editTab(root, activeTab.path, value)}
-                    line={activeTab.pendingLine}
-                    endLine={activeTab.pendingEndLine}
-                    column={activeTab.pendingColumn}
-                    cacheKey={`${rootId}:${activeTab.path}`}
-                    loadId={activeTab.loadId}
-                    scrollTop={activeTab.scrollTop}
-                    onScrollChange={handleScrollTopChange}
-                    onLineHandled={handleClearPendingNav}
-                    subscribeEvict={store.subscribeEvict}
-                    referencedRanges={activeReferencedRanges}
-                    onReferenceLines={onQuoteToComposer ? handleReferenceLines : undefined}
-                    editorViewRef={editorViewRef}
-                  />
-                </Suspense>
+                <>
+                  {!compactFind && (
+                    <FileFindBar
+                      open={fileFind.open && isTextTab}
+                      openSeq={fileFind.openSeq}
+                      adapter={fileFind.adapter}
+                      documentKey={findDocumentKey}
+                      contentLength={activeTab.draft.length}
+                      visible={visible}
+                      options={fileFind.options}
+                      onOptionsChange={fileFind.setOptions}
+                      snapshot={fileFind.snapshot}
+                      onSnapshotChange={fileFind.setSnapshot}
+                      onClose={fileFind.closeFind}
+                      controllerRef={fileFind.controllerRef}
+                    />
+                  )}
+                  <Suspense
+                    fallback={
+                      <p role="status" className="p-5 text-muted-foreground">
+                        正在加载编辑器…
+                      </p>
+                    }
+                  >
+                    <FileEditor
+                      path={activeTab.path}
+                      content={activeTab.draft}
+                      editable={effectiveMode === 'edit' && activeCanWrite}
+                      onChange={(value) => store.editTab(root, activeTab.path, value)}
+                      line={activeTab.pendingLine}
+                      endLine={activeTab.pendingEndLine}
+                      column={activeTab.pendingColumn}
+                      cacheKey={`${rootId}:${activeTab.path}`}
+                      loadId={activeTab.loadId}
+                      scrollTop={activeTab.scrollTop}
+                      onScrollChange={handleScrollTopChange}
+                      onLineHandled={handleClearPendingNav}
+                      subscribeEvict={store.subscribeEvict}
+                      referencedRanges={activeReferencedRanges}
+                      onReferenceLines={onQuoteToComposer ? handleReferenceLines : undefined}
+                      editorViewRef={editorViewRef}
+                      onRequestFind={fileFind.openFind}
+                      onRequestFindStep={fileFind.stepFind}
+                      onRequestFindClose={handleEditorEscapeFind}
+                      onDocChanged={handleEditorDocChanged}
+                      findRulerPositions={fileFind.snapshot.rulerPositions}
+                      findOpen={fileFind.open}
+                    />
+                  </Suspense>
+                </>
               )
             ) : activeTab.preview?.kind === 'image' ? (
               <ImagePreview key={activeTab.path} src={activeTab.preview.dataUrl} size={activeTab.preview.size} />

@@ -2391,12 +2391,14 @@ function AppContent({
       icon: <FileIcon path={tab.path} />,
       location: 'right',
       scope: 'app',
-      render: () => (
+      render: (props) => (
         <LinkedFilePanel
           tab={tab}
           load={loadLinkedFile}
           bridge={bridge}
           local={Boolean(hostLocal && localPlatform)}
+          visible={props.visible === true}
+          fullWidth={workspaceView.unified}
           onOpenFile={openLinkedFile}
         />
       ),
@@ -3045,6 +3047,8 @@ function AppContent({
                       load={loadLinkedFile}
                       bridge={bridge}
                       local={false}
+                      visible
+                      mobile
                       onOpenFile={openLinkedFile}
                     />
                   ),

@@ -33,6 +33,15 @@ import { truncateFileReferenceSnippet } from '@pi-meme/contracts/file-references
 import type { CodeThemeId } from '@pi-meme/contracts/settings'
 import { createIndentGuidesExtension } from './indent-guides-extension'
 import {
+  clearFindEffect,
+  createCmFindKeymap,
+  findHighlightPlugin,
+  findStateField,
+  type CmFindKeymapCallbacks,
+} from './cm-find-extension'
+import { FindOverviewRuler } from './find-overview-ruler'
+import type { FindRulerPositions } from './file-search-engine'
+import {
   createShikiExtension,
   evictShikiCache,
   setShikiConfigEffect,
@@ -470,6 +479,7 @@ type CachedEditorEntry = {
   editableCompartment: Compartment
   referenceGutterCompartment: Compartment
   lezerHighlightCompartment: Compartment
+  findKeymapCompartment: Compartment
 }
 
 const MAX_EDITOR_CACHE = 24
@@ -514,6 +524,15 @@ export type FileEditorProps = {
   onReferenceLines?: (ranges: FileEditorSelectionRange[]) => void
   /** Optional ref exposing the mounted EditorView so selection menus can read exact CM6 document lines. */
   editorViewRef?: MutableRefObject<EditorView | null>
+  /** File-level Cmd/Ctrl+F find callbacks (overrides basicSetup's native CM search panel). */
+  onRequestFind?: () => void
+  onRequestFindStep?: (delta: 1 | -1) => boolean
+  onRequestFindClose?: () => boolean
+  /** Notifies find controller whenever the CM document changes (user edit or external reload). */
+  onDocChanged?: () => void
+  /** Overview ruler match ticks drawn next to the vertical scrollbar. */
+  findRulerPositions?: FindRulerPositions
+  findOpen?: boolean
 }
 
 export function FileEditor({
@@ -533,6 +552,12 @@ export function FileEditor({
   referencedRanges,
   onReferenceLines,
   editorViewRef,
+  onRequestFind,
+  onRequestFindStep,
+  onRequestFindClose,
+  onDocChanged,
+  findRulerPositions,
+  findOpen = false,
 }: FileEditorProps) {
   const appAppearance = useAppAppearance()
   const codeTheme = useCodeTheme()
@@ -558,6 +583,7 @@ export function FileEditor({
   const compartmentRef = useRef<Compartment>(new Compartment())
   const gutterCompartmentRef = useRef<Compartment>(new Compartment())
   const lezerCompartmentRef = useRef<Compartment>(new Compartment())
+  const findKeymapCompartmentRef = useRef<Compartment>(new Compartment())
   const activeKeyRef = useRef<string | undefined>(undefined)
   const lastClickedRefLineRef = useRef<number | null>(null)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -573,6 +599,14 @@ export function FileEditor({
   lineHandledRef.current = onLineHandled
   const referenceLinesRef = useRef(onReferenceLines)
   referenceLinesRef.current = onReferenceLines
+  const docChangedRef = useRef(onDocChanged)
+  docChangedRef.current = onDocChanged
+  const findCallbacksRef = useRef<CmFindKeymapCallbacks>({})
+  findCallbacksRef.current = {
+    onOpenFind: onRequestFind,
+    onStep: onRequestFindStep,
+    onEscape: onRequestFindClose,
+  }
   const referencedRangesRef = useRef<readonly FileEditorLineRange[]>(referencedRanges ?? [])
   referencedRangesRef.current = referencedRanges ?? []
   const applyingExternalRef = useRef(false)
@@ -609,6 +643,7 @@ export function FileEditor({
     compartment: Compartment,
     gutterCompartment: Compartment,
     lezerCompartment: Compartment,
+    findKeymapCompartment: Compartment,
     showGutter: boolean,
     targetDocKey: string,
     themeId: CodeThemeId,
@@ -619,6 +654,9 @@ export function FileEditor({
       doc,
       extensions: [
         basicSetup,
+        findStateField,
+        findHighlightPlugin,
+        findKeymapCompartment.of(createCmFindKeymap(findCallbacksRef)),
         referencedRangesField,
         flashRangeField,
         gutterCompartment.of(showGutter ? referenceLineGutter : []),
@@ -630,8 +668,11 @@ export function FileEditor({
         compartment.of([EditorState.readOnly.of(!isEditable), EditorView.editable.of(isEditable)]),
         EditorView.contentAttributes.of({ 'aria-label': `文件编辑器：${filePath}`, spellcheck: 'false' }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged && !applyingExternalRef.current) {
-            changeRef.current(update.state.doc.toString())
+          if (update.docChanged) {
+            if (!applyingExternalRef.current) {
+              changeRef.current(update.state.doc.toString())
+            }
+            docChangedRef.current?.()
           }
         }),
       ],
@@ -646,9 +687,11 @@ export function FileEditor({
     const compartment = new Compartment()
     const gutterCompartment = new Compartment()
     const lezerCompartment = new Compartment()
+    const findKeymapCompartment = new Compartment()
     compartmentRef.current = compartment
     gutterCompartmentRef.current = gutterCompartment
     lezerCompartmentRef.current = lezerCompartment
+    findKeymapCompartmentRef.current = findKeymapCompartment
 
     const view = new EditorView({
       parent: container,
@@ -659,6 +702,7 @@ export function FileEditor({
         compartment,
         gutterCompartment,
         lezerCompartment,
+        findKeymapCompartment,
         Boolean(referenceLinesRef.current),
         '',
         codeThemeRef.current,
@@ -798,6 +842,7 @@ export function FileEditor({
       compartmentRef.current = cached.editableCompartment
       gutterCompartmentRef.current = cached.referenceGutterCompartment
       lezerCompartmentRef.current = cached.lezerHighlightCompartment
+      findKeymapCompartmentRef.current = cached.findKeymapCompartment
       view.setState(cached.state)
       view.dispatch({
         effects: [
@@ -806,6 +851,7 @@ export function FileEditor({
             EditorView.editable.of(editable),
           ]),
           cached.referenceGutterCompartment.reconfigure(hasReferenceGutter ? referenceLineGutter : []),
+          cached.findKeymapCompartment.reconfigure(createCmFindKeymap(findCallbacksRef)),
           setShikiConfigEffect.of(
             buildShikiConfig(
               docKey,
@@ -817,6 +863,7 @@ export function FileEditor({
           ),
           setReferencedRangesEffect.of(referencedRangesRef.current),
           setFlashRangeEffect.of(null),
+          clearFindEffect.of(),
         ],
       })
       if (view.state.doc.toString() !== content) {
@@ -839,15 +886,18 @@ export function FileEditor({
         })
       }
       touchCache(cacheKey!, { ...cached, state: view.state })
+      docChangedRef.current?.()
       return
     }
 
     const compartment = new Compartment()
     const gutterCompartment = new Compartment()
     const lezerCompartment = new Compartment()
+    const findKeymapCompartment = new Compartment()
     compartmentRef.current = compartment
     gutterCompartmentRef.current = gutterCompartment
     lezerCompartmentRef.current = lezerCompartment
+    findKeymapCompartmentRef.current = findKeymapCompartment
     const freshState = createState(
       content,
       path,
@@ -855,6 +905,7 @@ export function FileEditor({
       compartment,
       gutterCompartment,
       lezerCompartment,
+      findKeymapCompartment,
       hasReferenceGutter,
       docKey,
       codeThemeRef.current,
@@ -864,6 +915,7 @@ export function FileEditor({
     if (referencedRangesRef.current.length > 0) {
       view.dispatch({ effects: setReferencedRangesEffect.of(referencedRangesRef.current) })
     }
+    docChangedRef.current?.()
 
     if (cacheKey) {
       touchCache(cacheKey, {
@@ -873,6 +925,7 @@ export function FileEditor({
         editableCompartment: compartment,
         referenceGutterCompartment: gutterCompartment,
         lezerHighlightCompartment: lezerCompartment,
+        findKeymapCompartment,
       })
     }
 
@@ -1003,7 +1056,10 @@ export function FileEditor({
           </button>
         </div>
       )}
-      <div ref={parent} className="min-h-0 flex-1 overflow-hidden" />
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div ref={parent} className="h-full w-full overflow-hidden" />
+        <FindOverviewRuler positions={findRulerPositions} visible={findOpen} />
+      </div>
     </div>
   )
 }

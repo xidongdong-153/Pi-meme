@@ -18,6 +18,8 @@ export type FileSelectionMenuProps = {
   dirty?: boolean
   activeHeadingId?: string
   enabled: boolean
+  /** Incremented externally (e.g. on Cmd+F) to immediately dismiss any open selection menu. */
+  dismissKey?: number
   mobile?: boolean
   onQuoteToComposer?: (references: FileSelectionInput[]) => void
   onAskSideChat?: (references: FileSelectionInput[]) => void
@@ -112,7 +114,7 @@ function isValidSelectionInContainer(container: HTMLElement): { range: Range; te
     range.commonAncestorContainer instanceof Element
       ? range.commonAncestorContainer
       : range.commonAncestorContainer.parentElement
-  if (ancestorEl?.closest('input, textarea, [data-selection-menu="true"]')) return null
+  if (ancestorEl?.closest('input, textarea, [data-selection-menu="true"], [data-file-find-bar="true"]')) return null
   return { range, text }
 }
 
@@ -172,6 +174,7 @@ export function FileSelectionMenu({
   dirty,
   activeHeadingId,
   enabled,
+  dismissKey = 0,
   mobile = false,
   onQuoteToComposer,
   onAskSideChat,
@@ -194,7 +197,7 @@ export function FileSelectionMenu({
 
   useEffect(() => {
     hideMenu()
-  }, [path, enabled, hideMenu])
+  }, [path, enabled, dismissKey, hideMenu])
 
   useEffect(() => {
     if (!enabled) {
@@ -275,7 +278,7 @@ export function FileSelectionMenu({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target
       if (target instanceof Node && menuRef.current?.contains(target)) return
-      if (target instanceof Element && target.closest('[data-ref-line]')) return
+      if (target instanceof Element && target.closest('[data-ref-line], [data-file-find-bar="true"]')) return
       hideNow()
       const currentContainer = containerRef.current
       if (

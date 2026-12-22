@@ -45,8 +45,10 @@
   "exports": {
     "./ui/files-panel": "./src/ui/files-panel.tsx",
     "./ui/file-editor": "./src/ui/file-editor.tsx",
+    "./ui/file-find-bar": "./src/ui/file-find-bar.tsx",
     "./ui/file-markdown": "./src/ui/file-markdown.tsx",
     "./ui/file-store": "./src/ui/file-store.ts",
+    "./ui/use-file-find": "./src/ui/use-file-find.ts",
     "./ui/files.css": "./src/ui/files.css"
   }
 }

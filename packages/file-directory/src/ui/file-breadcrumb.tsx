@@ -27,6 +27,7 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { cn } from '@pi-meme/ui/lib/utils'
 import type { TocHeading } from './markdown-utils'
+import { isMacPlatform } from './file-find-bar'
 import { FileOutlinePopover } from './file-outline'
 import type { FilePathFormat } from './file-path-menu'
 import { isMarkdownPath, tabDirty, type FileTabMode, type FileTabState } from './file-store'
@@ -52,6 +53,7 @@ export type FileBreadcrumbProps = {
   onToggleOutlineSidebar: () => void
   onNavigateHeading: (id: string) => void
   onToggleFullWidth?: () => void
+  findOpen?: boolean
   onOpenFind?: () => void
   onReload: () => void
   onSave: () => void
@@ -82,6 +84,7 @@ export function FileBreadcrumb({
   onToggleOutlineSidebar,
   onNavigateHeading,
   onToggleFullWidth,
+  findOpen = false,
   onOpenFind,
   onReload,
   onSave,
@@ -264,6 +267,23 @@ export function FileBreadcrumb({
             />
           ))}
 
+        {isText && onOpenFind && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="在文件中查找"
+            aria-pressed={findOpen}
+            title={isMacPlatform() ? '在文件中查找 (⌘F)' : '在文件中查找 (Ctrl+F)'}
+            onClick={onOpenFind}
+            className={cn(
+              iconBtnClass,
+              findOpen ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <Search className="size-3.5" />
+          </Button>
+        )}
+
         {onToggleFullWidth && (
           <Button
             variant="ghost"
@@ -336,15 +356,6 @@ export function FileBreadcrumb({
                       在侧边聊天中导读
                     </DropdownMenuItem>
                   )}
-                </>
-              )}
-              {isText && markdown && isPreviewMode && onOpenFind && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={onOpenFind}>
-                    <Search className="size-3.5" />
-                    在文档中查找
-                  </DropdownMenuItem>
                 </>
               )}
               <DropdownMenuSeparator />
