@@ -1,9 +1,11 @@
 import * as React from 'react'
 import Markdown from 'react-markdown'
-import { balancedTableOptions } from '@pi-meme/ui/lib/markdown-table-layout'
+import { rehypeMarkdownTableLayout } from '@pi-meme/ui/lib/markdown-table-layout'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
+
+const rehypePlugins = [rehypeMarkdownTableLayout, rehypeKatex]
 
 const alertLabels: Record<string, string> = {
   note: 'Note',
@@ -46,8 +48,7 @@ export function HistoryMarkdown({ children }: { children: string }) {
     <div className="pi-markdown">
       <Markdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        remarkRehypeOptions={balancedTableOptions}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={rehypePlugins}
         components={{
           p: ({ children }) => <p className="pi-p">{children}</p>,
           h1: ({ children }) => <h1 className="pi-h1">{children}</h1>,

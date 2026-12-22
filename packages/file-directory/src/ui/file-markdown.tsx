@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   type ComponentPropsWithoutRef,
+  type CSSProperties,
   type MouseEvent,
 } from 'react'
 import Markdown, { type Components, type ExtraProps } from 'react-markdown'
@@ -19,13 +20,27 @@ import rehypeKatex from 'rehype-katex'
 import { CodeBlock } from '@pi-meme/ui/components/code-block'
 import { ImageViewer, type PreviewImage } from '@pi-meme/ui/components/image-viewer'
 import { MermaidBlock } from '@pi-meme/ui/components/mermaid-block'
-import { balancedTableOptions } from '@pi-meme/ui/lib/markdown-table-layout'
+import {
+  createRichMarkdownRehypePlugins,
+  createRichMarkdownUrlTransform,
+  MARKDOWN_CLOBBER_PREFIX,
+  stripMarkdownClobberPrefix,
+  type HastElementLike,
+} from '@pi-meme/ui/lib/markdown-html'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { MarkdownAlert, MarkdownFrontmatterCard, MarkdownImage, MarkdownTable } from './file-markdown-blocks'
+import {
+  MarkdownAlert,
+  MarkdownFrontmatterCard,
+  MarkdownImage,
+  MarkdownInlineRowContext,
+  MarkdownInsideAnchorContext,
+  MarkdownMedia,
+  MarkdownPicture,
+  MarkdownTable,
+} from './file-markdown-blocks'
 import { FileOutlineSidebar } from './file-outline'
 import {
   classifyMarkdownLink,
-  createSlugger,
   extractReactNodeText,
   extractTocHeadings,
   parseFrontmatter,
@@ -33,47 +48,83 @@ import {
   slugifyHeading,
 } from './markdown-utils'
 
-interface HastNode {
-  type: string
+interface HastChildLike {
+  type?: string
   tagName?: string
   value?: string
   properties?: Record<string, unknown>
-  children?: HastNode[]
+  children?: HastChildLike[]
 }
 
-const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+const MEDIA_TAGS = new Set(['img', 'picture', 'video', 'audio'])
 
-function extractHastText(node: HastNode): string {
-  if (node.type === 'text') return node.value ?? ''
-  if (node.type === 'element' && node.tagName === 'img') {
-    return typeof node.properties?.alt === 'string' ? node.properties.alt : ''
+function hastContainsMedia(node: HastChildLike | undefined): boolean {
+  if (!node || !Array.isArray(node.children)) return false
+  for (const child of node.children) {
+    if (child.type === 'element' && child.tagName && MEDIA_TAGS.has(child.tagName)) return true
+    if (child.type === 'element' && hastContainsMedia(child)) return true
   }
-  if (Array.isArray(node.children)) {
-    return node.children.map(extractHastText).join('')
-  }
-  return ''
+  return false
 }
 
-function rehypeHeadingIds() {
-  return (tree: HastNode) => {
-    const slugger = createSlugger()
-    const visit = (node: HastNode) => {
-      if (node.type === 'element' && node.tagName && HEADING_TAGS.has(node.tagName)) {
-        const existingId = node.properties?.id
-        if (typeof existingId !== 'string' || !existingId) {
-          const text = extractHastText(node)
-          node.properties = { ...node.properties, id: slugger.slug(text) }
-        }
-      }
-      if (Array.isArray(node.children)) {
-        for (const child of node.children) visit(child)
-      }
+function isInlineImageRow(node: HastChildLike | undefined): boolean {
+  if (!node || !Array.isArray(node.children)) return false
+  let mediaCount = 0
+  let hasNonWhitespaceText = false
+  for (const child of node.children) {
+    if (child.type === 'text') {
+      if ((child.value ?? '').trim()) hasNonWhitespaceText = true
+      continue
     }
-    visit(tree)
+    if (child.type !== 'element') continue
+    if (child.tagName === 'img' || child.tagName === 'picture') {
+      mediaCount += 1
+      continue
+    }
+    if (child.tagName === 'a' && hastContainsMedia(child)) {
+      mediaCount += 1
+      continue
+    }
+  }
+  return mediaCount > 1 || (mediaCount === 1 && hasNonWhitespaceText)
+}
+
+function firstNonWhitespaceHastChild(node: HastChildLike | undefined): HastChildLike | undefined {
+  if (!node || !Array.isArray(node.children)) return undefined
+  for (const child of node.children) {
+    if (child.type === 'text' && !(child.value ?? '').trim()) continue
+    return child
+  }
+  return undefined
+}
+
+function normalizeTableCellProps<T extends { style?: CSSProperties; vAlign?: string; align?: string }>(
+  props: T & { valign?: string },
+): {
+  rest: Omit<T, 'style' | 'vAlign' | 'valign'>
+  style: CSSProperties | undefined
+} {
+  const { vAlign, valign, style, ...rest } = props
+  const resolvedVAlign = (vAlign ?? valign) as CSSProperties['verticalAlign'] | undefined
+  const resolvedAlign = props.align as CSSProperties['textAlign'] | undefined
+  if (!resolvedVAlign && !resolvedAlign) {
+    return { rest, style }
+  }
+  return {
+    rest,
+    style: {
+      ...(resolvedAlign ? { textAlign: resolvedAlign } : {}),
+      ...(resolvedVAlign ? { verticalAlign: resolvedVAlign } : {}),
+      ...style,
+    },
   }
 }
 
-function fileMarkdownUrlTransform(url: string, key: string): string {
+function fileMarkdownUrlTransform(url: string, key: string, node: Readonly<HastElementLike>): string {
+  const lowerKey = key.toLowerCase()
+  if (lowerKey === 'srcset') {
+    return url
+  }
   const trimmed = url.trim()
   if (!trimmed) return ''
   for (let i = 0; i < trimmed.length; i += 1) {
@@ -87,7 +138,12 @@ function fileMarkdownUrlTransform(url: string, key: string): string {
     if (protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:' || protocol === 'tel:') {
       return trimmed
     }
-    if (key === 'src' && protocol === 'data:' && /^data:image\//i.test(trimmed)) {
+    if (
+      lowerKey === 'src' &&
+      node?.tagName === 'img' &&
+      protocol === 'data:' &&
+      /^data:image\/(?:png|jpeg|gif|webp|avif)[;,]/i.test(trimmed)
+    ) {
       return trimmed
     }
     return ''
@@ -109,6 +165,18 @@ function prefersReducedMotion(): boolean {
   return typeof document !== 'undefined' && document.documentElement.dataset.reducedMotion === 'true'
 }
 
+function escapeCssValue(value: string): string {
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value
+}
+
+function expandAncestorDetails(element: HTMLElement): void {
+  let details = element.closest('details')
+  while (details) {
+    if (!details.open) details.open = true
+    details = details.parentElement?.closest('details') ?? null
+  }
+}
+
 function findElementByHash(container: HTMLElement, rawHash: string): HTMLElement | null {
   const clean = rawHash.replace(/^#/, '').trim()
   if (!clean) return null
@@ -120,18 +188,40 @@ function findElementByHash(container: HTMLElement, rawHash: string): HTMLElement
     decoded = clean
   }
 
-  const candidates = Array.from(new Set([decoded, clean, slugifyHeading(decoded)]))
+  const unprefixedDecoded = stripMarkdownClobberPrefix(decoded)
+  const unprefixedClean = stripMarkdownClobberPrefix(clean)
+  const candidates = Array.from(
+    new Set([decoded, unprefixedDecoded, clean, unprefixedClean, slugifyHeading(unprefixedDecoded)].filter(Boolean)),
+  )
+
   for (const candidate of candidates) {
-    if (!candidate) continue
-    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(candidate) : candidate
+    const prefixed = `${MARKDOWN_CLOBBER_PREFIX}${candidate}`
+    const escapedCandidate = escapeCssValue(candidate)
+    const escapedPrefixed = escapeCssValue(prefixed)
+    const selectors = [
+      `#${escapedPrefixed}`,
+      `#${escapedCandidate}`,
+      `[data-heading-id="${escapedCandidate}"]`,
+      `a[name="${escapedPrefixed}"]`,
+      `a[name="${escapedCandidate}"]`,
+    ]
     try {
-      const target = container.querySelector<HTMLElement>(`#${escaped}`)
-      if (target) return target
+      for (const selector of selectors) {
+        const target = container.querySelector<HTMLElement>(selector)
+        if (target) return target
+      }
     } catch {
-      // Fallback to linear scan if CSS.escape is unavailable
-      const all = container.querySelectorAll<HTMLElement>('[id]')
-      for (const el of all) {
-        if (el.id === candidate) return el
+      const byId = container.querySelectorAll<HTMLElement>('[id], [data-heading-id], a[name]')
+      for (const el of byId) {
+        if (
+          el.id === prefixed ||
+          el.id === candidate ||
+          el.dataset.headingId === candidate ||
+          el.getAttribute('name') === prefixed ||
+          el.getAttribute('name') === candidate
+        ) {
+          return el
+        }
       }
     }
   }
@@ -152,7 +242,6 @@ function MarkdownPre({ children }: ComponentPropsWithoutRef<'pre'>) {
 }
 
 const remarkPlugins = [remarkGfm, remarkMath]
-const rehypePlugins = [rehypeHeadingIds, rehypeKatex]
 const TaskLineContext = createContext<number | undefined>(undefined)
 
 function MarkdownTaskCheckbox({
@@ -238,11 +327,15 @@ export const FileMarkdown = memo(
     const bodyLineOffset = frontmatter?.bodyLineOffset ?? 0
     const tocHeadings = useMemo(() => extractTocHeadings(body), [body])
 
+    const rehypePlugins = useMemo(() => createRichMarkdownRehypePlugins({ headingIds: true, katex: rehypeKatex }), [])
+    const urlTransform = useMemo(() => createRichMarkdownUrlTransform(fileMarkdownUrlTransform), [])
+
     const scrollToHash = useCallback((hash: string) => {
       const container = containerRef.current
       if (!container) return false
       const target = findElementByHash(container, hash)
       if (!target) return false
+      expandAncestorDetails(target)
       target.scrollIntoView({
         behavior: prefersReducedMotion() ? 'auto' : 'smooth',
         block: 'start',
@@ -364,22 +457,91 @@ export const FileMarkdown = memo(
             </code>
           )
         },
-        table: MarkdownTable,
-        blockquote({ children: quoteChildren }: ComponentPropsWithoutRef<'blockquote'>) {
-          const alert = parseMarkdownAlert(quoteChildren)
+        table({ node, ...props }: ComponentPropsWithoutRef<'table'> & ExtraProps) {
+          return <MarkdownTable node={node} {...props} />
+        },
+        thead({
+          className,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'thead'> & ExtraProps & { valign?: string }) {
+          const { rest, style } = normalizeTableCellProps(props)
+          return <thead {...rest} style={style} className={className} />
+        },
+        tbody({
+          className,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'tbody'> & ExtraProps & { valign?: string }) {
+          const { rest, style } = normalizeTableCellProps(props)
+          return <tbody {...rest} style={style} className={className} />
+        },
+        tfoot({
+          className,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'tfoot'> & ExtraProps & { valign?: string }) {
+          const { rest, style } = normalizeTableCellProps(props)
+          return <tfoot {...rest} style={style} className={className} />
+        },
+        tr({ className, node: _node, ...props }: ComponentPropsWithoutRef<'tr'> & ExtraProps & { valign?: string }) {
+          const { rest, style } = normalizeTableCellProps(props)
+          return <tr {...rest} style={style} className={className} />
+        },
+        th({ className, node: _node, ...props }: ComponentPropsWithoutRef<'th'> & ExtraProps & { valign?: string }) {
+          const { rest, style } = normalizeTableCellProps(props)
+          return <th {...rest} style={style} className={className} />
+        },
+        td({ className, node: _node, ...props }: ComponentPropsWithoutRef<'td'> & ExtraProps & { valign?: string }) {
+          const { rest, style } = normalizeTableCellProps(props)
+          return <td {...rest} style={style} className={className} />
+        },
+        blockquote({
+          children: quoteChildren,
+          className,
+          node,
+          ...props
+        }: ComponentPropsWithoutRef<'blockquote'> & ExtraProps) {
+          const firstChild = firstNonWhitespaceHastChild(node as HastChildLike | undefined)
+          const alert =
+            !firstChild || (firstChild.type === 'element' && firstChild.tagName === 'p')
+              ? parseMarkdownAlert(quoteChildren)
+              : null
           if (alert) {
             return <MarkdownAlert type={alert.type}>{alert.children}</MarkdownAlert>
           }
-          return <blockquote className="file-md-blockquote">{quoteChildren}</blockquote>
+          return (
+            <blockquote {...props} className={cn('file-md-blockquote', className)}>
+              {quoteChildren}
+            </blockquote>
+          )
         },
         a({
           href,
           title,
           id,
+          name,
+          className,
           children: linkChildren,
-          node: _node,
+          node,
           ...props
-        }: ComponentPropsWithoutRef<'a'> & ExtraProps) {
+        }: ComponentPropsWithoutRef<'a'> & ExtraProps & { name?: string }) {
+          const anchorNameProps = name ? ({ name } as ComponentPropsWithoutRef<'a'>) : undefined
+          if (!href && (id || name)) {
+            return (
+              <a
+                {...props}
+                {...anchorNameProps}
+                id={id}
+                title={title}
+                className={cn('file-md-anchor-target', className)}
+              >
+                {linkChildren}
+              </a>
+            )
+          }
+          const isMediaLink = hastContainsMedia(node as HastChildLike | undefined)
+          const linkClass = cn('file-md-link', isMediaLink && 'file-md-media-link', className)
           const classified = classifyMarkdownLink(href, filePath)
           if (classified.kind === 'anchor') {
             const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -387,8 +549,16 @@ export const FileMarkdown = memo(
               scrollToHash(classified.hash)
             }
             return (
-              <a {...props} id={id} href={classified.href} title={title} onClick={handleClick} className="file-md-link">
-                {linkChildren}
+              <a
+                {...props}
+                {...anchorNameProps}
+                id={id}
+                href={classified.href}
+                title={title}
+                onClick={handleClick}
+                className={linkClass}
+              >
+                <MarkdownInsideAnchorContext.Provider value={true}>{linkChildren}</MarkdownInsideAnchorContext.Provider>
               </a>
             )
           }
@@ -400,13 +570,14 @@ export const FileMarkdown = memo(
             return (
               <a
                 {...props}
+                {...anchorNameProps}
                 id={id}
                 href={classified.href}
                 title={title ?? classified.path}
                 onClick={handleClick}
-                className="file-md-link"
+                className={linkClass}
               >
-                {linkChildren}
+                <MarkdownInsideAnchorContext.Provider value={true}>{linkChildren}</MarkdownInsideAnchorContext.Provider>
               </a>
             )
           }
@@ -414,14 +585,15 @@ export const FileMarkdown = memo(
             return (
               <a
                 {...props}
+                {...anchorNameProps}
                 id={id}
                 href={classified.href}
                 title={title}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="file-md-link"
+                className={linkClass}
               >
-                {linkChildren}
+                <MarkdownInsideAnchorContext.Provider value={true}>{linkChildren}</MarkdownInsideAnchorContext.Provider>
               </a>
             )
           }
@@ -431,7 +603,14 @@ export const FileMarkdown = memo(
             </span>
           )
         },
-        img({ src, alt, title, width, height }: ComponentPropsWithoutRef<'img'>) {
+        img({
+          src,
+          alt,
+          title,
+          width,
+          height,
+          align,
+        }: ComponentPropsWithoutRef<'img'> & ExtraProps & { align?: string }) {
           return (
             <MarkdownImage
               src={typeof src === 'string' ? src : undefined}
@@ -439,6 +618,7 @@ export const FileMarkdown = memo(
               title={title}
               width={width}
               height={height}
+              align={align}
               filePath={filePath}
               loadImage={loadImage}
               imageCache={imageCacheRef.current}
@@ -446,81 +626,204 @@ export const FileMarkdown = memo(
             />
           )
         },
-        h1({ id, children: headingChildren }: ComponentPropsWithoutRef<'h1'>) {
+        picture({ node }: ComponentPropsWithoutRef<'picture'> & ExtraProps) {
           return (
-            <h1 id={id} className="file-md-h1">
+            <MarkdownPicture
+              node={node}
+              filePath={filePath}
+              loadImage={loadImage}
+              imageCache={imageCacheRef.current}
+              onOpenLightbox={openLightbox}
+            />
+          )
+        },
+        video({
+          src,
+          poster,
+          title,
+          width,
+          height,
+          loop,
+          muted,
+          preload,
+          node,
+        }: ComponentPropsWithoutRef<'video'> & ExtraProps) {
+          return (
+            <MarkdownMedia
+              kind="video"
+              src={typeof src === 'string' ? src : undefined}
+              poster={typeof poster === 'string' ? poster : undefined}
+              title={title}
+              width={width}
+              height={height}
+              loop={loop}
+              muted={muted}
+              preload={preload as 'none' | 'metadata' | 'auto' | undefined}
+              filePath={filePath}
+              node={node}
+            />
+          )
+        },
+        audio({ src, title, loop, muted, preload, node }: ComponentPropsWithoutRef<'audio'> & ExtraProps) {
+          return (
+            <MarkdownMedia
+              kind="audio"
+              src={typeof src === 'string' ? src : undefined}
+              title={title}
+              loop={loop}
+              muted={muted}
+              preload={preload as 'none' | 'metadata' | 'auto' | undefined}
+              filePath={filePath}
+              node={node}
+            />
+          )
+        },
+        div({ className, children: divChildren, node, ...props }: ComponentPropsWithoutRef<'div'> & ExtraProps) {
+          const inlineRow = isInlineImageRow(node as HastChildLike | undefined)
+          const content = inlineRow ? (
+            <MarkdownInlineRowContext.Provider value={true}>{divChildren}</MarkdownInlineRowContext.Provider>
+          ) : (
+            divChildren
+          )
+          return (
+            <div {...props} className={className}>
+              {content}
+            </div>
+          )
+        },
+        h1({
+          id,
+          className,
+          children: headingChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'h1'> & ExtraProps) {
+          return (
+            <h1 {...props} id={id} className={cn('file-md-h1', className)}>
               {headingChildren}
             </h1>
           )
         },
-        h2({ id, children: headingChildren }: ComponentPropsWithoutRef<'h2'>) {
+        h2({
+          id,
+          className,
+          children: headingChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'h2'> & ExtraProps) {
           return (
-            <h2 id={id} className="file-md-h2">
+            <h2 {...props} id={id} className={cn('file-md-h2', className)}>
               {headingChildren}
             </h2>
           )
         },
-        h3({ id, children: headingChildren }: ComponentPropsWithoutRef<'h3'>) {
+        h3({
+          id,
+          className,
+          children: headingChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'h3'> & ExtraProps) {
           return (
-            <h3 id={id} className="file-md-h3">
+            <h3 {...props} id={id} className={cn('file-md-h3', className)}>
               {headingChildren}
             </h3>
           )
         },
-        h4({ id, children: headingChildren }: ComponentPropsWithoutRef<'h4'>) {
+        h4({
+          id,
+          className,
+          children: headingChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'h4'> & ExtraProps) {
           return (
-            <h4 id={id} className="file-md-h4">
+            <h4 {...props} id={id} className={cn('file-md-h4', className)}>
               {headingChildren}
             </h4>
           )
         },
-        h5({ id, children: headingChildren }: ComponentPropsWithoutRef<'h5'>) {
+        h5({
+          id,
+          className,
+          children: headingChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'h5'> & ExtraProps) {
           return (
-            <h5 id={id} className="file-md-h5">
+            <h5 {...props} id={id} className={cn('file-md-h5', className)}>
               {headingChildren}
             </h5>
           )
         },
-        h6({ id, children: headingChildren }: ComponentPropsWithoutRef<'h6'>) {
+        h6({
+          id,
+          className,
+          children: headingChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'h6'> & ExtraProps) {
           return (
-            <h6 id={id} className="file-md-h6">
+            <h6 {...props} id={id} className={cn('file-md-h6', className)}>
               {headingChildren}
             </h6>
           )
         },
-        p({ children: pChildren }: ComponentPropsWithoutRef<'p'>) {
-          return <p className="file-md-p">{pChildren}</p>
+        p({ className, children: pChildren, node, ...props }: ComponentPropsWithoutRef<'p'> & ExtraProps) {
+          const inlineRow = isInlineImageRow(node as HastChildLike | undefined)
+          const content = inlineRow ? (
+            <MarkdownInlineRowContext.Provider value={true}>{pChildren}</MarkdownInlineRowContext.Provider>
+          ) : (
+            pChildren
+          )
+          return (
+            <p {...props} className={cn('file-md-p', className)}>
+              {content}
+            </p>
+          )
         },
-        ul({ children: ulChildren, className }: ComponentPropsWithoutRef<'ul'>) {
-          return <ul className={cn('file-md-ul', className)}>{ulChildren}</ul>
+        ul({ children: ulChildren, className, node: _node, ...props }: ComponentPropsWithoutRef<'ul'> & ExtraProps) {
+          return (
+            <ul {...props} className={cn('file-md-ul', className)}>
+              {ulChildren}
+            </ul>
+          )
         },
-        ol({ children: olChildren, start, className }: ComponentPropsWithoutRef<'ol'>) {
+        ol({
+          children: olChildren,
+          start,
+          className,
+          style,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'ol'> & ExtraProps) {
           const itemCount = Children.toArray(olChildren).filter(isValidElement).length
           const digits = String(Math.max(1, (start ?? 1) + itemCount - 1)).length
           return (
             <ol
+              {...props}
               start={start}
               className={cn('file-md-ol', className)}
-              style={{ paddingLeft: `calc(${digits}ch + 1.5em)` }}
+              style={{ ...style, paddingLeft: `calc(${digits}ch + 1.5em)` }}
             >
               {olChildren}
             </ol>
           )
         },
-        li({ children: liChildren, className, id, node }: ComponentPropsWithoutRef<'li'> & ExtraProps) {
+        li({ children: liChildren, className, id, node, ...props }: ComponentPropsWithoutRef<'li'> & ExtraProps) {
           const isTaskItem = Boolean(className && className.includes('task-list-item'))
           const startLine = isTaskItem ? node?.position?.start?.line : undefined
           if (startLine) {
             return (
               <TaskLineContext.Provider value={bodyLineOffset + startLine}>
-                <li id={id} className={cn('file-md-li', className)}>
+                <li {...props} id={id} className={cn('file-md-li', className)}>
                   {liChildren}
                 </li>
               </TaskLineContext.Provider>
             )
           }
           return (
-            <li id={id} className={cn('file-md-li', className)}>
+            <li {...props} id={id} className={cn('file-md-li', className)}>
               {liChildren}
             </li>
           )
@@ -541,17 +844,186 @@ export const FileMarkdown = memo(
           }
           return <input type={type} checked={checked} disabled={disabled} {...rest} />
         },
-        hr() {
-          return <hr className="file-md-hr" />
+        hr({ className, node: _node, ...props }: ComponentPropsWithoutRef<'hr'> & ExtraProps) {
+          return <hr {...props} className={cn('file-md-hr', className)} />
         },
-        del({ children: delChildren }: ComponentPropsWithoutRef<'del'>) {
-          return <del className="file-md-del">{delChildren}</del>
+        details({
+          className,
+          children: detailsChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'details'> & ExtraProps) {
+          return (
+            <details {...props} className={cn('file-md-details', className)}>
+              {detailsChildren}
+            </details>
+          )
         },
-        strong({ children: strongChildren }: ComponentPropsWithoutRef<'strong'>) {
-          return <strong className="file-md-strong">{strongChildren}</strong>
+        summary({
+          className,
+          children: summaryChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'summary'> & ExtraProps) {
+          return (
+            <summary {...props} className={cn('file-md-summary', className)}>
+              {summaryChildren}
+            </summary>
+          )
         },
-        em({ children: emChildren }: ComponentPropsWithoutRef<'em'>) {
-          return <em className="file-md-em">{emChildren}</em>
+        figure({
+          className,
+          children: figChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'figure'> & ExtraProps) {
+          return (
+            <figure {...props} className={cn('file-md-figure', className)}>
+              {figChildren}
+            </figure>
+          )
+        },
+        figcaption({
+          className,
+          children: capChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'figcaption'> & ExtraProps) {
+          return (
+            <figcaption {...props} className={cn('file-md-figcaption', className)}>
+              {capChildren}
+            </figcaption>
+          )
+        },
+        dl({ className, children: dlChildren, node: _node, ...props }: ComponentPropsWithoutRef<'dl'> & ExtraProps) {
+          return (
+            <dl {...props} className={cn('file-md-dl', className)}>
+              {dlChildren}
+            </dl>
+          )
+        },
+        dt({ className, children: dtChildren, node: _node, ...props }: ComponentPropsWithoutRef<'dt'> & ExtraProps) {
+          return (
+            <dt {...props} className={cn('file-md-dt', className)}>
+              {dtChildren}
+            </dt>
+          )
+        },
+        dd({ className, children: ddChildren, node: _node, ...props }: ComponentPropsWithoutRef<'dd'> & ExtraProps) {
+          return (
+            <dd {...props} className={cn('file-md-dd', className)}>
+              {ddChildren}
+            </dd>
+          )
+        },
+        kbd({ className, children: kbdChildren, node: _node, ...props }: ComponentPropsWithoutRef<'kbd'> & ExtraProps) {
+          return (
+            <kbd {...props} className={cn('file-md-kbd', className)}>
+              {kbdChildren}
+            </kbd>
+          )
+        },
+        sub({ className, children: subChildren, node: _node, ...props }: ComponentPropsWithoutRef<'sub'> & ExtraProps) {
+          return (
+            <sub {...props} className={cn('file-md-sub', className)}>
+              {subChildren}
+            </sub>
+          )
+        },
+        sup({ className, children: supChildren, node: _node, ...props }: ComponentPropsWithoutRef<'sup'> & ExtraProps) {
+          return (
+            <sup {...props} className={cn('file-md-sup', className)}>
+              {supChildren}
+            </sup>
+          )
+        },
+        mark({
+          className,
+          children: markChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'mark'> & ExtraProps) {
+          return (
+            <mark {...props} className={cn('file-md-mark', className)}>
+              {markChildren}
+            </mark>
+          )
+        },
+        ins({ className, children: insChildren, node: _node, ...props }: ComponentPropsWithoutRef<'ins'> & ExtraProps) {
+          return (
+            <ins {...props} className={cn('file-md-ins', className)}>
+              {insChildren}
+            </ins>
+          )
+        },
+        del({ className, children: delChildren, node: _node, ...props }: ComponentPropsWithoutRef<'del'> & ExtraProps) {
+          return (
+            <del {...props} className={cn('file-md-del', className)}>
+              {delChildren}
+            </del>
+          )
+        },
+        strong({
+          className,
+          children: strongChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'strong'> & ExtraProps) {
+          return (
+            <strong {...props} className={cn('file-md-strong', className)}>
+              {strongChildren}
+            </strong>
+          )
+        },
+        em({ className, children: emChildren, node: _node, ...props }: ComponentPropsWithoutRef<'em'> & ExtraProps) {
+          return (
+            <em {...props} className={cn('file-md-em', className)}>
+              {emChildren}
+            </em>
+          )
+        },
+        abbr({
+          className,
+          children: abbrChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'abbr'> & ExtraProps) {
+          return (
+            <abbr {...props} className={cn('file-md-abbr', className)}>
+              {abbrChildren}
+            </abbr>
+          )
+        },
+        q({ className, children: qChildren, node: _node, ...props }: ComponentPropsWithoutRef<'q'> & ExtraProps) {
+          return (
+            <q {...props} className={cn('file-md-q', className)}>
+              {qChildren}
+            </q>
+          )
+        },
+        cite({
+          className,
+          children: citeChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'cite'> & ExtraProps) {
+          return (
+            <cite {...props} className={cn('file-md-cite', className)}>
+              {citeChildren}
+            </cite>
+          )
+        },
+        span({
+          className,
+          children: spanChildren,
+          node: _node,
+          ...props
+        }: ComponentPropsWithoutRef<'span'> & ExtraProps) {
+          return (
+            <span {...props} className={className}>
+              {spanChildren}
+            </span>
+          )
         },
       }),
       [filePath, loadImage, onOpenFile, openLightbox, scrollToHash, bodyLineOffset, canToggleTasks, onToggleTask],
@@ -568,10 +1040,9 @@ export const FileMarkdown = memo(
             )}
             <Markdown
               remarkPlugins={remarkPlugins}
-              remarkRehypeOptions={balancedTableOptions}
               rehypePlugins={rehypePlugins}
               components={components}
-              urlTransform={fileMarkdownUrlTransform}
+              urlTransform={urlTransform}
             >
               {body}
             </Markdown>

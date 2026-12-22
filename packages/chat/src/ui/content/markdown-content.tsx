@@ -1,5 +1,5 @@
-import { memo, useMemo } from 'react'
-import { balancedTableOptions, streamingTableOptions } from '@pi-meme/ui/lib/markdown-table-layout'
+import { memo, useMemo, type ComponentProps } from 'react'
+import { rehypeMarkdownTableLayout } from '@pi-meme/ui/lib/markdown-table-layout'
 import { cn } from '@pi-meme/ui/lib/utils'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -43,14 +43,17 @@ export const MarkdownContent = memo(
       ],
       [normalized.hasSentinel, singleLineBreaks],
     )
+    const rehypePlugins = useMemo<NonNullable<ComponentProps<typeof Markdown>['rehypePlugins']>>(
+      () => [[rehypeMarkdownTableLayout, { streaming: isStreaming }], rehypeKatex],
+      [isStreaming],
+    )
     return (
       <MarkdownStreamingContext.Provider value={isStreaming}>
         <MessageImagePresentationContext value={imagePresentation}>
           <div ref={root} className={cn('pi-markdown', className)}>
             <Markdown
               remarkPlugins={remarkPlugins}
-              remarkRehypeOptions={isStreaming ? streamingTableOptions : balancedTableOptions}
-              rehypePlugins={[rehypeKatex]}
+              rehypePlugins={rehypePlugins}
               components={components}
               urlTransform={markdownUrlTransform}
             >

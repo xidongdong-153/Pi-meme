@@ -5,6 +5,7 @@ import type { EditorView } from '@codemirror/view'
 import type { WorkspaceRef } from '@pi-meme/contracts/app-host'
 import { truncateFileReferenceSnippet, type FileSelectionInput } from '@pi-meme/contracts/file-references'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { stripMarkdownClobberPrefix } from '@pi-meme/ui/lib/markdown-html'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { extractEditorSelectionRanges } from './file-editor'
 
@@ -120,18 +121,33 @@ function isSelectionInsideEditor(container: HTMLElement, range: Range): boolean 
   return Boolean(cmContent && cmContent.contains(range.commonAncestorContainer))
 }
 
+function readHeadingId(el: Element): string | undefined {
+  if (!/^H[1-6]$/.test(el.tagName)) return undefined
+  const datasetId = el instanceof HTMLElement ? el.dataset.headingId : el.getAttribute('data-heading-id')
+  const raw = datasetId || el.id
+  if (!raw) return undefined
+  return stripMarkdownClobberPrefix(raw) || undefined
+}
+
 function findNearestHeadingId(container: HTMLElement, node: Node, fallback?: string): string | undefined {
   let current: Node | null = node instanceof Element ? node : node.parentElement
   while (current && container.contains(current)) {
-    if (current instanceof Element && /^H[1-6]$/.test(current.tagName) && current.id) {
-      return current.id
+    if (current instanceof Element) {
+      const direct = readHeadingId(current)
+      if (direct) return direct
     }
     let sibling = current.previousSibling
     while (sibling) {
       if (sibling instanceof Element) {
-        if (/^H[1-6]$/.test(sibling.tagName) && sibling.id) return sibling.id
-        const nested = sibling.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]')
-        if (nested.length > 0) return nested[nested.length - 1]!.id
+        const direct = readHeadingId(sibling)
+        if (direct) return direct
+        const nested = sibling.querySelectorAll<HTMLElement>(
+          'h1[data-heading-id], h2[data-heading-id], h3[data-heading-id], h4[data-heading-id], h5[data-heading-id], h6[data-heading-id], h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]',
+        )
+        if (nested.length > 0) {
+          const last = readHeadingId(nested[nested.length - 1]!)
+          if (last) return last
+        }
       }
       sibling = sibling.previousSibling
     }

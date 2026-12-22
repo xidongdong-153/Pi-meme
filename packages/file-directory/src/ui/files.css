@@ -427,6 +427,45 @@
   opacity: 0.75;
 }
 
+.file-md-media-link {
+  display: inline-block;
+  text-decoration: none;
+  vertical-align: middle;
+}
+
+.file-md-anchor-target {
+  color: inherit;
+  text-decoration: none;
+  scroll-margin-top: 1rem;
+}
+
+/* ---- HTML 富文档对齐属性 ---- */
+.file-markdown [align='center'] {
+  text-align: center;
+}
+
+.file-markdown [align='right'] {
+  text-align: right;
+}
+
+.file-markdown [align='left'] {
+  text-align: left;
+}
+
+.file-markdown [align='justify'] {
+  text-align: justify;
+}
+
+.file-markdown [align='center'] > .file-md-table-wrapper > .file-md-table,
+.file-markdown [align='center'] > .file-md-table-wrapper-html > .file-md-table {
+  margin-inline: auto;
+}
+
+.file-markdown [align='right'] > .file-md-table-wrapper > .file-md-table,
+.file-markdown [align='right'] > .file-md-table-wrapper-html > .file-md-table {
+  margin-inline-start: auto;
+}
+
 /* ---- 列表与任务列表 ---- */
 .file-md-ul,
 .file-md-ol {
@@ -649,6 +688,157 @@
   }
 }
 
+/* ---- HTML 布局表 ---- */
+.file-md-table-wrapper-html {
+  margin: 0.9em 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.file-md-table[data-layout='html'] {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.file-md-table[data-layout='html'] th,
+.file-md-table[data-layout='html'] td {
+  white-space: normal;
+  overflow-wrap: break-word;
+  position: static;
+  box-shadow: none;
+}
+
+.file-md-table[data-layout='html'] td > :first-child,
+.file-md-table[data-layout='html'] th > :first-child {
+  margin-top: 0;
+}
+
+.file-md-table[data-layout='html'] td > :last-child,
+.file-md-table[data-layout='html'] th > :last-child {
+  margin-bottom: 0;
+}
+
+/* ---- 富文档排版元素 ---- */
+.file-md-details {
+  margin: 0.85em 0;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  padding: 0.5rem 0.85rem;
+}
+
+.file-md-details[open] > .file-md-summary {
+  margin-bottom: 0.55rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.file-md-details > :last-child {
+  margin-bottom: 0;
+}
+
+.file-md-summary {
+  cursor: pointer;
+  font-weight: 560;
+  color: var(--foreground);
+  list-style-position: outside;
+  user-select: none;
+}
+
+.file-md-summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: calc(var(--radius) * 0.5);
+}
+
+.file-md-figure {
+  margin: 1em 0;
+}
+
+.file-md-figcaption {
+  margin-top: 0.4rem;
+  font-size: 0.86em;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.file-md-dl {
+  margin: 0 0 0.85em;
+}
+
+.file-md-dt {
+  font-weight: 600;
+  color: var(--foreground);
+  margin-top: 0.55em;
+}
+
+.file-md-dt:first-child {
+  margin-top: 0;
+}
+
+.file-md-dd {
+  margin: 0.15em 0 0.35em 1.25em;
+  color: var(--muted-foreground);
+}
+
+.file-md-kbd {
+  display: inline-block;
+  padding: 0.1em 0.38em;
+  font-family: var(--font-code);
+  font-size: 0.84em;
+  line-height: 1.3;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--card) 92%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--border) 95%, transparent);
+  border-bottom-width: 2px;
+  border-radius: calc(var(--radius) * 0.5);
+  vertical-align: 0.05em;
+}
+
+.file-md-sub,
+.file-md-sup {
+  font-size: 0.78em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+.file-md-sup {
+  top: -0.45em;
+}
+
+.file-md-sub {
+  bottom: -0.22em;
+}
+
+.file-md-mark {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  color: inherit;
+  padding: 0.05em 0.22em;
+  border-radius: calc(var(--radius) * 0.375);
+}
+
+.file-md-ins {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 65%, transparent);
+  text-underline-offset: 0.18em;
+}
+
+.file-md-abbr {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.18em;
+  cursor: help;
+}
+
+.file-md-q {
+  quotes: '“' '”' '‘' '’';
+}
+
+.file-md-cite {
+  font-style: italic;
+  color: var(--muted-foreground);
+}
+
 /* ---- 分隔线 ---- */
 .file-md-hr {
   margin: 1.75em 0;
@@ -697,6 +887,19 @@
   border-radius: var(--radius);
 }
 
+.file-md-img-trigger[data-inline='true'] {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.file-md-img-trigger[data-percent-width='true'] {
+  vertical-align: top;
+}
+
+.file-md-img-trigger[data-percent-width='true'] .file-md-img {
+  width: 100%;
+}
+
 .file-md-img-trigger:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -708,6 +911,17 @@
   height: auto;
   border-radius: var(--radius);
   border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.file-md-img[data-inline='true'] {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.file-md-img[data-borderless='true'] {
+  border: 0;
+  border-radius: 0;
+  margin: 0.12em 0.16em;
 }
 
 .file-md-img-status {
@@ -739,7 +953,8 @@
   color: var(--destructive);
 }
 
-.file-md-img-retry {
+.file-md-img-retry,
+.file-md-img-open-link {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -750,16 +965,104 @@
   background: var(--background);
   color: var(--foreground);
   font: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 
-.file-md-img-retry:hover {
+.file-md-img-retry:hover,
+.file-md-img-open-link:hover {
   background: var(--secondary);
 }
 
-.file-md-img-retry:focus-visible {
+.file-md-img-retry:focus-visible,
+.file-md-img-open-link:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
+}
+
+/* ---- 视频、音频与降级媒体卡片 ---- */
+.file-md-video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.85em 0;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: #000;
+}
+
+.file-markdown [align='center'] > .file-md-video,
+.file-markdown [align='center'] > .file-md-audio {
+  margin-inline: auto;
+}
+
+.file-md-audio {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0.85em 0;
+}
+
+.file-md-media-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  max-width: 100%;
+  margin: 0.85em 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+  color: var(--foreground);
+  text-align: left;
+}
+
+.file-md-media-card-error {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--destructive) 45%, var(--border));
+}
+
+.file-md-media-card-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.file-md-media-card-error .file-md-media-card-icon {
+  color: var(--destructive);
+}
+
+.file-md-media-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.file-md-media-card-title {
+  font-size: 0.92em;
+  font-weight: 560;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.file-md-media-card-subtitle {
+  font-size: 0.82em;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.file-md-media-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
+  font-size: 0.82em;
 }
 
 /* ---- KaTeX 数学公式 ---- */

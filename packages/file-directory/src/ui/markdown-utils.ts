@@ -1,4 +1,5 @@
 import { Children, cloneElement, isValidElement, type ReactNode } from 'react'
+import { stripMarkdownClobberPrefix } from '@pi-meme/ui/lib/markdown-html'
 
 // ============================================================================
 // YAML Frontmatter
@@ -504,7 +505,12 @@ export function stripInlineMarkdown(input: string): string {
   // 4. Autolinks: <https://...> / <mailto:...> -> inner text
   text = text.replace(/<((?:https?:\/\/|mailto:)[^>]+)>/gi, '$1')
 
-  // 5. Inline HTML tags
+  // 5. HTML comments & inline HTML tags (preserve img alt to match HAST extractHastText)
+  text = text.replace(/<!--[\s\S]*?-->/g, '')
+  text = text.replace(/<img\b[^>]*>/gi, (tag) => {
+    const altMatch = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(tag)
+    return altMatch ? (altMatch[1] ?? altMatch[2] ?? altMatch[3] ?? '') : ''
+  })
   text = text.replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^>]*)?\/?>/g, '')
 
   // 6. Emphasis & strikethrough (repeat to handle nested formatting like ***bold italic***)
@@ -522,27 +528,80 @@ export function stripInlineMarkdown(input: string): string {
   // 7. Unescape backslash-escaped ASCII punctuation
   text = text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, '$1')
 
+  // 7b. Decode basic HTML entities outside inline code spans to match HAST extractHastText
+  text = decodeBasicHtmlEntities(text)
+
   // 8. Restore inline code spans
   text = text.replace(/\uE000CODE(\d+)\uE001/g, (_, idx: string) => codeTokens[Number(idx)] ?? '')
 
   return text.replace(/\s+/g, ' ').trim()
 }
 
+function decodeBasicHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&#x27;/gi, "'")
+}
+
+function claimUniqueSlug(base: string, used: Set<string>, counts: Map<string, number>): string {
+  if (!used.has(base)) {
+    used.add(base)
+    counts.set(base, 0)
+    return base
+  }
+  let count = (counts.get(base) ?? 0) + 1
+  let candidate = `${base}-${count}`
+  while (used.has(candidate)) {
+    count += 1
+    candidate = `${base}-${count}`
+  }
+  counts.set(base, count)
+  used.add(candidate)
+  return candidate
+}
+
+const HTML_HEADING_OPEN_RE = /<h([1-6])\b([^>]*)>/gi
+const HTML_ID_ATTR_RE = /\bid\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i
+
 /**
- * 扫描 Markdown 正文中的 ATX 标题（`#` ~ `######`），跳过 fenced code block，
+ * 扫描 Markdown 正文中的 ATX 标题（`#` ~ `######`）与 HTML `<h1>`–`<h6>` 标题，
+ * 跳过 fenced code block、HTML 注释块（`<!-- ... -->`）与 `<pre>...</pre>` 块，
  * 返回与渲染标题 id 一致的目录大纲列表。
  */
 export function extractTocHeadings(markdownBody: string): TocHeading[] {
   const lines = markdownBody.split(/\r?\n/)
-  const slugger = createSlugger()
+  const used = new Set<string>()
+  const counts = new Map<string, number>()
   const headings: TocHeading[] = []
 
   let fenceChar: '`' | '~' | null = null
   let fenceLen = 0
+  let inComment = false
+  let inPre = false
+  let pendingHtmlHeading: { level: TocHeading['level']; explicitId?: string; buffer: string } | null = null
 
-  for (const line of lines) {
+  const pushHeading = (level: TocHeading['level'], rawContent: string, explicitId?: string) => {
+    const plainText = decodeBasicHtmlEntities(stripInlineMarkdown(rawContent))
+    if (!plainText && !explicitId) return
+    const text = plainText || explicitId || 'section'
+    let id: string
+    if (explicitId) {
+      const semantic = stripMarkdownClobberPrefix(explicitId.trim()) || 'section'
+      used.add(semantic)
+      id = semantic
+    } else {
+      id = claimUniqueSlug(slugifyHeading(text), used, counts)
+    }
+    headings.push({ level, text, id })
+  }
+
+  for (const rawLine of lines) {
     if (fenceChar !== null) {
-      const closeMatch = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`).exec(line)
+      const closeMatch = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`).exec(rawLine)
       if (closeMatch) {
         fenceChar = null
         fenceLen = 0
@@ -550,33 +609,126 @@ export function extractTocHeadings(markdownBody: string): TocHeading[] {
       continue
     }
 
-    const openFence = /^ {0,3}(`{3,}|~{3,})/.exec(line)
-    if (openFence) {
-      const char = openFence[1][0] as '`' | '~'
-      const info = line.slice(openFence[0].length)
-      // CommonMark: backtick fence info string cannot contain backticks
-      if (char === '~' || !info.includes('`')) {
-        fenceChar = char
-        fenceLen = openFence[1].length
-        continue
+    if (!inComment && !inPre && !pendingHtmlHeading) {
+      const openFence = /^ {0,3}(`{3,}|~{3,})/.exec(rawLine)
+      if (openFence) {
+        const char = openFence[1][0] as '`' | '~'
+        const info = rawLine.slice(openFence[0].length)
+        // CommonMark: backtick fence info string cannot contain backticks
+        if (char === '~' || !info.includes('`')) {
+          fenceChar = char
+          fenceLen = openFence[1].length
+          continue
+        }
       }
     }
 
-    const headingMatch = /^ {0,3}(#{1,6})(?:[ \t]+|$)/.exec(line)
-    if (!headingMatch) continue
+    // Strip HTML comments (single-line and multi-line) before inspecting headings.
+    let line = ''
+    let cursor = 0
+    while (cursor < rawLine.length) {
+      if (inComment) {
+        const endIdx = rawLine.indexOf('-->', cursor)
+        if (endIdx === -1) {
+          cursor = rawLine.length
+          break
+        }
+        inComment = false
+        cursor = endIdx + 3
+        continue
+      }
+      const startIdx = rawLine.indexOf('<!--', cursor)
+      if (startIdx === -1) {
+        line += rawLine.slice(cursor)
+        break
+      }
+      line += rawLine.slice(cursor, startIdx)
+      inComment = true
+      cursor = startIdx + 4
+    }
 
-    const level = headingMatch[1].length as TocHeading['level']
-    let rawText = line.slice(headingMatch[0].length).trim()
-    // Strip optional closing ATX sequence (e.g. `## Title ##`)
-    rawText = rawText.replace(/(?:^|[ \t]+)#+[ \t]*$/, '').trim()
-    const plainText = stripInlineMarkdown(rawText)
-    if (!plainText) continue
+    if (!line.trim()) continue
 
-    headings.push({
-      level,
-      text: plainText,
-      id: slugger.slug(plainText),
-    })
+    // Skip <pre>...</pre> blocks (single-line and multi-line).
+    let withoutPre = ''
+    let preCursor = 0
+    while (preCursor < line.length) {
+      if (inPre) {
+        const closeMatch = /<\/pre\s*>/i.exec(line.slice(preCursor))
+        if (!closeMatch) {
+          preCursor = line.length
+          break
+        }
+        inPre = false
+        preCursor += closeMatch.index + closeMatch[0].length
+        continue
+      }
+      const openMatch = /<pre\b[^>]*>/i.exec(line.slice(preCursor))
+      if (!openMatch) {
+        withoutPre += line.slice(preCursor)
+        break
+      }
+      withoutPre += line.slice(preCursor, preCursor + openMatch.index)
+      inPre = true
+      preCursor += openMatch.index + openMatch[0].length
+    }
+
+    if (!withoutPre.trim()) continue
+
+    // Continue accumulating a multi-line HTML heading if active.
+    if (pendingHtmlHeading) {
+      const closeRe = new RegExp(`</h${pendingHtmlHeading.level}\\s*>`, 'i')
+      const closeMatch = closeRe.exec(withoutPre)
+      if (!closeMatch) {
+        pendingHtmlHeading.buffer += ` ${withoutPre}`
+        continue
+      }
+      pendingHtmlHeading.buffer += ` ${withoutPre.slice(0, closeMatch.index)}`
+      pushHeading(pendingHtmlHeading.level, pendingHtmlHeading.buffer, pendingHtmlHeading.explicitId)
+      const remainder = withoutPre.slice(closeMatch.index + closeMatch[0].length)
+      pendingHtmlHeading = null
+      if (!remainder.trim()) continue
+      withoutPre = remainder
+    }
+
+    const headingMatch = /^ {0,3}(#{1,6})(?:[ \t]+|$)/.exec(withoutPre)
+    if (headingMatch) {
+      const level = headingMatch[1].length as TocHeading['level']
+      let rawText = withoutPre.slice(headingMatch[0].length).trim()
+      // Strip optional closing ATX sequence (e.g. `## Title ##`)
+      rawText = rawText.replace(/(?:^|[ \t]+)#+[ \t]*$/, '').trim()
+      const plainText = stripInlineMarkdown(rawText)
+      if (!plainText) continue
+      headings.push({
+        level,
+        text: plainText,
+        id: claimUniqueSlug(slugifyHeading(plainText), used, counts),
+      })
+      continue
+    }
+
+    // Extract HTML <h1>-<h6> headings (ignore tags inside inline code spans).
+    if (!/<h[1-6]\b/i.test(withoutPre)) continue
+    const htmlScanLine = withoutPre.replace(/(`+)[\s\S]*?\1/g, (match) => ' '.repeat(match.length))
+    HTML_HEADING_OPEN_RE.lastIndex = 0
+    let htmlMatch = HTML_HEADING_OPEN_RE.exec(htmlScanLine)
+    while (htmlMatch) {
+      const level = Number(htmlMatch[1]) as TocHeading['level']
+      const attrs = htmlMatch[2] ?? ''
+      const idMatch = HTML_ID_ATTR_RE.exec(attrs)
+      const explicitId = idMatch ? (idMatch[1] ?? idMatch[2] ?? idMatch[3]) : undefined
+      const afterOpen = htmlMatch.index + htmlMatch[0].length
+      const closeRe = new RegExp(`</h${level}\\s*>`, 'i')
+      const restScan = htmlScanLine.slice(afterOpen)
+      const closeMatch = closeRe.exec(restScan)
+      if (!closeMatch) {
+        pendingHtmlHeading = { level, explicitId, buffer: withoutPre.slice(afterOpen) }
+        break
+      }
+      pushHeading(level, withoutPre.slice(afterOpen, afterOpen + closeMatch.index), explicitId)
+      HTML_HEADING_OPEN_RE.lastIndex = afterOpen + closeMatch.index + closeMatch[0].length
+      htmlMatch = HTML_HEADING_OPEN_RE.exec(htmlScanLine)
+    }
   }
 
   return headings

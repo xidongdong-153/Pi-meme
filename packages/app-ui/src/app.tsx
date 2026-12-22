@@ -1237,6 +1237,35 @@ function AppContent({
     }),
     [call, appSession, cwd, fileStore, pluginProps.target, mobileWeb, openFileReference],
   )
+  const openLinkedFile = useCallback(
+    (session: SessionRef, path: string, hash?: string) => {
+      const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, path])}`
+      if (mobileWeb) {
+        setMobileWorkspaceFile(null)
+        setMobileLinkedFile((prev) => ({
+          id,
+          path,
+          session,
+          ...(hash ? { hash, hashSeq: prev && prev.id === id ? (prev.hashSeq ?? 0) + 1 : 1 } : {}),
+        }))
+        setMobileWorkSheetTab('file')
+        setMobileWorkSheetOpen(true)
+        return
+      }
+      setFileTabs((tabs) => {
+        const existing = tabs.find((item) => item.id === id)
+        const next: LinkedFileTab = {
+          id,
+          path,
+          session,
+          ...(hash ? { hash, hashSeq: existing ? (existing.hashSeq ?? 0) + 1 : 1 } : {}),
+        }
+        return existing ? tabs.map((item) => (item.id === id ? next : item)) : [...tabs, next]
+      })
+      setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+    },
+    [mobileWeb, pluginProps.target],
+  )
   const handleQuoteToComposer = useCallback(
     (references: FileSelectionInput[]) => {
       if (!references.length) return
@@ -2363,7 +2392,13 @@ function AppContent({
       location: 'right',
       scope: 'app',
       render: () => (
-        <LinkedFilePanel tab={tab} load={loadLinkedFile} bridge={bridge} local={Boolean(hostLocal && localPlatform)} />
+        <LinkedFilePanel
+          tab={tab}
+          load={loadLinkedFile}
+          bridge={bridge}
+          local={Boolean(hostLocal && localPlatform)}
+          onOpenFile={openLinkedFile}
+        />
       ),
     })),
     {
@@ -3005,7 +3040,13 @@ function AppContent({
                   id: 'file' as const,
                   label: activeMobileLinkedFile.path.split(/[\\/]/).at(-1) || '文件',
                   content: (
-                    <LinkedFilePanel tab={activeMobileLinkedFile} load={loadLinkedFile} bridge={bridge} local={false} />
+                    <LinkedFilePanel
+                      tab={activeMobileLinkedFile}
+                      load={loadLinkedFile}
+                      bridge={bridge}
+                      local={false}
+                      onOpenFile={openLinkedFile}
+                    />
                   ),
                 },
               ]

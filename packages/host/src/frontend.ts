@@ -51,7 +51,7 @@ export async function serveFrontend(requestPath: string, options: { staticDirect
       'Content-Type': frontendMime[path.extname(target)] ?? 'application/octet-stream',
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': `default-src 'self'; script-src ${scriptSources}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.itch.zone; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'`,
+      'Content-Security-Policy': `default-src 'self'; script-src ${scriptSources}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'`,
     },
   })
 }

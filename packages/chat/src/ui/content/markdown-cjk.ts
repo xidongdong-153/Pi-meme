@@ -87,7 +87,7 @@ function scanLinkDestinationEnd(markdown: string, openParenIndex: number): numbe
 }
 
 /**
- * 跳过裸链接 `https://...` / `http://...`，保留成对括号，遇到空白或未配对右括号停止。
+ * 跳过裸链接 `https://...` / `http://...`，保留成对括号，遇到空白、尖括号、引号或未配对右括号停止。
  */
 function scanBareUrlEnd(markdown: string, start: number): number {
   const len = markdown.length
@@ -96,7 +96,7 @@ function scanBareUrlEnd(markdown: string, start: number): number {
 
   while (i < len) {
     const ch = markdown[i]
-    if (WHITESPACE.test(ch) || ch === '<' || ch === '>') {
+    if (WHITESPACE.test(ch) || ch === '<' || ch === '>' || ch === '"' || ch === "'") {
       break
     }
     if (ch === '(') {
@@ -328,8 +328,8 @@ function stripSentinelFromTree(node: MdastNode) {
     if (node.url.includes(CJK_EMPHASIS_SENTINEL)) {
       node.url = node.url.replaceAll(CJK_EMPHASIS_SENTINEL, '')
     }
-    if (ENCODED_SENTINEL.test(node.url)) {
-      node.url = node.url.replace(ENCODED_SENTINEL, '')
+    if (node.url.includes('%')) {
+      node.url = node.url.replaceAll(ENCODED_SENTINEL, '')
     }
   }
   if (typeof node.title === 'string' && node.title.includes(CJK_EMPHASIS_SENTINEL)) {

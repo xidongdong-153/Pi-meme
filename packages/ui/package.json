@@ -35,7 +35,9 @@
     "./components/ui/separator": "./src/components/ui/separator.tsx",
     "./components/ui/textarea": "./src/components/ui/textarea.tsx",
     "./lib/utils": "./src/lib/utils.ts",
+    "./lib/markdown-html": "./src/lib/markdown-html.ts",
     "./lib/markdown-table-layout": "./src/lib/markdown-table-layout.ts",
+    "./lib/use-app-appearance": "./src/lib/use-app-appearance.ts",
     "./lib/codemirror-titles": "./src/lib/codemirror-titles.ts",
     "./lib/use-highlighter": "./src/lib/use-highlighter.ts",
     "./lib/use-reduced-motion": "./src/lib/use-reduced-motion.ts",
@@ -72,10 +74,12 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "gsap": "^3.15.0",
-    "shiki": "^4.4.3",
     "lucide-react": "^1.48.0",
     "mdast-util-to-hast": "^13.2.1",
     "mermaid": "12.2.0",
+    "rehype-raw": "^7.0.0",
+    "rehype-sanitize": "^6.0.0",
+    "shiki": "^4.4.3",
     "tailwind-merge": "^3.7.0"
   },
   "peerDependencies": {

@@ -40,8 +40,8 @@ function collectTextMatches(root: HTMLElement, query: string): Range[] {
     acceptNode(node) {
       const parent = node.parentElement
       if (!parent) return NodeFilter.FILTER_REJECT
-      // Skip hidden elements, scripts, styles, KaTeX mathML duplicate layer, and SVG internals
-      if (parent.closest('script, style, .katex-mathml, svg')) return NodeFilter.FILTER_REJECT
+      // Skip hidden elements, scripts, styles, KaTeX mathML duplicate layer, media fallback text, and SVG internals
+      if (parent.closest('script, style, .katex-mathml, svg, video, audio')) return NodeFilter.FILTER_REJECT
       return node.nodeValue && node.nodeValue.trim().length > 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
     },
   })
@@ -102,7 +102,14 @@ export function FileFindBar({ open, containerRef, documentKey, mobile = false, o
       const range = ranges[index]
       const targetEl =
         range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement
-      targetEl?.scrollIntoView({ block: 'center', behavior: 'auto' })
+      if (targetEl) {
+        let details = targetEl.closest('details')
+        while (details) {
+          if (!details.open) details.open = true
+          details = details.parentElement?.closest('details') ?? null
+        }
+        targetEl.scrollIntoView({ block: 'center', behavior: 'auto' })
+      }
     }
   }, [])
 

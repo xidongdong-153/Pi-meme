@@ -1,10 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, Copy, Download, FolderOpen, RefreshCw, ExternalLink } from 'lucide-react'
 import type { FilePreview, SessionRef } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge, ProjectApp } from '@pi-meme/contracts/desktop'
-import { MarkdownContent } from '@pi-meme/chat/ui/content/markdown-content'
-import { MarkdownFileSessionContext, MarkdownWorkingDirectoryContext } from '@pi-meme/chat/ui/content/markdown-link'
-import { MessageImageLoaderContext } from '@pi-meme/chat/ui/content/message-image'
+import { FileMarkdown } from '@pi-meme/file-directory/ui/file-markdown'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import {
@@ -19,18 +17,28 @@ const FileEditor = lazy(() =>
   import('@pi-meme/file-directory/ui/file-editor').then((module) => ({ default: module.FileEditor })),
 )
 function noop() {}
-export type LinkedFileTab = { id: string; path: string; session: SessionRef; line?: number; column?: number }
+export type LinkedFileTab = {
+  id: string
+  path: string
+  session: SessionRef
+  line?: number
+  column?: number
+  hash?: string
+  hashSeq?: number
+}
 
 export function LinkedFilePanel({
   tab,
   load,
   bridge,
   local,
+  onOpenFile,
 }: {
   tab: LinkedFileTab
   load: (session: SessionRef, path: string) => Promise<FilePreview>
   bridge: Pick<DesktopBridge, 'getProjectApps' | 'openProject'>
   local: boolean
+  onOpenFile?: (session: SessionRef, path: string, hash?: string) => void
 }) {
   const [preview, setPreview] = useState<FilePreview>()
   const [error, setError] = useState('')
@@ -44,12 +52,40 @@ export function LinkedFilePanel({
   const filename = tab.path.split(/[\\/]/).at(-1) || tab.path
   const directory = /^(.*[\\/])[^\\/]*$/.exec(tab.path)?.[1] ?? './'
   const markdown = /\.(?:md|markdown|mdx)$/i.test(filename)
+  const windowsDrive = /^([a-z]:)[\\/]/i.exec(tab.path)?.[1]
+  const markdownFilePath = windowsDrive
+    ? tab.path.slice(windowsDrive.length).replace(/\\/g, '/')
+    : tab.path.replace(/\\/g, '/')
+  const isPosixAbsolute = !windowsDrive && markdownFilePath.startsWith('/')
+  const resolveTargetPath = useCallback(
+    (resolvedPath: string) =>
+      windowsDrive
+        ? `${windowsDrive}/${resolvedPath.replace(/^\/+/, '')}`
+        : isPosixAbsolute
+          ? `/${resolvedPath.replace(/^\/+/, '')}`
+          : resolvedPath,
+    [windowsDrive, isPosixAbsolute],
+  )
   const loadImage = useCallback(
-    (source: string) => {
-      const path = /^(?:[\\/]|[a-z]:[\\/])/i.test(source) ? source : `${directory}${source}`
-      return load(tab.session, path)
+    async (resolvedPath: string): Promise<string> => {
+      const result = await load(tab.session, resolveTargetPath(resolvedPath))
+      if (result.kind === 'image') return result.dataUrl
+      if (result.kind === 'unsupported') {
+        throw new Error(result.reason === 'too-large' ? '图片超过 8 MiB 预览上限' : '该文件不是支持预览的图片格式')
+      }
+      throw new Error('目标文件不是图片')
     },
-    [load, tab.session, directory],
+    [load, tab.session, resolveTargetPath],
+  )
+  const handleOpenFile = useCallback(
+    (resolvedPath: string, hash?: string) => {
+      onOpenFile?.(tab.session, resolveTargetPath(resolvedPath), hash)
+    },
+    [onOpenFile, tab.session, resolveTargetPath],
+  )
+  const navigateToHash = useMemo(
+    () => (tab.hash ? { id: tab.hash, seq: tab.hashSeq ?? 0 } : undefined),
+    [tab.hash, tab.hashSeq],
   )
   useEffect(() => {
     let active = true
@@ -202,15 +238,15 @@ export function LinkedFilePanel({
         </p>
       ) : preview?.kind === 'text' ? (
         markdown && !source ? (
-          <MarkdownFileSessionContext value={tab.session}>
-            <MarkdownWorkingDirectoryContext value={directory}>
-              <MessageImageLoaderContext value={loadImage}>
-                <div className="min-h-0 flex-1 overflow-auto p-5 select-text">
-                  <MarkdownContent>{preview.content}</MarkdownContent>
-                </div>
-              </MessageImageLoaderContext>
-            </MarkdownWorkingDirectoryContext>
-          </MarkdownFileSessionContext>
+          <FileMarkdown
+            filePath={markdownFilePath}
+            initialHash={tab.hash}
+            navigateToHash={navigateToHash}
+            loadImage={loadImage}
+            onOpenFile={onOpenFile ? handleOpenFile : undefined}
+          >
+            {preview.content}
+          </FileMarkdown>
         ) : (
           <Suspense fallback={<p className="p-5 text-sm text-muted-foreground">正在加载代码…</p>}>
             <FileEditor
