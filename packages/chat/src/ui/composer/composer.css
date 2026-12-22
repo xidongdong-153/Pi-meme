@@ -240,14 +240,189 @@
   background-color: color-mix(in srgb, var(--chat-token-resource) 22%, transparent);
 }
 
+.composer-attachment-thumb {
+  transition: border-color 120ms ease;
+}
+
+.composer-attachment-thumb:hover {
+  border-color: color-mix(in srgb, var(--foreground) 24%, var(--border));
+}
+
+.composer-attachment-file {
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  background-color: color-mix(in srgb, var(--color-elevated) 78%, var(--background));
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.composer-attachment-file:hover {
+  border-color: color-mix(in srgb, var(--foreground) 20%, var(--border));
+  background-color: color-mix(in srgb, var(--color-elevated) 92%, var(--background));
+}
+
+:root[data-appearance='light'] .composer-attachment-file {
+  border-color: color-mix(in srgb, var(--border) 90%, transparent);
+  background-color: color-mix(in srgb, var(--background) 84%, var(--foreground) 3%);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+:root[data-appearance='light'] .composer-attachment-file:hover {
+  border-color: color-mix(in srgb, var(--foreground) 22%, var(--border));
+  background-color: var(--background);
+}
+
+.composer-attachment-oversized {
+  border-color: rgb(245 158 11 / 0.72);
+}
+
+:root[data-appearance='light'] .composer-attachment-oversized {
+  border-color: rgb(217 119 6 / 0.72);
+}
+
+.composer-attachment-oversized-badge {
+  background-color: #b45309;
+  color: #ffffff;
+}
+
+.composer-attachment-oversized-text {
+  color: #f59e0b;
+}
+
+:root[data-appearance='light'] .composer-attachment-oversized-text {
+  color: #92400e;
+}
+
+.composer-attachment-badge {
+  display: inline-flex;
+  height: 17px;
+  min-width: 24px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 4.5px;
+  border-radius: 4px;
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.composer-attachment-badge-sheet {
+  background-color: #227a44;
+}
+
+.composer-attachment-badge-doc {
+  background-color: #2563eb;
+}
+
+.composer-attachment-badge-pdf {
+  background-color: #c53030;
+}
+
+.composer-attachment-badge-slide {
+  background-color: #c2410c;
+}
+
+.composer-attachment-badge-archive {
+  background-color: #53657c;
+}
+
+.composer-attachment-badge-image {
+  background-color: #7c3aed;
+}
+
+.composer-attachment-badge-audio {
+  background-color: #0e7490;
+}
+
+.composer-attachment-badge-video {
+  background-color: #6d28d9;
+}
+
+.composer-attachment-badge-code {
+  background-color: #4f46e5;
+}
+
+.composer-attachment-badge-data {
+  background-color: #0f766e;
+}
+
+.composer-attachment-badge-text {
+  background-color: #475569;
+}
+
+.composer-attachment-badge-generic {
+  background-color: #52525b;
+}
+
+.composer-attachment-remove {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background-color: #1c1d22;
+  color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.composer-attachment-remove:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.44);
+  background-color: #2b2d35;
+  color: #ffffff;
+}
+
+.composer-attachment-remove:focus-visible {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.56);
+  background-color: #2b2d35;
+  color: #ffffff;
+  box-shadow:
+    0 0 0 2px var(--ring),
+    0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-appearance='light'] .composer-attachment-remove {
+  border-color: rgba(255, 255, 255, 0.72);
+  background-color: #2b2e36;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+
+:root[data-appearance='light'] .composer-attachment-remove:hover:not(:disabled) {
+  border-color: #ffffff;
+  background-color: #181a20;
+}
+
+:root[data-appearance='light'] .composer-attachment-remove:focus-visible {
+  border-color: #ffffff;
+  background-color: #181a20;
+  box-shadow:
+    0 0 0 2px var(--ring),
+    0 1px 3px rgba(0, 0, 0, 0.24);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion]) .composer-file-ref-pill,
-  :root:not([data-reduced-motion]) .composer-file-ref-remove {
+  :root:not([data-reduced-motion]) .composer-file-ref-remove,
+  :root:not([data-reduced-motion]) .composer-attachment-thumb,
+  :root:not([data-reduced-motion]) .composer-attachment-file,
+  :root:not([data-reduced-motion]) .composer-attachment-remove,
+  :root:not([data-reduced-motion]) .composer-attachment-progress-bar,
+  :root:not([data-reduced-motion]) .composer-attachment-progress-line {
     transition: none;
   }
 }
 
 :root[data-reduced-motion='true'] .composer-file-ref-pill,
-:root[data-reduced-motion='true'] .composer-file-ref-remove {
+:root[data-reduced-motion='true'] .composer-file-ref-remove,
+:root[data-reduced-motion='true'] .composer-attachment-thumb,
+:root[data-reduced-motion='true'] .composer-attachment-file,
+:root[data-reduced-motion='true'] .composer-attachment-remove,
+:root[data-reduced-motion='true'] .composer-attachment-progress-bar,
+:root[data-reduced-motion='true'] .composer-attachment-progress-line {
   transition: none;
 }
