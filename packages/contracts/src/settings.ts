@@ -124,6 +124,37 @@ export type SettingsSnapshot = {
 }
 
 export type AppearanceMode = 'system' | 'light' | 'dark'
+export type CodeThemeId =
+  | 'catppuccin-mocha'
+  | 'everforest-dark'
+  | 'one-dark-pro'
+  | 'tokyo-night'
+  | 'dracula'
+  | 'github-dark-default'
+  | 'catppuccin-latte'
+  | 'everforest-light'
+  | 'one-light'
+  | 'github-light-default'
+
+export type CodeThemeMeta = {
+  id: CodeThemeId
+  name: string
+  appearance: 'dark' | 'light'
+}
+
+export const codeThemeOptions: readonly CodeThemeMeta[] = [
+  { id: 'catppuccin-mocha', name: 'Catppuccin Mocha', appearance: 'dark' },
+  { id: 'everforest-dark', name: 'Everforest Dark', appearance: 'dark' },
+  { id: 'one-dark-pro', name: 'One Dark Pro', appearance: 'dark' },
+  { id: 'tokyo-night', name: 'Tokyo Night', appearance: 'dark' },
+  { id: 'dracula', name: 'Dracula', appearance: 'dark' },
+  { id: 'github-dark-default', name: 'GitHub Dark', appearance: 'dark' },
+  { id: 'catppuccin-latte', name: 'Catppuccin Latte', appearance: 'light' },
+  { id: 'everforest-light', name: 'Everforest Light', appearance: 'light' },
+  { id: 'one-light', name: 'One Light', appearance: 'light' },
+  { id: 'github-light-default', name: 'GitHub Light', appearance: 'light' },
+]
+
 export type FontRole = 'ui' | 'content' | 'code'
 export type FontStyle = 'regular' | 'bold' | 'italic' | 'bold-italic'
 export type AppearanceOverrides = {
@@ -137,6 +168,8 @@ export type AppearanceSettings = {
   mode: AppearanceMode
   lightThemeId: string
   darkThemeId: string
+  lightCodeTheme?: CodeThemeId
+  darkCodeTheme?: CodeThemeId
   separate: boolean
   shared: AppearanceOverrides
   light?: AppearanceOverrides
@@ -159,7 +192,15 @@ export type AppearanceOverridesPatch = {
 export type AppearancePatch = Partial<
   Pick<
     AppearanceSettings,
-    'mode' | 'uiSize' | 'codeSize' | 'reducedMotion' | 'translucentSidebar' | 'contrast' | 'snowfall'
+    | 'mode'
+    | 'uiSize'
+    | 'codeSize'
+    | 'reducedMotion'
+    | 'translucentSidebar'
+    | 'contrast'
+    | 'snowfall'
+    | 'lightCodeTheme'
+    | 'darkCodeTheme'
   >
 > & {
   shared?: AppearanceOverridesPatch

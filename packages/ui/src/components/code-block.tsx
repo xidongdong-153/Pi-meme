@@ -5,7 +5,14 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collap
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { FileIcon } from './file-icon'
 import { cn } from '../lib/utils'
-import { isHighlighterLanguageLoaded, normalizeCodeLanguage, useHighlighter } from '../lib/use-highlighter'
+import { getCrossAppearanceSurfaceVars } from '../lib/syntax-themes'
+import { useAppAppearance, useCodeTheme } from '../lib/use-app-appearance'
+import {
+  isHighlighterLanguageLoaded,
+  isHighlighterThemeLoaded,
+  normalizeCodeLanguage,
+  useHighlighter,
+} from '../lib/use-highlighter'
 
 const codeLanguages: Record<string, [label: string, extension: string]> = {
   text: ['TEXT', ''],
@@ -217,28 +224,34 @@ export interface CodeBlockProps extends React.HTMLAttributes<HTMLDivElement> {
   language?: string
 }
 
-export function CodeBlock({ code, language = 'text', className, ...props }: CodeBlockProps) {
+export function CodeBlock({ code, language = 'text', className, style, ...props }: CodeBlockProps) {
   const [open, setOpen] = React.useState(true)
   const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle')
   const [fullscreen, setFullscreen] = React.useState(false)
   const fullscreenTrigger = React.useRef<HTMLButtonElement>(null)
+  const appAppearance = useAppAppearance()
+  const codeTheme = useCodeTheme()
+  const crossSurfaceVars = React.useMemo(
+    () => getCrossAppearanceSurfaceVars(codeTheme, appAppearance) as React.CSSProperties | undefined,
+    [codeTheme, appAppearance],
+  )
   const normalizedLanguage = normalizeCodeLanguage(language)
   const [languageLabel, extension] = resolveCodeLanguageMeta(language, normalizedLanguage)
-  const highlighter = useHighlighter(normalizedLanguage)
+  const highlighter = useHighlighter(normalizedLanguage, codeTheme)
   const languageLoaded = isHighlighterLanguageLoaded(highlighter, normalizedLanguage)
+  const themeLoaded = isHighlighterThemeLoaded(highlighter, codeTheme)
   const html = React.useMemo(() => {
-    if (!highlighter || !languageLoaded) return ''
+    if (!highlighter || !languageLoaded || !themeLoaded) return ''
     try {
       return highlighter.codeToHtml(code, {
         lang: normalizedLanguage,
-        themes: { light: 'github-light-default', dark: 'github-dark-default' },
-        defaultColor: 'light-dark()',
+        theme: codeTheme,
       })
     } catch {
       // 未标记或不支持的语言保留原文。
       return ''
     }
-  }, [highlighter, languageLoaded, code, normalizedLanguage])
+  }, [highlighter, languageLoaded, themeLoaded, code, normalizedLanguage, codeTheme])
 
   React.useEffect(() => {
     if (copyState !== 'copied') return
@@ -264,6 +277,7 @@ export function CodeBlock({ code, language = 'text', className, ...props }: Code
           'pi-code-block relative my-3 min-w-0 max-w-full overflow-hidden rounded-[10px] border border-border/70 bg-card/60 font-mono text-sm',
           className,
         )}
+        style={crossSurfaceVars ? { ...crossSurfaceVars, ...style } : style}
         {...props}
       >
         <div
@@ -372,7 +386,10 @@ export function CodeBlock({ code, language = 'text', className, ...props }: Code
                   复制代码失败，请重试
                 </p>
               )}
-              <div className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-[1.75] select-text">
+              <div
+                className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-[1.75] select-text"
+                style={crossSurfaceVars}
+              >
                 {html ? (
                   <div className="pi-code-block-content" dangerouslySetInnerHTML={{ __html: html }} />
                 ) : (

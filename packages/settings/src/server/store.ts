@@ -243,7 +243,13 @@ export class SettingsStore {
     if (!input.appearance && input.themeId !== undefined)
       next.appearance = migrateAppearance({ ...next, appearance: undefined }, this.themes)
     else if (next.appearance)
-      next.appearance = { ...defaultAppearance(), ...next.appearance, snowfall: next.appearance.snowfall ?? false }
+      next.appearance = {
+        ...defaultAppearance(),
+        ...next.appearance,
+        lightCodeTheme: next.appearance.lightCodeTheme ?? 'catppuccin-latte',
+        darkCodeTheme: next.appearance.darkCodeTheme ?? 'catppuccin-mocha',
+        snowfall: next.appearance.snowfall ?? false,
+      }
     return next
   }
 
@@ -447,6 +453,8 @@ export class SettingsStore {
       const normalized = {
         ...defaultAppearance(),
         ...structuredClone(input.appearance),
+        lightCodeTheme: input.appearance.lightCodeTheme ?? 'catppuccin-latte',
+        darkCodeTheme: input.appearance.darkCodeTheme ?? 'catppuccin-mocha',
         snowfall: input.appearance.snowfall ?? false,
       }
       const snapshot = await this.commitAppearance(normalized, 'legacy-migration')

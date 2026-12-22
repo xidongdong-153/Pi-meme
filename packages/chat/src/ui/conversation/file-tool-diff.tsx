@@ -1,15 +1,28 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { cn } from '@pi-meme/ui/lib/utils'
-import {
-  isHighlighterLanguageLoaded,
-  resolveCodeLanguageFromPath,
-  useHighlighter,
-} from '@pi-meme/ui/lib/use-highlighter'
+import { detectLanguageFromPath } from '@pi-meme/ui/lib/code-language'
+import { getCrossAppearanceSurfaceVars } from '@pi-meme/ui/lib/syntax-themes'
+import { useAppAppearance, useCodeTheme } from '@pi-meme/ui/lib/use-app-appearance'
+import { isHighlighterLanguageLoaded, isHighlighterThemeLoaded, useHighlighter } from '@pi-meme/ui/lib/use-highlighter'
 import { ToolDiff } from './tool-diff'
 
 type Line = { kind: 'add' | 'del' | 'context' | 'hunk'; text: string; number?: number }
+
+function tokenStyle(color?: string, fontStyle?: number): CSSProperties | undefined {
+  const hasFontStyle = typeof fontStyle === 'number' && fontStyle > 0
+  const italic = hasFontStyle && (fontStyle & 1) !== 0
+  const bold = hasFontStyle && (fontStyle & 2) !== 0
+  const underline = hasFontStyle && (fontStyle & 4) !== 0
+  if (!color && !italic && !bold && !underline) return undefined
+  const style: CSSProperties = {}
+  if (color) style.color = color
+  if (italic) style.fontStyle = 'italic'
+  if (bold) style.fontWeight = 'bold'
+  if (underline) style.textDecoration = 'underline'
+  return style
+}
 
 function parseLines(patch: string): Line[] {
   const lines: Line[] = []
@@ -38,22 +51,31 @@ function parseLines(patch: string): Line[] {
 export function FileToolDiff({ patch, path }: { patch: string; path?: string }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
-  const language = resolveCodeLanguageFromPath(path)
-  const highlighter = useHighlighter(language)
-  const languageLoaded = isHighlighterLanguageLoaded(highlighter, language)
   const lines = useMemo(() => parseLines(patch), [patch])
+  const firstLine = useMemo(() => lines.find((line) => line.number === 1)?.text, [lines])
+  const language = useMemo(() => detectLanguageFromPath(path ?? '', firstLine), [path, firstLine])
+  const appAppearance = useAppAppearance()
+  const codeTheme = useCodeTheme()
+  const surfaceVars = useMemo(
+    () => getCrossAppearanceSurfaceVars(codeTheme, appAppearance) as CSSProperties | undefined,
+    [codeTheme, appAppearance],
+  )
+  const highlighter = useHighlighter(language, codeTheme)
+  const languageLoaded = isHighlighterLanguageLoaded(highlighter, language)
+  const themeLoaded = isHighlighterThemeLoaded(highlighter, codeTheme)
   const tokens = useMemo(() => {
-    if (!highlighter || !lines.length || !languageLoaded) return
+    if (!highlighter || !lines.length || !languageLoaded || !themeLoaded || language === 'text') return
     try {
-      return highlighter.codeToTokens(lines.map((line) => line.text).join('\n'), {
+      return highlighter.codeToTokensBase(lines.map((line) => line.text).join('\n'), {
         lang: language,
-        themes: { light: 'github-light-default', dark: 'github-dark-default' },
-        defaultColor: 'light-dark()',
-      }).tokens
+        theme: codeTheme,
+        tokenizeMaxLineLength: 4000,
+        tokenizeTimeLimit: 500,
+      })
     } catch {
       // 不支持的代码内容保留原文。
     }
-  }, [highlighter, languageLoaded, language, lines])
+  }, [highlighter, languageLoaded, themeLoaded, language, codeTheme, lines])
   const insertions = lines.filter((line) => line.kind === 'add').length
   const deletions = lines.filter((line) => line.kind === 'del').length
   const copy = async () => {
@@ -100,6 +122,7 @@ export function FileToolDiff({ patch, path }: { patch: string; path?: string }) 
         tabIndex={0}
         role="region"
         aria-label="Diff 代码"
+        style={lines.length ? surfaceVars : undefined}
         className="max-h-64 overflow-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {lines.length ? (
@@ -109,8 +132,8 @@ export function FileToolDiff({ patch, path }: { patch: string; path?: string }) 
                 key={index}
                 className={cn(
                   'flex min-w-full',
-                  line.kind === 'add' && 'bg-emerald-500/15',
-                  line.kind === 'del' && 'bg-rose-500/15',
+                  line.kind === 'add' && 'bg-emerald-500/10 dark:bg-emerald-500/12',
+                  line.kind === 'del' && 'bg-rose-500/10 dark:bg-rose-500/12',
                   line.kind === 'hunk' && 'bg-secondary/50 text-muted-foreground',
                 )}
               >
@@ -132,7 +155,7 @@ export function FileToolDiff({ patch, path }: { patch: string; path?: string }) 
                 </span>
                 <code className="pr-4 whitespace-pre">
                   {tokens?.[index]?.map((token, tokenIndex) => (
-                    <span key={tokenIndex} style={{ color: token.htmlStyle?.color ?? token.color }}>
+                    <span key={tokenIndex} style={tokenStyle(token.color, token.fontStyle)}>
                       {token.content}
                     </span>
                   )) ??

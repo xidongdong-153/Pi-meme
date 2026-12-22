@@ -1,21 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, FolderOpen, RefreshCw, Upload } from 'lucide-react'
-import type {
-  AppearanceOverrides,
-  AppearanceOperation,
-  AppearancePatch,
-  FontRole,
-  FontStyle,
-  InstalledFont,
-  SettingsSnapshot,
-  Theme,
+import {
+  codeThemeOptions,
+  type AppearanceOverrides,
+  type AppearanceOperation,
+  type AppearancePatch,
+  type CodeThemeId,
+  type FontRole,
+  type FontStyle,
+  type InstalledFont,
+  type SettingsSnapshot,
+  type Theme,
 } from '@pi-meme/contracts/settings'
 import { Switch } from '@pi-meme/ui/components/ui/switch'
 import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { SettingsGroup, settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { builtinThemes } from '../shared/themes'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@pi-meme/ui/components/ui/select'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+} from '@pi-meme/ui/components/ui/select'
 import {
   AppearanceGroup,
   AppearanceRow,
@@ -127,6 +136,10 @@ export function ThemeSettings({
   const mode = value.separate ? editing : resolvedMode(value, systemDark)
   const overrides = editingOverrides(value, mode)
   const theme = resolveTheme(value, snapshot.themes, mode, false)
+  const codeThemeKey = mode === 'light' ? 'lightCodeTheme' : 'darkCodeTheme'
+  const codeThemeId: CodeThemeId =
+    mode === 'light' ? (value.lightCodeTheme ?? 'catppuccin-latte') : (value.darkCodeTheme ?? 'catppuccin-mocha')
+  const codeTheme = codeThemeOptions.find((entry) => entry.id === codeThemeId)
   const lightPreview = resolveTheme(value, snapshot.themes, 'light', false)
   const darkPreview = resolveTheme(value, snapshot.themes, 'dark', false)
   const [resetting, setResetting] = useState(false)
@@ -383,6 +396,49 @@ export function ThemeSettings({
                         {entry.name}
                       </SelectItem>
                     ))}
+                </SelectContent>
+              </Select>
+            </AppearanceRow>
+            <AppearanceRow
+              label="代码高亮配色"
+              description={mode === 'light' ? '用于浅色模式，可自由混搭' : '用于深色模式，可自由混搭'}
+            >
+              <Select
+                value={codeThemeId}
+                onValueChange={(id) => {
+                  const next = codeThemeOptions.find((entry) => entry.id === id)
+                  if (next) change({ [codeThemeKey]: next.id })
+                }}
+              >
+                <SelectTrigger
+                  aria-label="代码高亮配色"
+                  className={`${mobile ? 'w-40' : 'w-48'} min-w-0 bg-secondary/60 ${settingsControlClassName}`}
+                >
+                  <CrossfadeText className="min-w-0" textClassName="truncate">
+                    {ready ? (codeTheme?.name ?? codeThemeId) : '正在读取…'}
+                  </CrossfadeText>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>深色配色</SelectLabel>
+                    {codeThemeOptions
+                      .filter((entry) => entry.appearance === 'dark')
+                      .map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id}>
+                          {entry.name}
+                        </SelectItem>
+                      ))}
+                  </SelectGroup>
+                  <SelectGroup>
+                    <SelectLabel>浅色配色</SelectLabel>
+                    {codeThemeOptions
+                      .filter((entry) => entry.appearance === 'light')
+                      .map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id}>
+                          {entry.name}
+                        </SelectItem>
+                      ))}
+                  </SelectGroup>
                 </SelectContent>
               </Select>
             </AppearanceRow>

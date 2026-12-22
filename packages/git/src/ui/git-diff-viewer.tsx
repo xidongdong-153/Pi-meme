@@ -1,10 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { ChevronsUpDown } from 'lucide-react'
-import {
-  isHighlighterLanguageLoaded,
-  resolveCodeLanguageFromPath,
-  useHighlighter,
-} from '@pi-meme/ui/lib/use-highlighter'
+import { detectLanguageFromPath } from '@pi-meme/ui/lib/code-language'
+import { getCrossAppearanceSurfaceVars } from '@pi-meme/ui/lib/syntax-themes'
+import { useAppAppearance, useCodeTheme } from '@pi-meme/ui/lib/use-app-appearance'
+import { isHighlighterLanguageLoaded, isHighlighterThemeLoaded, useHighlighter } from '@pi-meme/ui/lib/use-highlighter'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { parseGitDiff, type DiffLine } from './git-diff-parser'
 
@@ -13,6 +12,20 @@ export { parseGitDiff } from './git-diff-parser'
 type Row = { left?: DiffLine; right?: DiffLine; unified: DiffLine[] }
 type Segment = { id: string; rows: Row[]; gap: boolean; unavailable?: boolean }
 const linesOf = (text: string) => (text ? text.replace(/\n$/, '').split('\n') : [])
+
+function tokenStyle(color?: string, fontStyle?: number): CSSProperties | undefined {
+  const hasFontStyle = typeof fontStyle === 'number' && fontStyle > 0
+  const italic = hasFontStyle && (fontStyle & 1) !== 0
+  const bold = hasFontStyle && (fontStyle & 2) !== 0
+  const underline = hasFontStyle && (fontStyle & 4) !== 0
+  if (!color && !italic && !bold && !underline) return undefined
+  const style: CSSProperties = {}
+  if (color) style.color = color
+  if (italic) style.fontStyle = 'italic'
+  if (bold) style.fontWeight = 'bold'
+  if (underline) style.textDecoration = 'underline'
+  return style
+}
 
 export function pairDiffLines(lines: DiffLine[]): Row[] {
   const rows: Row[] = []
@@ -59,9 +72,30 @@ export function GitDiffViewer({
   const parsed = useMemo(() => parseGitDiff(diff, isUntracked), [diff, isUntracked])
   const [expanded, setExpanded] = useState<Record<string, number>>({})
   const [full, setFull] = useState(false)
-  const lang = resolveCodeLanguageFromPath(path)
-  const highlighter = useHighlighter(lang)
+  const firstLine = useMemo(() => {
+    const text = after ?? before
+    if (text) {
+      const newline = text.indexOf('\n')
+      return newline === -1 ? text : text.slice(0, newline)
+    }
+    if (parsed.isUntrackedText) return parsed.rawLines?.[0]
+    for (const hunk of parsed.hunks) {
+      for (const line of hunk.lines) {
+        if (line.newLineNumber === 1 || line.oldLineNumber === 1) return line.content
+      }
+    }
+    return undefined
+  }, [after, before, parsed])
+  const lang = useMemo(() => detectLanguageFromPath(path, firstLine), [path, firstLine])
+  const appAppearance = useAppAppearance()
+  const codeTheme = useCodeTheme()
+  const surfaceVars = useMemo(
+    () => getCrossAppearanceSurfaceVars(codeTheme, appAppearance) as CSSProperties | undefined,
+    [codeTheme, appAppearance],
+  )
+  const highlighter = useHighlighter(lang, codeTheme)
   const languageLoaded = isHighlighterLanguageLoaded(highlighter, lang)
+  const themeLoaded = isHighlighterThemeLoaded(highlighter, codeTheme)
   const segments = useMemo(() => {
     const result: Segment[] = []
     const oldLines = before === undefined ? undefined : linesOf(before)
@@ -102,7 +136,7 @@ export function GitDiffViewer({
     return result
   }, [parsed, before, after])
   const tokens = useMemo(() => {
-    if (!highlighter || !languageLoaded) return null
+    if (!highlighter || !languageLoaded || !themeLoaded || lang === 'text') return null
     try {
       const source = (side: 'before' | 'after') => {
         const content = side === 'before' ? before : after
@@ -116,28 +150,30 @@ export function GitDiffViewer({
         return Array.from(lines, (line) => line ?? '')
       }
       return {
-        before: highlighter.codeToTokens(source('before').join('\n'), {
+        before: highlighter.codeToTokensBase(source('before').join('\n'), {
           lang,
-          themes: { light: 'github-light-default', dark: 'github-dark-default' },
-          defaultColor: 'light-dark()',
-        }).tokens,
-        after: highlighter.codeToTokens(source('after').join('\n'), {
+          theme: codeTheme,
+          tokenizeMaxLineLength: 4000,
+          tokenizeTimeLimit: 500,
+        }),
+        after: highlighter.codeToTokensBase(source('after').join('\n'), {
           lang,
-          themes: { light: 'github-light-default', dark: 'github-dark-default' },
-          defaultColor: 'light-dark()',
-        }).tokens,
+          theme: codeTheme,
+          tokenizeMaxLineLength: 4000,
+          tokenizeTimeLimit: 500,
+        }),
       }
     } catch {
       return null
     }
-  }, [highlighter, languageLoaded, lang, before, after, parsed])
+  }, [highlighter, languageLoaded, themeLoaded, lang, codeTheme, before, after, parsed])
   const code = (line: DiffLine) => {
     const side = line.type === 'del' ? 'before' : 'after'
     const number = side === 'before' ? line.oldLineNumber : line.newLineNumber
     const highlighted = number ? tokens?.[side][number - 1] : undefined
     return highlighted?.length
       ? highlighted.map((token, i) => (
-          <span key={i} style={{ color: token.htmlStyle?.color ?? token.color }}>
+          <span key={i} style={tokenStyle(token.color, token.fontStyle)}>
             {token.content}
           </span>
         ))
@@ -199,7 +235,7 @@ export function GitDiffViewer({
           {full ? '折叠未修改代码' : '展开完整文件'}
         </button>
       </div>
-      <div className="overflow-x-auto font-mono text-[11px] leading-6 select-text">
+      <div className="overflow-x-auto font-mono text-[11px] leading-6 select-text" style={surfaceVars}>
         <div className={cn(!wrap && 'min-w-full w-max')}>
           {segments.map((segment) => {
             const shown = !segment.gap || full ? segment.rows.length : (expanded[segment.id] ?? 0)

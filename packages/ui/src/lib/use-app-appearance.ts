@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import type { CodeThemeId } from '@pi-meme/contracts/settings'
+import { defaultCodeThemeForAppearance, isValidCodeThemeId } from './syntax-themes'
 
 export type AppAppearance = 'dark' | 'light'
 
@@ -8,6 +10,21 @@ export function readAppAppearance(): AppAppearance {
     return 'dark'
   }
   return document.documentElement.getAttribute('data-appearance') === 'light' ? 'light' : 'dark'
+}
+
+/**
+ * Read the current code syntax theme from `:root[data-code-theme]`.
+ * Falls back to the default theme for the current `data-appearance` when unset or invalid.
+ */
+export function readCodeTheme(): CodeThemeId {
+  if (typeof document === 'undefined') {
+    return defaultCodeThemeForAppearance('dark')
+  }
+  const value = document.documentElement.getAttribute('data-code-theme')
+  if (isValidCodeThemeId(value)) {
+    return value
+  }
+  return defaultCodeThemeForAppearance(readAppAppearance())
 }
 
 /**
@@ -36,4 +53,32 @@ export function useAppAppearance(): AppAppearance {
   }, [])
 
   return appearance
+}
+
+/**
+ * Subscribe to `:root[data-code-theme]` and `:root[data-appearance]` changes via `MutationObserver`.
+ * Safe for SSR environments where `document` is unavailable.
+ */
+export function useCodeTheme(): CodeThemeId {
+  const [codeTheme, setCodeTheme] = useState<CodeThemeId>(readCodeTheme)
+
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return
+    }
+    const update = () => {
+      setCodeTheme(readCodeTheme())
+    }
+    const observer = new MutationObserver(update)
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-code-theme', 'data-appearance'],
+    })
+    update()
+    return () => {
+      observer.disconnect()
+    }
+  }, [])
+
+  return codeTheme
 }

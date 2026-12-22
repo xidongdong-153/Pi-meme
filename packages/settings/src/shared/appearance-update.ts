@@ -15,6 +15,8 @@ const scalarKeys = [
   'translucentSidebar',
   'contrast',
   'snowfall',
+  'lightCodeTheme',
+  'darkCodeTheme',
 ] as const
 const scopes = ['shared', 'light', 'dark'] as const
 const groups = {

@@ -1,6 +1,10 @@
+.file-editor {
+  --cm-indent-guide: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --cm-indent-guide-active: color-mix(in srgb, var(--syntax-keyword, var(--primary)) 32%, transparent);
+}
 .file-editor .cm-editor {
   height: 100%;
-  background: var(--background);
+  background: transparent;
   color: var(--foreground);
 }
 .file-editor .cm-scroller {
@@ -11,13 +15,36 @@
   user-select: text;
 }
 .file-editor .cm-gutters {
-  background: var(--card);
-  color: var(--muted-foreground);
-  border-right: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 55%, transparent);
+  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
 }
-.file-editor .cm-activeLine,
+.file-editor .cm-lineNumbers .cm-gutterElement {
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+}
+.file-editor .cm-activeLine {
+  background-color: color-mix(in srgb, var(--secondary) 45%, transparent);
+}
 .file-editor .cm-activeLineGutter {
-  background: color-mix(in srgb, var(--secondary) 50%, transparent);
+  background-color: color-mix(in srgb, var(--secondary) 50%, transparent);
+}
+.file-editor .cm-lineNumbers .cm-gutterElement.cm-activeLineGutter {
+  color: var(--syntax-keyword, var(--primary));
+  font-weight: 500;
+}
+.file-editor[data-cross-appearance='true'] .cm-editor {
+  color: var(--foreground);
+}
+.file-editor[data-cross-appearance='true'] .cm-gutters {
+  background: color-mix(in srgb, var(--foreground) 3%, var(--background));
+  border-right-color: var(--border);
+}
+.file-editor[data-cross-appearance='true'] .cm-activeLine {
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.file-editor[data-cross-appearance='true'] .cm-activeLineGutter {
+  background-color: color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 .file-editor .cm-cursor {
   border-left-color: var(--foreground);
@@ -75,17 +102,17 @@
   outline-offset: 1px;
 }
 .file-editor .cm-file-ref-line {
-  background: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 9%, transparent);
+  background-color: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 9%, transparent);
 }
 .file-editor .cm-file-ref-flash {
   animation: file-ref-line-flash 1.2s ease-out forwards;
 }
 @keyframes file-ref-line-flash {
   0% {
-    background: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 28%, transparent);
+    background-color: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 28%, transparent);
   }
   100% {
-    background: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 9%, transparent);
+    background-color: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 9%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -94,7 +121,7 @@
   }
   .file-editor .cm-file-ref-flash {
     animation: none;
-    background: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 18%, transparent);
+    background-color: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 18%, transparent);
   }
 }
 :root[data-reduced-motion='true'] .file-editor .cm-reference-add-btn {
@@ -102,7 +129,7 @@
 }
 :root[data-reduced-motion='true'] .file-editor .cm-file-ref-flash {
   animation: none;
-  background: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 18%, transparent);
+  background-color: color-mix(in srgb, var(--chat-token-resource, var(--primary)) 18%, transparent);
 }
 .file-editor .cm-panels {
   background: var(--card);

@@ -4,6 +4,7 @@ export function applyTheme(theme: Theme) {
   const root = document.documentElement
   root.style.colorScheme = theme.appearance
   root.dataset.appearance = theme.appearance
+  root.dataset.themeId = theme.id
   for (const [key, value] of Object.entries(theme.colors)) root.style.setProperty(`--color-${key}`, value)
   root.style.setProperty('--font-ui', theme.fonts.ui)
   root.style.setProperty('--font-code', theme.fonts.code)
@@ -45,4 +46,8 @@ export function applyAppearance(
   )
   root.dataset.translucentSidebar = String(value.translucentSidebar)
   root.dataset.snowfall = String(Boolean(value.snowfall))
+  root.dataset.codeTheme =
+    theme.appearance === 'light'
+      ? (value.lightCodeTheme ?? 'catppuccin-latte')
+      : (value.darkCodeTheme ?? 'catppuccin-mocha')
 }

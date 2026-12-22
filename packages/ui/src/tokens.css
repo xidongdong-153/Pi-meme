@@ -173,8 +173,15 @@ textarea {
 .cm-editor .cm-gutters {
   font-family: var(--font-code) !important;
   font-size: var(--code-size) !important;
-  font-weight: var(--font-code-weight) !important;
-  font-style: var(--font-code-style) !important;
+}
+
+.pi-code-block-content,
+.pi-code-text,
+.pi-markdown :not(pre) > code,
+.cm-editor .cm-content,
+.cm-editor .cm-gutters {
+  font-weight: var(--font-code-weight);
+  font-style: var(--font-code-style);
 }
 
 .chat-surface .pi-code-block-content,

@@ -1,18 +1,22 @@
-import type {
-  AppearanceOverrides,
-  AppearanceSettings,
-  DesktopSettings,
-  FontStyle,
-  Theme,
+import {
+  codeThemeOptions,
+  type AppearanceOverrides,
+  type AppearanceSettings,
+  type DesktopSettings,
+  type FontStyle,
+  type Theme,
 } from '@pi-meme/contracts/settings'
 import { builtinThemes, parseTheme, parseThemeTokens } from './themes'
 
+const codeThemeIds = new Set<string>(codeThemeOptions.map((option) => option.id))
 export const fontStyles: FontStyle[] = ['regular', 'bold', 'italic', 'bold-italic']
 export function defaultAppearance(): AppearanceSettings {
   return {
     mode: 'system',
     lightThemeId: 'light',
     darkThemeId: 'dark',
+    lightCodeTheme: 'catppuccin-latte',
+    darkCodeTheme: 'catppuccin-mocha',
     separate: false,
     shared: {},
     uiSize: 14,
@@ -26,7 +30,13 @@ export function defaultAppearance(): AppearanceSettings {
 export function migrateAppearance(settings: DesktopSettings, themes: Theme[]): AppearanceSettings {
   if (settings.appearance) {
     const cloned = structuredClone(settings.appearance)
-    return { ...defaultAppearance(), ...cloned, snowfall: cloned.snowfall ?? false }
+    return {
+      ...defaultAppearance(),
+      ...cloned,
+      lightCodeTheme: cloned.lightCodeTheme ?? 'catppuccin-latte',
+      darkCodeTheme: cloned.darkCodeTheme ?? 'catppuccin-mocha',
+      snowfall: cloned.snowfall ?? false,
+    }
   }
   const theme = themes.find((entry) => entry.id === settings.themeId) ?? builtinThemes[0]
   return { ...defaultAppearance(), mode: theme.appearance, [`${theme.appearance}ThemeId`]: theme.id }
@@ -46,6 +56,10 @@ export function validateAppearance(value: unknown): asserts value is AppearanceS
     typeof value.separate !== 'boolean' ||
     typeof value.translucentSidebar !== 'boolean' ||
     (value.snowfall !== undefined && typeof value.snowfall !== 'boolean') ||
+    (value.lightCodeTheme !== undefined &&
+      (typeof value.lightCodeTheme !== 'string' || !codeThemeIds.has(value.lightCodeTheme))) ||
+    (value.darkCodeTheme !== undefined &&
+      (typeof value.darkCodeTheme !== 'string' || !codeThemeIds.has(value.darkCodeTheme))) ||
     typeof value.lightThemeId !== 'string' ||
     typeof value.darkThemeId !== 'string'
   )
@@ -57,6 +71,8 @@ export function validateAppearance(value: unknown): asserts value is AppearanceS
           'mode',
           'lightThemeId',
           'darkThemeId',
+          'lightCodeTheme',
+          'darkCodeTheme',
           'separate',
           'shared',
           'light',

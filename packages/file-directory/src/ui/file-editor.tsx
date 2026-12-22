@@ -1,5 +1,7 @@
-import { useEffect, useRef, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
 import { removeCodeMirrorTitles } from '@pi-meme/ui/lib/codemirror-titles'
+import { useAppAppearance, useCodeTheme } from '@pi-meme/ui/lib/use-app-appearance'
+import { getCrossAppearanceSurfaceVars, getSyntaxPalette, syntaxPaletteToCssVars } from '@pi-meme/ui/lib/syntax-themes'
 import { basicSetup } from 'codemirror'
 import { javascript } from '@codemirror/lang-javascript'
 import { json } from '@codemirror/lang-json'
@@ -28,33 +30,197 @@ import { Decoration, EditorView, gutter, GutterMarker, type DecorationSet } from
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { truncateFileReferenceSnippet } from '@pi-meme/contracts/file-references'
+import type { CodeThemeId } from '@pi-meme/contracts/settings'
+import { createIndentGuidesExtension } from './indent-guides-extension'
+import {
+  createShikiExtension,
+  evictShikiCache,
+  setShikiConfigEffect,
+  type ShikiExtensionConfig,
+} from './shiki-cm-extension'
 
 const dockerfileLanguage = StreamLanguage.define(dockerFile)
 const shellLanguage = StreamLanguage.define(shell)
 const tomlLanguage = StreamLanguage.define(toml)
 
-const colors = syntaxHighlighting(
-  HighlightStyle.define([
-    {
-      tag: [tags.keyword, tags.modifier, tags.operatorKeyword, tags.number, tags.bool, tags.null],
-      color: 'var(--primary)',
-    },
-    { tag: [tags.string, tags.regexp], color: 'var(--color-success)' },
-    { tag: [tags.comment, tags.meta], color: 'var(--muted-foreground)', fontStyle: 'italic' },
-    { tag: [tags.variableName, tags.propertyName, tags.typeName], color: 'var(--foreground)' },
-  ]),
-)
-const yamlColors = Prec.high(
+// 非 fallback 空样式：Shiki 就绪后占住 highlighterFacet 压制 basicSetup 的 defaultHighlightStyle
+const noopHighlight = syntaxHighlighting(HighlightStyle.define([]))
+
+function isYamlPath(path: string): boolean {
+  const ext = path.split(/[\\/]/).at(-1)?.toLowerCase().split('.').at(-1) ?? ''
+  return ext === 'yaml' || ext === 'yml'
+}
+
+function isShellPath(path: string): boolean {
+  const filename = path.split(/[\\/]/).at(-1)?.toLowerCase() ?? ''
+  const extensionStart = filename.lastIndexOf('.')
+  const ext = extensionStart >= 0 ? filename.slice(extensionStart + 1) : ''
+  return ['sh', 'bash', 'zsh'].includes(ext) || filename === '.bashrc' || filename === '.zshrc'
+}
+
+const yamlLezerColors = Prec.high(
   syntaxHighlighting(
     HighlightStyle.define([
-      { tag: tags.definition(tags.propertyName), color: 'var(--primary)' },
-      { tag: tags.content, color: 'var(--color-success)' },
+      { tag: tags.definition(tags.propertyName), color: 'var(--syntax-keyword)' },
+      { tag: tags.content, color: 'var(--syntax-string)' },
     ]),
   ),
 )
-const shellColors = Prec.high(
-  syntaxHighlighting(HighlightStyle.define([{ tag: tags.standard(tags.variableName), color: 'var(--primary)' }])),
+
+const shellLezerColors = Prec.high(
+  syntaxHighlighting(
+    HighlightStyle.define([{ tag: tags.standard(tags.variableName), color: 'var(--syntax-constant)' }]),
+  ),
 )
+
+const lezerHighlightCache = new Map<string, Extension>()
+
+function getFallbackLezerHighlight(themeId: CodeThemeId, filePath: string): Extension {
+  const variant = isYamlPath(filePath) ? 'yaml' : isShellPath(filePath) ? 'shell' : 'base'
+  const cacheKey = `${themeId}:${variant}`
+  const cached = lezerHighlightCache.get(cacheKey)
+  if (cached) return cached
+
+  let base = lezerHighlightCache.get(`${themeId}:base`)
+  if (!base) {
+    const palette = getSyntaxPalette(themeId)
+    base = syntaxHighlighting(
+      HighlightStyle.define([
+        {
+          tag: [
+            tags.keyword,
+            tags.controlKeyword,
+            tags.definitionKeyword,
+            tags.moduleKeyword,
+            tags.modifier,
+            tags.operatorKeyword,
+          ],
+          color: 'var(--syntax-keyword)',
+        },
+        {
+          tag: [tags.typeName, tags.className],
+          color: 'var(--syntax-type)',
+          ...(palette.type.italic ? { fontStyle: 'italic' } : {}),
+        },
+        {
+          tag: [tags.namespace],
+          color: 'var(--syntax-namespace)',
+          ...(palette.namespace.italic ? { fontStyle: 'italic' } : {}),
+        },
+        {
+          tag: [
+            tags.function(tags.variableName),
+            tags.function(tags.propertyName),
+            tags.definition(tags.function(tags.variableName)),
+          ],
+          color: 'var(--syntax-function)',
+          ...(palette.function.italic ? { fontStyle: 'italic' } : {}),
+        },
+        {
+          tag: [tags.constant(tags.variableName), tags.standard(tags.variableName), tags.special(tags.variableName)],
+          color: 'var(--syntax-constant)',
+        },
+        {
+          tag: [tags.number, tags.integer, tags.float],
+          color: 'var(--syntax-number)',
+        },
+        {
+          tag: [tags.bool, tags.null, tags.atom],
+          color: 'var(--syntax-boolean)',
+        },
+        {
+          tag: [tags.string, tags.character],
+          color: 'var(--syntax-string)',
+        },
+        {
+          tag: [tags.docString],
+          color: 'var(--syntax-string)',
+          fontStyle: 'italic',
+        },
+        {
+          tag: [tags.regexp, tags.escape, tags.special(tags.string)],
+          color: 'var(--syntax-regex)',
+        },
+        {
+          tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment],
+          color: 'var(--syntax-comment)',
+          fontStyle: 'italic',
+        },
+        {
+          tag: [tags.variableName, tags.definition(tags.variableName)],
+          color: 'var(--syntax-foreground)',
+        },
+        {
+          tag: [tags.labelName],
+          color: 'var(--syntax-parameter)',
+          ...(palette.parameter.italic ? { fontStyle: 'italic' } : {}),
+        },
+        {
+          tag: [tags.propertyName],
+          color: 'var(--syntax-property)',
+        },
+        {
+          tag: [tags.attributeName],
+          color: 'var(--syntax-attribute)',
+        },
+        {
+          tag: [
+            tags.operator,
+            tags.compareOperator,
+            tags.arithmeticOperator,
+            tags.logicOperator,
+            tags.bitwiseOperator,
+            tags.derefOperator,
+            tags.updateOperator,
+          ],
+          color: 'var(--syntax-operator)',
+        },
+        {
+          tag: [
+            tags.punctuation,
+            tags.bracket,
+            tags.separator,
+            tags.paren,
+            tags.squareBracket,
+            tags.brace,
+            tags.angleBracket,
+          ],
+          color: 'var(--syntax-punctuation)',
+        },
+        {
+          tag: [tags.tagName],
+          color: 'var(--syntax-tag)',
+        },
+        {
+          tag: [tags.meta, tags.annotation, tags.processingInstruction],
+          color: 'var(--syntax-builtin)',
+        },
+        {
+          tag: [tags.url, tags.link],
+          color: 'var(--syntax-link)',
+          textDecoration: 'underline',
+        },
+        {
+          tag: [tags.heading],
+          color: 'var(--syntax-keyword)',
+          fontWeight: 'bold',
+        },
+        {
+          tag: [tags.emphasis],
+          fontStyle: 'italic',
+        },
+        {
+          tag: [tags.strong],
+          fontWeight: 'bold',
+        },
+      ]),
+    )
+    lezerHighlightCache.set(`${themeId}:base`, base)
+  }
+  const result = variant === 'yaml' ? [base, yamlLezerColors] : variant === 'shell' ? [base, shellLezerColors] : base
+  if (variant !== 'base') lezerHighlightCache.set(cacheKey, result)
+  return result
+}
 
 const foldGutterTheme = EditorView.theme({
   '.cm-foldGutter span': {
@@ -93,10 +259,10 @@ function language(path: string): Extension {
   if (ext === 'css' || ext === 'scss') return css()
   if (ext === 'go') return go()
   if (['py', 'pyi', 'pyw'].includes(ext)) return python()
-  if (ext === 'yaml' || ext === 'yml') return [yaml(), yamlColors]
+  if (ext === 'yaml' || ext === 'yml') return yaml()
   if (ext === 'sql') return sql()
   if (['sh', 'bash', 'zsh'].includes(ext) || filename === '.bashrc' || filename === '.zshrc') {
-    return [shellLanguage, shellColors]
+    return shellLanguage
   }
   if (ext === 'toml') return tomlLanguage
   if (ext === 'dockerfile' || filename === 'dockerfile') return dockerfileLanguage
@@ -303,6 +469,7 @@ type CachedEditorEntry = {
   loadId: number
   editableCompartment: Compartment
   referenceGutterCompartment: Compartment
+  lezerHighlightCompartment: Compartment
 }
 
 const MAX_EDITOR_CACHE = 24
@@ -321,6 +488,7 @@ export function evictEditorStateCache(keys: string[]) {
   for (const key of keys) {
     editorStateCache.delete(key)
   }
+  evictShikiCache(keys)
 }
 
 export type FileEditorProps = {
@@ -366,13 +534,37 @@ export function FileEditor({
   onReferenceLines,
   editorViewRef,
 }: FileEditorProps) {
+  const appAppearance = useAppAppearance()
+  const codeTheme = useCodeTheme()
+  const crossSurfaceVars = useMemo(
+    () => getCrossAppearanceSurfaceVars(codeTheme, appAppearance),
+    [codeTheme, appAppearance],
+  )
+  const syntaxVars = useMemo(
+    () => ({ ...syntaxPaletteToCssVars(codeTheme), ...crossSurfaceVars }) as CSSProperties,
+    [codeTheme, crossSurfaceVars],
+  )
+  const docKey = cacheKey ?? path
+  const [minifiedStatus, setMinifiedStatus] = useState<{ key: string; minified: boolean }>({
+    key: '',
+    minified: false,
+  })
+  const [forcedHighlightKeys, setForcedHighlightKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const forceHighlight = forcedHighlightKeys.has(docKey)
+  const showMinifiedBanner = minifiedStatus.key === docKey && minifiedStatus.minified && !forceHighlight
+
   const parent = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const compartmentRef = useRef<Compartment>(new Compartment())
   const gutterCompartmentRef = useRef<Compartment>(new Compartment())
+  const lezerCompartmentRef = useRef<Compartment>(new Compartment())
   const activeKeyRef = useRef<string | undefined>(undefined)
   const lastClickedRefLineRef = useRef<number | null>(null)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const codeThemeRef = useRef(codeTheme)
+  codeThemeRef.current = codeTheme
+  const forceHighlightRef = useRef(forceHighlight)
+  forceHighlightRef.current = forceHighlight
   const changeRef = useRef(onChange)
   changeRef.current = onChange
   const scrollChangeRef = useRef(onScrollChange)
@@ -386,15 +578,44 @@ export function FileEditor({
   const applyingExternalRef = useRef(false)
   const hasReferenceGutter = Boolean(onReferenceLines)
 
+  const handleMinifiedChange = useRef((key: string, minified: boolean) => {
+    setMinifiedStatus((prev) => {
+      if (prev.key === key && prev.minified === minified) return prev
+      return { key, minified }
+    })
+  })
+
+  const buildShikiConfig = (
+    targetDocKey: string,
+    filePath: string,
+    themeId: CodeThemeId,
+    force: boolean,
+    lezerCompartment: Compartment,
+  ): ShikiExtensionConfig => ({
+    docKey: targetDocKey,
+    filePath,
+    themeId,
+    forceHighlight: force,
+    lezerHighlightCompartment: lezerCompartment,
+    fallbackLezerHighlight: getFallbackLezerHighlight(themeId, filePath),
+    noopHighlight,
+    onMinifiedChange: handleMinifiedChange.current,
+  })
+
   const createState = (
     doc: string,
     filePath: string,
     isEditable: boolean,
     compartment: Compartment,
     gutterCompartment: Compartment,
+    lezerCompartment: Compartment,
     showGutter: boolean,
-  ) =>
-    EditorState.create({
+    targetDocKey: string,
+    themeId: CodeThemeId,
+    force: boolean,
+  ) => {
+    const shikiConfig = buildShikiConfig(targetDocKey, filePath, themeId, force, lezerCompartment)
+    return EditorState.create({
       doc,
       extensions: [
         basicSetup,
@@ -402,8 +623,10 @@ export function FileEditor({
         flashRangeField,
         gutterCompartment.of(showGutter ? referenceLineGutter : []),
         foldGutterTheme,
-        colors,
+        lezerCompartment.of(shikiConfig.fallbackLezerHighlight),
         language(filePath),
+        createIndentGuidesExtension(),
+        createShikiExtension(shikiConfig),
         compartment.of([EditorState.readOnly.of(!isEditable), EditorView.editable.of(isEditable)]),
         EditorView.contentAttributes.of({ 'aria-label': `文件编辑器：${filePath}`, spellcheck: 'false' }),
         EditorView.updateListener.of((update) => {
@@ -413,6 +636,7 @@ export function FileEditor({
         }),
       ],
     })
+  }
 
   // Mount EditorView once for the lifetime of this FileEditor instance.
   useEffect(() => {
@@ -421,12 +645,25 @@ export function FileEditor({
 
     const compartment = new Compartment()
     const gutterCompartment = new Compartment()
+    const lezerCompartment = new Compartment()
     compartmentRef.current = compartment
     gutterCompartmentRef.current = gutterCompartment
+    lezerCompartmentRef.current = lezerCompartment
 
     const view = new EditorView({
       parent: container,
-      state: createState('', '', false, compartment, gutterCompartment, Boolean(referenceLinesRef.current)),
+      state: createState(
+        '',
+        '',
+        false,
+        compartment,
+        gutterCompartment,
+        lezerCompartment,
+        Boolean(referenceLinesRef.current),
+        '',
+        codeThemeRef.current,
+        false,
+      ),
     })
     viewRef.current = view
     if (editorViewRef) editorViewRef.current = view
@@ -560,6 +797,7 @@ export function FileEditor({
     if (cached && cached.loadId === loadId) {
       compartmentRef.current = cached.editableCompartment
       gutterCompartmentRef.current = cached.referenceGutterCompartment
+      lezerCompartmentRef.current = cached.lezerHighlightCompartment
       view.setState(cached.state)
       view.dispatch({
         effects: [
@@ -568,6 +806,15 @@ export function FileEditor({
             EditorView.editable.of(editable),
           ]),
           cached.referenceGutterCompartment.reconfigure(hasReferenceGutter ? referenceLineGutter : []),
+          setShikiConfigEffect.of(
+            buildShikiConfig(
+              docKey,
+              path,
+              codeThemeRef.current,
+              forceHighlightRef.current,
+              cached.lezerHighlightCompartment,
+            ),
+          ),
           setReferencedRangesEffect.of(referencedRangesRef.current),
           setFlashRangeEffect.of(null),
         ],
@@ -597,9 +844,22 @@ export function FileEditor({
 
     const compartment = new Compartment()
     const gutterCompartment = new Compartment()
+    const lezerCompartment = new Compartment()
     compartmentRef.current = compartment
     gutterCompartmentRef.current = gutterCompartment
-    const freshState = createState(content, path, editable, compartment, gutterCompartment, hasReferenceGutter)
+    lezerCompartmentRef.current = lezerCompartment
+    const freshState = createState(
+      content,
+      path,
+      editable,
+      compartment,
+      gutterCompartment,
+      lezerCompartment,
+      hasReferenceGutter,
+      docKey,
+      codeThemeRef.current,
+      forceHighlightRef.current,
+    )
     view.setState(freshState)
     if (referencedRangesRef.current.length > 0) {
       view.dispatch({ effects: setReferencedRangesEffect.of(referencedRangesRef.current) })
@@ -612,6 +872,7 @@ export function FileEditor({
         loadId,
         editableCompartment: compartment,
         referenceGutterCompartment: gutterCompartment,
+        lezerHighlightCompartment: lezerCompartment,
       })
     }
 
@@ -633,6 +894,17 @@ export function FileEditor({
       ]),
     })
   }, [editable])
+
+  // Reconfigure Shiki theme / forceHighlight in place without losing undo stack or scroll position.
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: setShikiConfigEffect.of(
+        buildShikiConfig(docKey, path, codeTheme, forceHighlight, lezerCompartmentRef.current),
+      ),
+    })
+  }, [codeTheme, forceHighlight, docKey, path])
 
   // Reconfigure reference gutter visibility in place.
   useEffect(() => {
@@ -703,5 +975,35 @@ export function FileEditor({
     lineHandledRef.current?.()
   }, [line, endLine, column, path, cacheKey])
 
-  return <div ref={parent} className="file-editor min-h-0 flex-1 overflow-hidden" />
+  return (
+    <div
+      className="file-editor flex min-h-0 flex-1 flex-col overflow-hidden"
+      data-cross-appearance={crossSurfaceVars ? 'true' : undefined}
+      style={syntaxVars}
+    >
+      {showMinifiedBanner && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-card/70 px-3 py-1 text-xs text-muted-foreground"
+        >
+          <span>检测到超长行或压缩文件，已暂停 Shiki 精染以保持流畅。</span>
+          <button
+            type="button"
+            className="shrink-0 rounded px-2 py-0.5 font-medium text-foreground underline decoration-border underline-offset-2 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => {
+              setForcedHighlightKeys((prev) => {
+                if (prev.has(docKey)) return prev
+                const next = new Set(prev)
+                next.add(docKey)
+                return next
+              })
+            }}
+          >
+            强制高亮
+          </button>
+        </div>
+      )}
+      <div ref={parent} className="min-h-0 flex-1 overflow-hidden" />
+    </div>
+  )
 }

@@ -1,7 +1,38 @@
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
+import { detectLanguageFromPath } from '@pi-meme/ui/lib/code-language'
+import { getCrossAppearanceSurfaceVars } from '@pi-meme/ui/lib/syntax-themes'
+import { useAppAppearance, useCodeTheme } from '@pi-meme/ui/lib/use-app-appearance'
+import { isHighlighterLanguageLoaded, isHighlighterThemeLoaded, useHighlighter } from '@pi-meme/ui/lib/use-highlighter'
 import { cn } from '@pi-meme/ui/lib/utils'
+
+// @shikijs/vscode-textmate FontStyle 位掩码（保持零直接依赖 shiki 内部包）
+const FONT_STYLE_ITALIC = 1
+const FONT_STYLE_BOLD = 2
+const FONT_STYLE_UNDERLINE = 4
+const FONT_STYLE_STRIKETHROUGH = 8
+
+type DiffToken = {
+  content: string
+  color?: string
+  fontStyle?: number
+}
+
+function tokenStyleToCss(token: DiffToken): CSSProperties | undefined {
+  const style: CSSProperties = {}
+  if (token.color) style.color = token.color
+  const fs = token.fontStyle ?? 0
+  if (fs > 0) {
+    if (fs & FONT_STYLE_ITALIC) style.fontStyle = 'italic'
+    if (fs & FONT_STYLE_BOLD) style.fontWeight = 'bold'
+    const decorations: string[] = []
+    if (fs & FONT_STYLE_UNDERLINE) decorations.push('underline')
+    if (fs & FONT_STYLE_STRIKETHROUGH) decorations.push('line-through')
+    if (decorations.length > 0) style.textDecoration = decorations.join(' ')
+  }
+  return Object.keys(style).length > 0 ? style : undefined
+}
 
 type DiffRow = {
   kind: 'context' | 'removed' | 'added'
@@ -139,10 +170,45 @@ export function FileConflictDiffDialog({
   onAcceptDisk,
   onKeepLocal,
 }: FileConflictDiffDialogProps) {
+  const appAppearance = useAppAppearance()
+  const codeTheme = useCodeTheme()
+  const crossSurfaceVars = useMemo(
+    () => getCrossAppearanceSurfaceVars(codeTheme, appAppearance) as CSSProperties | undefined,
+    [codeTheme, appAppearance],
+  )
+  const language = useMemo(() => {
+    const firstLine = (localContent || diskContent).split('\n', 1)[0] ?? ''
+    return detectLanguageFromPath(path, firstLine)
+  }, [path, localContent, diskContent])
+  const highlighter = useHighlighter(open ? language : undefined, open ? codeTheme : undefined)
+  const languageLoaded = isHighlighterLanguageLoaded(highlighter, language)
+  const themeLoaded = isHighlighterThemeLoaded(highlighter, codeTheme)
+
   const diff = useMemo(
     () => (open ? computeLineDiff(diskContent, localContent) : { rows: [], added: 0, removed: 0 }),
     [open, diskContent, localContent],
   )
+
+  const highlightedLines = useMemo<{ disk: DiffToken[][]; local: DiffToken[][] } | null>(() => {
+    if (!open || !highlighter || !languageLoaded || !themeLoaded || language === 'text') return null
+    try {
+      const disk = highlighter.codeToTokensBase(diskContent, {
+        lang: language,
+        theme: codeTheme,
+        tokenizeMaxLineLength: 4000,
+        tokenizeTimeLimit: 500,
+      })
+      const local = highlighter.codeToTokensBase(localContent, {
+        lang: language,
+        theme: codeTheme,
+        tokenizeMaxLineLength: 4000,
+        tokenizeTimeLimit: 500,
+      })
+      return { disk, local }
+    } catch {
+      return null
+    }
+  }, [open, highlighter, languageLoaded, themeLoaded, language, codeTheme, diskContent, localContent])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -158,7 +224,10 @@ export function FileConflictDiffDialog({
           </DialogDescription>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-background font-mono text-xs">
+        <div
+          className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-background font-mono text-xs"
+          style={crossSurfaceVars}
+        >
           <table className="w-full border-collapse">
             <thead className="sticky top-0 z-10 border-b border-border bg-card text-[10px] text-muted-foreground">
               <tr>
@@ -169,26 +238,53 @@ export function FileConflictDiffDialog({
               </tr>
             </thead>
             <tbody>
-              {diff.rows.map((row, index) => (
-                <tr
-                  key={index}
-                  className={cn(
-                    row.kind === 'removed' && 'bg-destructive/10 text-destructive',
-                    row.kind === 'added' && 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-                  )}
-                >
-                  <td className="select-none border-r border-border/40 px-1.5 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
-                    {row.diskLine ?? ''}
-                  </td>
-                  <td className="select-none border-r border-border/40 px-1.5 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
-                    {row.localLine ?? ''}
-                  </td>
-                  <td className="select-none px-1 py-0.5 text-center font-semibold">
-                    {row.kind === 'removed' ? '-' : row.kind === 'added' ? '+' : ' '}
-                  </td>
-                  <td className="whitespace-pre-wrap break-all px-2 py-0.5">{row.text || ' '}</td>
-                </tr>
-              ))}
+              {diff.rows.map((row, index) => {
+                const lineTokens = highlightedLines
+                  ? row.kind === 'removed'
+                    ? row.diskLine
+                      ? highlightedLines.disk[row.diskLine - 1]
+                      : undefined
+                    : row.localLine
+                      ? highlightedLines.local[row.localLine - 1]
+                      : undefined
+                  : undefined
+                return (
+                  <tr
+                    key={index}
+                    className={cn(
+                      row.kind === 'removed' && 'bg-destructive/10',
+                      row.kind === 'added' && 'bg-emerald-500/12',
+                      !lineTokens && row.kind === 'removed' && 'text-destructive',
+                      !lineTokens && row.kind === 'added' && 'text-emerald-700 dark:text-emerald-300',
+                    )}
+                  >
+                    <td className="select-none border-r border-border/40 px-1.5 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
+                      {row.diskLine ?? ''}
+                    </td>
+                    <td className="select-none border-r border-border/40 px-1.5 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
+                      {row.localLine ?? ''}
+                    </td>
+                    <td
+                      className={cn(
+                        'select-none px-1 py-0.5 text-center font-semibold',
+                        row.kind === 'removed' && 'text-destructive',
+                        row.kind === 'added' && 'text-emerald-600 dark:text-emerald-400',
+                      )}
+                    >
+                      {row.kind === 'removed' ? '-' : row.kind === 'added' ? '+' : ' '}
+                    </td>
+                    <td className="whitespace-pre-wrap break-all px-2 py-0.5">
+                      {lineTokens && lineTokens.length > 0
+                        ? lineTokens.map((token, tokenIdx) => (
+                            <span key={tokenIdx} style={tokenStyleToCss(token)}>
+                              {token.content}
+                            </span>
+                          ))
+                        : row.text || ' '}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

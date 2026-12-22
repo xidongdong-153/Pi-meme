@@ -79,6 +79,7 @@ export function createWebConfig(
       },
     ],
     resolve: { preserveSymlinks: false, dedupe: ['react', 'react-dom'] },
+    worker: { format: 'es' },
     server: {
       host: '127.0.0.1',
       port: defaultDevelopmentFrontendPort,
