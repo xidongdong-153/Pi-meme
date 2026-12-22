@@ -6,6 +6,7 @@ paths:
   - 'apps/desktop/src/**'
   - 'apps/server/src/**'
   - 'apps/web/src/**'
+  - 'apps/web/vite.config.ts'
   - 'packages/host/src/**'
   - 'packages/app-ui/src/**'
   - 'packages/contracts/src/**'
@@ -70,29 +71,29 @@ Desktop 退出前等待本机启动完成。对于 `owned` 的 Host，主进程�
 
 Server 入口发现兼容 Host 后输出地址并退出，不转移所有权。管理方退出后其他客户端只重连，不自动创建替代 Host。
 
-开发态 Desktop 直接加载端口 `3181` 的 Vite，代理到端口 `3180` 的 Host；正式版加载随包界面，由 [frontend-server.ts](../packages/host/src/frontend-server.ts) 在端口 `2159` 提供同源 HTTP/WebSocket 代理，连接端口 `3185` 的 Host。该入口不持有数据锁、不装配业务服务、不创建会话 Worker，因此不是第二个 Host。已有 Server 没有 Web 静态资源时，也不影响 Desktop 加载自己的界面。Host 自身仍可为普通浏览器提供 Web 页面；静态资源逻辑共用 [frontend.ts](../packages/host/src/frontend.ts)。
+开发态 Desktop 直接加载端口 `3181` 的 Vite，代理到端口 `3180` 的 Host；正式版加载随包界面，由 [frontend-server.ts](../packages/host/src/frontend-server.ts) 在端口 `2159` 提供同源 HTTP/WebSocket 代理，连接端口 `3185` 的 Host。该入口不持有数据锁、不装配业务服务、不创建会话 Worker，因此不是第二个 Host。已有 Server 没有 Web 静态资源时，也不影响 Desktop 加载自己的界面。Host 自身仍可为普通浏览器提供 Web 页面；静态资源逻辑共用 [frontend.ts](../packages/host/src/frontend.ts)，提供 `.mjs`/`.wasm` 等 MIME 映射并下发同源 CSP（`script-src 'self' 'wasm-unsafe-eval'` 附加 `importmap` SHA-256 哈希、`worker-src 'self'`、`media-src 'self' blob: https:`），配合 [vite.config.ts](../apps/web/vite.config.ts) 的 `worker: { format: 'es' }` 支撑同源 Shiki v4 ES Module Web Worker 与 WASM 静态托管运行。
 
 主进程保留真实后端地址，Renderer 的 `HostConnection.url` 指向自己的同源界面入口。平台 IPC 只信任该 origin；远程登记与已保存连接管理通过已认证 HTTP 完成，停机和维护准备只走拥有方的私有进程通道。存储维护按所有权再次校验，见 [存储维护](storage.md#desktop-自定义目录)。
 
 ## 包职责与依赖方向
 
-| 目录                                                   | 职责                                                         |
-| ------------------------------------------------------ | ------------------------------------------------------------ |
-| [apps/desktop](../apps/desktop/)                       | 窗口、本地 Host 子进程、平台 IPC、Desktop 入口与验收         |
-| [apps/server](../apps/server/)                         | 独立 Host 启动、环境变量、退出清理                           |
-| [apps/web](../apps/web/)                               | Web 登录、Vite 构建与共享 React import map                   |
-| [packages/contracts](../packages/contracts/)           | HostApi、内部 Pi 类型、事件、资源与平台契约                  |
-| [packages/ui](../packages/ui/)                         | 基础交互原语、ErrorBoundary、`cn`、tokens 和通用卡片         |
-| [packages/assets](../packages/assets/)                 | 内置界面图片、应用图标和 Dock 图标                           |
-| [packages/app-ui](../packages/app-ui/)                 | 页面与布局组合、连接管理、右侧工具标签和贡献槽               |
-| [packages/client](../packages/client/)                 | HostApi 客户端、内部功能 Bridge、认证、事件与快照            |
-| [packages/host](../packages/host/)                     | 数据目录写入锁、会话身份、操作分派、内置与外部装配           |
-| [packages/pi-adapter](../packages/pi-adapter/)         | 通用 Worker 调用与通信、凭据同步、外部 AppAgent 接入         |
-| [packages/pi-runtime](../packages/pi-runtime/)         | Pi SDK 装配、会话池、事件、JSONL、历史与安全执行底层         |
-| [packages/plugin-sdk](../packages/plugin-sdk/)         | SDK 3 manifest、可信/受限入口、输入框、消息、页面与 RPC 契约 |
-| [packages/plugin-runtime](../packages/plugin-runtime/) | 包校验、授权、代码快照、Chord、受限进程与代次切换            |
-| [packages/plugin-devkit](../packages/plugin-devkit/)   | 插件创建、Node/浏览器构建、校验与 `.pim` 打包                |
-| [plugins](../plugins/)                                 | 独立分发的 App 插件源码；当前包含主题示范                    |
+| 目录                                                   | 职责                                                                  |
+| ------------------------------------------------------ | --------------------------------------------------------------------- |
+| [apps/desktop](../apps/desktop/)                       | 窗口、本地 Host 子进程、平台 IPC、Desktop 入口与验收                  |
+| [apps/server](../apps/server/)                         | 独立 Host 启动、环境变量、退出清理                                    |
+| [apps/web](../apps/web/)                               | Web 登录、Vite 构建（含 ES Module Worker）与共享 React import map     |
+| [packages/contracts](../packages/contracts/)           | HostApi、内部 Pi 类型、事件、资源与平台契约                           |
+| [packages/ui](../packages/ui/)                         | 基础交互原语、ErrorBoundary、`cn`、tokens、通用卡片与 Shiki v4 Worker |
+| [packages/assets](../packages/assets/)                 | 内置界面图片、应用图标和 Dock 图标                                    |
+| [packages/app-ui](../packages/app-ui/)                 | 页面与布局组合、连接管理、右侧工具标签和贡献槽                        |
+| [packages/client](../packages/client/)                 | HostApi 客户端、内部功能 Bridge、认证、事件与快照                     |
+| [packages/host](../packages/host/)                     | 数据目录写入锁、会话身份、操作分派、内置与外部装配                    |
+| [packages/pi-adapter](../packages/pi-adapter/)         | 通用 Worker 调用与通信、凭据同步、外部 AppAgent 接入                  |
+| [packages/pi-runtime](../packages/pi-runtime/)         | Pi SDK 装配、会话池、事件、JSONL、历史与安全执行底层                  |
+| [packages/plugin-sdk](../packages/plugin-sdk/)         | SDK 3 manifest、可信/受限入口、输入框、消息、页面与 RPC 契约          |
+| [packages/plugin-runtime](../packages/plugin-runtime/) | 包校验、授权、代码快照、Chord、受限进程与代次切换                     |
+| [packages/plugin-devkit](../packages/plugin-devkit/)   | 插件创建、Node/浏览器构建、校验与 `.pim` 打包                         |
+| [plugins](../plugins/)                                 | 独立分发的 App 插件源码；当前包含主题示范                             |
 
 Host 与 app-ui 是组合根。基础包和契约不得反向依赖业务实现；业务包和插件不互导私有实现，通过契约、显式 Props 或声明的服务协作。UI 不导入 Server、Agent、Node 或 Electron；Electron main 不实现聊天、配置、会话或插件生命周期。
 
@@ -156,7 +157,7 @@ stateDiagram-v2
 
 Git 工作区 review 读取本地仓库；轮次差异使用会话及所属 Swarm 成员保存的 `edit/write` 前后快照，不覆盖任意命令造成的文件修改。轮次撤销通过正式 HostApi 写回文件。接口和权限见 [HostApi](host-api.md#git-查看与轮次撤销)，记录归属与撤销边界见[本轮文件变更](sessions.md#本轮文件变更)。
 
-“系统插件”是插件页面中的工具展示分类，不是全部内置服务的启停清单。[system-plugins.ts](../packages/plugin-sdk/src/system-plugins.ts) 只列出变更、文件、终端，始终启用。文件和终端的 UI 分别在 [file-directory](../packages/file-directory/src/ui/) 和 [terminal](../packages/terminal/src/ui/)，底层操作由 HostApi 提供。
+“系统插件”是插件页面中的工具展示分类，不是全部内置服务的启停清单。[system-plugins.ts](../packages/plugin-sdk/src/system-plugins.ts) 列出可视化、变更、文件、终端，始终启用。文件工作台与终端的 UI 分别在 [file-directory](../packages/file-directory/src/ui/)（详见[文件工作台](files.md)）和 [terminal](../packages/terminal/src/ui/)；代码高亮通过 `packages/ui` 中的同源 Shiki v4 ES Module Web Worker（[shiki-worker-client.ts](../packages/ui/src/lib/shiki-worker-client.ts)、[shiki-worker.ts](../packages/ui/src/lib/shiki-worker.ts)）异步执行。底层文件操作与目录监听由 Host 的 [workspace-files.ts](../packages/host/src/workspace-files.ts) 和工作区文件监听推送服务 [workspace-file-watcher.ts](../packages/host/src/workspace-file-watcher.ts) 提供，经 HostApi 与 `files` 实时控制事件推送给订阅客户端。
 
 Agent 项目服务由 [activities](../packages/activities/src/server/service.ts) 管理，Host 持有进程，不依赖会话 Worker 或右侧面板的生命周期。启动走内置 `manage_service` 工具；列表、日志和用户停止走正式 HostApi。受限服务复用 [AccessSandbox](../packages/pi-runtime/src/sdk/access-sandbox.ts)，不借用无 Agent 沙箱的用户终端。
 

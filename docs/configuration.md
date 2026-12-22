@@ -20,6 +20,14 @@ paths:
   - 'packages/pi-runtime/src/sdk/access-sandbox.ts'
   - 'packages/pi-runtime/src/sdk/linux-sandbox.ts'
   - 'packages/settings/**'
+  - 'packages/contracts/src/settings.ts'
+  - 'packages/contracts/src/keyboard-shortcuts.ts'
+  - 'packages/app-ui/src/shortcuts/constants.ts'
+  - 'packages/ui/src/lib/syntax-themes.ts'
+  - 'packages/chat/src/ui/composer/composer-snowfall.tsx'
+  - 'packages/file-directory/src/ui/files-panel.tsx'
+  - 'packages/file-directory/src/ui/use-file-find.ts'
+  - 'packages/file-directory/src/ui/file-find-bar.tsx'
   - 'packages/contracts/src/memory.ts'
   - 'packages/memory/src/server/state.ts'
   - 'packages/models/**'
@@ -162,7 +170,7 @@ Host 从数据根读取 `AGENTS.md`（同目录 `AGENTS.override.md` 优先）�
 
 技能由 Host 从内置、项目 `.pi`、项目 `.agents`、Host 用户、原生 Pi、用户通用 `.agents` 和 App 插件七类来源发现。原生 Pi 和通用资源只读复用，不导入其设置、凭据、包或裸扩展。扫描范围、覆盖与软链接卸载见[七种技能来源](skills-and-extensions.md#七种技能来源)。
 
-外观页的明暗模式、主题、分模式覆盖、字体与字形、字号、颜色、对比度、减少动态效果、透明侧栏、布局和背景参数统一保存在外观 Host 的 `app.json`。Desktop 多服务界面使用客户端本地 Host；独立 Web 使用连接入口的 Host。每个窗口只有一个外观状态与保存队列，切换项目、会话、页面或远程服务不更换外观保存目标。
+外观页的明暗模式、主题、代码高亮配色、分模式覆盖、字体与字形、字号、颜色、对比度、减少动态效果、下雪限定、透明侧栏、布局和背景参数统一保存在外观 Host 的 `app.json`。Desktop 多服务界面使用客户端本地 Host；独立 Web 使用连接入口的 Host。每个窗口只有一个外观状态与保存队列，切换项目、会话、页面或远程服务不更换外观保存目标。
 
 修改立即预览，Host 校验内容修订并原子替换配置后才确认保存。外观写入使用字段补丁或明确的主题选择、分模式转换和恢复默认操作；旧的无修订整份写入被拒绝。缺席字段保持不变，可选覆盖叶子的 `null` 表示删除并恢复继承，必填值不接受 `null`。多客户端修改发生冲突时保留未确认意图，不用旧快照覆盖最新配置；提交后的事件与重新连接只触发读取。切换主题保留当前作用域的显式字体、字形及全局字号，重选同一主题不清覆盖；选择“跟随主题”才删除对应字体及字形覆盖，恢复全部默认仍需确认。
 
@@ -175,6 +183,10 @@ Desktop 正常关窗、退出、受控重新加载和存储维护前等待外观
 用户主题保存在 根 `themes/`，App 主题由插件的 `resources.themes/assets` 分发。主题保持 JSON，背景图来自包内素材，不执行 JavaScript 或任意 CSS；字段和范围见 [结构化主题](plugins.md#结构化主题)。
 
 内置默认深色主题定义在 [themes.ts](../packages/settings/src/shared/themes.ts)，当前采用沉墨哑光色板（主画布底色 `#08080a` / 顶栏与左栏壳层 `#15151b` / 浮起控件 `#23242b`，边框 `#2a2b33`，正文 `#d4d7dc`，辅助文字 `#858b94`，强调色 `#52a896`；主题背景未指定 `overlay` 时默认回退为 `#08080a`）。首屏与运行时暗色回退统一维护在 [tokens.css](../packages/ui/src/tokens.css)，同时提供暗色细线 `--surface-hairline` 及按明暗模式区分的输入框底色变量 `--composer-background` / `--composer-background-mobile` 供 [composer.tsx](../packages/chat/src/ui/composer/composer.tsx) 使用。调整默认深色色板时需同步更新桌面窗口与壳层回退（[main.ts](../apps/desktop/src/main/main.ts)、[create-window.ts](../apps/desktop/src/main/window/create-window.ts)、[recovery-page.ts](../apps/desktop/src/main/window/recovery-page.ts)）、Web/PWA 主题色（[index.html](../apps/web/index.html)、[site.webmanifest](../apps/web/public/site.webmanifest)）及终端默认 ANSI 暗色表（[terminal-appearance.ts](../packages/terminal/src/ui/terminal-appearance.ts)）。
+
+代码高亮配色通过 `appearance.lightCodeTheme` 与 `appearance.darkCodeTheme` 分别配置浅色和深色模式下的 Shiki 主题，默认浅色为 WCAG AA 校准版 `catppuccin-latte`（Catppuccin Latte）、深色为 `catppuccin-mocha`（Catppuccin Mocha），运行时由 [apply.ts](../packages/settings/src/ui/theme/apply.ts) 写入根节点 `data-code-theme`。外观页提供 10 套内置配色（6 套深色：`catppuccin-mocha`、`everforest-dark`、`one-dark-pro`、`tokyo-night`、`dracula`、`github-dark-default`；4 套浅色：`catppuccin-latte`、`everforest-light`、`one-light`、`github-light-default`），支持跨明暗自由混搭：代码配色与界面同明暗时保持透明底色以兼容主题壁纸，跨明暗混搭时自动注入高可读局部表面底色、前景色与边框变量。定义见 [settings.ts](../packages/contracts/src/settings.ts)、[appearance.ts](../packages/settings/src/shared/appearance.ts) 与 [syntax-themes.ts](../packages/ui/src/lib/syntax-themes.ts)。
+
+外观页另提供输入框「下雪限定」开关（`appearance.snowfall`，默认 `false`，运行时同步到 `data-snowfall`）。手动开启后，在桌面主输入框工作区外框与侧聊输入框上方渲染飘雪积雪，并在输入框内部边角呈现冰霜结晶与霜雾（实现见 [composer-snowfall.tsx](../packages/chat/src/ui/composer/composer-snowfall.tsx) 与 [theme-settings.tsx](../packages/settings/src/ui/theme-settings.tsx)）；页面隐藏或输入框移出视口时自动暂停动画循环。该开关为独立外观效果，当前不随「减少动态效果」（`reducedMotion`）自动关闭。
 
 进入外观页后，三个字体选择器共用字体列表，代码字体优先显示等宽字体。Desktop 后台读取本机 Host 的字体：macOS 通过系统自带的 `osascript` 调用 AppKit；Windows 通过随包原生程序调用 DirectWrite，读取字体族名、字重、斜体和等宽属性，映射为现有四种样式。列表由 Host 进程内存缓存，读取失败可重试；安装或移除字体后需重启 Host 更新列表。其他 Desktop 系统保持默认字体选项。实现见 [fonts.ts](../packages/settings/src/server/fonts.ts)。
 
@@ -306,5 +318,9 @@ SDK 3 将 `agent/server` 分为 `trusted` 与 `restricted`。可信 Server 是 H
 - **Desktop**：保存在 Electron 用户配置目录下的 `keyboard-shortcuts.json`，由客户端平台接口独立读取与写入。
 - **Web**：保存在当前浏览器来源的 `localStorage`（键名 `pi-meme:shortcuts:v1`），同一来源的标签页之间通过 storage 事件同步。
 - **配置与手册**：
-  - 「设置 → 个人 → 快捷键」支持自定义按键、冲突拦截、取消绑定和恢复默认。
-  - 应用级快捷键仅在当前活动聊天界面生效；弹窗、文件编辑器、终端、插件页面输入区域和输入法组字期间不抢占输入。
+  - 「设置 → 个人 → 快捷键」管理可自定义的应用级快捷键（定义见 [keyboard-shortcuts.ts](../packages/contracts/src/keyboard-shortcuts.ts) 与 [constants.ts](../packages/app-ui/src/shortcuts/constants.ts)），支持自定义按键、冲突拦截、取消绑定和恢复默认。
+  - 应用级快捷键中除“打开设置”（`Mod+Comma`）与“快捷键手册”（`Mod+Slash`）全局可用外，其余仅在当前活动聊天界面生效；弹窗、文件编辑器、终端、插件页面输入区域和输入法组字期间不抢占输入。
+- **内置只读／编辑快捷键（不可改绑）**：
+  - **聊天输入框**：`Enter` 发送消息（补全展开时优先确认补全）、`Shift+Enter` 换行、`↑ / ↓` 选择补全项、`Tab / Enter` 接受补全或输入预测、`Escape` 关闭补全或取消排队消息编辑（不清空草稿）。
+  - **文件面板**：快捷键手册展示的内置项包含 `Mod+S`（保存当前文件修改）与 `Mod+F`（在已打开的文本或 Markdown 标签页呼出文内查找栏，支持大小写、全字、正则与选区查找；焦点位于目录搜索框时全选搜索词，非文本标签页时聚焦目录搜索框，全宽文件模式下焦点位于页面主体时亦可触发）。
+  - **文件工作台作用域快捷键**：焦点位于文件面板内时，还支持 `Mod+P`（不含 Shift，打开快速打开弹窗）、`Alt+←` / `Alt+→`（浏览历史后退／前进），以及文内查找栏打开时的 `Mod+G` / `Shift+Mod+G`（或 `F3` / `Shift+F3` 跳转上下项）与查找选项切换（macOS 为 `Cmd+Alt+C/W/R/L`，其他平台为 `Alt+C/W/R/L`，依次切换大小写、全字、正则与选区查找）；`Escape` 按优先级依次关闭文内查找栏、窄屏目录抽屉或退出全宽文件视图。面板刻意不绑定 `Mod+W`，避免与浏览器或 Electron 关闭标签／窗口冲突。实现见 [files-panel.tsx](../packages/file-directory/src/ui/files-panel.tsx)、[use-file-find.ts](../packages/file-directory/src/ui/use-file-find.ts) 与 [file-find-bar.tsx](../packages/file-directory/src/ui/file-find-bar.tsx)，完整交互见 [文件工作台](files.md)。

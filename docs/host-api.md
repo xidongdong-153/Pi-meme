@@ -19,6 +19,7 @@ paths:
   - 'packages/host/src/control-store.ts'
   - 'packages/goals/src/server/service.ts'
   - 'packages/host/src/workspace-files.ts'
+  - 'packages/host/src/workspace-file-watcher.ts'
   - 'packages/host/src/terminal-service.ts'
   - 'packages/contracts/src/service-activity.ts'
   - 'packages/activities/src/server/service.ts'
@@ -47,7 +48,7 @@ paths:
 | `projects`                 | `list`、`get`、`register`、`create`、`rename`、`setPinned`、`deletePreview`、`delete`                                                                       |
 | `sessions` 会话与查看      | `create`、`list`、`get`、`rename`、`setPinned`、`delete`、`configure`、`attention`、`markRead`、`markUnread`、`snapshot`、`history`                         |
 | `sessions` 消息与执行      | `messages`、`message`、`submit`、`stop`、`stopTask`、`continueTask`、`pause`、`resume`、`receipt`、`submissions`、`cancelSubmission`                        |
-| `files`                    | `list`、`read`、`preview`、`search`、`write`                                                                                                                |
+| `files`                    | `list`、`read`、`preview`、`search`、`write`、`create`、`rename`、`delete`、`watch`、`unwatch`                                                              |
 | `terminal`                 | `open`、`attach`、`input`、`resize`、`close`                                                                                                                |
 | `git`                      | `availability`（可选）、`environment`、`snapshot`、`diff`、`review`、`reviewFile`、`reviewOptions`、`turnChangeSummaries`、`turnFile` 只读；`undoTurn` 写入 |
 | `interaction`              | `respond`，按根会话或子任务来源回答                                                                                                                         |
@@ -188,7 +189,7 @@ SDK 3 的消息数据通过 HostApi 提供。公共类型见 [plugin-ui-data.ts]
 - 同键不同内容返回 `idempotency-conflict`，缺失或无效键返回 `invalid-key`。
 - 已失败或中断的操作不重新执行；中断提交可读取已有回执。
 
-[HostApi](../packages/contracts/src/app-host.ts) 从末参为 `MutationOptions` 的 JSON 控制方法推导幂等方法集合。图片模型配置写入校验 `revision`。[二进制上传](#二进制上传与兼容)和 WebSocket 订阅各走独立通道。
+[HostApi](../packages/contracts/src/app-host.ts) 从末参为 `MutationOptions` 的 JSON 控制方法推导幂等方法集合（包含 `files.write`、`files.create`、`files.rename`、`files.delete` 等写操作）。图片模型配置写入校验 `revision`。聊天附件二进制上传（`POST /api/chat/attachments`，见 [传输入口](../packages/host/src/transport-app.ts)）和 WebSocket 订阅（`/api/control/events`）各走独立通道。
 
 [ControlStore](../packages/host/src/control-store.ts) 保存请求摘要、操作结果、回执与关键事件，不把终端输入正文存入控制日志。客户端遇到网络不确定时用相同键查询或重试，不为同一外部事件生成新键。该保证不等于工具副作用恰好执行一次。
 
@@ -243,12 +244,19 @@ Host 退出或重启将未完成提交记为 `interrupted`，不重放任务。`
 
 ## 文件与终端
 
-文件操作使用显式目标的工作目录内相对路径；`preview` 额外接受该工作目录内的绝对路径，以及当前 Host 附件目录内的图片绝对路径，用于显示 Agent 截图和上传图片。工作目录的配置路径与解析后的真实路径均可使用，符号链接目标仍须留在对应允许目录内。[workspace-files.ts](../packages/host/src/workspace-files.ts) 校验目标、路径与真实符号链接目标，拒绝越界：
+文件操作使用显式目标的工作目录内相对路径；`preview` 额外接受该工作目录内的绝对路径，以及当前 Host 附件目录内的图片绝对路径，用于显示 Agent 截图和上传图片。工作目录的配置路径与解析后的真实路径均可使用，符号链接目标仍须留在对应允许目录内。界面交互见[文件工作台](files.md)。[workspace-files.ts](../packages/host/src/workspace-files.ts) 校验目标、路径与真实符号链接目标，拒绝越界：
 
 - `preview` 分类返回文本、图片或不支持原因；附件预览只读取数据目录 `runtime/data/attachments/` 内的图片，拒绝符号链接根目录与越界链接，不允许读取附件文本或修改附件。`search` 按文件名搜索并返回分页游标。
 - `write` 只保存现有 UTF-8 文本文件，携带读取时的 `revision` 和幂等键，外部修改后拒绝覆盖。
-- 文本读取/保存上限为 1 MiB，图片上限 8 MiB；保存保留 BOM、LF/CRLF 与文件权限。
-- `capabilities().fileOperations` 用于协商 `preview/search/write`，旧 Host 未提供该字段时文件面板保持只读。
+- `create` 按 `kind`（`file` 或 `directory`）新建文件或目录（自动创建缺失父目录，文件可选附带 1 MiB 以内初始 UTF-8 文本，目标已存在时拒绝）；`rename` 在工作目录内移动或重命名（禁止将目录移入自身，不覆盖已有目标，允许大小写不敏感文件系统上的同 inode 大小写重命名）；`delete` 删除文件、符号链接或目录，非空目录须显式传 `recursive: true`。三者均禁止操作 `.git` 根目录，并同 `write` 一并列入 `hostControlMutations`，须携带 `MutationOptions` 幂等键。
+- 文本读取、创建与保存上限为 1 MiB，图片上限 8 MiB；保存保留 BOM、LF/CRLF 与文件权限。
+- `capabilities().fileOperations` 为 `'preview' | 'search' | 'write' | 'create' | 'rename' | 'delete' | 'watch'`，用于按项协商支持的文件能力；旧 Host 未提供该字段时文件面板保持只读。
+
+工作区文件监听由 [workspace-file-watcher.ts](../packages/host/src/workspace-file-watcher.ts) 与 [app-control.ts](../packages/host/src/app-control.ts) 协作提供，`files.watch` / `files.unwatch` 为订阅管理方法，不列入 `hostControlMutations`、不携带幂等键：
+
+- `files.watch(root)` 返回 `{ watchId }`，Host 按规范化后的真实工作目录去重复用底层 `fs.watch`（优先递归监听，不支持的平台回退非递归），忽略 `.git`、`node_modules`、`dist`、`.vite`、`out`、`.vitest`、`.next`、`.turbo` 及 Host 原子写临时文件（`.pi-meme-*.tmp`）。变更经防抖（默认 200 ms）与路径去重后，以 `HostControlEvent` 的 `type: 'files'` 实时事件（`stream: 'live'`，不写入控制日志、不推进补读游标）推送。
+- `FileChangeEvent` 负载为 `{ root, cwd, paths, overflow? }`。当单批路径超过上限（默认 64 个）、平台未提供文件名或 watcher 发生错误时，置 `overflow: true` 且 `paths` 为空数组，提示客户端刷新目录树或重新校验已打开文件。
+- `files.unwatch(watchId)` 只允许原订阅 `clientId` 取消（拒绝跨客户端解除）；同一目录最后一个订阅移除时关闭底层 watcher。当客户端的全部 `/api/control/events` 订阅断开并在宽限期（5 秒）内未重连，或 Host 关闭时，Host 自动释放该客户端持有的全部 `watchId`；断线重连后由客户端重新调用 `files.watch`。
 
 终端由 [terminal-service.ts](../packages/host/src/terminal-service.ts) 使用 `node-pty`，界面使用 xterm.js。每个 Host 最多 16 个活动终端，单终端保留 256 KiB 输出，单次输入最多 64 KiB。能力不可用时 `capabilities().features` 不包含 `terminal`。
 

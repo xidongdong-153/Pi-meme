@@ -4,13 +4,16 @@ status: implemented
 paths:
   - 'packages/pi-runtime/src/session-pool.ts'
   - 'packages/pi-runtime/src/sdk/session.ts'
+  - 'packages/pi-runtime/src/sdk/message-projection.ts'
   - 'packages/pi-runtime/src/sdk/agent-guidance.ts'
+  - 'packages/pi-runtime/src/turn-change-store.ts'
   - 'packages/pi-runtime/src/extensions/tool-output.ts'
   - 'packages/subagents/src/agent/swarm-status.ts'
   - 'packages/pi-runtime/src/agent-conversation.ts'
   - 'packages/pi-runtime/src/safe-session-fork.ts'
   - 'packages/pi-runtime/src/session-thinking.ts'
   - 'packages/contracts/src/pi.ts'
+  - 'packages/contracts/src/file-references.ts'
   - 'packages/models/src/ui/model-picker-popover.tsx'
   - 'packages/app-ui/src/app.tsx'
   - 'packages/app-ui/src/session/side-chat-session.tsx'
@@ -24,9 +27,12 @@ paths:
   - 'packages/activities/**'
   - 'packages/contracts/src/service-activity.ts'
   - 'packages/chat/src/ui/composer/**'
+  - 'packages/chat/src/ui/conversation/user-message-content.tsx'
   - 'packages/chat/src/ui/model/swarm-turns.ts'
   - 'packages/app-ui/src/panels/subagents-panel.tsx'
   - 'packages/app-ui/src/panels/swarm-status.ts'
+  - 'packages/app-ui/src/panels/swarm-members.tsx'
+  - 'packages/app-ui/src/panels/swarm-board-post.tsx'
   - 'packages/app-ui/src/panels/swarm-graphs.tsx'
   - 'packages/contracts/src/swarm.ts'
   - 'packages/app-ui/src/panels/plan-panel.tsx'
@@ -50,7 +56,7 @@ Desktop 和 Web 使用同一 Host 会话实现。Pi SDK 负责原生 JSONL、恢
 
 新建会话、选择历史或切换页面先读取本地投影，首次发送才创建或恢复所属 Worker。每个执行会话持有独立 Worker，切换页面后该 Worker 继续处理已发送消息。打开历史后启动 Worker 时，扩展收到 `session_start` 的 `resume` 事件。当前 Host 新建的分支首次启动 Worker 时，扩展收到 `fork` 及来源会话文件。
 
-会话完成后，侧栏用蓝点标记未读回复；打开该会话并在前台查看聊天正文后清除。停留设置页、完整视图的工具标签、编辑态或后台窗口时不会标为已读。Host 按正式会话身份保存回复版本和交互请求的查看记录，Desktop、Web 与不同浏览器地址共享同一状态；任一端查看后广播刷新其他端，断线重连后重新读取。客户端不再使用 localStorage 的已读记录或基线。
+会话完成后，侧栏用蓝点标记未读回复；打开该会话并在前台查看聊天正文后清除。停留设置页、完整视图的工具标签或后台窗口时不会标为已读。Host 按正式会话身份保存回复版本和交互请求的查看记录，Desktop、Web 与不同浏览器地址共享同一状态；任一端查看后广播刷新其他端，断线重连后重新读取。客户端不再使用 localStorage 的已读记录或基线。
 
 查看确认绑定正文已呈现的原生回复 entry ID 与内容修订，不使用客户端时间；运行中不确认完成回复。旧回复确认不能清除新回复：若提交的完成 token 已过期，Host 拒绝并要求重新读取。Host 先原子保存 `runtime/state/session-attention.json`，成功后广播 `sessions-changed`；失败保留原已读状态。列表携带已读记录修订，客户端拒绝早于已确认写入的快照。
 
@@ -173,13 +179,17 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 模型连接失败且自动重试结束后，输入框为空、没有附件或技能引用时，右下角显示“恢复当前任务”；错误行不增加操作。恢复请求等待期间不能重复提交，空输入按 Enter 不恢复。有草稿时仍显示发送，恢复不清空草稿。存在未结束 Goal 时仍使用目标状态条的恢复，普通恢复入口隐藏，Host 也拒绝该操作，避免绕过目标暂停和用量限制。
 
-恢复只接受当前分支最新可重试错误的原生 entry ID，通过内部 `pi:recover` 控制接口继续原会话，不新增用户消息、不重发原始任务。Pi `context_edit` 省略尾部失败助手消息，保留此前成功回复和工具结果；聊天与会话树隐藏已省略的错误，原始 JSONL 记录保留用于记账。重新打开会话仍采用省略后的上下文。恢复沿用失败轮次的任务模式和当前访问权限，不自动修改输入框的模式选择；若当前模式与失败轮次不同，必须先手动切回对应模式才能恢复。中断中的文本可能重新生成，执行结果不确定的外部操作仍需先核对。
+恢复只接受当前分支最新可重试错误的原生 entry ID，通过内部 `pi:recover` 控制接口继续原会话，不新增用户消息、不重发原始任务。Pi `context_edit` 省略尾部失败助手消息，保留此前成功回复和工具结果；聊天隐藏已省略的错误，原始 JSONL 记录保留用于记账。重新打开会话仍采用省略后的上下文。恢复沿用失败轮次的任务模式和当前访问权限，不自动修改输入框的模式选择；若当前模式与失败轮次不同，必须先手动切回对应模式才能恢复。中断中的文本可能重新生成，执行结果不确定的外部操作仍需先核对。
+
+输入框与已发送用户消息共享 6 类行内实体渲染：Skill、Agent Plugin、MCP、`@文件`、`/swarm` 以及文件选中引用（[输入框编辑器](../packages/chat/src/ui/composer/composer-editor.tsx)、[用户消息渲染](../packages/chat/src/ui/conversation/user-message-content.tsx)）。其中 Agent Plugin 提及通过 Pi 自定义条目 `pi-meme.plugin-mentions` 按对应用户消息 `entryId` 独立持久化并参与历史投影与索引，不污染发送给模型的 prompt 文本；乐观发送、刷新恢复、排队/插话与撤销回填全程保持双端一致（[消息投影](../packages/pi-runtime/src/sdk/message-projection.ts)、[插件标签](../packages/chat/src/ui/composer/editor-plugin-tokens.ts)）。
+
+文件选中多标签引用由 [file-references.ts](../packages/contracts/src/file-references.ts) 定义契约：在文件工作台（代码、Markdown 或 Diff）划词后可将多处选区（单条消息上限 32 条）作为行内标签加入主聊天或侧边聊天输入框，每条引用携带来源工作区 `WorkspaceRef`（隔离跨会话与远程 Host 并支持点击回跳）、相对路径、行号范围或 Markdown 标题锚点及截断后的片段（单条最多 200 行 / 8 KiB）。提交时由 `fileReferencesBlockText` 序列化为固定标题结尾块并附带正文 UTF-16 `offset`：未保存变更（`dirty`）、Diff 选区或不超过 20 行的短选区自动内联片段，较长的已保存代码仅传定位信息供模型按需读取。渲染与撤销回填通过 `parseFileReferencesBlock` 还原为可点击回跳的行内标签，消息复制与摘要使用可读短标签（[文件引用标签](../packages/chat/src/ui/composer/editor-file-ref-tokens.ts)、[撤销回填](../packages/chat/src/ui/composer/restore-user-message.ts)）。
 
 实现见 [恢复判定](../packages/pi-runtime/src/sdk/recovery.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts) 和 [输入框按钮](../packages/chat/src/ui/composer/composer-toolbar.tsx)。
 
 ## 撤销用户消息
 
-点击用户消息的“撤销到此处”会先弹出确认窗口并只读预检（不启动休眠 Worker）：若从该消息起存在未撤销的文件变更，确认窗口会列出多轮合并后的文件增删摘要，并默认勾选“回退文件更改”；若文件已在外部被修改、跨轮记录中断或处于只读权限，仍可取消勾选仅撤销对话记录。确认后先暂停活跃 Goal、清空未投递队列并停止当前执行及子任务树；若勾选回退文件，则在文件回退屏障下原子校验并恢复目标文件（文件回退失败时直接报错返回，不破坏会话历史）。随后将原生 JSONL 回退到目标用户消息之前、清理被移除轮次的 `.changes/` 记录，并把原消息正文、附件、技能、插件引用等完整回填到底部输入框，未投递的旧队列移入当前窗口的待恢复列表。撤销首条用户消息后保留空会话身份不被误删。“从这段回复新建会话”仍用于创建独立会话，不属于消息撤销。
+点击用户消息的“撤销到此处”会先弹出确认窗口并只读预检（不启动休眠 Worker）：若从该消息起存在未撤销的文件变更，确认窗口会列出多轮合并后的文件增删摘要，并默认勾选“回退文件更改”；若文件已在外部被修改、跨轮记录中断或处于只读权限，仍可取消勾选仅撤销对话记录。确认后先暂停活跃 Goal、清空未投递队列并停止当前执行及子任务树；若勾选回退文件，则在文件回退屏障下原子校验并恢复目标文件（文件回退失败时直接报错返回，不破坏会话历史）。随后将原生 JSONL 回退到目标用户消息之前、清理被移除轮次的 `.changes/` 记录，并把原消息正文、附件、技能、插件提及与文件选中引用等完整回填到底部输入框，未投递的旧队列移入当前窗口的待恢复列表。撤销首条用户消息后保留空会话身份不被误删。“从这段回复新建会话”仍用于创建独立会话，不属于消息撤销。
 
 点击“停止当前任务”后，未执行队列保留。主输入框调整的模型或思考强度先暂存；清空输入后点击“继续当前任务”，按所选配置继续已有对话，保留历史，不回退原用户消息。有草稿时发送新的消息。需要修改并重发历史输入时，使用消息的“撤销到此处”入口回填至底部输入框后再发送。
 
@@ -191,7 +201,7 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 ## 草稿与历史搜索
 
-Desktop 和 Web 将文字草稿、已选技能引用和队列模式保存到当前界面的 `localStorage`，按 Host 与正式会话 ID 隔离。刷新页面后恢复；发送请求尚未确认时保留原草稿，成功后清理，等待期间输入的新草稿不被清理。实现见 [composer-drafts.ts](../packages/app-ui/src/session/composer-drafts.ts)。
+Desktop 和 Web 将文字草稿、已选技能引用、插件提及、文件选中引用（写入时按 32 KiB 片段总预算压缩）和队列模式保存到当前界面的 `localStorage`，按 Host 与正式会话 ID 隔离。刷新页面后恢复；发送请求尚未确认时保留原草稿，成功后清理，等待期间输入的新草稿不被清理。实现见 [composer-drafts.ts](../packages/app-ui/src/session/composer-drafts.ts)。
 
 图片只保留在窗口内，不写入 `localStorage`；存在未保存图片、浏览器禁用存储或空间不足时，离开页面会要求确认。草稿是未加密的浏览器本地数据，不跨设备同步；清理网站数据也会清理草稿。
 
@@ -201,7 +211,7 @@ Desktop 和 Web 将文字草稿、已选技能引用和队列模式保存到当�
 
 ## 侧边临时聊天
 
-右侧工具列表提供“侧边聊天”入口。首次打开时，临时聊天绑定当前会话的项目或 Worktree，并继承模型、思考强度、Agent 插件选择和访问权限。它使用独立消息上下文，不支持 Swarm，之后切换主会话不会改变已绑定的目标；侧边聊天不进入历史、最近会话或搜索。
+右侧工具列表提供“侧边聊天”入口。首次打开时，临时聊天绑定当前会话的项目或 Worktree，并继承模型、思考强度、Agent 插件选择和访问权限。它使用独立消息上下文，不支持 Swarm（输入区禁用 `/swarm` 补全与标记，Host 关闭临时会话的 Swarm 工具装配与接口调用并返回「临时会话不支持 Swarm」），之后切换主会话不会改变已绑定的目标；侧边聊天不进入历史、最近会话或搜索。
 
 收起右侧栏、切换工具或切换主会话不会删除侧边聊天，也不会中断后台执行。关闭侧边聊天标签时，Host 停止所属任务并清理临时数据；关闭失败时标签保留，界面允许重试。
 
@@ -270,7 +280,7 @@ sequenceDiagram
 
 [Swarm 面板](../packages/app-ui/src/panels/subagents-panel.tsx) 集中呈现 Swarm 状态与操作：右侧工具标签带静态状态标识，面板内按「实时运行中 / 任务已完成·待关闭 / 已结束」展示当前状态，未关闭时提供一键「结束 Swarm」。概览显示团队目标、任务进度、线程和团队成员。展开任务摘要并选择一项，可定位到该任务所在的线程。选中团队成员会筛选任务和线程。进度轴按团队历史展示蜂巢和任务完成数，可拖动分隔线与当前状态对比。打开完整时间线可逐帧查看，或从所选时刻进入关系图回放。[状态摘要](../packages/app-ui/src/panels/swarm-status.ts)
 
-消息板支持组合搜索词、发帖人和发帖时的收件人，可在「筛选」中切换是否跟随最新消息。输入 `#帖号` 后回车可直接定位原帖。在成员页可按名称、职责或工作组搜索，点击最近帖子返回消息板，点击有对话入口的成员姓名查看只读运行记录。
+消息板支持组合搜索词、发帖人和发帖时的收件人，可在「筛选」中切换是否跟随最新消息；帖子正文采用共享 Markdown 渲染（兼容 CJK 标点强调）并解析 `#帖号` 跳转与 `@提及`，输入 `#帖号` 后回车可直接定位原帖（[SwarmBoardPost](../packages/app-ui/src/panels/swarm-board-post.tsx)）。成员页将成员按协调者、「活跃」与可折叠的「已停用」（`stopped` / `removed`）分组并按状态优先级排序，顶部「成员」标签计数统计协调者与活跃成员（加旧会话记录）；支持按名称、职责或工作组搜索，点击最近帖子返回消息板，点击有对话入口的成员姓名查看只读运行记录（[SwarmMembers](../packages/app-ui/src/panels/swarm-members.tsx)）。面板展开策略与底部防遮挡布局见 [UI 体验与动效](ui-experience.md)。
 
 关系图中的蜂巢按交付组统计任务。每位成员只显示一次，优先出现在当前运行或待处理任务所属的组。因此跨组复核时，头像可以随任务移动，`@工作组` 仍按发帖时的成员名单投递。没有命名组时，蜂巢按进行中、等待、空闲、已结束展示。提及图显示发帖人到收件人的关系，两张图共用回放位置，可随时返回实时状态。GIF 从已同步历史的零帖位置开始，逐帖回放到末帖，再显示已同步历史结束时的总览。超过 200 条帖子时保留首帖与末帖并均匀抽帧。导出采用所选图型、回放节奏和倍速，提及图也沿用「隐藏非活跃」与「展开 @all」。生成后可预览和下载。
 

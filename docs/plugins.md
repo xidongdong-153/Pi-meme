@@ -23,12 +23,12 @@ paths:
 | ------------ | ------------------------------------------------------ | ----------------------------------------------- |
 | Agent 与会话 | 工具、命令、运行前上下文、提问、自定义消息             | `agent.trusted/restricted`，按会话选择          |
 | 会话界面     | 输入框事务、发送前处理、工具与消息卡片、统一消息动作   | `ui` 的 composer、contributions、messageActions |
-| 业务页面     | 活动栏入口、分组菜单、中央页面与 App 内历史            | `ui` 的 pages、navigation                       |
+| 业务页面     | 左侧栏入口、分组菜单、中央页面与 App 内历史            | `ui` 的 pages、navigation                       |
 | 工作区工具   | 文件树、预览、终端、Git 查询                           | `ui` 的 panels，调用 HostApi                    |
 | App 集成     | 可信 Host 服务、受限 handler、同插件 RPC、命名共享数据 | `server.trusted/restricted`                     |
 | 主题与资源   | 颜色、字体、间距、圆角、透明度、背景图片、附带技能     | `resources`，可以没有代码入口                   |
 
-插件页分“个人”和“系统”。变更、文件、终端是系统插件，始终启用，不能通过插件接口停用、卸载或更新。用户安装的 App 插件属于个人。“添加 → 创建插件”会在当前对话插入系统技能 Plugin Creator，并填入“帮我创建一个插件”；源码默认写到当前工作区，安装后才出现在个人列表。文件与终端源码在 `packages/file-directory`、`packages/terminal`。可安装的主题示范在 `plugins/theme-landscape`。系统技能正文在 [pi/skills/plugin-creator](../pi/skills/plugin-creator/SKILL.md)。
+插件页分“个人”和“系统”。可视化、变更、文件、终端是系统插件，始终启用，不能通过插件接口停用、卸载或更新。用户安装的 App 插件属于个人。“添加 → 创建插件”会在当前对话插入系统技能 Plugin Creator，并填入“帮我创建一个插件”；源码默认写到当前工作区，安装后才出现在个人列表。文件与终端源码在 `packages/file-directory`、`packages/terminal`。可安装的主题示范在 `plugins/theme-landscape`。系统技能正文在 [pi/skills/plugin-creator](../pi/skills/plugin-creator/SKILL.md)。
 
 ## 包格式与构建
 
@@ -182,9 +182,9 @@ export function activate(context: UiPluginContext) {
 | `panels.register`                       | 仅 `right`                                                                   |
 | `contributions.register`                | `composer`、`composer-actions`、`tool-card`、`message`、`status`、`settings` |
 | `messageActions.register`               | user、assistant、tool、custom 四类消息的宿主动作菜单                         |
-| `pages.register`、`navigation.register` | 插件自己的中央业务页与活动栏入口                                             |
+| `pages.register`、`navigation.register` | 插件自己的中央业务页与左侧栏入口                                             |
 
-首页聊天保留原来的置顶、项目、最近列表与聊天实现。插件可注册自己的活动栏入口、次级菜单和中央业务页，但不能替换内置首页、项目、插件管理、设置或聊天。工具面板统一注册为 `right`，不接受左侧、中央或底部位置。分栏模式在当前聊天右侧显示；完整视图由应用将当前会话与工具合并为顶栏标签，选中的工具使用整个内容区。右侧顶栏提供可关闭标签、“＋”工具选择页与收起，栏宽通过拖拽边界调整；完整视图保留工具标签与选择页，左侧会话列表可独立开关，退出时恢复分栏宽度；分栏模式收起时保留当前标签，关闭最后一个工具标签后收起；完整视图关闭最后一个工具后回到聊天。顶栏“进入完整视图”按钮或 `Mod+Shift+F` 切换布局，模式保存在客户端本地。标签与宽度按 Host、会话保存；不支持拖拽停靠。`scope` 是 `app`、`project` 或 `session`，缺少对应目标时隐藏。`panels.open(id)` 只能打开本插件已登记的面板。切换目标时读取新的 `target`；异步结果需检查它仍属于发起请求时的目标。
+首页聊天保留常驻单侧栏中的置顶、项目与会话列表及聊天实现。插件可通过 `navigation.register` 注册自己的左侧栏入口（显示在单侧栏“插件”下方，同时在插件卡片提供入口）、次级菜单和中央业务页，但不能替换内置导航、定时任务、插件管理、设置或聊天。工具面板统一注册为 `right`，不接受左侧、中央或底部位置。分栏模式在当前聊天右侧显示；完整视图由应用将当前会话与工具合并为顶栏标签，选中的工具使用整个内容区。右侧顶栏提供可关闭标签、“＋”工具选择页与收起，栏宽通过拖拽边界调整；完整视图保留工具标签与选择页，左侧会话列表可独立开关，退出时恢复分栏宽度；分栏模式收起时保留当前标签，关闭最后一个工具标签后收起；完整视图关闭最后一个工具后回到聊天。顶栏“进入完整视图”按钮或 `Mod+Shift+F` 切换布局，模式保存在客户端本地。标签与宽度按 Host、会话保存；不支持拖拽停靠。`scope` 是 `app`、`project` 或 `session`，缺少对应目标时隐藏。`panels.open(id)` 只能打开本插件已登记的面板。切换目标时读取新的 `target`；异步结果需检查它仍属于发起请求时的目标。
 
 面板可选声明 `requirements`，由宿主统一决定工具目录入口是否显示。它是以下有限数据条件的 AND 数组：`history`、`historyTree`、`contextRequests`、`changes`、`activities`、`agents`、`plans`、`sources`、`visualizations`。例如 `requirements: ['history', 'contextRequests']` 要求正式会话记录与主请求摘要都存在。省略或空数组保持原作用域行为；未知条件在注册时拒绝。`launcher: 'hidden'` 仅隐藏目录入口，可用于通过动作打开的文件等实例。
 
@@ -194,8 +194,8 @@ export function activate(context: UiPluginContext) {
 
 ```mermaid
 flowchart LR
-  Navigation["内置首页"] --> Chat["当前聊天与原侧栏"]
-  Navigation --> PluginNav["插件活动栏入口"]
+  Navigation["左侧栏导航"] --> Chat["当前聊天与会话列表"]
+  Navigation --> PluginNav["插件左侧栏入口"]
   PluginNav --> Page["插件菜单与中央业务页"]
   Chat --> Tabs["右侧：当前聊天的工具标签"]
   Tabs --> Picker["＋ 工具选择页"]
@@ -272,7 +272,7 @@ context.messageActions.register({
 
 ## 插件业务页面
 
-页面与活动栏入口分开注册，需要 `navigation.pages`。每插件最多一个活动栏入口，菜单只支持一层分组与页面链接；纯主题、Agent 或 Server 插件不会出现空入口。
+页面与左侧栏入口分开注册，需要 `navigation.pages`。每插件最多一个左侧栏入口（显示在单侧栏“插件”下方，并在插件卡片提供打开入口），菜单只支持一层分组与页面链接；纯主题、Agent 或 Server 插件不会出现空入口。
 
 ```tsx
 context.pages.register({

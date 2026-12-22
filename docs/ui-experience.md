@@ -4,10 +4,29 @@ status: implemented
 paths:
   - packages/app-ui/src/layout/use-navigation-motion.ts
   - packages/app-ui/src/layout/workspace-panels.tsx
+  - packages/app-ui/src/layout/panel-layout.ts
   - packages/app-ui/src/layout/page-header.tsx
+  - packages/app-ui/src/panels/side-chat-panel.tsx
+  - packages/app-ui/src/panels/swarm-members.tsx
+  - packages/app-ui/src/panels/swarm-board.tsx
+  - packages/app-ui/src/panels/swarm-board-post.tsx
+  - packages/app-ui/src/panels/swarm-panel.css
   - packages/ui/src/components/ui/popover.tsx
   - packages/ui/src/components/fade-content.tsx
+  - packages/ui/src/lib/use-reduced-motion.ts
+  - packages/ui/src/lib/use-reorderable-tabs.ts
+  - packages/ui/src/lib/use-reorderable-list.ts
   - packages/ui/src/tokens.css
+  - packages/workspace/src/ui/sidebar/sidebar-controls.tsx
+  - packages/chat/src/ui/composer/composer.css
+  - packages/chat/src/ui/composer/composer-attachments.tsx
+  - packages/chat/src/ui/composer/attachment-display.ts
+  - packages/chat/src/ui/composer/composer-snowfall.tsx
+  - packages/chat/src/ui/content/message-image.tsx
+  - packages/chat/src/ui/content/markdown-cjk.ts
+  - packages/file-directory/src/ui/file-tab-bar.tsx
+  - packages/file-directory/src/ui/file-selection-menu.tsx
+  - packages/file-directory/src/ui/file-find-bar.tsx
 ---
 
 # UI 体验与动效
@@ -53,6 +72,44 @@ Desktop 正常关窗、退出、受控重新加载和存储维护使用同一准
 
 实现入口为 [WorkspacePanels](../packages/app-ui/src/layout/workspace-panels.tsx)、[RetainedToolPanels](../packages/app-ui/src/layout/retained-tool-panels.tsx)、[useSidebarLayout](../packages/app-ui/src/layout/use-sidebar-layout.ts)、[useWorkspaceView](../packages/app-ui/src/layout/use-workspace-view.ts) 和 [useConversationScroll](../packages/chat/src/ui/conversation/use-conversation-scroll.ts)。
 
+## 拖拽重排（磁吸滑移）
+
+标签栏与侧边栏列表的排序共享一套磁吸滑移（Magnetic Glide）无头交互引擎，基于 Pointer Events、`requestAnimationFrame` 与 WAAPI FLIP 让位实现，拖拽过程中仅更新视觉预览、不频繁改写状态存储，松手时一次性提交排序结果。两者均通过 [useReducedMotion](../packages/ui/src/lib/use-reduced-motion.ts) 监听系统 `prefers-reduced-motion: reduce` 与应用 `data-reduced-motion` 设置。
+
+### 会话工具 Tab 与文件 Tab 拖拽重排
+
+- 会话右侧工具标签（含完整视图顶栏标签）与文件工作台标签共用 [useReorderableTabs](../packages/ui/src/lib/use-reorderable-tabs.ts)。**拖拽仅在当前标签栏内水平重排顺序**，不改变工具面板“不支持跨区域或分栏拖拽停靠”的约束。
+- 指针水平移动超过 4px 激活拖拽，跨槽交换带滞后阈值防抖，靠近滚动容器边缘自动平缓滚屏，按 `Escape` 取消并还原；键盘支持 `Ctrl+Shift+ArrowLeft/Right/Home/End` 重排，并通过 `aria-live="polite"` 朗读目标位置。
+- **会话工具 Tab**（[WorkspacePanels](../packages/app-ui/src/layout/workspace-panels.tsx) 与 [panel-layout.ts](../packages/app-ui/src/layout/panel-layout.ts) 的 `reorderPanelTabs`）：松手后按当前会话持久化顺序。完整视图下「聊天」标签固定在首位（`pinnedCount: 1`），向左拖抵固定边界时触发弹性阻尼与边界提示，不越过聊天标签；正在关闭的标签禁止拖拽。
+- **文件 Tab**（[FileTabBar](../packages/file-directory/src/ui/file-tab-bar.tsx) 与 [file-store.ts](../packages/file-directory/src/ui/file-store.ts)）：拖拽期间暂停激活标签的自动校滚，松手时一次性写回文件工作区标签顺序。
+- **减少动态效果**：开启系统或应用「减少动态效果」时，关闭跟手位移、速度微倾、FLIP 让位和落位闪光动画，退回垂直插入指示线（drop indicator）指示目标位置并在松手后直接更新顺序。
+
+### 左侧栏垂直拖拽排序
+
+- 左侧栏列表统一通过 [useReorderableList](../packages/ui/src/lib/use-reorderable-list.ts) 与 [SidebarSortableList](../packages/workspace/src/ui/sidebar/sidebar-controls.tsx) 提供垂直磁吸滑移，覆盖置顶列表、项目列表、项目内会话列表、最近会话列表以及多服务侧栏（[multi-service-sidebar.tsx](../packages/app-ui/src/shell/multi-service-sidebar.tsx)）。
+- 拖拽期间以 200ms 磁吸缓动（`cubic-bezier(0.22, 1, 0.36, 1)`）触发相邻项垂直 FLIP 让位，被拖项轻微缩放（`1.015`）并随拖动速度微倾；支持容器边缘自动滚动、`Escape` 取消、聚焦列表项直接按 `ArrowUp`/`ArrowDown` 键盘重排（无修饰键且不在忽略控件内）与 `aria-live` 播报。
+- **减少动态效果**：开启系统或应用「减少动态效果」时，跳过跟手位移、缩放倾斜、FLIP 与落位闪光，仅以水平插入指示线定位并在松手后直接提交新顺序。
+
+## 输入框、排版与工作台交互
+
+### 输入区外框、聚焦态与附件卡片
+
+- **桌面端排版与新会话一体化外框**：桌面端聊天区在 `.chat-surface` 内统一正文、气泡与输入区字号阶梯（兼容 `uiSize` 缩放并隔离移动端）。新会话桌面端将上方工作区选择槽与底部输入框包裹在统一的圆角外框 `.composer-workspace-shell` 中（[app.tsx](../packages/app-ui/src/app.tsx)）；进入正式会话或切换项目时保持底部输入框实例不重挂，只切换外框包装。
+- **柔和聚焦态语义 Token**：[tokens.css](../packages/ui/src/tokens.css) 与 [composer.css](../packages/chat/src/ui/composer/composer.css) 通过 `--composer-background-focus`、`--composer-focus-border`、`--composer-focus-shadow` 和 `--composer-shell-focus-shadow` 为暗色与浅色主题提供柔和、微弱的聚焦高亮，不再使用强 `--ring` 边框。该聚焦语义统一作用于主聊天输入框、新会话工作区外框、侧边聊天输入框及 Swarm 发帖输入框，同时保留拖拽文件高亮（`.composer-dragging`）、移动端样式和减少动态效果过渡关闭。
+- **侧边聊天同宽对齐**：[SideChatPanel](../packages/app-ui/src/panels/side-chat-panel.tsx) 底部输入区复用与主聊天相同的 `.chat-surface.composer-dock` 与 `.chat-content-column` 列宽约束与居中行为，使侧聊与主聊输入框宽度一致。
+- **紧凑单行附件卡片与彩色类型徽章**：[ComposerAttachments](../packages/chat/src/ui/composer/composer-attachments.tsx) 与 [attachment-display.ts](../packages/chat/src/ui/composer/attachment-display.ts) 将图片缩略图与文件附件卡片统一收紧为 32px（`h-8`）单行高度，按扩展名归类展示 12 类彩色类型徽章（表格、文档、PDF、演示、压缩包、图片、音频、视频、代码、数据、文本、通用），并保留上传进度、超 8 MiB 图片预览提示及减少动态效果适配。
+
+### 输入框下雪限定外观动效
+
+- 「设置 → 外观」提供默认关闭的「下雪限定」开关（`appearance.snowfall`，同步写入 `root.dataset.snowfall` 并随外观设置持久化），开启后同时作用于主聊天与侧边聊天输入框。实现见 [composer-snowfall.tsx](../packages/chat/src/ui/composer/composer-snowfall.tsx) 与 [theme-settings.tsx](../packages/settings/src/ui/theme-settings.tsx)。
+- `ComposerSnowfallCap` 在输入框顶边（桌面新会话一体化外框启用时挂在外框顶边，避免双层叠加）以 30fps Canvas 绘制雪花粒子飘落与薄雪堆积，页面隐藏（`document.hidden`）或离开视口（`IntersectionObserver`）时自动暂停循环。`ComposerSnowfallFrost` 在输入框右上与左下内角绘制冰霜结晶、霜雾与微粒星尘并在 25 秒内渐显，随浅色/深色外观切换配色。两层画布均标记 `pointer-events-none` 与 `aria-hidden="true"`，不遮挡操作。
+- 该效果属于用户主动开启的限定装饰开关；当前实现依据「下雪限定」开关、页面可见性与视口可见性启停，尚未与「减少动态效果」设置联动自动关闭，需要静默画面时可在外观设置中直接关闭该开关。
+
+### 文件工作台与 Swarm 右侧面板交互
+
+- **文件工作台**：右侧文件面板支持多 Tab 累加打开（单击目录树或搜索结果直接新增标签、中键后台打开、右键多选关闭菜单、Tab 拖拽重排及目录树激活/未保存/冲突/删除状态联动）、Markdown 分栏编辑与实时预览、划词浮窗（[FileSelectionMenu](../packages/file-directory/src/ui/file-selection-menu.tsx) 经 Portal 渲染至 `document.body`，结合容器与视口边界自动防裁切，支持一键引用到主聊天、发给侧边聊天与复制）以及悬浮文内搜索栏（[FileFindBar](../packages/file-directory/src/ui/file-find-bar.tsx)，`Cmd/Ctrl+F` 唤起，支持大小写/全词/正则/选区检索及右侧滚动条匹配刻度标尺）。详细功能与文件读写机制见 [文件工作台](files.md)。
+- **Swarm 右侧面板**：成员页（[SwarmMembers](../packages/app-ui/src/panels/swarm-members.tsx)）按「协调者」、「活跃」与可折叠的「已停用」（包含已停止与已移除成员）分组并按状态优先级排序；存在活跃成员且团队未关闭时默认收起「已停用」组，搜索、跳转定位已停用成员、无活跃成员或团队已关闭时自动展开，顶栏「成员」计数聚焦协调者与活跃成员。消息板（[SwarmBoard](../packages/app-ui/src/panels/swarm-board.tsx)、[SwarmBoardPost](../packages/app-ui/src/panels/swarm-board-post.tsx) 与 [swarm-panel.css](../packages/app-ui/src/panels/swarm-panel.css)）使用 [MarkdownContent](../packages/chat/src/ui/content/markdown-content.tsx) 与 [markdown-cjk.ts](../packages/chat/src/ui/content/markdown-cjk.ts) 渲染帖子正文（兼容中/日/韩文紧邻标点的强调语法，同时保留 `#帖号` 跳转与 `@提及` 行内标记）；当底部浮动「回到最新」或「发帖」按钮显示时，帖子列表自动追加底部留白（`.swarm-board-list-padded`）防止遮挡末条消息。
+
 ## Git 分支切换
 
 仅新会话可在输入框上方的项目选择区域，通过原有设置入口选择 Git 分支；已有对话不提供分支选择，顶栏不新增分支按钮。切换或新建 Git 分支原地完成，点击目标后立即收起菜单，只更新分支和工作区数据。保留会话身份、输入框实例、草稿与工具布局，不进入会话切换等待页。重复点击当前分支直接收起菜单，不发起切换。失败时重新打开菜单并在操作处显示原因，保留原输入。
@@ -69,16 +126,17 @@ Host 在切换前校验分支、工作区改动、任务与活动服务；同一
 
 ## 动效参数
 
-| 场景               | 默认效果                                    | 时长  |
-| ------------------ | ------------------------------------------- | ----- |
-| 导航悬停、文字颜色 | 颜色过渡                                    | 120ms |
-| 导航选中底色       | 透明度 0.4 → 1，缩放 0.94 → 1；图标位置不动 | 160ms |
-| 平级页面、分类内容 | 透明度 0.65 → 1，不平移                     | 180ms |
-| 动态文本替换       | 旧文字淡出、新文字淡入，共用所在位置        | 180ms |
-| 异步区域展开       | 网格行从 0fr 到 1fr，同时淡入               | 240ms |
-| 异步等待提示       | 延迟 160ms 后淡入；完成立即移除             | 120ms |
-| 已有会话就绪       | 淡入，最多上移 6px                          | 200ms |
-| 新会话品牌图标     | 轻微倾斜后回正                              | 280ms |
+| 场景               | 默认效果                                        | 时长  |
+| ------------------ | ----------------------------------------------- | ----- |
+| 导航悬停、文字颜色 | 颜色过渡                                        | 120ms |
+| 导航选中底色       | 透明度 0.4 → 1，缩放 0.94 → 1；图标位置不动     | 160ms |
+| 平级页面、分类内容 | 透明度 0.65 → 1，不平移                         | 180ms |
+| 动态文本替换       | 旧文字淡出、新文字淡入，共用所在位置            | 180ms |
+| 拖拽重排 FLIP 让位 | 磁吸滑移（Tab 水平 / 侧栏垂直），松手落位 190ms | 200ms |
+| 异步区域展开       | 网格行从 0fr 到 1fr，同时淡入                   | 240ms |
+| 异步等待提示       | 延迟 160ms 后淡入；完成立即移除                 | 120ms |
+| 已有会话就绪       | 淡入，最多上移 6px                              | 200ms |
+| 新会话品牌图标     | 轻微倾斜后回正                                  | 280ms |
 
 内容和选中底色使用 `cubic-bezier(0.22, 1, 0.36, 1)`。以 `opacity` 和 `transform` 为主，不对整页使用 `transition: all`、模糊或大幅缩放。不使用弹跳、连环错峰入场和循环装饰动画。已有侧栏开合继续使用自己的布局过渡。
 
@@ -113,7 +171,7 @@ Host 在切换前校验分支、工作区改动、任务与活动服务；同一
 
 ## 链接与图像预览
 
-正文中的图片、图像链接和用户／助手图片附件直接显示小缩略图，点击查看大图，不附加“查看图像”标题或折叠按钮。仅 Agent Loop 工作过程中的图片保留折叠入口，包括过程文本、工具输出和生成图集；历史工作过程沿用相同规则。图片加载失败时仍保留原因和重试入口。
+正文中的图片、图像链接和用户／助手图片附件仅渲染纯圆角图像缩略图本身，不附加文件名文字、外层卡片底色、“查看图像”标题或折叠按钮，点击查看大图；多张用户图片附件自动切换为更紧凑的缩略图规格（`attachment-compact`）。仅 Agent Loop 工作过程中的图片保留折叠入口，包括过程文本、工具输出和生成图集；历史工作过程沿用相同规则。图片加载失败时仍保留原因和重试入口。实现见 [MessageImage](../packages/chat/src/ui/content/message-image.tsx)、[AttachmentPreview](../packages/chat/src/ui/content/attachment-preview.tsx) 和 [UserMessageAttachments](../packages/chat/src/ui/conversation/user-message-attachments.tsx)。
 
 Markdown 文件标签页的图片读取器绑定该标签保存的会话，相对图片路径以文档所在目录为基准；切换当前聊天不改变已打开文件的读取目标。图片读取失败保留具体原因和重试入口，读取成功后可点击缩略图查看原图。
 

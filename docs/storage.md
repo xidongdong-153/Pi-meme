@@ -11,7 +11,6 @@ paths:
   - 'apps/mcp/src/local-client-config.ts'
   - 'packages/host/src/session-cleanup.ts'
   - 'packages/host/src/ssh-connections.ts'
-  - 'packages/image-generation/src/server/library-store.ts'
   - 'packages/memory/src/server/store.ts'
 ---
 
