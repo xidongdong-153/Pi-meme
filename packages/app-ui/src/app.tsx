@@ -47,6 +47,7 @@ import { ForkNotice } from './layout/fork-notice'
 import { WorkspaceContent } from './layout/workspace-content'
 import { SideChatPanel } from './panels/side-chat-panel'
 import { SideChatSession } from './session/side-chat-session'
+import { useSideChats } from './session/use-side-chats'
 import { SystemErrorStack, SystemErrorToast } from './layout/error-notice'
 import {
   useCallback,
@@ -381,105 +382,6 @@ function AppContent({
       return plugin?.display?.name ?? plugin?.id
     },
   })
-  const [sideChat, setSideChat] = useState<{
-    open: boolean
-    sessionKey?: string
-    sourceSessionKey?: string
-    draft: string
-    references: FileSelectionInput[]
-    creationError: string
-    closing: boolean
-    closeError: string
-  }>({ open: false, draft: '', references: [], creationError: '', closing: false, closeError: '' })
-  const sideChatCurrent = useRef(sideChat)
-  sideChatCurrent.current = sideChat
-  const sideChatOpening = useRef<Promise<import('@pi-meme/contracts/desktop').Snapshot> | null>(null)
-  const sideChatClosing = useRef(false)
-  const sideChatRevision = useRef(0)
-  const sideChatAppendSeq = useRef(0)
-  const [sideChatTarget, setSideChatTarget] = useState<HTMLDivElement | null>(null)
-  const [sideChatVisible, setSideChatVisible] = useState(false)
-  const [sideChatFocused, setSideChatFocused] = useState(false)
-  const [sideChatAppendDraft, setSideChatAppendDraft] = useState<
-    { references: FileSelectionInput[]; seq: number } | undefined
-  >(undefined)
-  const sideChatBridge = useMemo(
-    () => (sideChat.sessionKey ? bridge.scopeSession?.(sideChat.sessionKey) : undefined),
-    [bridge, sideChat.sessionKey],
-  )
-  useEffect(() => {
-    if (!bridge.getTemporarySession) return
-    let current = true
-    const revision = sideChatRevision.current
-    void bridge.getTemporarySession().then(
-      (snapshot) => {
-        if (!current || revision !== sideChatRevision.current || !snapshot?.connection.sessionKey) return
-        setSideChat((value) =>
-          value.open
-            ? value
-            : {
-                ...value,
-                open: true,
-                sessionKey: snapshot.connection.sessionKey,
-              },
-        )
-      },
-      () => {},
-    )
-    return () => {
-      current = false
-    }
-  }, [bridge])
-  const openSideChat = () => {
-    sideChatRevision.current += 1
-    const existing = sideChatCurrent.current
-    if (existing.sessionKey || sideChatOpening.current || existing.closing) return
-    const source = existing.sourceSessionKey ?? chat.connection.sessionKey
-    setSideChat((value) => ({ ...value, open: true, sourceSessionKey: source, creationError: '' }))
-    if (!source || !bridge.openTemporarySession || !bridge.scopeSession) {
-      setSideChat((value) => ({ ...value, creationError: '当前服务尚未准备好临时聊天，请稍后重试。' }))
-      return
-    }
-    const pending = bridge.openTemporarySession(source)
-    sideChatOpening.current = pending
-    void pending
-      .then(
-        (snapshot) => {
-          if (!snapshot.connection.sessionKey) throw new Error('服务未返回临时会话标识')
-          setSideChat((value) =>
-            value.open ? { ...value, sessionKey: snapshot.connection.sessionKey, creationError: '' } : value,
-          )
-        },
-        (cause: unknown) => setSideChat((value) => ({ ...value, creationError: `无法创建临时聊天：${String(cause)}` })),
-      )
-      .catch((cause: unknown) => setSideChat((value) => ({ ...value, creationError: String(cause) })))
-      .finally(() => {
-        if (sideChatOpening.current === pending) sideChatOpening.current = null
-      })
-  }
-  const closeSideChat = async () => {
-    if (sideChatClosing.current) return false
-    sideChatRevision.current += 1
-    sideChatClosing.current = true
-    setSideChat((value) => ({ ...value, closing: true, closeError: '' }))
-    try {
-      let key = sideChatCurrent.current.sessionKey
-      const opening = sideChatOpening.current
-      if (opening) key = (await opening.catch(() => null))?.connection.sessionKey ?? key
-      if (!key && bridge.getTemporarySession) key = (await bridge.getTemporarySession())?.connection.sessionKey
-      if (key) {
-        if (!bridge.closeTemporarySession) throw new Error('当前服务不支持关闭临时聊天')
-        await bridge.closeTemporarySession(key)
-      }
-      setSideChat({ open: false, draft: '', references: [], creationError: '', closing: false, closeError: '' })
-      return true
-    } catch (cause) {
-      setSideChat((value) => ({ ...value, closing: false, closeError: String(cause) }))
-      return false
-    } finally {
-      sideChatClosing.current = false
-    }
-  }
   const navigateSession = (work: () => Promise<boolean>) => (serviceUI ? serviceUI.onNavigate(work) : work())
   const newSession = (cwd?: string) =>
     navigateSession(() => (cwd === undefined ? chat.newSession() : chat.newSessionInProject(cwd)))
@@ -597,6 +499,38 @@ function AppContent({
     }
   }, [bridge, runtimeSessionKey, chat.appSession, chat.bindDraftSession, chat.setError])
   const appSession = chat.appSession ?? (runtimeSessionKey ? resolvedSessions[runtimeSessionKey] : undefined)
+  const currentWorkspaceSession = appSession?.sessionId ?? chat.workspaceUiKey
+  const currentScopePersisted = Boolean(
+    chat.chat.messages.length ||
+    chat.chat.live ||
+    chat.chat.running ||
+    chat.pendingPrompt ||
+    chat.connection.sessionFile ||
+    appSession?.sessionFile,
+  )
+  const sideChats = useSideChats({
+    bridge,
+    hostId: hostId ?? appSession?.hostId ?? hostAddress,
+    currentScopeKey: currentWorkspaceSession,
+    currentSourceSessionKey: runtimeSessionKey,
+    currentScopePersisted,
+    currentScopeSettled: !chat.loading && !chat.switching,
+  })
+  const currentSideChat = sideChats.current
+  const currentSideChatBridge = currentSideChat?.sessionKey
+    ? sideChats.getBridge(currentSideChat.sessionKey)
+    : undefined
+  const [sideChatTarget, setSideChatTarget] = useState<HTMLDivElement | null>(null)
+  const [sideChatVisible, setSideChatVisible] = useState(false)
+  const [focusedSideChatKey, setFocusedSideChatKey] = useState<string | null>(null)
+  const focusedSideChatKeyRef = useRef<string | null>(null)
+  const clearSideChatFocus = useCallback(() => {
+    focusedSideChatKeyRef.current = null
+    setFocusedSideChatKey(null)
+  }, [])
+  const sideChatFocused = Boolean(
+    focusedSideChatKey && currentSideChat?.sessionKey && focusedSideChatKey === currentSideChat.sessionKey,
+  )
   const activities = useActivities(host, appSession)
   const turnChanges = useTurnChanges(
     host,
@@ -821,6 +755,21 @@ function AppContent({
         chat.uiPlugins?.find((entry) => entry.id === hook.pluginId),
       ),
   })
+  const pluginComposerAdapterRef = useRef(pluginComposer.adapter)
+  pluginComposerAdapterRef.current = pluginComposer.adapter
+  const handleSideChatFocusState = useCallback(
+    (sessionKey: string, focused: boolean) => {
+      if (focused) {
+        focusedSideChatKeyRef.current = sessionKey
+        setFocusedSideChatKey(sessionKey)
+      } else if (focusedSideChatKeyRef.current === sessionKey) {
+        focusedSideChatKeyRef.current = null
+        setFocusedSideChatKey(null)
+        registry.setComposerController(pluginComposerAdapterRef.current)
+      }
+    },
+    [registry],
+  )
   useEffect(() => {
     registry.setComposerController(pluginComposer.adapter)
     registry.setChatVisible(active && chatVisible)
@@ -1058,6 +1007,7 @@ function AppContent({
         if (key) fileStore.clearSession(resolvedHostId, key)
       }
     }
+    if (result.deletedKeys.length) sideChats.clearScopes(result.deletedKeys)
     await chat.applyMenuDeletion(result)
   }
   const guardedMenuBridge = {
@@ -1269,21 +1219,10 @@ function AppContent({
   const handleAskSideChat = useCallback(
     (references: FileSelectionInput[]) => {
       if (!references.length) return
-      const current = sideChatCurrent.current
-      if (!current.open) {
-        setSideChat((value) => ({ ...value, references: [...value.references, ...references] }))
-        openSideChat()
-        return
-      }
-      if (!current.sessionKey) {
-        setSideChat((value) => ({ ...value, references: [...value.references, ...references] }))
-      } else {
-        sideChatAppendSeq.current += 1
-        setSideChatAppendDraft({ references, seq: sideChatAppendSeq.current })
-      }
+      sideChats.ask(references)
       setSystemRequest({ id: sideChatTabId, revision: Date.now(), target: pluginProps.target })
     },
-    [pluginProps.target],
+    [sideChats.ask, pluginProps.target],
   )
   const platformOpenFile =
     hostLocal && localPlatform ? (window as Window & { piPlatform?: PlatformAdapter }).piPlatform?.openFile : undefined
@@ -3310,7 +3249,7 @@ function AppContent({
       <div
         className="contents"
         onFocusCapture={() => {
-          setSideChatFocused(false)
+          clearSideChatFocus()
           registry.setComposerController(pluginComposer.adapter)
         }}
       >
@@ -3674,34 +3613,40 @@ function AppContent({
         className="theme-app flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground select-none"
       >
         <div className="flex flex-1 min-h-0 flex-col" inert={settingsOpen}>
-          {sideChatBridge && (
-            <SideChatSession
-              key={sideChat.sessionKey}
-              bridge={sideChatBridge}
-              host={host}
-              hostId={hostId ?? hostAddress ?? 'local'}
-              target={active && chatOpen && sideChatVisible ? sideChatTarget : null}
-              resources={resources}
-              registry={registry}
-              consent={pluginConsent}
-              plugins={pluginDescriptors}
-              hooks={beforeSendHooks}
-              authorizationRevision={authorizationRevision}
-              initialDraft={sideChat.draft}
-              initialReferences={sideChat.references}
-              appendDraft={sideChatAppendDraft}
-              onOpenFileReference={(ref) => void openFileReference(ref)}
-              showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
-              showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
-              snowfall={snowfallEnabled}
-              closing={sideChat.closing}
-              closeError={sideChat.closeError}
-              onOpenMcpSettings={openMcpSettings}
-              onRetryClose={() => void closeSideChat()}
-              onLeaveComposer={() => registry.setComposerController(pluginComposer.adapter)}
-              onFocusState={setSideChatFocused}
-            />
-          )}
+          {sideChats.sessions.map((entry) => {
+            const sessionKey = entry.sessionKey!
+            const scopedBridge = sideChats.getBridge(sessionKey)
+            if (!scopedBridge) return null
+            const isCurrentSideChat = entry.scopeKey === currentSideChat?.scopeKey
+            return (
+              <SideChatSession
+                key={sessionKey}
+                bridge={scopedBridge}
+                host={host}
+                hostId={hostId ?? hostAddress ?? 'local'}
+                target={active && chatOpen && sideChatVisible && isCurrentSideChat ? sideChatTarget : null}
+                resources={resources}
+                registry={registry}
+                consent={pluginConsent}
+                plugins={pluginDescriptors}
+                hooks={beforeSendHooks}
+                authorizationRevision={authorizationRevision}
+                initialDraft={entry.draft}
+                initialReferences={entry.references}
+                appendDraft={entry.appendDraft}
+                onOpenFileReference={(ref) => void openFileReference(ref)}
+                showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
+                showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
+                snowfall={snowfallEnabled}
+                closing={entry.closing}
+                closeError={entry.closeError}
+                onOpenMcpSettings={openMcpSettings}
+                onRetryClose={() => void sideChats.close(entry.scopeKey)}
+                onLeaveComposer={() => {}}
+                onFocusState={(focused) => handleSideChatFocusState(sessionKey, focused)}
+              />
+            )
+          })}
           <WorkspacePanels
             sessionTitle={title}
             chatAnnotationCount={chat.attachments.filter((item) => Boolean(item.browserAnnotation)).length}
@@ -3716,7 +3661,7 @@ function AppContent({
                 if (closing) evictLinkedPreviewCache(linkedPreviewCacheKey(closing.session, closing.path))
                 setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
               }
-              if (id === sideChatTabId) return closeSideChat()
+              if (id === sideChatTabId) return sideChats.close(currentSideChat?.scopeKey ?? currentWorkspaceSession)
               if (id === 'builtin:files') {
                 const ref: WorkspaceRef | undefined = pluginProps.target.session ?? pluginProps.target.project
                 if (!ref || !fileStore.hasDirty(ref)) return true
@@ -3728,20 +3673,24 @@ function AppContent({
                 })
               }
             }}
-            sideChatActive={sideChat.open}
+            sideChatActive={Boolean(currentSideChat?.open)}
             sideChat={
-              sideChatBridge ? (
+              currentSideChatBridge ? (
                 <></>
               ) : (
                 <SideChatPanel
-                  closing={sideChat.closing}
-                  closeError={sideChat.closeError}
-                  onRetryClose={() => void closeSideChat()}
+                  closing={Boolean(currentSideChat?.closing)}
+                  closeError={currentSideChat?.closeError ?? ''}
+                  onRetryClose={() => void sideChats.close(currentSideChat?.scopeKey ?? currentWorkspaceSession)}
                   notice={
-                    sideChat.creationError ? (
+                    currentSideChat?.creationError ? (
                       <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-destructive">
-                        <span className="min-w-0 flex-1">{sideChat.creationError}</span>
-                        <Button size="sm" variant="ghost" onClick={openSideChat}>
+                        <span className="min-w-0 flex-1">{currentSideChat.creationError}</span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => sideChats.open(currentSideChat.scopeKey, runtimeSessionKey)}
+                        >
                           重试
                         </Button>
                       </div>
@@ -3752,19 +3701,21 @@ function AppContent({
                       aria-label="侧边聊天草稿"
                       autoFocus
                       placeholder="输入消息…"
-                      value={sideChat.draft}
-                      disabled={sideChat.closing || Boolean(sideChat.closeError)}
-                      onChange={(event) => setSideChat((value) => ({ ...value, draft: event.target.value }))}
+                      value={currentSideChat?.draft ?? ''}
+                      disabled={Boolean(currentSideChat?.closing) || Boolean(currentSideChat?.closeError)}
+                      onChange={(event) => sideChats.setDraft(event.target.value, currentSideChat?.scopeKey)}
                       className="composer-surface min-h-20 w-full resize-none rounded-xl border border-border/75 p-3 text-sm outline-none shadow-xs"
                     />
                   }
                 />
               )
             }
-            onOpenSideChat={openSideChat}
+            onOpenSideChat={() =>
+              sideChats.open(currentSideChat?.scopeKey ?? currentWorkspaceSession, runtimeSessionKey)
+            }
             onSideChatContainer={setSideChatTarget}
             onSideChatVisibilityChange={setSideChatVisible}
-            closingPanelIds={sideChat.closing ? [sideChatTabId] : undefined}
+            closingPanelIds={currentSideChat?.closing ? [sideChatTabId] : undefined}
             focusComposerRequest={composerFocusRequest}
             onFocusComposer={
               !sideChatFocused && !chat.inputDisabled ? () => chat.composerStore.editor?.focus() : undefined
@@ -3790,7 +3741,7 @@ function AppContent({
             }}
             errors={registry.errors()}
             props={{ ...pluginProps, visible: active }}
-            session={appSession?.sessionId ?? chat.workspaceUiKey}
+            session={currentWorkspaceSession}
             terminalCwd={appSession?.cwd ?? cwd}
             sidebar={sidebar}
             sidebarLayout={sidebarLayout}
@@ -3866,7 +3817,7 @@ function AppContent({
             <div
               className="contents"
               onFocusCapture={() => {
-                setSideChatFocused(false)
+                clearSideChatFocus()
                 registry.setComposerController(pluginComposer.adapter)
               }}
             >

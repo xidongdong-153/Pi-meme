@@ -167,9 +167,13 @@ export function WorkspacePanels({
 }) {
   const { open: sidebarOpen, width: sidebarWidth, change: onSidebar } = sidebarLayout
   const storageKey = panelStorageKey(props.target.hostId, session)
-  const readLayout = (): PanelLayoutState | undefined => {
+  const storageKeyRef = useRef(storageKey)
+  storageKeyRef.current = storageKey
+  const sessionStatesRef = useRef(new Map<string, { layout: PanelLayoutState; toolActive: boolean }>())
+  const closingTargetHoldersRef = useRef(new Set<{ current: string }>())
+  const readLayoutFor = (key: string): PanelLayoutState | undefined => {
     try {
-      const raw = window.localStorage.getItem(storageKey)
+      const raw = window.localStorage.getItem(key)
       if (raw === null) return undefined
       // 损坏或旧版本存档按“无存档”处理，避免用默认布局覆盖原记录。
       if ((JSON.parse(raw) as { version?: unknown }).version !== 2) return undefined
@@ -178,22 +182,40 @@ export function WorkspacePanels({
       return undefined
     }
   }
+  const reconcileSideChatState = (
+    base: { layout: PanelLayoutState; toolActive: boolean },
+    isSideChatActive: boolean,
+    isUnified: boolean,
+  ) => {
+    const hasTab = base.layout.tabs.includes(sideChatTabId)
+    if (isSideChatActive) {
+      if (hasTab) return base
+      return {
+        layout: { ...openPanel(base.layout, sideChatTabId), open: isUnified ? base.layout.open : true },
+        toolActive: isUnified ? true : base.toolActive,
+      }
+    }
+    if (!hasTab) return base
+    const nextLayout = closePanel(base.layout, sideChatTabId)
+    return {
+      layout: { ...nextLayout, open: isUnified ? base.layout.open : nextLayout.tabs.length > 0 },
+      toolActive: nextLayout.tabs.length === 0 ? false : base.toolActive,
+    }
+  }
+  const { unified, change: setUnified } = workspaceView
   const [state, updateState] = useState(() => {
-    const saved = readLayout()
-    const initial = saved ?? defaultPanelLayout()
-    const tabs =
-      sideChatActive && !initial.tabs.includes(sideChatTabId) ? [...initial.tabs, sideChatTabId] : initial.tabs
-    const active = sideChatActive ? sideChatTabId : initial.active
-    const open = sideChatActive ? true : initial.open
+    const saved = readLayoutFor(storageKey)
+    const base = { layout: saved ?? defaultPanelLayout(), toolActive: saved?.toolActive ?? false }
+    const resolved = reconcileSideChatState(base, Boolean(sideChatActive), unified)
+    sessionStatesRef.current.set(storageKey, resolved)
     return {
       storageKey,
       openRequests: {} as Record<string, PanelOpenRequest>,
       inherited: false,
-      layout: { ...initial, tabs, active, open },
-      toolActive: saved?.toolActive ?? false,
+      layout: resolved.layout,
+      toolActive: resolved.toolActive,
     }
   })
-  const { unified, change: setUnified } = workspaceView
   const toolActive = state.toolActive
   const setToolActive = useCallback((action: boolean | ((prev: boolean) => boolean)) => {
     updateState((value) => ({
@@ -206,19 +228,24 @@ export function WorkspacePanels({
   const openRevision = useRef(0)
   const handledRequest = useRef<number | undefined>(undefined)
   const handledRightRequest = useRef<string | undefined>(undefined)
-  const [internalClosingTabs, setInternalClosingTabs] = useState<string[]>([])
+  const [internalClosingTabs, setInternalClosingTabs] = useState<Record<string, string[]>>({})
   const isClosingTab = useCallback(
-    (id: string) => internalClosingTabs.includes(id) || Boolean(closingPanelIds?.includes(id)),
-    [internalClosingTabs, closingPanelIds],
+    (id: string) => Boolean(internalClosingTabs[storageKey]?.includes(id)) || Boolean(closingPanelIds?.includes(id)),
+    [internalClosingTabs, storageKey, closingPanelIds],
   )
   if (state.storageKey !== storageKey) {
-    const saved = readLayout()
+    sessionStatesRef.current.set(state.storageKey, { layout: state.layout, toolActive: state.toolActive })
+    const remembered = sessionStatesRef.current.get(storageKey)
+    const saved = remembered ? undefined : readLayoutFor(storageKey)
+    const base = remembered ?? { layout: saved ?? defaultPanelLayout(), toolActive: saved?.toolActive ?? false }
+    const resolved = reconcileSideChatState(base, Boolean(sideChatActive), unified)
+    sessionStatesRef.current.set(storageKey, resolved)
     updateState({
       storageKey,
       openRequests: {},
       inherited: false,
-      layout: saved ?? defaultPanelLayout(),
-      toolActive: saved?.toolActive ?? false,
+      layout: resolved.layout,
+      toolActive: resolved.toolActive,
     })
     setSearch('')
     setOpenError('')
@@ -229,23 +256,90 @@ export function WorkspacePanels({
       if (detail.hostId !== props.target.hostId) return
       const from = panelStorageKey(detail.hostId, detail.from)
       const to = panelStorageKey(detail.hostId, detail.to)
+      if (from === to) return
+      const rememberedFrom = sessionStatesRef.current.get(from)
+      if (rememberedFrom) {
+        sessionStatesRef.current.delete(from)
+        if (!sessionStatesRef.current.has(to)) sessionStatesRef.current.set(to, rememberedFrom)
+      }
+      for (const holder of closingTargetHoldersRef.current) {
+        if (holder.current === from) holder.current = to
+      }
+      setInternalClosingTabs((prev) => {
+        if (!(from in prev)) return prev
+        const next = { ...prev }
+        next[to] = [...new Set([...(next[to] ?? []), ...next[from]])]
+        delete next[from]
+        return next
+      })
       updateState((value) => {
         if (value.storageKey !== from) return value
         try {
           const saved = localStorage.getItem(to)
           if (saved !== null) {
-            const layout = readPanelLayout(saved)
-            return { ...value, storageKey: to, layout, openRequests: {}, toolActive: layout.toolActive ?? false }
+            let nextLayout = readPanelLayout(saved)
+            let nextToolActive = nextLayout.toolActive ?? false
+            if (value.layout.tabs.includes(sideChatTabId) && !nextLayout.tabs.includes(sideChatTabId)) {
+              const sideChatWasActive = value.layout.active === sideChatTabId
+              nextLayout = {
+                ...nextLayout,
+                tabs: [...nextLayout.tabs, sideChatTabId],
+                active: sideChatWasActive ? sideChatTabId : nextLayout.active,
+                open: sideChatWasActive ? value.layout.open : nextLayout.open,
+              }
+              if (sideChatWasActive && value.toolActive) nextToolActive = true
+            }
+            sessionStatesRef.current.set(to, { layout: nextLayout, toolActive: nextToolActive })
+            return { ...value, storageKey: to, layout: nextLayout, openRequests: {}, toolActive: nextToolActive }
           }
-          localStorage.setItem(to, JSON.stringify({ ...value.layout, toolActive: value.toolActive }))
+          localStorage.setItem(
+            to,
+            JSON.stringify(sanitizePanelLayout({ ...value.layout, toolActive: value.toolActive })),
+          )
         } catch {
           /* 保留内存中的状态。 */
         }
+        sessionStatesRef.current.set(to, { layout: value.layout, toolActive: value.toolActive })
         return { ...value, storageKey: to }
       })
     }
+    const remove = (event: Event) => {
+      const detail = (event as CustomEvent<{ hostId: string; sessionIds: string[] }>).detail
+      if (detail.hostId !== props.target.hostId || !Array.isArray(detail.sessionIds)) return
+      const removedKeys: string[] = []
+      for (const sessionId of detail.sessionIds) {
+        if (!sessionId) continue
+        const key = panelStorageKey(detail.hostId, sessionId)
+        removedKeys.push(key)
+        sessionStatesRef.current.delete(key)
+        try {
+          window.localStorage.removeItem(key)
+        } catch {
+          /* 存储不可用不阻止内存清理。 */
+        }
+      }
+      if (removedKeys.length) {
+        setInternalClosingTabs((prev) => {
+          let changed = false
+          const next = { ...prev }
+          for (const key of removedKeys) {
+            if (key in next) {
+              delete next[key]
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      }
+    }
     window.addEventListener('pi-meme:workspace-bound', bind)
-    return () => window.removeEventListener('pi-meme:workspace-bound', bind)
+    window.addEventListener('pi-meme:sessions-deleted', remove)
+    window.addEventListener('pi-meme:workspace-discarded', remove)
+    return () => {
+      window.removeEventListener('pi-meme:workspace-bound', bind)
+      window.removeEventListener('pi-meme:sessions-deleted', remove)
+      window.removeEventListener('pi-meme:workspace-discarded', remove)
+    }
   }, [props.target.hostId])
   const layout = state.layout
   useEffect(() => {
@@ -274,12 +368,14 @@ export function WorkspacePanels({
   const pendingKeyboardFocusRef = useRef<string | null>(null)
   const [pinnedAnnouncement, setPinnedAnnouncement] = useState('')
   useEffect(() => {
+    if (state.storageKey !== storageKey) return
+    sessionStatesRef.current.set(storageKey, { layout, toolActive })
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(sanitizePanelLayout({ ...layout, toolActive })))
     } catch {
       /* 浏览器禁用存储时仍可使用标签页。 */
     }
-  }, [storageKey, layout, toolActive])
+  }, [state.storageKey, storageKey, layout, toolActive])
   const available = panels.filter((panel) => resolvePanelAvailability(panel, props.target, dataFacts).canRetain)
   const open = useCallback(
     (id: string, intent: PanelOpenRequest['intent'] = 'manual') => {
@@ -345,28 +441,44 @@ export function WorkspacePanels({
     setLayout((value) => (value.tabs.includes(closePanelRequest.id) ? closePanel(value, closePanelRequest.id) : value))
     onClosePanelRequestHandled?.(closePanelRequest.revision)
   }, [closePanelRequest, setLayout, onClosePanelRequestHandled])
-  const previousSideChatActive = useRef(sideChatActive)
+  const previousSideChatRef = useRef({ storageKey, active: Boolean(sideChatActive) })
   useEffect(() => {
-    const previous = previousSideChatActive.current
-    previousSideChatActive.current = sideChatActive
-    if (previous && !sideChatActive) {
-      setInternalClosingTabs((prev) => prev.filter((item) => item !== sideChatTabId))
-      setLayout((value) => {
-        if (!value.tabs.includes(sideChatTabId)) return value
-        return closePanel(value, sideChatTabId)
+    const previous = previousSideChatRef.current
+    const nextActive = Boolean(sideChatActive)
+    previousSideChatRef.current = { storageKey, active: nextActive }
+    if (previous.storageKey !== storageKey) return
+    if (previous.active && !nextActive) {
+      setInternalClosingTabs((prev) => {
+        const existing = prev[storageKey]
+        if (!existing?.includes(sideChatTabId)) return prev
+        const filtered = existing.filter((item) => item !== sideChatTabId)
+        const next = { ...prev }
+        if (filtered.length) next[storageKey] = filtered
+        else delete next[storageKey]
+        return next
       })
-    } else if (!previous && sideChatActive) {
-      setLayout((value) => {
-        if (value.tabs.includes(sideChatTabId)) return { ...value, active: sideChatTabId, open: true }
+      updateState((value) => {
+        if (value.storageKey !== storageKey || !value.layout.tabs.includes(sideChatTabId)) return value
+        const nextLayout = closePanel(value.layout, sideChatTabId)
         return {
           ...value,
-          tabs: [...value.tabs, sideChatTabId],
-          active: sideChatTabId,
-          open: true,
+          inherited: false,
+          layout: { ...nextLayout, open: unified ? value.layout.open : nextLayout.tabs.length > 0 },
+          toolActive: nextLayout.tabs.length === 0 ? false : value.toolActive,
+        }
+      })
+    } else if (!previous.active && nextActive) {
+      updateState((value) => {
+        if (value.storageKey !== storageKey || value.layout.tabs.includes(sideChatTabId)) return value
+        return {
+          ...value,
+          inherited: false,
+          layout: { ...openPanel(value.layout, sideChatTabId), open: unified ? value.layout.open : true },
+          toolActive: unified ? true : value.toolActive,
         }
       })
     }
-  }, [sideChatActive, setLayout])
+  }, [storageKey, sideChatActive, unified])
   useEffect(() => {
     tabList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [layout.active, layout.open, unified, toolActive])
@@ -439,12 +551,35 @@ export function WorkspacePanels({
   }
   const closeTab = (id: string) => {
     if (isClosingTab(id)) return
+    const targetHolder = { current: storageKey }
     const restoreFocus = tabList.current?.contains(document.activeElement)
+    const clearClosing = () => {
+      closingTargetHoldersRef.current.delete(targetHolder)
+      const targetKey = targetHolder.current
+      setInternalClosingTabs((prev) => {
+        const existing = prev[targetKey]
+        if (!existing?.includes(id)) return prev
+        const filtered = existing.filter((item) => item !== id)
+        const next = { ...prev }
+        if (filtered.length) next[targetKey] = filtered
+        else delete next[targetKey]
+        return next
+      })
+    }
 
     const finalize = () => {
-      setInternalClosingTabs((prev) => prev.filter((item) => item !== id))
+      const targetKey = targetHolder.current
+      clearClosing()
+      const remembered = sessionStatesRef.current.get(targetKey)
+      if (remembered?.layout.tabs.includes(id)) {
+        const nextLayout = closePanel(remembered.layout, id)
+        sessionStatesRef.current.set(targetKey, {
+          layout: { ...nextLayout, open: unified ? remembered.layout.open : nextLayout.tabs.length > 0 },
+          toolActive: nextLayout.tabs.length === 0 ? false : remembered.toolActive,
+        })
+      }
       updateState((value) => {
-        if (!value.layout.tabs.includes(id)) return value
+        if (value.storageKey !== targetKey || !value.layout.tabs.includes(id)) return value
         const openRequests = { ...value.openRequests }
         delete openRequests[id]
         const nextLayout = closePanel(value.layout, id)
@@ -464,7 +599,7 @@ export function WorkspacePanels({
           toolActive: nextToolActive,
         }
       })
-      if (restoreFocus) {
+      if (restoreFocus && storageKeyRef.current === targetKey) {
         requestAnimationFrame(() => {
           tabList.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
         })
@@ -476,28 +611,31 @@ export function WorkspacePanels({
       return
     }
 
-    setInternalClosingTabs((prev) => (prev.includes(id) ? prev : [...prev, id]))
+    closingTargetHoldersRef.current.add(targetHolder)
+    setInternalClosingTabs((prev) => {
+      const targetKey = targetHolder.current
+      const existing = prev[targetKey] ?? []
+      if (existing.includes(id)) return prev
+      return { ...prev, [targetKey]: [...existing, id] }
+    })
     try {
       const outcome = onClosePanel(id)
       if (outcome && typeof (outcome as Promise<unknown>).then === 'function') {
         ;(outcome as Promise<void | boolean>)
           .then((success) => {
-            if (success === false) {
-              setInternalClosingTabs((prev) => prev.filter((item) => item !== id))
-            } else {
-              finalize()
-            }
+            if (success === false) clearClosing()
+            else finalize()
           })
           .catch(() => {
-            setInternalClosingTabs((prev) => prev.filter((item) => item !== id))
+            clearClosing()
           })
       } else if (outcome === false) {
-        setInternalClosingTabs((prev) => prev.filter((item) => item !== id))
+        clearClosing()
       } else {
         finalize()
       }
     } catch {
-      setInternalClosingTabs((prev) => prev.filter((item) => item !== id))
+      clearClosing()
     }
   }
   const previousUnified = useRef(unified)

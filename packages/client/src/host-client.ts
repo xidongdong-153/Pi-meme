@@ -1544,7 +1544,8 @@ export class HostClient {
       },
       scopeSession: (key) => this.createBridge(key),
       openTemporarySession: (key) => rpc('temporary-session:open', [{ sourceSessionKey: key }], key),
-      getTemporarySession: () => rpc('temporary-session:get', [], null),
+      getTemporarySession: (key) => rpc('temporary-session:get', key ? [key] : [], null),
+      listTemporarySessions: () => rpc('temporary-session:list', [], null),
       closeTemporarySession: async (key) => {
         const result = await rpc<{ closed: boolean }>('temporary-session:close', [key], key)
         if (result.closed) this.queueRecoveryComplete.delete(`session:${key}`)

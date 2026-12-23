@@ -239,8 +239,16 @@ export interface ConnectionBridge {
   /** 为独立会话绑定读取目标，不改变当前界面的会话选择。 */
   scopeSession?: (sessionKey: string) => DesktopBridge
   openTemporarySession?: (sourceSessionKey: string) => Promise<Snapshot>
-  getTemporarySession?: () => Promise<Snapshot | null>
+  getTemporarySession?: (sourceOrSessionKey?: string) => Promise<Snapshot | null>
+  listTemporarySessions?: () => Promise<TemporarySessionEntry[]>
   closeTemporarySession?: (sessionKey: string) => Promise<{ closed: boolean }>
+}
+
+export type TemporarySessionEntry = {
+  sessionKey: string
+  sourceSessionKey?: string
+  sourceSessionId?: string
+  snapshot: Snapshot
 }
 
 /** 平台操作：目录选择、Finder 与编辑器启动。 */

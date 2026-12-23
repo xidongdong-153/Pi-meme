@@ -178,6 +178,7 @@ const reads = new Set([
   'pi:preview-undo',
   'pi:prompt-result',
   'temporary-session:get',
+  'temporary-session:list',
   'pi:agents',
   'pi:agent-snapshot',
   'pi:sessions',
@@ -394,33 +395,80 @@ export async function createHost(options: HostOptions = {}) {
     const instructions = new InstructionsStore(root)
     const revisionOf = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
     const agentSelections = new Map<string, string[]>()
-    const temporaryViews = new Map<string, ClientView>()
-    const temporarySessions = new Map<
-      string,
-      {
-        clientId: string
-        sessionKey: string
-        view: ClientView
-        temporaryRoot: string
-        runtimePaths: PiRuntimePaths
-        ref?: import('@pi-meme/contracts/app-host').AppSession
-      }
-    >()
+    type TemporarySessionInfo = {
+      clientId: string
+      sessionKey: string
+      sourceSessionKey?: string
+      sourceSessionId?: string
+      view: ClientView
+      temporaryRoot: string
+      runtimePaths: PiRuntimePaths
+      ref?: import('@pi-meme/contracts/app-host').AppSession
+    }
+    const temporarySessions = new Map<string, TemporarySessionInfo>()
+    const temporarySessionsByClient = new Map<string, Set<string>>()
     const temporarySessionOwners = new Map<string, string>()
+    const temporaryChildRoot = new Map<string, string>()
     const temporaryPathsBySessionKey = new Map<string, PiRuntimePaths>()
     const temporaryClosing = new Set<string>()
     const inFlightClosing = new Map<string, Promise<void>>()
-    const openingClients = new Map<string, Promise<Snapshot>>()
+    const openingTemporarySessions = new Map<string, Promise<Snapshot>>()
     const temporaryUploads = new Map<string, Set<Promise<unknown>>>()
     const temporaryUploadControllers = new Map<string, Set<AbortController>>()
+    const findClientTemporarySessionBySource = (
+      clientId: string,
+      sourceSessionKey?: string,
+      sourceSessionId?: string,
+    ): TemporarySessionInfo | undefined => {
+      const keys = temporarySessionsByClient.get(clientId)
+      if (!keys) return undefined
+      for (const key of keys) {
+        const info = temporarySessions.get(key)
+        if (!info || temporaryClosing.has(info.sessionKey)) continue
+        if (sourceSessionId && info.sourceSessionId === sourceSessionId) return info
+        if (sourceSessionKey && info.sourceSessionKey === sourceSessionKey) return info
+      }
+      return undefined
+    }
+    const removeClientTemporaryIndex = (clientId: string, sessionKey: string) => {
+      const keys = temporarySessionsByClient.get(clientId)
+      if (!keys) return
+      keys.delete(sessionKey)
+      if (!keys.size) temporarySessionsByClient.delete(clientId)
+    }
+    const syncTemporarySourceSessionId = async (info: TemporarySessionInfo): Promise<string | undefined> => {
+      if (info.sourceSessionKey && pi.hasSession(info.sourceSessionKey)) {
+        const ref = await appControl?.sessionForRuntime(info.sourceSessionKey).catch(() => undefined)
+        if (ref?.sessionId) {
+          info.sourceSessionId = ref.sessionId
+          return ref.sessionId
+        }
+      }
+      return info.sourceSessionId
+    }
+    const hasPersistedSourceSession = (info: TemporarySessionInfo): boolean => {
+      if (info.sourceSessionKey && pi.hasSession(info.sourceSessionKey)) {
+        try {
+          const binding = pi.readSessionBinding(info.sourceSessionKey)
+          if (binding.historySaved) return true
+        } catch {
+          /* ignore */
+        }
+        if (pi.getRuntimeSessions().some((item) => item.id === info.sourceSessionKey)) return true
+      }
+      if (info.sourceSessionId) {
+        const stored = appControl?.store.state.sessions.find((item) => item.sessionId === info.sourceSessionId)
+        if (stored?.sessionFile) return true
+      }
+      return false
+    }
+    const isOrphanedUnsavedDraftTemporary = (clientId: string, info: TemporarySessionInfo): boolean => {
+      if (info.sourceSessionKey && views.get(clientId)?.sessionKey === info.sourceSessionKey) return false
+      return !hasPersistedSourceSession(info)
+    }
     let closeAndDestroyTemporarySession: (
       clientId: string,
-      info: {
-        sessionKey: string
-        view: ClientView
-        temporaryRoot: string
-        ref?: import('@pi-meme/contracts/app-host').AppSession
-      },
+      info: TemporarySessionInfo,
     ) => Promise<void> = async () => {}
     let collaboration!: ReturnType<typeof createHostCollaborationBridge>
 
@@ -448,16 +496,18 @@ export async function createHost(options: HostOptions = {}) {
       appControl?.observe({ hostId, type, value } as HostEvent)
       for (const [clientId, subscribers] of listeners) {
         const view = views.get(clientId)
-        const tempView = temporaryViews.get(clientId)
 
         if (type === 'connection') {
           const conn = value as Connection
           if (view && conn?.sessionKey === view.sessionKey) {
             const adjusted = { ...conn, generation: view.generation }
             for (const subscriber of subscribers) subscriber({ hostId, type, value: adjusted } as HostEvent)
-          } else if (tempView && conn?.sessionKey === tempView.sessionKey) {
-            const adjusted = { ...conn, generation: tempView.generation }
-            for (const subscriber of subscribers) subscriber({ hostId, type, value: adjusted } as HostEvent)
+          } else if (conn?.sessionKey) {
+            const tempInfo = temporarySessions.get(conn.sessionKey)
+            if (tempInfo && tempInfo.clientId === clientId) {
+              const adjusted = { ...conn, generation: tempInfo.view.generation }
+              for (const subscriber of subscribers) subscriber({ hostId, type, value: adjusted } as HostEvent)
+            }
           }
           continue
         }
@@ -469,22 +519,33 @@ export async function createHost(options: HostOptions = {}) {
               ? (value as DesktopError)?.sessionKey
               : undefined
 
-        let tempOwner = targetSessionKey ? temporarySessionOwners.get(targetSessionKey) : undefined
-        if (!tempOwner && type === 'event' && value) {
+        let tempRootKey = targetSessionKey
+          ? (temporaryChildRoot.get(targetSessionKey) ??
+            (temporarySessions.has(targetSessionKey) ? targetSessionKey : undefined))
+          : undefined
+        if (!tempRootKey && type === 'event' && value) {
           const ev = value as DesktopEvent
           const agentId = ev.agentId ?? ev.rootAgentId
           if (agentId) {
             const rootKey = getAgentRootSessionKey(agentId)
-            if (rootKey) tempOwner = temporarySessionOwners.get(rootKey)
+            if (rootKey) {
+              tempRootKey = temporaryChildRoot.get(rootKey) ?? (temporarySessions.has(rootKey) ? rootKey : undefined)
+            }
           }
-          if (!tempOwner && ev.sessionKey) {
+          if (!tempRootKey && ev.sessionKey) {
             const rootKey = getAgentRootSessionKey(ev.sessionKey)
-            if (rootKey) tempOwner = temporarySessionOwners.get(rootKey)
+            if (rootKey) {
+              tempRootKey = temporaryChildRoot.get(rootKey) ?? (temporarySessions.has(rootKey) ? rootKey : undefined)
+            }
           }
         }
+        const tempOwner =
+          (tempRootKey ? temporarySessionOwners.get(tempRootKey) : undefined) ??
+          (targetSessionKey ? temporarySessionOwners.get(targetSessionKey) : undefined)
         if (tempOwner !== undefined) {
-          if (clientId === tempOwner && tempView) {
-            const adjusted = value ? { ...value, generation: tempView.generation } : undefined
+          const tempInfo = tempRootKey ? temporarySessions.get(tempRootKey) : undefined
+          if (clientId === tempOwner && tempInfo) {
+            const adjusted = value ? { ...value, generation: tempInfo.view.generation } : undefined
             for (const subscriber of subscribers) subscriber({ hostId, type, value: adjusted } as HostEvent)
           }
           continue
@@ -522,15 +583,18 @@ export async function createHost(options: HostOptions = {}) {
       const timer = setTimeout(() => {
         clientTimers.delete(clientId)
         appControl?.releaseClientWatches(clientId)
-        const tempInfo = temporarySessions.get(clientId)
-        if (tempInfo) {
-          void closeAndDestroyTemporarySession(clientId, tempInfo).catch((cause: unknown) => {
-            emit('error', {
-              generation: 0,
-              sessionKey: tempInfo.sessionKey,
-              message: `清理临时会话失败：${String(cause)}`,
+        const clientTempKeys = [...(temporarySessionsByClient.get(clientId) ?? [])]
+        for (const tempKey of clientTempKeys) {
+          const tempInfo = temporarySessions.get(tempKey)
+          if (tempInfo) {
+            void closeAndDestroyTemporarySession(clientId, tempInfo).catch((cause: unknown) => {
+              emit('error', {
+                generation: 0,
+                sessionKey: tempInfo.sessionKey,
+                message: `清理临时会话失败：${String(cause)}`,
+              })
             })
-          })
+          }
         }
         const view = views.get(clientId)
         if (view) {
@@ -695,6 +759,7 @@ export async function createHost(options: HostOptions = {}) {
     ) => {
       if (parentSessionKey && temporarySessionOwners.has(parentSessionKey)) {
         temporarySessionOwners.set(sessionKey, temporarySessionOwners.get(parentSessionKey)!)
+        temporaryChildRoot.set(sessionKey, temporaryChildRoot.get(parentSessionKey) ?? parentSessionKey)
       }
       if (parentSessionKey && temporaryPathsBySessionKey.has(parentSessionKey)) {
         temporaryPathsBySessionKey.set(sessionKey, temporaryPathsBySessionKey.get(parentSessionKey)!)
@@ -1571,15 +1636,7 @@ export async function createHost(options: HostOptions = {}) {
         await collaboration.stopRoot(key)
       },
     })
-    closeAndDestroyTemporarySession = async (
-      clientId: string,
-      info: {
-        sessionKey: string
-        view: ClientView
-        temporaryRoot: string
-        ref?: import('@pi-meme/contracts/app-host').AppSession
-      },
-    ) => {
+    closeAndDestroyTemporarySession = async (clientId: string, info: TemporarySessionInfo) => {
       const inFlight = inFlightClosing.get(info.sessionKey)
       if (inFlight) return inFlight
 
@@ -1643,12 +1700,10 @@ export async function createHost(options: HostOptions = {}) {
         await rm(info.temporaryRoot, { recursive: true, force: true })
         temporaryVisualizations.delete(info.temporaryRoot)
 
-        for (const [key, owner] of [...temporarySessionOwners.entries()]) {
-          if (
-            owner === clientId &&
-            (key === info.sessionKey || key.startsWith('worker:') || key.startsWith('agent:'))
-          ) {
+        for (const [key] of [...temporarySessionOwners.entries()]) {
+          if (key === info.sessionKey || temporaryChildRoot.get(key) === info.sessionKey) {
             temporarySessionOwners.delete(key)
+            temporaryChildRoot.delete(key)
             temporaryPathsBySessionKey.delete(key)
             agentSelections.delete(key)
             workerPlugins.delete(key)
@@ -1658,8 +1713,8 @@ export async function createHost(options: HostOptions = {}) {
         }
         temporaryUploads.delete(info.sessionKey)
         temporaryUploadControllers.delete(info.sessionKey)
-        temporarySessions.delete(clientId)
-        temporaryViews.delete(clientId)
+        temporarySessions.delete(info.sessionKey)
+        removeClientTemporaryIndex(clientId, info.sessionKey)
         pi.releaseClientView(info.view)
         temporaryClosing.delete(info.sessionKey)
         if (ref) temporaryClosing.delete(ref.sessionId)
@@ -2241,20 +2296,25 @@ export async function createHost(options: HostOptions = {}) {
       ),
       'temporary-session:open': async (input) => {
         const clientId = pluginClient.getStore()!
-        const existing = temporarySessions.get(clientId)
+        const options = (input && typeof input === 'object' ? input : {}) as {
+          sourceSessionKey?: string
+          cwd?: string
+          accessMode?: AgentAccessMode
+        }
+        if (options.sourceSessionKey && temporarySessions.has(options.sourceSessionKey)) {
+          throw new Error('不能从临时会话再创建临时会话')
+        }
+        const resolvedSourceKey = options.sourceSessionKey || views.get(clientId)?.sessionKey
+        const existing = findClientTemporarySessionBySource(clientId, resolvedSourceKey)
         if (existing) {
           checkSessionAuthorization(existing.sessionKey, clientId)
           return enrichSnapshot(await pi.withClientView(existing.view, () => pi.snapshot()))
         }
-        const pending = openingClients.get(clientId)
+        const openKey = `${clientId}\0${resolvedSourceKey ?? '__default__'}`
+        const pending = openingTemporarySessions.get(openKey)
         if (pending) return pending
 
         const performOpen = async () => {
-          const options = (input && typeof input === 'object' ? input : {}) as {
-            sourceSessionKey?: string
-            cwd?: string
-            accessMode?: AgentAccessMode
-          }
           let targetCwd = options.cwd
           let targetAccess = options.accessMode
           let targetModel: PiModel | undefined
@@ -2292,6 +2352,21 @@ export async function createHost(options: HostOptions = {}) {
                 /* ignore */
               }
             }
+          }
+          const sourceRef = resolvedSourceKey
+            ? await appControl?.sessionForRuntime(resolvedSourceKey).catch(() => undefined)
+            : undefined
+          if (sourceRef?.sessionId) {
+            for (const key of [...(temporarySessionsByClient.get(clientId) ?? [])]) {
+              const info = temporarySessions.get(key)
+              if (!info || info.sourceSessionId || temporaryClosing.has(info.sessionKey)) continue
+              await syncTemporarySourceSessionId(info)
+            }
+          }
+          const existingBySource = findClientTemporarySessionBySource(clientId, resolvedSourceKey, sourceRef?.sessionId)
+          if (existingBySource) {
+            checkSessionAuthorization(existingBySource.sessionKey, clientId)
+            return enrichSnapshot(await pi.withClientView(existingBySource.view, () => pi.snapshot()))
           }
           if (!targetCwd) {
             targetCwd = await projects.createStandaloneDirectory()
@@ -2343,15 +2418,23 @@ export async function createHost(options: HostOptions = {}) {
             contextWindows.registerSession(tempAppSession.sessionId, temporaryRoot)
             await appControl!.registerTemporarySession(tempAppSession, tempRecord.key)
 
-            temporaryViews.set(clientId, tempView)
-            temporarySessions.set(clientId, {
+            const info: TemporarySessionInfo = {
               clientId,
               sessionKey: tempRecord.key,
+              sourceSessionKey: resolvedSourceKey,
+              sourceSessionId: sourceRef?.sessionId,
               view: tempView,
               temporaryRoot,
               runtimePaths: tempPaths,
               ref: tempAppSession,
-            })
+            }
+            temporarySessions.set(tempRecord.key, info)
+            let clientKeys = temporarySessionsByClient.get(clientId)
+            if (!clientKeys) {
+              clientKeys = new Set()
+              temporarySessionsByClient.set(clientId, clientKeys)
+            }
+            clientKeys.add(tempRecord.key)
             temporarySessionOwners.set(tempRecord.key, clientId)
             temporaryPathsBySessionKey.set(tempRecord.key, tempPaths)
 
@@ -2364,10 +2447,11 @@ export async function createHost(options: HostOptions = {}) {
             return enrichSnapshot(await pi.withClientView(tempView, () => pi.snapshot()))
           } catch (cause) {
             if (tempRecord) {
-              temporarySessions.delete(clientId)
-              temporaryViews.delete(clientId)
+              temporarySessions.delete(tempRecord.key)
+              removeClientTemporaryIndex(clientId, tempRecord.key)
               temporarySessionOwners.delete(tempRecord.key)
               temporaryPathsBySessionKey.delete(tempRecord.key)
+              agentSelections.delete(tempRecord.key)
               await pi.closeTemporarySession(tempRecord.key).catch(() => {})
             }
             if (tempView) {
@@ -2379,28 +2463,77 @@ export async function createHost(options: HostOptions = {}) {
         }
 
         const openPromise = performOpen().finally(() => {
-          if (openingClients.get(clientId) === openPromise) openingClients.delete(clientId)
+          if (openingTemporarySessions.get(openKey) === openPromise) openingTemporarySessions.delete(openKey)
         })
-        openingClients.set(clientId, openPromise)
+        openingTemporarySessions.set(openKey, openPromise)
         return openPromise
       },
       'temporary-session:get': async (sessionKey) => {
         const clientId = pluginClient.getStore()!
-        const existing = temporarySessions.get(clientId)
-        if (!existing) return null
-        if (sessionKey && existing.sessionKey !== sessionKey) return null
+        let existing: TemporarySessionInfo | undefined
+        if (typeof sessionKey === 'string' && sessionKey) {
+          const direct = temporarySessions.get(sessionKey)
+          if (direct) {
+            checkSessionAuthorization(direct.sessionKey, clientId)
+            existing = direct
+          } else {
+            existing = findClientTemporarySessionBySource(clientId, sessionKey, sessionKey)
+            if (!existing) {
+              for (const key of [...(temporarySessionsByClient.get(clientId) ?? [])]) {
+                const info = temporarySessions.get(key)
+                if (!info || temporaryClosing.has(info.sessionKey)) continue
+                await syncTemporarySourceSessionId(info)
+              }
+              existing = findClientTemporarySessionBySource(clientId, sessionKey, sessionKey)
+            }
+          }
+        } else {
+          const mainKey = views.get(clientId)?.sessionKey
+          existing = findClientTemporarySessionBySource(clientId, mainKey)
+        }
+        if (!existing || temporaryClosing.has(existing.sessionKey)) return null
         checkSessionAuthorization(existing.sessionKey, clientId)
+        await syncTemporarySourceSessionId(existing)
         return enrichSnapshot(await pi.withClientView(existing.view, () => pi.snapshot()))
+      },
+      'temporary-session:list': async () => {
+        const clientId = pluginClient.getStore()!
+        const keys = [...(temporarySessionsByClient.get(clientId) ?? [])]
+        const entries: import('@pi-meme/contracts/desktop').TemporarySessionEntry[] = []
+        for (const key of keys) {
+          const info = temporarySessions.get(key)
+          if (!info || info.clientId !== clientId || temporaryClosing.has(info.sessionKey)) continue
+          if (isOrphanedUnsavedDraftTemporary(clientId, info)) {
+            void closeAndDestroyTemporarySession(clientId, info).catch((cause: unknown) => {
+              emit('error', {
+                generation: 0,
+                sessionKey: info.sessionKey,
+                message: `清理已废弃草稿的临时聊天失败：${String(cause)}`,
+              })
+            })
+            continue
+          }
+          const sourceSessionId = await syncTemporarySourceSessionId(info)
+          const snap = await enrichSnapshot(await pi.withClientView(info.view, () => pi.snapshot()))
+          entries.push({
+            sessionKey: info.sessionKey,
+            sourceSessionKey: info.sourceSessionKey,
+            sourceSessionId,
+            snapshot: snap,
+          })
+        }
+        return entries
       },
       'temporary-session:close': async (sessionKey) => {
         if (typeof sessionKey !== 'string') throw new Error('会话 ID 参数无效')
         const clientId = pluginClient.getStore()!
         const owner = temporarySessionOwners.get(sessionKey)
         if (owner && owner !== clientId) throw new Error('无权访问其他窗口的临时会话')
-        const existing = temporarySessions.get(clientId)
-        if (!existing || existing.sessionKey !== sessionKey) {
+        const existing = temporarySessions.get(sessionKey)
+        if (!existing) {
           return { closed: true }
         }
+        if (existing.clientId !== clientId) throw new Error('无权访问其他窗口的临时会话')
         await closeAndDestroyTemporarySession(clientId, existing)
         return { closed: true }
       },
@@ -2648,6 +2781,19 @@ export async function createHost(options: HostOptions = {}) {
         await attentionStore.removeSessions(ids)
         await contextWindows.deleteSessions(ids)
         await terminal.closeSessions(ids)
+        const deletedIdSet = new Set(ids)
+        for (const info of [...temporarySessions.values()]) {
+          const sourceSessionId = await syncTemporarySourceSessionId(info)
+          if (sourceSessionId && deletedIdSet.has(sourceSessionId)) {
+            void closeAndDestroyTemporarySession(info.clientId, info).catch((cause: unknown) => {
+              emit('error', {
+                generation: 0,
+                sessionKey: info.sessionKey,
+                message: `清理已删除会话的临时聊天失败：${String(cause)}`,
+              })
+            })
+          }
+        }
         for (const subscribers of listeners.values())
           for (const subscriber of subscribers)
             subscriber({ hostId, type: 'sessions-deleted', value: { sessionIds: ids } })
@@ -2900,11 +3046,9 @@ export async function createHost(options: HostOptions = {}) {
         if (metadata.sessionKey) {
           checkSessionAuthorization(metadata.sessionKey, metadata.clientId)
         }
-        const tempInfo = temporarySessions.get(metadata.clientId)
-        const tempPaths =
-          temporaryPathsBySessionKey.get(metadata.sessionKey) ||
-          (tempInfo && tempInfo.sessionKey === metadata.sessionKey ? tempInfo.runtimePaths : undefined)
-        const isTemporary = Boolean(tempPaths || (tempInfo && tempInfo.sessionKey === metadata.sessionKey))
+        const tempInfo = temporarySessions.get(metadata.sessionKey)
+        const tempPaths = temporaryPathsBySessionKey.get(metadata.sessionKey) || tempInfo?.runtimePaths
+        const isTemporary = Boolean(tempPaths || tempInfo)
         const destination = tempPaths
           ? path.join(tempPaths.temporaryRoot ?? path.dirname(tempPaths.sessionsDirectory), 'attachments')
           : isTemporary
@@ -3059,8 +3203,8 @@ export async function createHost(options: HostOptions = {}) {
               const isClosingAllowed = request.method === 'temporary-session:close'
               checkSessionAuthorization(request.sessionId, request.clientId, isClosingAllowed)
             }
-            const tempInfo = temporarySessions.get(request.clientId)
-            const isTempTarget = Boolean(tempInfo && request.sessionId === tempInfo.sessionKey)
+            const tempInfo = request.sessionId ? temporarySessions.get(request.sessionId) : undefined
+            const isTempTarget = Boolean(tempInfo && tempInfo.clientId === request.clientId)
             const selected = isTempTarget
               ? tempInfo!.view
               : { ...view, sessionKey: request.sessionId ?? view.sessionKey }
@@ -3143,6 +3287,12 @@ export async function createHost(options: HostOptions = {}) {
                     const goal = await appControl!.goalForRuntime(key)
                     if (goal && goal.status !== 'complete') throw new Error('当前会话有未结束的目标，请使用目标恢复')
                   }
+                  if (deletion) {
+                    for (const info of [...temporarySessions.values()]) {
+                      if (hasPersistedSourceSession(info) || !info.sourceSessionId)
+                        await syncTemporarySourceSessionId(info)
+                    }
+                  }
                   result = await pluginClient.run(request.clientId, () =>
                     settings.withWriteContext(
                       { hostId, clientId: request.clientId, requestId: request.requestId },
@@ -3158,6 +3308,20 @@ export async function createHost(options: HostOptions = {}) {
                   await appControl!.sessionForRuntime(key)
                 if (deletion) {
                   const outcome = result as WorkspaceDeletionResult
+                  if (outcome.deletedKeys?.length) {
+                    const deletedKeySet = new Set(outcome.deletedKeys)
+                    for (const info of [...temporarySessions.values()]) {
+                      if (info.sourceSessionKey && deletedKeySet.has(info.sourceSessionKey)) {
+                        void closeAndDestroyTemporarySession(info.clientId, info).catch((cause: unknown) => {
+                          emit('error', {
+                            generation: 0,
+                            sessionKey: info.sessionKey,
+                            message: `清理已删除会话的临时聊天失败：${String(cause)}`,
+                          })
+                        })
+                      }
+                    }
+                  }
                   if (outcome.selection && !outcome.selection.cancelled) {
                     if (
                       (selectionEpochs.get(request.clientId) ?? 0) === deletionEpoch &&
@@ -3175,6 +3339,25 @@ export async function createHost(options: HostOptions = {}) {
                   if (!isTempTarget) {
                     Object.assign(view, selected)
                     emit('connection', pi.connection())
+                    if (previousKey && previousKey !== selected.sessionKey) {
+                      for (const tempKey of [...(temporarySessionsByClient.get(request.clientId) ?? [])]) {
+                        const info = temporarySessions.get(tempKey)
+                        if (
+                          info &&
+                          !temporaryClosing.has(info.sessionKey) &&
+                          info.sourceSessionKey === previousKey &&
+                          !hasPersistedSourceSession(info)
+                        ) {
+                          void closeAndDestroyTemporarySession(request.clientId, info).catch((cause: unknown) => {
+                            emit('error', {
+                              generation: 0,
+                              sessionKey: info.sessionKey,
+                              message: `清理已离开未保存会话的临时聊天失败：${String(cause)}`,
+                            })
+                          })
+                        }
+                      }
+                    }
                   }
                 }
                 if (selected.sessionKey === view.sessionKey) view.defaults = selected.defaults
@@ -3296,8 +3479,8 @@ export async function createHost(options: HostOptions = {}) {
         disposal = (async () => {
           for (const timer of clientTimers.values()) clearTimeout(timer)
           clientTimers.clear()
-          for (const [cid, info] of [...temporarySessions.entries()]) {
-            await closeAndDestroyTemporarySession(cid, info)
+          for (const info of [...temporarySessions.values()]) {
+            await closeAndDestroyTemporarySession(info.clientId, info)
           }
           await memory!.dispose()
           await schedules.beginShutdown()
