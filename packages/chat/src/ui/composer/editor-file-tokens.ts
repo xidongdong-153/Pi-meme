@@ -1,4 +1,5 @@
 import { fileIconSprite, resolveFileIcon } from '@pi-meme/assets/file-icons'
+import { fileReferenceBasename } from '@pi-meme/contracts/file-references'
 import { composerReferences } from './completion-query'
 import { createEditorToken } from './editor-plugin-tokens'
 import { createEditorInlineToken, createEditorTokenSvgIcon } from './editor-token-style'
@@ -24,7 +25,8 @@ export function fileReferenceNodes(text: string): Node[] {
     const token = createEditorInlineToken({
       ariaLabel: file.label,
       icon,
-      label: reference.path,
+      label: fileReferenceBasename(reference.path),
+      title: reference.path,
     })
     token.dataset.fileToken = reference.text
     nodes.push(token)

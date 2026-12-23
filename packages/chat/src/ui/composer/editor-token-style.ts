@@ -39,11 +39,13 @@ export function createEditorInlineToken(options: {
   ariaLabel: string
   icon: HTMLElement | SVGSVGElement
   label: string
+  title?: string
   tone?: InlineTokenTone
 }): HTMLSpanElement {
   const token = document.createElement('span')
   token.setAttribute('contenteditable', 'false')
   token.setAttribute('aria-label', options.ariaLabel)
+  if (options.title) token.title = options.title
   token.className = options.tone === 'command' ? editorInlineTokenCommandClassName : editorInlineTokenClassName
 
   const text = document.createElement('span')
