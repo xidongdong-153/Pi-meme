@@ -37,11 +37,9 @@ export type ShikiExtensionConfig = {
   docKey: string
   filePath: string
   themeId: CodeThemeId
-  forceHighlight: boolean
   lezerHighlightCompartment: Compartment
   fallbackLezerHighlight: Extension
   noopHighlight: Extension
-  onMinifiedChange?: (docKey: string, minified: boolean) => void
 }
 
 type LineTokenSlice = {
@@ -256,7 +254,6 @@ function sameConfig(a: ShikiExtensionConfig, b: ShikiExtensionConfig): boolean {
     a.docKey === b.docKey &&
     a.filePath === b.filePath &&
     a.themeId === b.themeId &&
-    a.forceHighlight === b.forceHighlight &&
     a.lezerHighlightCompartment === b.lezerHighlightCompartment &&
     a.fallbackLezerHighlight === b.fallbackLezerHighlight &&
     a.noopHighlight === b.noopHighlight
@@ -313,7 +310,6 @@ function createShikiViewPlugin() {
       private activeEntry: CachedShikiDoc | null = null
       private lastLang = ''
       private lastConfig: ShikiExtensionConfig | null = null
-      private lastMinifiedState: { key: string; minified: boolean } | null = null
       private syncQueued = false
       private pendingForceReset = false
       private destroyed = false
@@ -355,8 +351,7 @@ function createShikiViewPlugin() {
             !prev ||
             prev.docKey !== config.docKey ||
             prev.filePath !== config.filePath ||
-            prev.themeId !== config.themeId ||
-            prev.forceHighlight !== config.forceHighlight
+            prev.themeId !== config.themeId
           if (themeOrKeyChanged) {
             this.pendingDirtyLine = undefined
             this.clearTimers()
@@ -420,13 +415,6 @@ function createShikiViewPlugin() {
         }
       }
 
-      private notifyMinified(config: ShikiExtensionConfig, minified: boolean): void {
-        const prev = this.lastMinifiedState
-        if (prev && prev.key === config.docKey && prev.minified === minified) return
-        this.lastMinifiedState = { key: config.docKey, minified }
-        config.onMinifiedChange?.(config.docKey, minified)
-      }
-
       private resolveLanguage(config: ShikiExtensionConfig): string {
         const doc = this.view.state.doc
         const firstLine = doc.lines > 0 ? doc.line(1).text : ''
@@ -467,10 +455,7 @@ function createShikiViewPlugin() {
       private syncForConfig(config: ShikiExtensionConfig, forceReset: boolean): void {
         if (this.destroyed) return
         const doc = this.view.state.doc
-        const minified = isMinifiedDocument(doc)
-        this.notifyMinified(config, minified)
-
-        if (minified && !config.forceHighlight) {
+        if (isMinifiedDocument(doc)) {
           this.activeEntry = null
           this.applyFallback(config)
           return
@@ -528,9 +513,7 @@ function createShikiViewPlugin() {
           this.pendingDirtyLine = undefined
 
           const doc = this.view.state.doc
-          const minified = isMinifiedDocument(doc)
-          this.notifyMinified(config, minified)
-          if (minified && !config.forceHighlight) {
+          if (isMinifiedDocument(doc)) {
             this.cancelJob()
             this.activeEntry = null
             this.applyFallback(config)

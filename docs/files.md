@@ -24,12 +24,12 @@ paths:
 
 右侧工具栏打开“文件”即挂载 [FilesPanelHost](../packages/app-ui/src/panels/files-panel-host.tsx) 与 [FilesPanel](../packages/file-directory/src/ui/files-panel.tsx)。在聊天或 Markdown 中点击文件链接时，[workspace-file-path.ts](../packages/app-ui/src/panels/workspace-file-path.ts) 会校验路径是否位于当前会话工作区内：工作区内路径自动切到 `builtin:files` 打开或激活对应标签页，并跳转到指定行号或 `#hash` 锚点；工作区外路径则在只读的独立 [LinkedFilePanel](../packages/app-ui/src/panels/linked-file-panel.tsx) 中预览（同样支持 Markdown/源码切换、图片预览与 `Mod+F` 文内查找）。
 
-顶栏面包屑（[file-breadcrumb.tsx](../packages/file-directory/src/ui/file-breadcrumb.tsx)）提供目录显隐切换、历史前进/后退（`Alt+←` / `Alt+→`，最多保留 50 条）、Markdown 视图切换（预览 / 编辑 / 分栏）、大纲开关、文内查找、全宽沉浸视图切换（联动统一工作区视图，按 `Escape` 退出全宽）、刷新以及整篇文档引用与复制路径菜单。面板宽度小于 `640px` 或处于移动端时，目录树自动折叠为抽屉；宽度达到 `920px` 且非移动端时，Markdown 大纲以固定侧栏展示，窄宽度下改用浮层。
+顶栏面包屑（[file-breadcrumb.tsx](../packages/file-directory/src/ui/file-breadcrumb.tsx)）提供目录显隐切换、历史前进/后退（`Alt+←` / `Alt+→`，最多保留 50 条）、Markdown 视图切换（预览 / 编辑 / 分栏）、大纲开关、文内查找、刷新以及整篇文档引用与复制路径菜单；完整视图切换统一由会话顶栏按钮或 `Mod+Shift+F` 提供，完整视图下按 `Escape` 依次关闭划词菜单、文内查找栏、窄屏目录抽屉或切回聊天标签。面板宽度小于 `640px` 或处于移动端时，目录树自动折叠为抽屉；宽度达到 `920px` 且非移动端时，Markdown 大纲以固定侧栏展示，窄宽度下改用浮层。
 
 多 Tab 状态由 [FileStore](../packages/file-directory/src/ui/file-store.ts)、[FileTabBar](../packages/file-directory/src/ui/file-tab-bar.tsx) 与 [file-workspace-storage.ts](../packages/file-directory/src/ui/file-workspace-storage.ts) 管理：
 
 - **点击即开独立标签**：不存在隐式预览槽（旧持久化数据中的 `pinned: false` 会归一化为普通标签），最多同时打开 `24` 个标签页、记录最近 `8` 个路径。同名文件自动补充父目录消歧，未保存标签显示圆点，磁盘已删除文件以删除线标识。
-- **缓存与持久化**：正文内容对已保存的干净标签执行 LRU 缓存（最多保留 `8` 份，未保存脏标签永不逐出）。标签列表、激活路径、视图模式（`preview` / `edit` / `split`）、滚动位置、展开目录、目录树宽度（`140–420px`，默认 `220px`）与显隐状态按 `WorkspaceRef` 持久化到 `localStorage`（前缀 `pi-meme:file-workspace:`），并在会话 ID 迁移或删除时同步清理。
+- **缓存与持久化**：正文内容对已保存的在线干净标签执行有界 LRU 缓存（文本按 `12 MiB` 字节预算、非活动干净图片最多保留 `6` 份；未保存脏标签与磁盘已删除缓存标签永不逐出，仅保留内存缓存而不落盘正文）。标签列表、激活路径、视图模式（`preview` / `edit` / `split`）、滚动位置、展开目录、目录树宽度（`140–420px`，默认 `220px`）与显隐状态按 `WorkspaceRef` 持久化到 `localStorage`（前缀 `pi-meme:file-workspace:`），并在会话 ID 迁移或删除时同步清理。
 - **关闭与右键菜单**：支持中键关闭、关闭按钮及 `Enter`/`Space`/`ArrowLeft`/`ArrowRight` 键盘切换；存在未保存修改时弹出关闭确认，避免丢失内容。标签右键菜单提供**关闭**、**关闭其他**、**关闭右侧标签页**、**关闭已保存**、**全部关闭**、**在目录中定位**、**复制相对路径**、**复制绝对路径**，以及本地 Host 下的**在外部应用打开**。右侧下拉列表可检索与快速切换全部已打开标签。有意不绑定 `Mod+W`，避免误关浏览器或桌面窗口。
 - **拖拽重排**：文件标签栏复用 [useReorderableTabs](../packages/ui/src/lib/use-reorderable-tabs.ts) 支持指针拖拽重排、边界自动滚动、`Ctrl+Shift+ArrowLeft/Right/Home/End` 键盘重排与 `Escape` 取消，松手后单次提交顺序并兼容减少动态效果设置，交互细则见 [UI 体验与动效](ui-experience.md)。
 
@@ -57,7 +57,7 @@ Host 侧文件操作实现见 [workspace-files.ts](../packages/host/src/workspac
 语法高亮采用 [shiki-cm-extension.ts](../packages/file-directory/src/ui/shiki-cm-extension.ts) 与同源 Shiki v4 ES Module Web Worker（[shiki-worker.ts](../packages/ui/src/lib/shiki-worker.ts)、[shiki-worker-client.ts](../packages/ui/src/lib/shiki-worker-client.ts)）协同渲染，完整配色与架构说明见 [配置与快捷键](configuration.md) 与 [开发指南](development.md)：
 
 - **Lezer 兜底与异步精染**：首屏先用匹配当前代码配色的 Lezer `HighlightStyle` 即时着彩；Worker 按需懒加载单门语言与当前代码配色（`shiki/core` + Oniguruma），按视口范围（上下 `100` 行 overscan）零拷贝回传 Style Interning 后的 Transferable 偏移三元组（`[colStart, colEnd, styleId]`），就绪后无缝接管高亮。主线程维护 `24` 份 L1 缓存（编辑防抖 `100ms`、滚动防抖 `24ms`），Worker 维护最多 `32` 份文档的 `200` 行 `GrammarState` 检查点，超过 `1500` 行的大文件启用 `30` 行乐观视口预热，并限制单行 `4000` 字符与单次 `500ms` 词法预算。
-- **超长行与压缩文件熔断**：检测到不足 `5` 行且体积超过 `64 KiB`，或抽样前 `20` 行最大行长超 `4000` / 平均行长超 `500` 字符时，暂停 Shiki 精染并在顶部展示状态栏，用户可手动点击“强制高亮”。
+- **超长行与压缩文件熔断**：检测到不足 `5` 行且体积超过 `64 KiB`，或抽样前 `20` 行最大行长超 `4000` / 平均行长超 `500` 字符时，静默暂停 Shiki 精染并保持匹配当前配色的 Lezer 高亮兜底以保证流畅，不展示顶部提示横幅。
 - **缩进参考线**：[indent-guides-extension.ts](../packages/file-directory/src/ui/indent-guides-extension.ts) 采样前 `120` 行非空行自动识别 2/4 空格或 Tab 步长，用 `Decoration.line` 背景渐变绘制 `1px` 缩进线（最多 `24` 级）并高亮光标所在作用域，不插入额外 DOM 节点。
 
 ### 文内搜索与快速打开
@@ -85,7 +85,7 @@ Host 侧文件操作实现见 [workspace-files.ts](../packages/host/src/workspac
 
 Host 侧 [workspace-file-watcher.ts](../packages/host/src/workspace-file-watcher.ts) 按规范 `cwd` 复用原生 `fs.watch(..., { recursive: true })`（不支持递归的平台降级为非递归监听），过滤 `.git`、`node_modules`、`dist`、`.vite`、`out`、`.vitest`、`.next`、`.turbo` 及原子写入临时文件（`.pi-meme-*.tmp`）；变更事件默认 `200ms` 防抖合批，单批超过 `64` 条路径或系统未返回文件名时合并为 `overflow: true` 推送 `files` 控制事件，并在客户端断开时自动释放其全部监听。
 
-收到外部变更后，[FileStore](../packages/file-directory/src/ui/file-store.ts) 静默刷新受影响的已展开目录，将非活动干净标签标为下次激活时延迟重载，对当前活动的干净标签保留滚动位置自动重载（若文件已被删则标为 `deletedOnDisk`）。若脏标签与磁盘 `revision` 分叉（或保存时命中外部修改冲突），本地草稿不会被覆盖，标签进入外部冲突状态。用户可打开 [FileConflictDiffDialog](../packages/file-directory/src/ui/file-conflict-diff.tsx) 查看磁盘版本与本地修改的行级 Diff（前后缀裁剪 + 上限 `400,000` 格的 LCS 对比与大文件线性兜底，配合 Shiki 当前代码配色高亮），并选择**采用磁盘版本（丢弃本地）**或**保留本地修改**（接纳最新磁盘 `revision` 以便后续正常保存）。
+收到外部变更后，[FileStore](../packages/file-directory/src/ui/file-store.ts) 静默刷新受影响的已展开目录，将非活动有缓存标签仅标记 `needsReload` 延迟校验而不清空缓存，对当前活动的干净标签保留滚动位置静默原地重载（不弹“已更新”横幅）。若已打开文件在磁盘被删除，有内存缓存的标签静默标为 `deletedOnDisk`（清除外部冲突横幅）并继续保留正文、图片与编辑器缓存供阅读与自由切换，干净标签原地只读、由用户自行关闭，脏标签支持通过 `files.create` 保存重建文件；无内存缓存的失效恢复标签或未打开的已删路径遇 `ENOENT` 时静默收敛，不报错、不阻断当前标签切换。若脏标签与磁盘 `revision` 分叉（或保存时命中外部修改冲突），本地草稿不会被覆盖，标签进入外部冲突状态。用户可打开 [FileConflictDiffDialog](../packages/file-directory/src/ui/file-conflict-diff.tsx) 查看磁盘版本与本地修改的行级 Diff（前后缀裁剪 + 上限 `400,000` 格的 LCS 对比与大文件线性兜底，配合 Shiki 当前代码配色高亮），并选择**采用磁盘版本（丢弃本地）**或**保留本地修改**（接纳最新磁盘 `revision` 以便后续正常保存）。
 
 ## AI 划词与多标签引用
 

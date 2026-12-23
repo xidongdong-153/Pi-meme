@@ -325,7 +325,7 @@ export function FileTabBar({
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => onRequestClose(allTabPaths)}>全部关闭</ContextMenuItem>
                 <ContextMenuSeparator />
-                <ContextMenuItem onSelect={() => onRevealInTree(tab.path)}>
+                <ContextMenuItem disabled={tab.deletedOnDisk} onSelect={() => onRevealInTree(tab.path)}>
                   <FolderSearch className="size-3.5" />
                   在目录中定位
                 </ContextMenuItem>
@@ -337,7 +337,7 @@ export function FileTabBar({
                   <Copy className="size-3.5" />
                   复制绝对路径
                 </ContextMenuItem>
-                {onOpenExternalFile && (
+                {onOpenExternalFile && !tab.deletedOnDisk && (
                   <>
                     <ContextMenuSeparator />
                     <ContextMenuItem onSelect={() => onOpenExternalFile(tab.path)}>

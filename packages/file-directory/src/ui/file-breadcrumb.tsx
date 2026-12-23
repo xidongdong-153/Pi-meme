@@ -7,9 +7,7 @@ import {
   Copy,
   ExternalLink,
   ListTree,
-  Maximize2,
   MessagesSquare,
-  Minimize2,
   MoreHorizontal,
   PanelLeft,
   Quote,
@@ -39,7 +37,6 @@ export type FileBreadcrumbProps = {
   treeHidden: boolean
   narrowTree: boolean
   mobile?: boolean
-  fullWidth?: boolean
   wideOutline: boolean
   outlineOpen: boolean
   headings: TocHeading[]
@@ -52,7 +49,6 @@ export type FileBreadcrumbProps = {
   onToggleMode: (mode: FileTabMode) => void
   onToggleOutlineSidebar: () => void
   onNavigateHeading: (id: string) => void
-  onToggleFullWidth?: () => void
   findOpen?: boolean
   onOpenFind?: () => void
   onReload: () => void
@@ -70,7 +66,6 @@ export function FileBreadcrumb({
   treeHidden,
   narrowTree,
   mobile = false,
-  fullWidth = false,
   wideOutline,
   outlineOpen,
   headings,
@@ -83,7 +78,6 @@ export function FileBreadcrumb({
   onToggleMode,
   onToggleOutlineSidebar,
   onNavigateHeading,
-  onToggleFullWidth,
   findOpen = false,
   onOpenFind,
   onReload,
@@ -169,7 +163,6 @@ export function FileBreadcrumb({
         ) : (
           <span className="truncate">项目文件</span>
         )}
-        {dirty && <span className="ml-1.5 shrink-0 text-[10px] font-medium text-primary">未保存</span>}
       </nav>
 
       <div className="flex shrink-0 items-center gap-0.5">
@@ -284,19 +277,6 @@ export function FileBreadcrumb({
           </Button>
         )}
 
-        {onToggleFullWidth && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={fullWidth ? '退出全宽视图' : '全宽沉浸视图'}
-            aria-pressed={fullWidth}
-            onClick={onToggleFullWidth}
-            className={cn(iconBtnClass, 'text-muted-foreground hover:text-foreground')}
-          >
-            {fullWidth ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-          </Button>
-        )}
-
         {tab && (
           <Button
             variant="ghost"
@@ -367,7 +347,7 @@ export function FileBreadcrumb({
                 <Copy className="size-3.5" />
                 复制相对路径
               </DropdownMenuItem>
-              {onOpenExternalFile && (
+              {onOpenExternalFile && !tab.deletedOnDisk && (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => onOpenExternalFile(path)}>

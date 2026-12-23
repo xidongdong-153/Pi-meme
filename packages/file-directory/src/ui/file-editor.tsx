@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, type CSSProperties, type MutableRefObject } from 'react'
 import { removeCodeMirrorTitles } from '@pi-meme/ui/lib/codemirror-titles'
 import { useAppAppearance, useCodeTheme } from '@pi-meme/ui/lib/use-app-appearance'
 import { getCrossAppearanceSurfaceVars, getSyntaxPalette, syntaxPaletteToCssVars } from '@pi-meme/ui/lib/syntax-themes'
@@ -570,13 +570,6 @@ export function FileEditor({
     [codeTheme, crossSurfaceVars],
   )
   const docKey = cacheKey ?? path
-  const [minifiedStatus, setMinifiedStatus] = useState<{ key: string; minified: boolean }>({
-    key: '',
-    minified: false,
-  })
-  const [forcedHighlightKeys, setForcedHighlightKeys] = useState<ReadonlySet<string>>(() => new Set())
-  const forceHighlight = forcedHighlightKeys.has(docKey)
-  const showMinifiedBanner = minifiedStatus.key === docKey && minifiedStatus.minified && !forceHighlight
 
   const parent = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -589,8 +582,6 @@ export function FileEditor({
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const codeThemeRef = useRef(codeTheme)
   codeThemeRef.current = codeTheme
-  const forceHighlightRef = useRef(forceHighlight)
-  forceHighlightRef.current = forceHighlight
   const changeRef = useRef(onChange)
   changeRef.current = onChange
   const scrollChangeRef = useRef(onScrollChange)
@@ -612,28 +603,18 @@ export function FileEditor({
   const applyingExternalRef = useRef(false)
   const hasReferenceGutter = Boolean(onReferenceLines)
 
-  const handleMinifiedChange = useRef((key: string, minified: boolean) => {
-    setMinifiedStatus((prev) => {
-      if (prev.key === key && prev.minified === minified) return prev
-      return { key, minified }
-    })
-  })
-
   const buildShikiConfig = (
     targetDocKey: string,
     filePath: string,
     themeId: CodeThemeId,
-    force: boolean,
     lezerCompartment: Compartment,
   ): ShikiExtensionConfig => ({
     docKey: targetDocKey,
     filePath,
     themeId,
-    forceHighlight: force,
     lezerHighlightCompartment: lezerCompartment,
     fallbackLezerHighlight: getFallbackLezerHighlight(themeId, filePath),
     noopHighlight,
-    onMinifiedChange: handleMinifiedChange.current,
   })
 
   const createState = (
@@ -647,9 +628,8 @@ export function FileEditor({
     showGutter: boolean,
     targetDocKey: string,
     themeId: CodeThemeId,
-    force: boolean,
   ) => {
-    const shikiConfig = buildShikiConfig(targetDocKey, filePath, themeId, force, lezerCompartment)
+    const shikiConfig = buildShikiConfig(targetDocKey, filePath, themeId, lezerCompartment)
     return EditorState.create({
       doc,
       extensions: [
@@ -706,7 +686,6 @@ export function FileEditor({
         Boolean(referenceLinesRef.current),
         '',
         codeThemeRef.current,
-        false,
       ),
     })
     viewRef.current = view
@@ -853,13 +832,7 @@ export function FileEditor({
           cached.referenceGutterCompartment.reconfigure(hasReferenceGutter ? referenceLineGutter : []),
           cached.findKeymapCompartment.reconfigure(createCmFindKeymap(findCallbacksRef)),
           setShikiConfigEffect.of(
-            buildShikiConfig(
-              docKey,
-              path,
-              codeThemeRef.current,
-              forceHighlightRef.current,
-              cached.lezerHighlightCompartment,
-            ),
+            buildShikiConfig(docKey, path, codeThemeRef.current, cached.lezerHighlightCompartment),
           ),
           setReferencedRangesEffect.of(referencedRangesRef.current),
           setFlashRangeEffect.of(null),
@@ -909,7 +882,6 @@ export function FileEditor({
       hasReferenceGutter,
       docKey,
       codeThemeRef.current,
-      forceHighlightRef.current,
     )
     view.setState(freshState)
     if (referencedRangesRef.current.length > 0) {
@@ -948,16 +920,14 @@ export function FileEditor({
     })
   }, [editable])
 
-  // Reconfigure Shiki theme / forceHighlight in place without losing undo stack or scroll position.
+  // Reconfigure Shiki theme in place without losing undo stack or scroll position.
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
     view.dispatch({
-      effects: setShikiConfigEffect.of(
-        buildShikiConfig(docKey, path, codeTheme, forceHighlight, lezerCompartmentRef.current),
-      ),
+      effects: setShikiConfigEffect.of(buildShikiConfig(docKey, path, codeTheme, lezerCompartmentRef.current)),
     })
-  }, [codeTheme, forceHighlight, docKey, path])
+  }, [codeTheme, docKey, path])
 
   // Reconfigure reference gutter visibility in place.
   useEffect(() => {
@@ -1034,28 +1004,6 @@ export function FileEditor({
       data-cross-appearance={crossSurfaceVars ? 'true' : undefined}
       style={syntaxVars}
     >
-      {showMinifiedBanner && (
-        <div
-          role="status"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-card/70 px-3 py-1 text-xs text-muted-foreground"
-        >
-          <span>检测到超长行或压缩文件，已暂停 Shiki 精染以保持流畅。</span>
-          <button
-            type="button"
-            className="shrink-0 rounded px-2 py-0.5 font-medium text-foreground underline decoration-border underline-offset-2 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => {
-              setForcedHighlightKeys((prev) => {
-                if (prev.has(docKey)) return prev
-                const next = new Set(prev)
-                next.add(docKey)
-                return next
-              })
-            }}
-          >
-            强制高亮
-          </button>
-        </div>
-      )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div ref={parent} className="h-full w-full overflow-hidden" />
         <FindOverviewRuler positions={findRulerPositions} visible={findOpen} />

@@ -6,7 +6,14 @@ import type { WorkspaceView } from './layout/use-workspace-view'
 import { useVisualizations } from '@pi-meme/visualize/ui/use-visualizations'
 import { handleVisualizationClientOperation } from '@pi-meme/visualize/ui/client-operations'
 import { VisualizationRendererContext } from '@pi-meme/ui/components/visualization-renderer'
-import { LinkedFilePanel, type LinkedFileTab } from './panels/linked-file-panel'
+import {
+  evictLinkedPreviewCache,
+  getCachedLinkedPreview,
+  LinkedFilePanel,
+  linkedPreviewCacheKey,
+  setCachedLinkedPreview,
+  type LinkedFileTab,
+} from './panels/linked-file-panel'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { MarkdownLinkContext } from '@pi-meme/chat/ui/content/markdown-link'
 import type { LinkPreview } from '@pi-meme/contracts/link-preview'
@@ -71,7 +78,7 @@ import { UserInputPanel } from '@pi-meme/interaction/ui/user-input-panel'
 import { ExtensionNotices } from '@pi-meme/interaction/ui/extension-notices'
 import { GitPanel } from '@pi-meme/git/ui/git-panel'
 import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
-import { FileStore, type FileTabState } from '@pi-meme/file-directory/ui/file-store'
+import { FileStore, isNotFoundError, type FileTabState } from '@pi-meme/file-directory/ui/file-store'
 import { FilesPanelHost } from './panels/files-panel-host'
 import { resolveWorkspaceRelativePath, splitPathHash } from './panels/workspace-file-path'
 import { activate as activateTerminal } from '@pi-meme/terminal/ui/entry'
@@ -226,8 +233,9 @@ function AppContent({
   }, [registry, pluginConsent])
   const [pluginDescriptors, setPluginDescriptors] = useState<UiPluginDescriptor[]>([])
   const fileStore = useMemo(() => new FileStore(host), [host])
-  const preserveToolOnUnifiedRef = useRef(false)
   const [exitFullWidthRequest, setExitFullWidthRequest] = useState(0)
+  const [closePanelRequests, setClosePanelRequests] = useState<{ id: string; revision: number }[]>([])
+  const closePanelSeqRef = useRef(0)
   const [closeFilesGuard, setCloseFilesGuard] = useState<{
     ref: WorkspaceRef
     dirtyTabs: FileTabState[]
@@ -266,6 +274,17 @@ function AppContent({
     (session: SessionRef, path: string) => call<FilePreview>('chat:file-preview', [session, path]),
     [call],
   )
+  const fileTabsRef = useRef(fileTabs)
+  fileTabsRef.current = fileTabs
+  const dismissMissingLinkedFile = useCallback((tab: LinkedFileTab) => {
+    evictLinkedPreviewCache(linkedPreviewCacheKey(tab.session, tab.path))
+    setFileTabs((tabs) => tabs.filter((item) => item.id !== tab.id))
+    closePanelSeqRef.current += 1
+    const revision = closePanelSeqRef.current
+    setClosePanelRequests((prev) =>
+      prev.some((item) => item.id === tab.id) ? prev : [...prev, { id: tab.id, revision }],
+    )
+  }, [])
   const [terminalPanel, setTerminalPanel] = useState<UiPanel>()
   const [systemRequest, setSystemRequest] = useState<{
     id: string
@@ -287,7 +306,10 @@ function AppContent({
       if (!detail?.hostId || !Array.isArray(detail.sessionIds)) return
       if (effectiveHostId && detail.hostId !== effectiveHostId) return
       for (const sessionId of detail.sessionIds) {
-        if (sessionId) fileStore.clearSession(detail.hostId, sessionId)
+        if (sessionId) {
+          fileStore.clearSession(detail.hostId, sessionId)
+          evictLinkedPreviewCache(`${detail.hostId}:${sessionId}:`, true)
+        }
       }
     }
     window.addEventListener('pi-meme:workspace-bound', onWorkspaceBound)
@@ -1089,6 +1111,52 @@ function AppContent({
     })
   })
   const [preferredApp, setPreferredApp] = useState<ProjectApp['id']>('finder')
+  const openLinkedFileTab = useCallback(
+    async (
+      session: SessionRef,
+      path: string,
+      opts?: { line?: number; column?: number; hash?: string },
+    ): Promise<void> => {
+      const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, path])}`
+      const alreadyOpen = mobileWeb ? false : fileTabsRef.current.some((item) => item.id === id)
+      if (!alreadyOpen && !getCachedLinkedPreview(session, path)) {
+        try {
+          const preview = await loadLinkedFile(session, path)
+          setCachedLinkedPreview(session, path, preview)
+        } catch (cause) {
+          if (isNotFoundError(cause)) return
+        }
+      }
+      if (mobileWeb) {
+        setMobileWorkspaceFile(null)
+        setMobileLinkedFile((prev) => ({
+          id,
+          path,
+          session,
+          line: opts?.line,
+          column: opts?.column,
+          ...(opts?.hash ? { hash: opts.hash, hashSeq: prev && prev.id === id ? (prev.hashSeq ?? 0) + 1 : 1 } : {}),
+        }))
+        setMobileWorkSheetTab('file')
+        setMobileWorkSheetOpen(true)
+        return
+      }
+      setFileTabs((tabs) => {
+        const existing = tabs.find((item) => item.id === id)
+        const next: LinkedFileTab = {
+          id,
+          path,
+          session,
+          line: opts?.line,
+          column: opts?.column,
+          ...(opts?.hash ? { hash: opts.hash, hashSeq: existing ? (existing.hashSeq ?? 0) + 1 : 1 } : {}),
+        }
+        return existing ? tabs.map((item) => (item.id === id ? next : item)) : [...tabs, next]
+      })
+      setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+    },
+    [loadLinkedFile, mobileWeb, pluginProps.target],
+  )
   const openFileReference = useCallback(
     async (reference: FileCodeReference) => {
       if (reference.pathScope === 'linked') {
@@ -1097,24 +1165,7 @@ function AppContent({
             ? { hostId: reference.root.hostId, sessionId: reference.root.sessionId }
             : appSession
         if (!session) return
-        const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, reference.path])}`
-        const tab: LinkedFileTab = {
-          id,
-          path: reference.path,
-          session,
-          line: reference.startLine,
-        }
-        if (mobileWeb) {
-          setMobileWorkspaceFile(null)
-          setMobileLinkedFile(tab)
-          setMobileWorkSheetTab('file')
-          setMobileWorkSheetOpen(true)
-          return
-        }
-        setFileTabs((tabs) =>
-          tabs.some((item) => item.id === id) ? tabs.map((item) => (item.id === id ? tab : item)) : [...tabs, tab],
-        )
-        setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+        await openLinkedFileTab(session, reference.path, { line: reference.startLine })
         return
       }
       // 新聊天创建为正式会话后，引用对象仍携带旧的 ProjectRef；同 Host 下切到当前可见的 session 桶打开。
@@ -1124,25 +1175,21 @@ function AppContent({
         (reference.root.hostId !== appSession.hostId || reference.root.sessionId !== appSession.sessionId)
       ) {
         const session: SessionRef = { hostId: reference.root.hostId, sessionId: reference.root.sessionId }
-        const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, reference.path])}`
-        const tab: LinkedFileTab = { id, path: reference.path, session, line: reference.startLine }
-        if (mobileWeb) {
-          setMobileWorkspaceFile(null)
-          setMobileLinkedFile(tab)
-          setMobileWorkSheetTab('file')
-          setMobileWorkSheetOpen(true)
-          return
-        }
-        setFileTabs((tabs) =>
-          tabs.some((item) => item.id === id) ? tabs.map((item) => (item.id === id ? tab : item)) : [...tabs, tab],
-        )
-        setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+        await openLinkedFileTab(session, reference.path, { line: reference.startLine })
         return
       }
       const root: WorkspaceRef =
         appSession && !('sessionId' in reference.root) && reference.root.hostId === appSession.hostId
           ? { hostId: appSession.hostId, sessionId: appSession.sessionId }
           : reference.root
+      const opened = await fileStore.openFile(root, reference.path, {
+        pinned: true,
+        activate: true,
+        line: reference.startLine,
+        endLine: reference.endLine,
+        hash: reference.headingId,
+      })
+      if (!opened) return
       if (mobileWeb) {
         const session = 'sessionId' in root ? { hostId: root.hostId, sessionId: root.sessionId } : appSession
         if (!session) return
@@ -1154,25 +1201,11 @@ function AppContent({
         })
         setMobileWorkSheetTab('file')
         setMobileWorkSheetOpen(true)
-        await fileStore.openFile(root, reference.path, {
-          pinned: true,
-          activate: true,
-          line: reference.startLine,
-          endLine: reference.endLine,
-          hash: reference.headingId,
-        })
         return
       }
       setSystemRequest({ id: 'builtin:files', revision: Date.now(), target: pluginProps.target })
-      await fileStore.openFile(root, reference.path, {
-        pinned: true,
-        activate: true,
-        line: reference.startLine,
-        endLine: reference.endLine,
-        hash: reference.headingId,
-      })
     },
-    [appSession, fileStore, mobileWeb, pluginProps.target],
+    [appSession, fileStore, mobileWeb, openLinkedFileTab, pluginProps.target],
   )
   const markdownLinks = useMemo(
     () => ({
@@ -1197,6 +1230,8 @@ function AppContent({
           isCurrentSession && workspaceCwd ? resolveWorkspaceRelativePath(cleanPath, workspaceCwd) : null
 
         if (relativePath !== null) {
+          const opened = await fileStore.openFile(session, relativePath, { pinned: true, line, column, hash })
+          if (!opened) return
           if (mobileWeb) {
             setMobileLinkedFile(null)
             setMobileWorkspaceFile({
@@ -1206,65 +1241,22 @@ function AppContent({
             })
             setMobileWorkSheetTab('file')
             setMobileWorkSheetOpen(true)
-            await fileStore.openFile(session, relativePath, { pinned: true, line, column, hash })
             return
           }
           setSystemRequest({ id: 'builtin:files', revision: Date.now(), target: pluginProps.target })
-          await fileStore.openFile(session, relativePath, { pinned: true, line, column, hash })
           return
         }
 
-        const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, cleanPath])}`
-        const tab: LinkedFileTab = {
-          id,
-          path: cleanPath,
-          session,
-          line,
-          column,
-        }
-        if (mobileWeb) {
-          setMobileWorkspaceFile(null)
-          setMobileLinkedFile(tab)
-          setMobileWorkSheetTab('file')
-          setMobileWorkSheetOpen(true)
-          return
-        }
-        setFileTabs((tabs) =>
-          tabs.some((item) => item.id === id) ? tabs.map((item) => (item.id === id ? tab : item)) : [...tabs, tab],
-        )
-        setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+        await openLinkedFileTab(session, cleanPath, { line, column, hash })
       },
     }),
-    [call, appSession, cwd, fileStore, pluginProps.target, mobileWeb, openFileReference],
+    [call, appSession, cwd, fileStore, pluginProps.target, mobileWeb, openFileReference, openLinkedFileTab],
   )
   const openLinkedFile = useCallback(
     (session: SessionRef, path: string, hash?: string) => {
-      const id = `builtin:file:${JSON.stringify([session.hostId, session.sessionId, path])}`
-      if (mobileWeb) {
-        setMobileWorkspaceFile(null)
-        setMobileLinkedFile((prev) => ({
-          id,
-          path,
-          session,
-          ...(hash ? { hash, hashSeq: prev && prev.id === id ? (prev.hashSeq ?? 0) + 1 : 1 } : {}),
-        }))
-        setMobileWorkSheetTab('file')
-        setMobileWorkSheetOpen(true)
-        return
-      }
-      setFileTabs((tabs) => {
-        const existing = tabs.find((item) => item.id === id)
-        const next: LinkedFileTab = {
-          id,
-          path,
-          session,
-          ...(hash ? { hash, hashSeq: existing ? (existing.hashSeq ?? 0) + 1 : 1 } : {}),
-        }
-        return existing ? tabs.map((item) => (item.id === id ? next : item)) : [...tabs, next]
-      })
-      setSystemRequest({ id, revision: Date.now(), target: pluginProps.target })
+      void openLinkedFileTab(session, path, { hash })
     },
-    [mobileWeb, pluginProps.target],
+    [openLinkedFileTab],
   )
   const handleQuoteToComposer = useCallback(
     (references: FileSelectionInput[]) => {
@@ -2400,6 +2392,7 @@ function AppContent({
           visible={props.visible === true}
           fullWidth={workspaceView.unified}
           onOpenFile={openLinkedFile}
+          onCloseMissing={() => dismissMissingLinkedFile(tab)}
         />
       ),
     })),
@@ -2512,14 +2505,6 @@ function AppContent({
           visible={props.visible === true}
           mobile={mobileWeb}
           fullWidth={workspaceView.unified}
-          onToggleFullWidth={() => {
-            if (!workspaceView.unified) {
-              preserveToolOnUnifiedRef.current = true
-              workspaceView.change(true)
-            } else {
-              workspaceView.change(false)
-            }
-          }}
           onRequestExitFullWidth={() => {
             if (workspaceView.unified) setExitFullWidthRequest((value) => value + 1)
           }}
@@ -3050,6 +3035,12 @@ function AppContent({
                       visible
                       mobile
                       onOpenFile={openLinkedFile}
+                      onCloseMissing={() => {
+                        evictLinkedPreviewCache(
+                          linkedPreviewCacheKey(activeMobileLinkedFile.session, activeMobileLinkedFile.path),
+                        )
+                        setMobileLinkedFile((prev) => (prev?.id === activeMobileLinkedFile.id ? null : prev))
+                      }}
                     />
                   ),
                 },
@@ -3720,7 +3711,11 @@ function AppContent({
             onToolsVisibilityChange={setToolsVisible}
             onSystemSnapshot={receiveSystemPanelSnapshot}
             onClosePanel={(id) => {
-              if (id.startsWith('builtin:file:')) setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
+              if (id.startsWith('builtin:file:')) {
+                const closing = fileTabsRef.current.find((tab) => tab.id === id)
+                if (closing) evictLinkedPreviewCache(linkedPreviewCacheKey(closing.session, closing.path))
+                setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
+              }
               if (id === sideChatTabId) return closeSideChat()
               if (id === 'builtin:files') {
                 const ref: WorkspaceRef | undefined = pluginProps.target.session ?? pluginProps.target.project
@@ -3816,8 +3811,11 @@ function AppContent({
             requestRightToken={planRequest ? `${planRequest.id}:${planRequest.revision}` : undefined}
             onRightRequestHandled={() => setPlanRequest(undefined)}
             workspaceView={workspaceView}
-            preserveToolOnUnifiedRef={preserveToolOnUnifiedRef}
             exitFullWidthRequest={exitFullWidthRequest}
+            closePanelRequest={closePanelRequests[0] ?? null}
+            onClosePanelRequestHandled={(revision) => {
+              setClosePanelRequests((prev) => prev.filter((item) => item.revision !== revision))
+            }}
             onChatVisibilityChange={setChatPaneVisible}
             onNewSession={() => void newSession()}
             onPlugins={() => navigation.open({ kind: 'customization' })}

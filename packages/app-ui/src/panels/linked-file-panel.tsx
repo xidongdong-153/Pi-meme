@@ -8,11 +8,12 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { ChevronDown, Copy, Download, FolderOpen, RefreshCw, ExternalLink, Search } from 'lucide-react'
+import { ChevronDown, Copy, Download, FolderOpen, RefreshCw, ExternalLink, Search, X } from 'lucide-react'
 import type { FilePreview, SessionRef } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge, ProjectApp } from '@pi-meme/contracts/desktop'
 import { FileFindBar, isMacPlatform } from '@pi-meme/file-directory/ui/file-find-bar'
 import { FileMarkdown } from '@pi-meme/file-directory/ui/file-markdown'
+import { isNotFoundError } from '@pi-meme/file-directory/ui/file-store'
 import { useFileFind, type FileEditorView, type FileFindMode } from '@pi-meme/file-directory/ui/use-file-find'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
@@ -29,6 +30,38 @@ const FileEditor = lazy(() =>
   import('@pi-meme/file-directory/ui/file-editor').then((module) => ({ default: module.FileEditor })),
 )
 function noop() {}
+const MAX_LINKED_PREVIEW_CACHE = 16
+const linkedPreviewCache = new Map<string, FilePreview>()
+
+export function linkedPreviewCacheKey(session: SessionRef, path: string): string {
+  return `${session.hostId}:${session.sessionId}:${path}`
+}
+
+export function getCachedLinkedPreview(session: SessionRef, path: string): FilePreview | undefined {
+  return linkedPreviewCache.get(linkedPreviewCacheKey(session, path))
+}
+
+export function setCachedLinkedPreview(session: SessionRef, path: string, preview: FilePreview): void {
+  const key = linkedPreviewCacheKey(session, path)
+  if (linkedPreviewCache.has(key)) linkedPreviewCache.delete(key)
+  linkedPreviewCache.set(key, preview)
+  while (linkedPreviewCache.size > MAX_LINKED_PREVIEW_CACHE) {
+    const oldest = linkedPreviewCache.keys().next().value
+    if (oldest === undefined) break
+    linkedPreviewCache.delete(oldest)
+  }
+}
+
+export function evictLinkedPreviewCache(keyOrPrefix: string, isPrefix = false): void {
+  if (!isPrefix) {
+    linkedPreviewCache.delete(keyOrPrefix)
+    return
+  }
+  for (const key of linkedPreviewCache.keys()) {
+    if (key.startsWith(keyOrPrefix)) linkedPreviewCache.delete(key)
+  }
+}
+
 export type LinkedFileTab = {
   id: string
   path: string
@@ -48,6 +81,7 @@ export function LinkedFilePanel({
   fullWidth = false,
   mobile = false,
   onOpenFile,
+  onCloseMissing,
 }: {
   tab: LinkedFileTab
   load: (session: SessionRef, path: string) => Promise<FilePreview>
@@ -57,21 +91,31 @@ export function LinkedFilePanel({
   fullWidth?: boolean
   mobile?: boolean
   onOpenFile?: (session: SessionRef, path: string, hash?: string) => void
+  onCloseMissing?: () => void
 }) {
-  const [preview, setPreview] = useState<FilePreview>()
+  const cacheKey = linkedPreviewCacheKey(tab.session, tab.path)
+  const [preview, setPreview] = useState<FilePreview | undefined>(() => linkedPreviewCache.get(cacheKey))
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => linkedPreviewCache.get(cacheKey) === undefined)
+  const [refreshing, setRefreshing] = useState(false)
+  const [deletedOnDisk, setDeletedOnDisk] = useState(false)
   const [reload, setReload] = useState(0)
+  const [contentVersion, setContentVersion] = useState(0)
   const [source, setSource] = useState(Boolean(tab.line))
   const [apps, setApps] = useState<ProjectApp[]>([])
   const [appsLoading, setAppsLoading] = useState(false)
   const [opening, setOpening] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
   const [contentWidth, setContentWidth] = useState(0)
   const [docChangeSeq, setDocChangeSeq] = useState(0)
   const contentRef = useRef<HTMLDivElement>(null)
   const markdownContentRef = useRef<HTMLDivElement | null>(null)
   const editorViewRef = useRef<FileEditorView | null>(null)
+  const loadedTargetRef = useRef<string>(linkedPreviewCache.get(cacheKey) !== undefined ? cacheKey : '')
+  const previewRef = useRef(preview)
+  previewRef.current = preview
+  const onCloseMissingRef = useRef(onCloseMissing)
+  onCloseMissingRef.current = onCloseMissing
   const filename = tab.path.split(/[\\/]/).at(-1) || tab.path
   const directory = /^(.*[\\/])[^\\/]*$/.exec(tab.path)?.[1] ?? './'
   const markdown = /\.(?:md|markdown|mdx)$/i.test(filename)
@@ -91,7 +135,7 @@ export function LinkedFilePanel({
   }, [])
   const handleEditorEscapeFind = useCallback(() => fileFind.closeFind({ restoreFocus: true }), [fileFind.closeFind])
   const compactFind = mobile || (contentWidth > 0 && contentWidth < 480)
-  const findDocumentKey = `${tab.path}:${reload}:${source ? 'src' : 'md'}:${docChangeSeq}:${preview?.kind === 'text' ? preview.content.length : 0}`
+  const findDocumentKey = `${tab.path}:${contentVersion}:${source ? 'src' : 'md'}:${docChangeSeq}:${preview?.kind === 'text' ? preview.content.length : 0}`
 
   useEffect(() => {
     const el = contentRef.current
@@ -202,36 +246,96 @@ export function LinkedFilePanel({
     [tab.hash, tab.hashSeq],
   )
   useEffect(() => {
+    setActionError('')
+  }, [cacheKey])
+
+  useEffect(() => {
+    if (!actionError) return
+    const timer = setTimeout(setActionError, 4000, '')
+    return () => clearTimeout(timer)
+  }, [actionError])
+
+  useEffect(() => {
     let active = true
-    setLoading(true)
-    setPreview(undefined)
-    setError('')
+    const cached = linkedPreviewCache.get(cacheKey)
+    const isSameTarget = loadedTargetRef.current === cacheKey
+    const hasExisting = isSameTarget && previewRef.current !== undefined
+
+    if (!isSameTarget) {
+      loadedTargetRef.current = cacheKey
+      setDeletedOnDisk(false)
+      setError('')
+      if (cached) {
+        setPreview(cached)
+        setLoading(false)
+        setRefreshing(false)
+        // Cached preview is immediately available on remount (e.g. mobile sheet); skip redundant initial fetch.
+        if (reload === 0)
+          return () => {
+            active = false
+          }
+      } else {
+        setPreview(undefined)
+        setLoading(true)
+      }
+    }
+
+    if (hasExisting || cached) {
+      setRefreshing(true)
+    } else {
+      setLoading(true)
+      setError('')
+    }
+
     void load(tab.session, tab.path)
       .then(
         (value) => {
-          if (active) setPreview(value)
+          if (!active) return
+          setCachedLinkedPreview(tab.session, tab.path, value)
+          const changed = previewRef.current !== value
+          setPreview(value)
+          setDeletedOnDisk(false)
+          setError('')
+          if (changed) setContentVersion((v) => v + 1)
         },
         (cause) => {
-          if (active) setError(String(cause))
+          if (!active) return
+          if (isNotFoundError(cause)) {
+            if (previewRef.current !== undefined || cached !== undefined) {
+              setDeletedOnDisk(true)
+              setError('')
+            } else {
+              onCloseMissingRef.current?.()
+            }
+            return
+          }
+          const message = cause instanceof Error ? cause.message : String(cause)
+          if (previewRef.current !== undefined || cached !== undefined) {
+            setActionError(message)
+          } else {
+            setError(message)
+          }
         },
       )
       .finally(() => {
-        if (active) setLoading(false)
+        if (!active) return
+        setLoading(false)
+        setRefreshing(false)
       })
     return () => {
       active = false
     }
-  }, [load, tab.session, tab.path, reload])
+  }, [load, tab.session, tab.path, cacheKey, reload])
   useEffect(() => {
     if (tab.line) setSource(true)
   }, [tab.line, tab.column])
   const openIn = async (app: ProjectApp, folder = false) => {
     setOpening(true)
-    setNotice('')
+    setActionError('')
     try {
       await bridge.openProject(app.id, folder ? directory : tab.path)
     } catch (cause) {
-      setNotice(String(cause))
+      setActionError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setOpening(false)
     }
@@ -257,7 +361,7 @@ export function LinkedFilePanel({
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2 text-xs">
           <FileIcon path={tab.path} />
-          <span className="truncate">{tab.path}</span>
+          <span className={cn('truncate', deletedOnDisk && 'line-through text-muted-foreground')}>{tab.path}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {markdown && (
@@ -285,18 +389,18 @@ export function LinkedFilePanel({
             size="icon-sm"
             variant="ghost"
             aria-label="重新读取文件"
-            disabled={loading}
+            disabled={loading || refreshing}
             onClick={() => setReload((value) => value + 1)}
           >
-            <RefreshCw className="size-3.5" />
+            <RefreshCw className={cn('size-3.5', (loading || refreshing) && 'animate-spin')} />
           </Button>
           <DropdownMenu
             onOpenChange={(open) => {
-              if (!open || !local) return
+              if (!open || !local || deletedOnDisk) return
               setAppsLoading(true)
               void bridge
                 .getProjectApps()
-                .then(setApps, (cause) => setNotice(String(cause)))
+                .then(setApps, (cause) => setActionError(cause instanceof Error ? cause.message : String(cause)))
                 .finally(() => setAppsLoading(false))
             }}
           >
@@ -314,8 +418,9 @@ export function LinkedFilePanel({
               <p className="select-text px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {tab.path}
               </p>
-              {appsLoading ? <DropdownMenuItem disabled>正在读取应用…</DropdownMenuItem> : null}
-              {local &&
+              {!deletedOnDisk && appsLoading ? <DropdownMenuItem disabled>正在读取应用…</DropdownMenuItem> : null}
+              {!deletedOnDisk &&
+                local &&
                 apps
                   .filter((app) => app.id !== 'finder')
                   .map((app) => (
@@ -324,7 +429,7 @@ export function LinkedFilePanel({
                       {app.name}
                     </DropdownMenuItem>
                   ))}
-              {local && apps.some((app) => app.id === 'finder') ? (
+              {!deletedOnDisk && local && apps.some((app) => app.id === 'finder') ? (
                 <DropdownMenuItem
                   onSelect={() =>
                     void openIn(
@@ -337,13 +442,10 @@ export function LinkedFilePanel({
                   打开所在文件夹
                 </DropdownMenuItem>
               ) : null}
-              {local && apps.length ? <DropdownMenuSeparator /> : null}
+              {!deletedOnDisk && local && apps.length ? <DropdownMenuSeparator /> : null}
               <DropdownMenuItem
                 onSelect={() => {
-                  void navigator.clipboard.writeText(tab.path).then(
-                    () => setNotice('路径已复制'),
-                    () => setNotice('复制失败'),
-                  )
+                  void navigator.clipboard.writeText(tab.path).catch(() => setActionError('复制失败'))
                 }}
               >
                 <Copy />
@@ -375,17 +477,29 @@ export function LinkedFilePanel({
           controllerRef={fileFind.controllerRef}
         />
       )}
-      {notice ? (
-        <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
-          {notice}
-        </p>
+      {actionError ? (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+        >
+          <span className="min-w-0 flex-1 break-words">{actionError}</span>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="关闭错误提示"
+            onClick={() => setActionError('')}
+            className="size-5 shrink-0 text-destructive hover:text-destructive"
+          >
+            <X className="size-3" />
+          </Button>
+        </div>
       ) : null}
       <div ref={contentRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {loading ? (
-          <p role="status" className="p-5 text-sm text-muted-foreground">
+        {loading && !preview ? (
+          <p role="status" className="ui-loading-delayed p-5 text-sm text-muted-foreground">
             正在读取文件…
           </p>
-        ) : error ? (
+        ) : error && !preview ? (
           <p role="alert" className="p-5 text-sm text-destructive">
             {error}
           </p>
@@ -437,15 +551,18 @@ export function LinkedFilePanel({
                   controllerRef={fileFind.controllerRef}
                 />
               )}
-              <Suspense fallback={<p className="p-5 text-sm text-muted-foreground">正在加载代码…</p>}>
+              <Suspense
+                fallback={<p className="ui-loading-delayed p-5 text-sm text-muted-foreground">正在加载代码…</p>}
+              >
                 <FileEditor
-                  key={`${tab.path}:${reload}`}
                   path={tab.path}
                   content={preview.content}
                   editable={false}
                   onChange={noop}
                   line={tab.line}
                   column={tab.column}
+                  cacheKey={cacheKey}
+                  loadId={contentVersion}
                   editorViewRef={editorViewRef}
                   onRequestFind={fileFind.openFind}
                   onRequestFindStep={fileFind.stepFind}

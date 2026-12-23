@@ -33,8 +33,8 @@ export type FileTabState = {
   loadId: number
   syncVersion: number
   deletedOnDisk: boolean
+  needsReload: boolean
   externalConflict?: ExternalConflict
-  lastAutoUpdatedAt?: number
   pendingHash?: string
   pendingLine?: number
   pendingEndLine?: number
@@ -80,8 +80,27 @@ export type FileState = {
   error: string
 }
 
-const MAX_CLEAN_LOADED_TABS = 8
+const MAX_CLEAN_LOADED_TEXT_BYTES = 12 * 1024 * 1024
+const MAX_CLEAN_LOADED_IMAGES = 6
+const MAX_MARKDOWN_IMAGE_CACHE = 32
 const MAX_NAV_HISTORY = 50
+
+class BoundedImageMap extends Map<string, string> {
+  constructor(private readonly maxSize: number) {
+    super()
+  }
+
+  override set(key: string, value: string): this {
+    if (this.has(key)) this.delete(key)
+    super.set(key, value)
+    while (this.size > this.maxSize) {
+      const oldest = this.keys().next().value
+      if (oldest === undefined) break
+      this.delete(oldest)
+    }
+    return this
+  }
+}
 
 export const workspaceRootKey = (root: WorkspaceRef) => JSON.stringify(root)
 
@@ -101,9 +120,14 @@ function normalizeRelativePath(raw: string): string {
   return raw.replace(/\\/g, '/').replace(/^(?:\.\/|\/)+/, '')
 }
 
-function isNotFoundError(cause: unknown): boolean {
+export function isNotFoundError(cause: unknown): boolean {
   const message = cause instanceof Error ? cause.message : String(cause)
   return /\bENOENT\b|\b404\b|not found|no such file|不存在|找不到/i.test(message)
+}
+
+function isAlreadyExistsError(cause: unknown): boolean {
+  const message = cause instanceof Error ? cause.message : String(cause)
+  return /\bEEXIST\b|already exists|已存在/i.test(message)
 }
 
 function normalizeLineEndings(text: string): string {
@@ -130,6 +154,7 @@ function createEmptyTab(
     loadId: 0,
     syncVersion: 0,
     deletedOnDisk: false,
+    needsReload: false,
     lastAccessedAt,
   }
 }
@@ -156,7 +181,9 @@ export class FileStore {
   private readonly directories = new Map<string, Promise<void>>()
   private readonly persistTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly lastRefreshCheckAt = new Map<string, number>()
+  private readonly markdownImages = new Map<string, Map<string, string>>()
   private lastAccessTs = 0
+  private activationSeq = 0
   private disposed = false
   capabilities?: AppHostCapabilities
   private readonly ready: Promise<void>
@@ -295,15 +322,46 @@ export class FileStore {
     return updated
   }
 
+  getMarkdownImageCache(root: WorkspaceRef): Map<string, string> {
+    const id = workspaceRootKey(root)
+    let cache = this.markdownImages.get(id)
+    if (!cache) {
+      cache = new BoundedImageMap(MAX_MARKDOWN_IMAGE_CACHE)
+      this.markdownImages.set(id, cache)
+    }
+    return cache
+  }
+
   private enforceLru(root: WorkspaceRef) {
     const current = this.state(root)
     const cleanLoaded = current.tabs
-      .filter((tab) => tab.path !== current.activePath && !tabDirty(tab) && tab.preview !== undefined)
+      .filter(
+        (tab) => tab.path !== current.activePath && !tabDirty(tab) && !tab.deletedOnDisk && tab.preview !== undefined,
+      )
       .sort((a, b) => b.lastAccessedAt - a.lastAccessedAt)
 
-    if (cleanLoaded.length <= MAX_CLEAN_LOADED_TABS) return
+    const toEvict = new Set<string>()
+    let keptImages = 0
+    let keptTextBytes = 0
+    for (const tab of cleanLoaded) {
+      if (tab.preview?.kind === 'image') {
+        if (keptImages < MAX_CLEAN_LOADED_IMAGES) {
+          keptImages += 1
+        } else {
+          toEvict.add(tab.path)
+        }
+      } else {
+        const size = tab.preview?.kind === 'text' ? tab.preview.content.length : 0
+        if (keptTextBytes === 0 || keptTextBytes + size <= MAX_CLEAN_LOADED_TEXT_BYTES) {
+          keptTextBytes += size
+        } else {
+          toEvict.add(tab.path)
+        }
+      }
+    }
 
-    const toEvict = new Set(cleanLoaded.slice(MAX_CLEAN_LOADED_TABS).map((tab) => tab.path))
+    if (!toEvict.size) return
+
     const evictedKeys: string[] = []
     const rootId = workspaceRootKey(root)
     const tabs = current.tabs.map((tab) => {
@@ -315,6 +373,7 @@ export class FileStore {
         draft: '',
         saved: '',
         evicted: true,
+        needsReload: false,
         externalConflict: undefined,
       }
     })
@@ -330,13 +389,11 @@ export class FileStore {
 
   canWrite(state: FileState, path?: string): boolean {
     const tab = path ? state.tabs.find((item) => item.path === path) : activeTabOf(state)
-    return Boolean(
-      tab &&
-      !tab.deletedOnDisk &&
-      tab.preview?.kind === 'text' &&
-      tab.preview.revision &&
-      this.capabilities?.fileOperations?.includes('write'),
-    )
+    if (!tab || tab.preview?.kind !== 'text') return false
+    if (tab.deletedOnDisk) {
+      return tabDirty(tab) && this.canCreate()
+    }
+    return Boolean(tab.preview.revision && this.capabilities?.fileOperations?.includes('write'))
   }
 
   canCreate(): boolean {
@@ -375,23 +432,45 @@ export class FileStore {
   }
 
   async goBack(root: WorkspaceRef): Promise<void> {
-    const current = this.state(root)
-    if (!this.canGoBack(current)) return
-    const nextIndex = current.navIndex - 1
-    const target = current.navHistory[nextIndex]
-    if (!target) return
-    this.update(root, { navIndex: nextIndex }, false)
-    await this.openFileInternal(root, target.path, { hash: target.hash }, false)
+    while (true) {
+      const current = this.state(root)
+      if (!this.canGoBack(current)) return
+      const nextIndex = current.navIndex - 1
+      const target = current.navHistory[nextIndex]
+      if (!target) return
+      this.update(root, { navIndex: nextIndex }, false)
+      const opened = await this.openFileInternal(root, target.path, { hash: target.hash }, false)
+      if (opened) return
+      const latest = this.state(root)
+      if (latest.navHistory[nextIndex]?.path === target.path) {
+        const navHistory = latest.navHistory.filter((_, idx) => idx !== nextIndex)
+        const navIndex = Math.min(nextIndex, navHistory.length - 1)
+        this.update(root, { navHistory, navIndex }, false)
+      } else {
+        return
+      }
+    }
   }
 
   async goForward(root: WorkspaceRef): Promise<void> {
-    const current = this.state(root)
-    if (!this.canGoForward(current)) return
-    const nextIndex = current.navIndex + 1
-    const target = current.navHistory[nextIndex]
-    if (!target) return
-    this.update(root, { navIndex: nextIndex }, false)
-    await this.openFileInternal(root, target.path, { hash: target.hash }, false)
+    while (true) {
+      const current = this.state(root)
+      if (!this.canGoForward(current)) return
+      const nextIndex = current.navIndex + 1
+      const target = current.navHistory[nextIndex]
+      if (!target) return
+      this.update(root, { navIndex: nextIndex }, false)
+      const opened = await this.openFileInternal(root, target.path, { hash: target.hash }, false)
+      if (opened) return
+      const latest = this.state(root)
+      if (latest.navHistory[nextIndex]?.path === target.path) {
+        const navHistory = latest.navHistory.filter((_, idx) => idx !== nextIndex)
+        const navIndex = Math.max(-1, Math.min(nextIndex - 1, navHistory.length - 1))
+        this.update(root, { navHistory, navIndex }, false)
+      } else {
+        return
+      }
+    }
   }
 
   hasDirty(root?: WorkspaceRef): boolean {
@@ -458,6 +537,12 @@ export class FileStore {
       if (checkKey.startsWith(`${fromKey}:`)) this.lastRefreshCheckAt.delete(checkKey)
     }
 
+    const existingImages = this.markdownImages.get(fromKey)
+    if (existingImages) {
+      this.markdownImages.delete(fromKey)
+      this.markdownImages.set(toKey, existingImages)
+    }
+
     const existing = this.states.get(fromKey)
     if (existing) {
       const timer = this.persistTimers.get(fromKey)
@@ -494,6 +579,8 @@ export class FileStore {
       if (checkKey.startsWith(`${key}:`)) this.lastRefreshCheckAt.delete(checkKey)
     }
 
+    this.markdownImages.delete(key)
+
     const existing = this.states.get(key)
     const evictedKeys = existing ? existing.tabs.map((tab) => `${key}:${tab.path}`) : []
     this.states.delete(key)
@@ -529,7 +616,18 @@ export class FileStore {
       })
       .catch((cause) => {
         if (!current()) return
-        if (opts?.silent && isNotFoundError(cause)) return
+        if (opts?.silent && isNotFoundError(cause)) {
+          const latest = this.states.get(rootId)
+          if (latest && path) {
+            const nextExpanded = latest.expanded.filter((dir) => dir !== path && !dir.startsWith(`${path}/`))
+            const nextEntries = { ...latest.entries }
+            delete nextEntries[path]
+            if (nextExpanded.length !== latest.expanded.length || path in latest.entries) {
+              this.update(root, { expanded: nextExpanded, entries: nextEntries }, true)
+            }
+          }
+          return
+        }
         if (opts?.silent) return
         if (!this.states.has(rootId)) return
         this.update(root, { error: String(cause) })
@@ -548,7 +646,7 @@ export class FileStore {
     const expanded = [...this.state(root).expanded]
     this.update(root, { entries: {}, error: '' })
     await this.loadDirectory(root, '')
-    await Promise.all(expanded.map((dir) => this.loadDirectory(root, dir)))
+    await Promise.all(expanded.map((dir) => this.loadDirectory(root, dir, { silent: true })))
   }
 
   toggleDirectory(root: WorkspaceRef, path: string) {
@@ -565,12 +663,14 @@ export class FileStore {
 
   async revealInTree(root: WorkspaceRef, path: string): Promise<void> {
     if (!path) return
+    const current = this.state(root)
+    const tab = current.tabs.find((item) => item.path === path)
+    if (tab?.deletedOnDisk) return
     const dirs = ancestorDirectories(path)
     if (!dirs.length) {
       await this.loadDirectory(root, '', { silent: true })
       return
     }
-    const current = this.state(root)
     const missing = dirs.filter((dir) => !current.expanded.includes(dir))
     if (missing.length) {
       this.update(root, { expanded: [...current.expanded, ...missing] }, true)
@@ -588,10 +688,10 @@ export class FileStore {
       : { ...(await this.host.files.read(root, path)), kind: 'text', revision: '' }
   }
 
-  async loadTab(root: WorkspaceRef, path: string, opts?: { forceReload?: boolean }): Promise<void> {
+  async loadTab(root: WorkspaceRef, path: string, opts?: { forceReload?: boolean }): Promise<boolean> {
     const current = this.state(root)
     const tab = current.tabs.find((item) => item.path === path)
-    if (!tab) return
+    if (!tab) return false
     const reqKey = `${workspaceRootKey(root)}:tab:${path}`
     const isCurrent = this.request(reqKey)
 
@@ -599,13 +699,12 @@ export class FileStore {
       ...item,
       loading: true,
       error: '',
-      deletedOnDisk: false,
       ...(opts?.forceReload ? { externalConflict: undefined } : {}),
     }))
 
     try {
       const preview = await this.fetchPreview(root, path)
-      if (!isCurrent()) return
+      if (!isCurrent()) return false
       const normalized = preview.kind === 'text' ? normalizeLineEndings(preview.content) : ''
       this.updateTab(root, path, (item) => ({
         ...item,
@@ -615,21 +714,39 @@ export class FileStore {
         loading: false,
         error: '',
         deletedOnDisk: false,
+        needsReload: false,
         externalConflict: undefined,
         evicted: false,
         loadId: item.loadId + 1,
         lastAccessedAt: this.nextAccessTime(),
       }))
       this.enforceLru(root)
+      return true
     } catch (cause) {
-      if (!isCurrent()) return
-      const deleted = isNotFoundError(cause)
+      if (!isCurrent()) return false
+      if (isNotFoundError(cause)) {
+        const latest = this.state(root).tabs.find((item) => item.path === path)
+        if (!latest) return false
+        if (latest.preview === undefined) {
+          this.closeTabs(root, [path], { recordRecent: false, purgeRecent: true })
+          return false
+        }
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          loading: false,
+          deletedOnDisk: true,
+          needsReload: false,
+          externalConflict: undefined,
+          error: '',
+        }))
+        return false
+      }
       this.updateTab(root, path, (item) => ({
         ...item,
         loading: false,
-        deletedOnDisk: deleted,
-        error: deleted ? '' : cause instanceof Error ? cause.message : String(cause),
+        error: cause instanceof Error ? cause.message : String(cause),
       }))
+      return false
     }
   }
 
@@ -641,8 +758,8 @@ export class FileStore {
     }
   }
 
-  async openFile(root: WorkspaceRef, rawPath: string, opts?: OpenFileOptions): Promise<void> {
-    await this.openFileInternal(root, rawPath, opts, true)
+  async openFile(root: WorkspaceRef, rawPath: string, opts?: OpenFileOptions): Promise<boolean> {
+    return this.openFileInternal(root, rawPath, opts, true)
   }
 
   private async openFileInternal(
@@ -650,9 +767,9 @@ export class FileStore {
     rawPath: string,
     opts: OpenFileOptions | undefined,
     recordHistory: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const path = normalizeRelativePath(rawPath)
-    if (!path) return
+    if (!path) return false
 
     const current = this.state(root)
     const now = this.nextAccessTime()
@@ -662,13 +779,18 @@ export class FileStore {
     const navPatch = activate && recordHistory ? this.pushNavHistory(current, path, opts?.hash) : {}
 
     if (existing) {
+      if (activate) this.activationSeq += 1
       const nextMode: FileTabMode = wantEditMode ? 'edit' : existing.mode
+      const shouldCheck =
+        activate && existing.preview !== undefined && (!existing.deletedOnDisk || existing.needsReload)
+      const forceCheck = existing.needsReload
       const tabs = current.tabs.map((tab) =>
         tab.path === path
           ? {
               ...tab,
               pinned: true,
               mode: nextMode,
+              needsReload: shouldCheck ? false : tab.needsReload,
               pendingHash: activate ? (opts?.hash ?? tab.pendingHash) : tab.pendingHash,
               pendingLine: activate ? (opts?.line ?? tab.pendingLine) : tab.pendingLine,
               pendingEndLine: activate ? (opts?.endLine ?? opts?.line ?? tab.pendingEndLine) : tab.pendingEndLine,
@@ -688,37 +810,124 @@ export class FileStore {
         true,
       )
       if (existing.preview === undefined && !existing.loading && !existing.deletedOnDisk) {
-        await this.loadTab(root, path)
-      } else if (activate && existing.preview !== undefined) {
-        void this.refreshActiveIfChanged(root)
+        return await this.loadTab(root, path)
       }
-      return
+      if (shouldCheck) {
+        void this.refreshActiveIfChanged(root, forceCheck ? { force: true } : undefined)
+      }
+      return true
     }
 
-    const newTab = createEmptyTab(path, true, wantEditMode ? 'edit' : 'preview', 0, now)
+    // Probe unopened path before inserting a tab so ENOENT never disrupts activePath, navHistory, or MAX_TABS.
+    const rootId = workspaceRootKey(root)
+    const activationToken = activate ? ++this.activationSeq : 0
+    const reqKey = `${rootId}:tab:${path}`
+    const isCurrent = this.request(reqKey)
+
+    let fetchedPreview: FilePreview | undefined
+    let fetchError = ''
+    try {
+      fetchedPreview = await this.fetchPreview(root, path)
+    } catch (cause) {
+      if (!isCurrent() || !this.states.has(rootId)) return false
+      if (isNotFoundError(cause)) {
+        const latest = this.states.get(rootId)
+        if (latest && latest.recentPaths.includes(path)) {
+          this.update(root, { recentPaths: latest.recentPaths.filter((item) => item !== path) }, true)
+        }
+        return false
+      }
+      fetchError = cause instanceof Error ? cause.message : String(cause)
+    }
+
+    if (!isCurrent() || !this.states.has(rootId)) return false
+    const latest = this.state(root)
+    const shouldActivate = activate && this.activationSeq === activationToken
+    const latestNow = this.nextAccessTime()
+    const latestNavPatch = shouldActivate && recordHistory ? this.pushNavHistory(latest, path, opts?.hash) : {}
+
+    const alreadyOpened = latest.tabs.find((tab) => tab.path === path)
+    if (alreadyOpened) {
+      const normalized = fetchedPreview?.kind === 'text' ? normalizeLineEndings(fetchedPreview.content) : ''
+      const tabs = latest.tabs.map((tab) =>
+        tab.path === path
+          ? {
+              ...tab,
+              pinned: true,
+              mode: wantEditMode ? 'edit' : tab.mode,
+              ...(fetchedPreview
+                ? {
+                    preview: fetchedPreview,
+                    draft: normalized,
+                    saved: normalized,
+                    loading: false,
+                    error: '',
+                    deletedOnDisk: false,
+                    needsReload: false,
+                    externalConflict: undefined,
+                    evicted: false,
+                    loadId: tab.loadId + 1,
+                  }
+                : { loading: false, error: fetchError }),
+              pendingHash: shouldActivate ? (opts?.hash ?? tab.pendingHash) : tab.pendingHash,
+              pendingLine: shouldActivate ? (opts?.line ?? tab.pendingLine) : tab.pendingLine,
+              pendingEndLine: shouldActivate ? (opts?.endLine ?? opts?.line ?? tab.pendingEndLine) : tab.pendingEndLine,
+              pendingColumn: shouldActivate ? (opts?.column ?? tab.pendingColumn) : tab.pendingColumn,
+              lastAccessedAt: latestNow,
+            }
+          : tab,
+      )
+      this.update(
+        root,
+        {
+          tabs,
+          activePath: shouldActivate ? path : latest.activePath,
+          recentPaths: addRecentPath(latest.recentPaths, path),
+          ...latestNavPatch,
+        },
+        true,
+      )
+      if (fetchedPreview) this.enforceLru(root)
+      return true
+    }
+
+    const newTab = createEmptyTab(path, true, wantEditMode ? 'edit' : 'preview', 0, latestNow)
     newTab.pendingHash = opts?.hash
     newTab.pendingLine = opts?.line
     newTab.pendingEndLine = opts?.endLine ?? opts?.line
     newTab.pendingColumn = opts?.column
+    if (fetchedPreview) {
+      const normalized = fetchedPreview.kind === 'text' ? normalizeLineEndings(fetchedPreview.content) : ''
+      newTab.preview = fetchedPreview
+      newTab.draft = normalized
+      newTab.saved = normalized
+      newTab.loadId = 1
+    } else {
+      newTab.error = fetchError
+    }
 
-    const tabs = [...current.tabs, newTab]
+    const tabs = [...latest.tabs, newTab]
     const evictedKeys: string[] = []
-    const rootId = workspaceRootKey(root)
 
-    // Enforce MAX_TABS by removing oldest clean non-active tabs if needed.
+    // Enforce MAX_TABS: prefer removing oldest clean online non-active tabs first; only fall back to deleted cached tabs if necessary.
     while (tabs.length > MAX_TABS) {
-      let oldestCleanIdx = -1
-      let oldestTime = Infinity
-      for (let i = 0; i < tabs.length; i += 1) {
-        const candidate = tabs[i]
-        if (candidate.path === path || candidate.path === current.activePath || tabDirty(candidate)) continue
-        if (candidate.lastAccessedAt < oldestTime) {
-          oldestTime = candidate.lastAccessedAt
-          oldestCleanIdx = i
+      const findOldest = (allowDeleted: boolean) => {
+        let oldestIdx = -1
+        let oldestTime = Infinity
+        for (let i = 0; i < tabs.length; i += 1) {
+          const candidate = tabs[i]
+          if (candidate.path === path || candidate.path === latest.activePath || tabDirty(candidate)) continue
+          if (!allowDeleted && candidate.deletedOnDisk) continue
+          if (candidate.lastAccessedAt < oldestTime) {
+            oldestTime = candidate.lastAccessedAt
+            oldestIdx = i
+          }
         }
+        return oldestIdx
       }
-      if (oldestCleanIdx < 0) break
-      const [removed] = tabs.splice(oldestCleanIdx, 1)
+      const victimIdx = findOldest(false) >= 0 ? findOldest(false) : findOldest(true)
+      if (victimIdx < 0) break
+      const [removed] = tabs.splice(victimIdx, 1)
       this.request(`${rootId}:tab:${removed.path}`)
       evictedKeys.push(`${rootId}:${removed.path}`)
     }
@@ -727,14 +936,15 @@ export class FileStore {
       root,
       {
         tabs,
-        activePath: activate ? path : current.activePath,
-        recentPaths: addRecentPath(current.recentPaths, path),
-        ...navPatch,
+        activePath: shouldActivate ? path : latest.activePath,
+        recentPaths: addRecentPath(latest.recentPaths, path),
+        ...latestNavPatch,
       },
       true,
     )
     this.notifyEvict(evictedKeys)
-    await this.loadTab(root, path)
+    if (fetchedPreview) this.enforceLru(root)
+    return true
   }
 
   /** Backward-compatible alias for single-click selection. */
@@ -746,15 +956,20 @@ export class FileStore {
     const current = this.state(root)
     const tab = current.tabs.find((item) => item.path === path)
     if (!tab) return
+    this.activationSeq += 1
+    const shouldCheck = tab.preview !== undefined && (!tab.deletedOnDisk || tab.needsReload)
+    const forceCheck = tab.needsReload
     const tabs = current.tabs.map((item) =>
-      item.path === path ? { ...item, lastAccessedAt: this.nextAccessTime() } : item,
+      item.path === path
+        ? { ...item, lastAccessedAt: this.nextAccessTime(), needsReload: shouldCheck ? false : item.needsReload }
+        : item,
     )
     const navPatch = this.pushNavHistory(current, path)
     this.update(root, { tabs, activePath: path, ...navPatch }, true)
     if (tab.preview === undefined && !tab.loading && !tab.error && !tab.deletedOnDisk) {
       void this.loadTab(root, path)
-    } else if (tab.preview !== undefined) {
-      void this.refreshActiveIfChanged(root)
+    } else if (shouldCheck) {
+      void this.refreshActiveIfChanged(root, forceCheck ? { force: true } : undefined)
     }
   }
 
@@ -785,7 +1000,7 @@ export class FileStore {
     return true
   }
 
-  closeTabs(root: WorkspaceRef, paths: string[]): void {
+  closeTabs(root: WorkspaceRef, paths: string[], opts?: { recordRecent?: boolean; purgeRecent?: boolean }): void {
     if (!paths.length) return
     const toClose = new Set(paths)
     const current = this.state(root)
@@ -809,8 +1024,17 @@ export class FileStore {
     }
 
     let recentPaths = current.recentPaths
-    for (const path of paths) {
-      recentPaths = addRecentPath(recentPaths, path)
+    if (opts?.purgeRecent) {
+      recentPaths = recentPaths.filter((item) => !toClose.has(item))
+    } else if (opts?.recordRecent !== false) {
+      for (const path of paths) {
+        const closedTab = current.tabs.find((tab) => tab.path === path)
+        if (closedTab?.deletedOnDisk) {
+          recentPaths = recentPaths.filter((item) => item !== path)
+        } else {
+          recentPaths = addRecentPath(recentPaths, path)
+        }
+      }
     }
 
     this.update(
@@ -892,7 +1116,95 @@ export class FileStore {
     this.updateTab(root, path, (item) => ({ ...item, saving: true, error: '' }))
 
     const rootId = workspaceRootKey(root)
+    const recreateDeleted = async (): Promise<boolean> => {
+      if (!this.canCreate()) {
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          saving: false,
+          deletedOnDisk: true,
+          externalConflict: undefined,
+          needsReload: false,
+          error: '',
+        }))
+        return false
+      }
+      const created = await this.host.files.create(
+        root,
+        { relativePath: input.relativePath, kind: 'file', content: input.content },
+        { idempotencyKey: crypto.randomUUID() },
+      )
+      const current = this.states.get(rootId)
+      if (!current) return false
+      const latest = current.tabs.find((item) => item.path === path)
+      const nextRelativePath = normalizeRelativePath(created.relativePath || input.relativePath)
+      if (latest && latest.loadId === loadId) {
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          saved: input.content,
+          saving: false,
+          error: '',
+          deletedOnDisk: false,
+          needsReload: false,
+          externalConflict: undefined,
+          preview: {
+            kind: 'text',
+            relativePath: nextRelativePath,
+            content: input.content,
+            revision: created.revision ?? '',
+          },
+        }))
+      }
+      const parentDir = ancestorDirectories(nextRelativePath).at(-1) ?? ''
+      void this.silentReloadDirectory(root, parentDir)
+      return true
+    }
+
+    const handleAlreadyExistsOnCreate = async (): Promise<boolean> => {
+      try {
+        const latestPreview = await this.fetchPreview(root, path)
+        const current = this.states.get(rootId)
+        if (!current) return false
+        const latest = current.tabs.find((item) => item.path === path)
+        if (!latest || latest.loadId !== loadId) return false
+        if (latestPreview.kind === 'text' && normalizeLineEndings(latestPreview.content) === input.content) {
+          this.updateTab(root, path, (item) => ({
+            ...item,
+            saved: input.content,
+            saving: false,
+            error: '',
+            deletedOnDisk: false,
+            needsReload: false,
+            externalConflict: undefined,
+            preview: latestPreview,
+          }))
+          return true
+        }
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          saving: false,
+          error: '',
+          deletedOnDisk: false,
+          needsReload: false,
+          externalConflict: { preview: latestPreview, detectedAt: Date.now() },
+        }))
+        return false
+      } catch {
+        this.updateTab(root, path, (item) => ({ ...item, saving: false }))
+        return false
+      }
+    }
+
     try {
+      if (tab.deletedOnDisk) {
+        try {
+          return await recreateDeleted()
+        } catch (cause) {
+          if (isAlreadyExistsError(cause)) {
+            return await handleAlreadyExistsOnCreate()
+          }
+          throw cause
+        }
+      }
       const result = await this.host.files.write(root, input, { idempotencyKey: crypto.randomUUID() })
       const current = this.states.get(rootId)
       if (!current) return false
@@ -903,6 +1215,8 @@ export class FileStore {
           saved: input.content,
           saving: false,
           error: '',
+          deletedOnDisk: false,
+          needsReload: false,
           externalConflict: undefined,
           preview: {
             kind: 'text',
@@ -914,6 +1228,23 @@ export class FileStore {
       }
       return true
     } catch (cause) {
+      if (isNotFoundError(cause)) {
+        try {
+          return await recreateDeleted()
+        } catch (createCause) {
+          if (isAlreadyExistsError(createCause)) {
+            return await handleAlreadyExistsOnCreate()
+          }
+          const current = this.states.get(rootId)
+          if (!current) return false
+          this.updateTab(root, path, (item) => ({
+            ...item,
+            saving: false,
+            error: createCause instanceof Error ? createCause.message : String(createCause),
+          }))
+          return false
+        }
+      }
       const current = this.states.get(rootId)
       if (!current) return false
       this.updateTab(root, path, (item) => ({
@@ -932,9 +1263,104 @@ export class FileStore {
   }
 
   async reloadTab(root: WorkspaceRef, path: string): Promise<void> {
+    const current = this.state(root)
+    const tab = current.tabs.find((item) => item.path === path)
+    if (!tab) return
+    if (tab.preview === undefined) {
+      await this.loadTab(root, path, { forceReload: true })
+      return
+    }
+
     const rootId = workspaceRootKey(root)
-    this.notifyEvict([`${rootId}:${path}`])
-    await this.loadTab(root, path, { forceReload: true })
+    const reqKey = `${rootId}:tab:${path}`
+    const isCurrent = this.request(reqKey)
+    this.updateTab(root, path, (item) => ({ ...item, loading: true, error: '' }))
+
+    try {
+      const latestPreview = await this.fetchPreview(root, path)
+      if (!isCurrent()) return
+      const latestState = this.states.get(rootId)
+      const latestTab = latestState?.tabs.find((item) => item.path === path)
+      if (!latestTab) return
+
+      if (tabDirty(latestTab)) {
+        const normalized = latestPreview.kind === 'text' ? normalizeLineEndings(latestPreview.content) : ''
+        const unchangedFromSaved =
+          latestTab.preview?.kind === 'text' &&
+          latestPreview.kind === 'text' &&
+          ((latestTab.preview.revision && latestPreview.revision === latestTab.preview.revision) ||
+            normalized === latestTab.saved)
+        if (unchangedFromSaved) {
+          this.updateTab(root, path, (item) => ({
+            ...item,
+            loading: false,
+            deletedOnDisk: false,
+            needsReload: false,
+            externalConflict: undefined,
+            error: '',
+          }))
+          return
+        }
+        if (latestPreview.kind === 'text' && normalized === latestTab.draft) {
+          this.updateTab(root, path, (item) => ({
+            ...item,
+            preview: latestPreview,
+            saved: normalized,
+            loading: false,
+            deletedOnDisk: false,
+            needsReload: false,
+            externalConflict: undefined,
+            error: '',
+          }))
+          return
+        }
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          loading: false,
+          deletedOnDisk: false,
+          needsReload: false,
+          externalConflict: { preview: latestPreview, detectedAt: Date.now() },
+          error: '',
+        }))
+        return
+      }
+
+      const normalized = latestPreview.kind === 'text' ? normalizeLineEndings(latestPreview.content) : ''
+      this.notifyEvict([`${rootId}:${path}`])
+      this.updateTab(root, path, (item) => ({
+        ...item,
+        preview: latestPreview,
+        draft: normalized,
+        saved: normalized,
+        loading: false,
+        error: '',
+        deletedOnDisk: false,
+        needsReload: false,
+        externalConflict: undefined,
+        evicted: false,
+        loadId: item.loadId + 1,
+        lastAccessedAt: this.nextAccessTime(),
+      }))
+      this.enforceLru(root)
+    } catch (cause) {
+      if (!isCurrent()) return
+      if (isNotFoundError(cause)) {
+        this.updateTab(root, path, (item) => ({
+          ...item,
+          loading: false,
+          deletedOnDisk: true,
+          needsReload: false,
+          externalConflict: undefined,
+          error: '',
+        }))
+        return
+      }
+      this.updateTab(root, path, (item) => ({
+        ...item,
+        loading: false,
+        error: cause instanceof Error ? cause.message : String(cause),
+      }))
+    }
   }
 
   resolveExternalConflict(root: WorkspaceRef, path: string, action: 'reload' | 'keep-local'): void {
@@ -1032,6 +1458,18 @@ export class FileStore {
       if (!current) return false
       const latest = current.tabs.find((item) => item.path === path)
       if (latest && latest.loadId === loadId) {
+        if (isNotFoundError(cause)) {
+          this.updateTab(root, path, (item) => ({
+            ...item,
+            draft: previousDraft,
+            saving: false,
+            deletedOnDisk: true,
+            needsReload: false,
+            externalConflict: undefined,
+            error: '',
+          }))
+          return false
+        }
         this.updateTab(root, path, (item) => ({
           ...item,
           draft: previousDraft,
@@ -1068,29 +1506,23 @@ export class FileStore {
       await Promise.all([...dirsToRefresh].map((dir) => this.silentReloadDirectory(root, dir)))
     }
 
-    // 2. Mark affected non-active clean tabs for lazy reload on next activation.
+    // 2. Mark affected non-active cached tabs for deferred revalidation on next activation (never wipe cache).
     const latest = this.states.get(workspaceRootKey(root))
     if (!latest) return
     const rootId = workspaceRootKey(root)
-    const evictedKeys: string[] = []
     let changedNonActive = false
     const tabs = latest.tabs.map((tab) => {
-      if (tab.path === latest.activePath || tabDirty(tab) || tab.preview === undefined) return tab
+      if (tab.path === latest.activePath || tab.preview === undefined) return tab
       if (!overflow && !pathSet.has(tab.path)) return tab
+      if (tab.needsReload) return tab
       changedNonActive = true
-      evictedKeys.push(`${rootId}:${tab.path}`)
       return {
         ...tab,
-        preview: undefined,
-        draft: '',
-        saved: '',
-        evicted: true,
-        externalConflict: undefined,
+        needsReload: true,
       }
     })
     if (changedNonActive) {
       this.update(root, { tabs }, false)
-      this.notifyEvict(evictedKeys)
     }
 
     // 3. If active tab is affected (or overflow), verify revision immediately.
@@ -1098,7 +1530,7 @@ export class FileStore {
     if (!afterNonActive) return
     const activeTab = activeTabOf(afterNonActive)
     if (activeTab && (overflow || pathSet.has(activeTab.path))) {
-      await this.refreshActiveIfChanged(root, { force: true, notifyUpdated: true })
+      await this.refreshActiveIfChanged(root, { force: true })
     }
   }
 
@@ -1113,22 +1545,33 @@ export class FileStore {
         if (!current) return
         this.update(root, { entries: { ...current.entries, [dirPath]: entries } })
       }
-    } catch {
+    } catch (cause) {
+      if (isCurrent() && dirPath && isNotFoundError(cause)) {
+        const current = this.states.get(rootId)
+        if (!current) return
+        const nextExpanded = current.expanded.filter((dir) => dir !== dirPath && !dir.startsWith(`${dirPath}/`))
+        const nextEntries = { ...current.entries }
+        delete nextEntries[dirPath]
+        if (nextExpanded.length !== current.expanded.length || dirPath in current.entries) {
+          this.update(root, { expanded: nextExpanded, entries: nextEntries }, true)
+        }
+      }
       // Ignore transient errors on background directory refresh.
     }
   }
 
-  async refreshActiveIfChanged(root: WorkspaceRef, opts?: { force?: boolean; notifyUpdated?: boolean }): Promise<void> {
+  async refreshActiveIfChanged(root: WorkspaceRef, opts?: { force?: boolean }): Promise<void> {
     const rootId = workspaceRootKey(root)
     const state = this.states.get(rootId)
     if (!state) return
     const tab = activeTabOf(state)
     if (!tab || tab.loading || tab.saving || tab.preview === undefined) return
+    if (tab.deletedOnDisk && !opts?.force && !tab.needsReload) return
 
     const reqKey = `${rootId}:check:${tab.path}`
     const now = Date.now()
     const prevCheck = this.lastRefreshCheckAt.get(reqKey) ?? 0
-    if (!opts?.force && now - prevCheck < 250) return
+    if (!opts?.force && !tab.needsReload && now - prevCheck < 250) return
     this.lastRefreshCheckAt.set(reqKey, now)
     const isCurrent = this.request(reqKey)
     const checkedPath = tab.path
@@ -1145,20 +1588,37 @@ export class FileStore {
       // Compare revisions for text files, or dataUrl/size for images
       if (currentTab.preview?.kind === 'text' && latestPreview.kind === 'text') {
         if (currentTab.preview.revision && latestPreview.revision === currentTab.preview.revision) {
-          if (currentTab.deletedOnDisk) {
-            this.updateTab(root, checkedPath, (item) => ({ ...item, deletedOnDisk: false }))
+          if (currentTab.deletedOnDisk || currentTab.needsReload) {
+            this.updateTab(root, checkedPath, (item) => ({ ...item, deletedOnDisk: false, needsReload: false }))
           }
           return
         }
         const normalized = normalizeLineEndings(latestPreview.content)
-        if (!currentTab.preview.revision && normalized === currentTab.saved) return
+        if (!currentTab.preview.revision && normalized === currentTab.saved) {
+          if (currentTab.deletedOnDisk || currentTab.needsReload) {
+            this.updateTab(root, checkedPath, (item) => ({ ...item, deletedOnDisk: false, needsReload: false }))
+          }
+          return
+        }
 
         if (tabDirty(currentTab)) {
-          this.updateTab(root, checkedPath, (item) => ({
-            ...item,
-            deletedOnDisk: false,
-            externalConflict: { preview: latestPreview, detectedAt: Date.now() },
-          }))
+          if (normalized === currentTab.draft) {
+            this.updateTab(root, checkedPath, (item) => ({
+              ...item,
+              preview: latestPreview,
+              saved: normalized,
+              deletedOnDisk: false,
+              needsReload: false,
+              externalConflict: undefined,
+            }))
+          } else {
+            this.updateTab(root, checkedPath, (item) => ({
+              ...item,
+              deletedOnDisk: false,
+              needsReload: false,
+              externalConflict: { preview: latestPreview, detectedAt: Date.now() },
+            }))
+          }
         } else {
           // Clean tab: silently update content and keep scroll position (bump syncVersion, not loadId)
           this.updateTab(root, checkedPath, (item) => ({
@@ -1167,9 +1627,9 @@ export class FileStore {
             draft: normalized,
             saved: normalized,
             deletedOnDisk: false,
+            needsReload: false,
             externalConflict: undefined,
             syncVersion: item.syncVersion + 1,
-            lastAutoUpdatedAt: Date.now(),
           }))
         }
       } else if (
@@ -1177,7 +1637,9 @@ export class FileStore {
         latestPreview.kind === 'image' &&
         currentTab.preview.dataUrl === latestPreview.dataUrl
       ) {
-        // Image unchanged, nothing to update.
+        if (currentTab.deletedOnDisk || currentTab.needsReload) {
+          this.updateTab(root, checkedPath, (item) => ({ ...item, deletedOnDisk: false, needsReload: false }))
+        }
       } else if (!tabDirty(currentTab)) {
         const normalized = latestPreview.kind === 'text' ? normalizeLineEndings(latestPreview.content) : ''
         this.updateTab(root, checkedPath, (item) => ({
@@ -1186,9 +1648,9 @@ export class FileStore {
           draft: normalized,
           saved: normalized,
           deletedOnDisk: false,
+          needsReload: false,
           externalConflict: undefined,
           syncVersion: item.syncVersion + 1,
-          lastAutoUpdatedAt: Date.now(),
         }))
       }
     } catch (cause) {
@@ -1198,6 +1660,9 @@ export class FileStore {
         this.updateTab(root, checkedPath, (item) => ({
           ...item,
           deletedOnDisk: true,
+          needsReload: false,
+          externalConflict: undefined,
+          error: '',
         }))
       }
       // Transient network/disconnect errors during background check are ignored so we don't clobber UI.
@@ -1334,12 +1799,31 @@ export class FileStore {
     const prefix = `${targetPath}/`
     const matchesTarget = (p: string) => p === targetPath || p.startsWith(prefix)
     const current = this.state(root)
-    const matchingTabPaths = current.tabs.filter((tab) => matchesTarget(tab.path)).map((tab) => tab.path)
-    if (matchingTabPaths.length) {
-      this.closeTabs(root, matchingTabPaths)
+    const uncachedMatchPaths: string[] = []
+    const cachedMatchPaths = new Set<string>()
+    for (const tab of current.tabs) {
+      if (!matchesTarget(tab.path)) continue
+      if (tab.preview === undefined) uncachedMatchPaths.push(tab.path)
+      else cachedMatchPaths.add(tab.path)
+    }
+    if (uncachedMatchPaths.length) {
+      this.closeTabs(root, uncachedMatchPaths, { recordRecent: false, purgeRecent: true })
     }
 
     const afterClose = this.state(root)
+    const tabs = cachedMatchPaths.size
+      ? afterClose.tabs.map((tab) =>
+          cachedMatchPaths.has(tab.path)
+            ? {
+                ...tab,
+                deletedOnDisk: true,
+                needsReload: false,
+                externalConflict: undefined,
+                error: '',
+              }
+            : tab,
+        )
+      : afterClose.tabs
     const recentPaths = afterClose.recentPaths.filter((p) => !matchesTarget(p))
     const expanded = afterClose.expanded.filter((p) => !matchesTarget(p))
     const prevNavHistory = afterClose.navHistory
@@ -1348,7 +1832,7 @@ export class FileStore {
     const navHistory: NavHistoryEntry[] = []
     for (let i = 0; i < prevNavHistory.length; i += 1) {
       const entry = prevNavHistory[i]
-      if (matchesTarget(entry.path)) {
+      if (matchesTarget(entry.path) && !cachedMatchPaths.has(entry.path)) {
         if (i <= prevNavIndex) removedAtOrBefore += 1
       } else {
         navHistory.push(entry)
@@ -1361,10 +1845,10 @@ export class FileStore {
       if (matchesTarget(key)) delete nextEntries[key]
     }
 
-    this.update(root, { recentPaths, expanded, navHistory, navIndex, entries: nextEntries }, true)
+    this.update(root, { tabs, recentPaths, expanded, navHistory, navIndex, entries: nextEntries }, true)
 
     const parentDir = ancestorDirectories(targetPath).at(-1) ?? ''
-    await this.reloadDirectory(root, parentDir)
+    await this.silentReloadDirectory(root, parentDir)
   }
 
   async search(root: WorkspaceRef, query: string, more = false) {
@@ -1398,6 +1882,7 @@ export class FileStore {
     this.disposed = true
     for (const timer of this.persistTimers.values()) clearTimeout(timer)
     this.persistTimers.clear()
+    this.markdownImages.clear()
     this.listeners.clear()
     this.evictListeners.clear()
   }

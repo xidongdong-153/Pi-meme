@@ -15,10 +15,8 @@ import {
   ChevronRight,
   ChevronsDownUp,
   Clock,
-  Copy,
   ExternalLink,
   FilePlus,
-  FileWarning,
   FolderPlus,
   LocateFixed,
   PanelLeft,
@@ -74,7 +72,6 @@ export type FilesPanelProps = Pick<UiContributionProps, 'target'> & {
   mobile?: boolean
   fullWidth?: boolean
   fileReferences?: readonly FileCodeReference[]
-  onToggleFullWidth?: () => void
   onRequestExitFullWidth?: () => void
   onQuoteToComposer?: (references: FileSelectionInput[]) => void
   onAskSideChat?: (references: FileSelectionInput[]) => void
@@ -89,7 +86,6 @@ export function FilesPanel({
   mobile = false,
   fullWidth = false,
   fileReferences,
-  onToggleFullWidth,
   onRequestExitFullWidth,
   onQuoteToComposer,
   onAskSideChat,
@@ -113,7 +109,6 @@ export function FilesPanel({
       mobile={mobile}
       fullWidth={fullWidth}
       fileReferences={fileReferences}
-      onToggleFullWidth={onToggleFullWidth}
       onRequestExitFullWidth={onRequestExitFullWidth}
       onQuoteToComposer={onQuoteToComposer}
       onAskSideChat={onAskSideChat}
@@ -266,7 +261,6 @@ function Browser({
   mobile,
   fullWidth,
   fileReferences,
-  onToggleFullWidth,
   onRequestExitFullWidth,
   onQuoteToComposer,
   onAskSideChat,
@@ -279,7 +273,6 @@ function Browser({
   mobile: boolean
   fullWidth: boolean
   fileReferences?: readonly FileCodeReference[]
-  onToggleFullWidth?: () => void
   onRequestExitFullWidth?: () => void
   onQuoteToComposer?: (references: FileSelectionInput[]) => void
   onAskSideChat?: (references: FileSelectionInput[]) => void
@@ -288,6 +281,7 @@ function Browser({
   const state = useSyncExternalStore(store.subscribe, () => store.state(root))
   const activeTab = activeTabOf(state)
   const rootId = useMemo(() => workspaceRootKey(root), [root])
+  const markdownImageCache = useMemo(() => store.getMarkdownImageCache(root), [store, root])
 
   const panelRef = useRef<HTMLElement>(null)
   const treeRef = useRef<HTMLElement>(null)
@@ -296,7 +290,6 @@ function Browser({
   const markdownContentRef = useRef<HTMLDivElement | null>(null)
   const editorViewRef = useRef<EditorView | null>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
-  const prevVisibleRef = useRef(visible)
 
   const [containerWidth, setContainerWidth] = useState(0)
   const [contentAreaWidth, setContentAreaWidth] = useState(0)
@@ -305,7 +298,7 @@ function Browser({
   const [outlineOpen, setOutlineOpen] = useState(true)
   const [activeHeadingId, setActiveHeadingId] = useState('')
   const [navigateToHash, setNavigateToHash] = useState<{ id: string; seq: number }>()
-  const [copyNotice, setCopyNotice] = useState<{ message: string }>()
+  const [actionError, setActionError] = useState('')
   const [pendingClosePaths, setPendingClosePaths] = useState<string[]>()
   const [closingSaveBusy, setClosingSaveBusy] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
@@ -315,7 +308,6 @@ function Browser({
   const [crudError, setCrudError] = useState('')
   const [crudBusy, setCrudBusy] = useState(false)
   const [conflictDiffOpen, setConflictDiffOpen] = useState(false)
-  const lastSeenAutoUpdateRef = useRef<Set<string>>(new Set())
   const prevTreeShownRef = useRef(false)
   const lastAutoRevealedPathRef = useRef('')
   const suppressNextAutoRevealRef = useRef(false)
@@ -426,6 +418,7 @@ function Browser({
   const handleReferenceLines = useCallback(
     (ranges: FileEditorSelectionRange[]) => {
       if (!activeTab || !onQuoteToComposer || !ranges.length) return
+      const inlineSnippet = activeDirty || activeTab.deletedOnDisk
       const inputs: FileSelectionInput[] = ranges.map((range) => ({
         root,
         path: activeTab.path,
@@ -436,11 +429,11 @@ function Browser({
         snippet: range.text,
         ...(range.truncated ? { truncated: true } : {}),
         ...(activeRevision ? { revision: activeRevision } : {}),
-        ...(activeDirty ? { dirty: true } : {}),
+        ...(inlineSnippet ? { dirty: true } : {}),
       }))
       onQuoteToComposer(inputs)
     },
-    [activeTab?.path, activeRevision, activeDirty, root, onQuoteToComposer],
+    [activeTab?.path, activeTab?.deletedOnDisk, activeRevision, activeDirty, root, onQuoteToComposer],
   )
 
   const buildWholeDocumentReference = useCallback((): FileSelectionInput[] => {
@@ -465,9 +458,7 @@ function Browser({
       ? 'edit'
       : activeTab.mode
     : 'preview'
-  const isTextTab = Boolean(
-    activeTab && activeTab.preview?.kind === 'text' && !(activeTab.deletedOnDisk && !activeDirty),
-  )
+  const isTextTab = Boolean(activeTab && activeTab.preview?.kind === 'text')
   const isTabLoading = Boolean(activeTab && activeTab.loading && !activeTab.preview)
   const isReadingMarkdown = Boolean(isTextTab && activeMarkdown && effectiveMode === 'preview')
   const findMode: FileFindMode = !isTextTab ? 'none' : isReadingMarkdown ? 'dom' : 'editor'
@@ -514,6 +505,7 @@ function Browser({
       lastAutoRevealedPathRef.current = ''
       return
     }
+    if (activeTab?.deletedOnDisk) return
     if (!becameShown && lastAutoRevealedPathRef.current === activePath) return
 
     lastAutoRevealedPathRef.current = activePath
@@ -534,7 +526,7 @@ function Browser({
       cancelled = true
       cancelScroll?.()
     }
-  }, [store, root, treeShown, state.activePath])
+  }, [store, root, treeShown, state.activePath, activeTab?.deletedOnDisk])
 
   // Debounced filename search.
   useEffect(() => {
@@ -543,23 +535,6 @@ function Browser({
     }, 250)
     return () => clearTimeout(timer)
   }, [store, root, state.query])
-
-  // Refresh active tab when panel transitions visible or window regains focus while visible.
-  useEffect(() => {
-    if (visible && !prevVisibleRef.current) {
-      void store.refreshActiveIfChanged(root)
-    }
-    prevVisibleRef.current = visible
-  }, [store, root, visible])
-
-  useEffect(() => {
-    if (!visible) return
-    const onFocus = () => {
-      void store.refreshActiveIfChanged(root)
-    }
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [store, root, visible])
 
   // Fallback keyboard handler when focus is on document.body (outside panelRef).
   useEffect(() => {
@@ -743,22 +718,14 @@ function Browser({
   )
 
   useEffect(() => {
-    if (!copyNotice) return
-    const timer = setTimeout(setCopyNotice, 2400, undefined)
+    if (!actionError) return
+    const timer = setTimeout(setActionError, 4000, '')
     return () => clearTimeout(timer)
-  }, [copyNotice])
+  }, [actionError])
 
-  // Show a brief non-blocking "已更新" notice when a clean active tab is silently refreshed from disk.
   useEffect(() => {
-    const path = activeTab?.path
-    const ts = activeTab?.lastAutoUpdatedAt ?? 0
-    if (!path || !ts) return
-    const key = `${path}:${ts}`
-    if (!lastSeenAutoUpdateRef.current.has(key)) {
-      lastSeenAutoUpdateRef.current.add(key)
-      setCopyNotice({ message: '已更新' })
-    }
-  }, [activeTab?.path, activeTab?.lastAutoUpdatedAt])
+    setActionError('')
+  }, [activeTab?.path])
 
   // Close conflict diff dialog if conflict clears or active tab changes.
   useEffect(() => {
@@ -771,9 +738,8 @@ function Browser({
     async (path: string, format: FilePathFormat) => {
       try {
         await writePathToClipboard(format === 'absolute' ? absoluteFilePath(cwd, path) : path)
-        setCopyNotice({ message: format === 'absolute' ? '已复制绝对路径' : '已复制相对路径' })
       } catch {
-        setCopyNotice({ message: '复制失败，请检查剪贴板权限后重试。' })
+        setActionError('复制失败，请检查剪贴板权限后重试。')
       }
     },
     [cwd],
@@ -782,9 +748,8 @@ function Browser({
   const copyText = useCallback(async (content: string) => {
     try {
       await writePathToClipboard(content)
-      setCopyNotice({ message: '已复制到剪贴板' })
     } catch {
-      setCopyNotice({ message: '复制失败，请检查剪贴板权限后重试。' })
+      setActionError('复制失败，请检查剪贴板权限后重试。')
     }
   }, [])
 
@@ -792,7 +757,7 @@ function Browser({
     (relativePath: string) => {
       if (!onOpenExternalFile) return
       void Promise.resolve(onOpenExternalFile(relativePath)).catch((cause) => {
-        setCopyNotice({ message: `外部应用打开失败：${cause instanceof Error ? cause.message : String(cause)}` })
+        setActionError(`外部应用打开失败：${cause instanceof Error ? cause.message : String(cause)}`)
       })
     },
     [onOpenExternalFile],
@@ -851,6 +816,7 @@ function Browser({
     (path: string) => {
       if (!path) return
       const current = store.state(root)
+      if (current.tabs.find((tab) => tab.path === path)?.deletedOnDisk) return
       if (!treeShown && visible) {
         suppressNextAutoRevealRef.current = true
       }
@@ -1152,7 +1118,7 @@ function Browser({
               )
             })}
             {state.searching && (
-              <p role="status" className="p-3 text-muted-foreground">
+              <p role="status" className="ui-loading-delayed p-3 text-muted-foreground">
                 正在搜索…
               </p>
             )}
@@ -1308,7 +1274,6 @@ function Browser({
             treeHidden={state.treeHidden}
             narrowTree={narrowTree}
             mobile={mobile}
-            fullWidth={fullWidth}
             wideOutline={wideOutline}
             outlineOpen={outlineOpen}
             headings={activeHeadings}
@@ -1321,7 +1286,6 @@ function Browser({
             onToggleMode={handleToggleMode}
             onToggleOutlineSidebar={() => setOutlineOpen((open) => !open)}
             onNavigateHeading={handleNavigateHeading}
-            onToggleFullWidth={onToggleFullWidth}
             findOpen={fileFind.open}
             onOpenFind={
               isTextTab
@@ -1339,10 +1303,14 @@ function Browser({
             }}
             onCopyPath={(path, format) => void copyPath(path, format)}
             onQuoteDocument={
-              activeTab && onQuoteToComposer ? () => onQuoteToComposer(buildWholeDocumentReference()) : undefined
+              activeTab && !activeTab.deletedOnDisk && onQuoteToComposer
+                ? () => onQuoteToComposer(buildWholeDocumentReference())
+                : undefined
             }
             onAskSideChatDocument={
-              activeTab && onAskSideChat ? () => onAskSideChat(buildWholeDocumentReference()) : undefined
+              activeTab && !activeTab.deletedOnDisk && onAskSideChat
+                ? () => onAskSideChat(buildWholeDocumentReference())
+                : undefined
             }
             onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
           />
@@ -1366,13 +1334,22 @@ function Browser({
             />
           )}
 
-          {copyNotice && (
-            <p
-              role="status"
-              className="shrink-0 border-b border-border/50 bg-secondary/30 px-3 py-1 text-muted-foreground"
+          {actionError && (
+            <div
+              role="alert"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
             >
-              {copyNotice.message}
-            </p>
+              <span className="min-w-0 flex-1 break-words">{actionError}</span>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="关闭错误提示"
+                onClick={() => setActionError('')}
+                className="size-5 shrink-0 text-destructive hover:text-destructive"
+              >
+                <X className="size-3" />
+              </Button>
+            </div>
           )}
 
           {state.error && (
@@ -1422,38 +1399,6 @@ function Browser({
             </div>
           )}
 
-          {/* Dirty tab deleted on disk banner */}
-          {activeTab?.deletedOnDisk && activeDirty && (
-            <div
-              role="alert"
-              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
-            >
-              <span className="flex items-center gap-1.5">
-                <FileWarning className="size-3.5 shrink-0" />
-                磁盘文件已删除（可复制内容或关闭标签）。
-              </span>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
-                  onClick={() => void copyText(activeTab.draft)}
-                >
-                  <Copy className="size-3" />
-                  复制内容
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
-                  onClick={() => store.closeTab(root, activeTab.path)}
-                >
-                  关闭标签
-                </Button>
-              </div>
-            </div>
-          )}
-
           {/* Save or inline error banner when preview exists */}
           {activeTab?.preview && activeTab.error && (
             <div
@@ -1484,7 +1429,7 @@ function Browser({
                 root={root}
                 path={activeTab.path}
                 revision={activeRevision}
-                dirty={activeDirty}
+                dirty={activeDirty || activeTab.deletedOnDisk}
                 activeHeadingId={activeMarkdown ? activeHeadingId : undefined}
                 enabled={visible}
                 dismissKey={fileFind.dismissSelectionSeq}
@@ -1508,22 +1453,6 @@ function Browser({
               <p role="status" aria-busy="true" className="ui-loading-delayed p-5 text-muted-foreground">
                 正在读取文件…
               </p>
-            ) : activeTab.deletedOnDisk && !activeDirty ? (
-              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                <FileWarning className="size-8 text-muted-foreground" />
-                <div className="space-y-1">
-                  <p className="text-sm font-medium text-foreground">磁盘文件已删除</p>
-                  <p className="max-w-md break-all text-xs text-muted-foreground">{activeTab.path}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => void store.reloadTab(root, activeTab.path)}>
-                    重新检查
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => store.closeTab(root, activeTab.path)}>
-                    关闭标签
-                  </Button>
-                </div>
-              </div>
             ) : activeTab.error && !activeTab.preview ? (
               <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
                 <AlertTriangle className="size-8 text-destructive/80" />
@@ -1549,6 +1478,7 @@ function Browser({
                   navigateToHash={navigateToHash}
                   onHashHandled={handleClearPendingNav}
                   loadImage={loadImage}
+                  imageCache={markdownImageCache}
                   onOpenFile={openMarkdownLink}
                   initialScrollTop={activeTab.scrollTop}
                   onScrollTopChange={handleScrollTopChange}
@@ -1600,7 +1530,7 @@ function Browser({
                     )}
                     <Suspense
                       fallback={
-                        <p role="status" className="p-5 text-muted-foreground">
+                        <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
                           正在加载编辑器…
                         </p>
                       }
@@ -1638,6 +1568,7 @@ function Browser({
                       navigateToHash={navigateToHash}
                       onHashHandled={handleClearPendingNav}
                       loadImage={loadImage}
+                      imageCache={markdownImageCache}
                       onOpenFile={openMarkdownLink}
                       showOutlineSidebar={false}
                       onActiveHeadingChange={setActiveHeadingId}
@@ -1668,7 +1599,7 @@ function Browser({
                   )}
                   <Suspense
                     fallback={
-                      <p role="status" className="p-5 text-muted-foreground">
+                      <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
                         正在加载编辑器…
                       </p>
                     }
@@ -1719,7 +1650,7 @@ function Browser({
                 )}
               </div>
             ) : (
-              <p role="status" className="p-5 text-muted-foreground">
+              <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
                 正在读取文件…
               </p>
             )}
@@ -1948,7 +1879,6 @@ function EmptyWorkbench({
       <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
         <FileIcon path="" directory expanded className="size-8 opacity-80" />
         <p className="text-sm text-foreground">从左侧目录选择文件开始浏览或编辑</p>
-        <p className="text-xs text-muted-foreground">按 ⌘P / Ctrl+P 快速打开</p>
         <div className="mt-1 flex items-center gap-2">
           {narrowTree && (
             <Button size="sm" variant="outline" onClick={onOpenTree}>
@@ -2167,7 +2097,7 @@ function Directory({
   useEffect(() => {
     void store.loadDirectory(root, path)
   }, [store, root, path])
-  if (!entries) return <p className="px-3 py-2 text-muted-foreground">正在读取目录…</p>
+  if (!entries) return <p className="ui-loading-delayed px-3 py-2 text-muted-foreground">正在读取目录…</p>
   return (
     <ul>
       {entries.map((entry) => {

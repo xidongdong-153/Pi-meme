@@ -203,7 +203,7 @@ export function FileQuickOpen({
               )
             })
           ) : searching ? (
-            <p role="status" className="p-4 text-center text-xs text-muted-foreground">
+            <p role="status" className="ui-loading-delayed p-4 text-center text-xs text-muted-foreground">
               正在搜索工作区文件…
             </p>
           ) : (

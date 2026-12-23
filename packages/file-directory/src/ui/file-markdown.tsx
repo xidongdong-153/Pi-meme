@@ -282,6 +282,7 @@ export interface FileMarkdownProps {
   navigateToHash?: { id: string; seq: number }
   onHashHandled?: () => void
   loadImage?: (relativePath: string) => Promise<string>
+  imageCache?: Map<string, string>
   onOpenFile?: (relativePath: string, hash?: string) => void
   initialScrollTop?: number
   onScrollTopChange?: (scrollTop: number) => void
@@ -304,6 +305,7 @@ export const FileMarkdown = memo(
     navigateToHash,
     onHashHandled,
     loadImage,
+    imageCache,
     onOpenFile,
     initialScrollTop = 0,
     onScrollTopChange,
@@ -316,7 +318,8 @@ export const FileMarkdown = memo(
     overlay,
   }: FileMarkdownProps) => {
     const containerRef = useRef<HTMLDivElement>(null)
-    const imageCacheRef = useRef<Map<string, string>>(new Map())
+    const fallbackImageCacheRef = useRef<Map<string, string>>(new Map())
+    const activeImageCache = imageCache ?? fallbackImageCacheRef.current
     const lightboxTriggerRef = useRef<HTMLElement | null>(null)
     const [lightbox, setLightbox] = useState<{ src: string; alt?: string } | null>(null)
     const [activeHeadingId, setActiveHeadingId] = useState('')
@@ -327,8 +330,8 @@ export const FileMarkdown = memo(
     const activeHeadingRef = useRef('')
 
     useEffect(() => {
-      imageCacheRef.current.clear()
-    }, [loadImage])
+      if (!imageCache) fallbackImageCacheRef.current.clear()
+    }, [loadImage, imageCache])
 
     const frontmatter = useMemo(() => parseFrontmatter(children), [children])
     const body = frontmatter ? frontmatter.body : children
@@ -629,7 +632,7 @@ export const FileMarkdown = memo(
               align={align}
               filePath={filePath}
               loadImage={loadImage}
-              imageCache={imageCacheRef.current}
+              imageCache={activeImageCache}
               onOpenLightbox={openLightbox}
             />
           )
@@ -640,7 +643,7 @@ export const FileMarkdown = memo(
               node={node}
               filePath={filePath}
               loadImage={loadImage}
-              imageCache={imageCacheRef.current}
+              imageCache={activeImageCache}
               onOpenLightbox={openLightbox}
             />
           )

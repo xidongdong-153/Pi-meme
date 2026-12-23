@@ -35,12 +35,12 @@ export function FilesPanelHost({ host, store, target, visible = true, executionP
   const lastRefreshAt = useRef(0)
 
   const triggerRefresh = useMemo(
-    () => () => {
+    () => (opts?: { force?: boolean }) => {
       if (!root) return
       const now = Date.now()
-      if (now - lastRefreshAt.current < FOCUS_REFRESH_DEDUP_MS) return
+      if (!opts?.force && now - lastRefreshAt.current < FOCUS_REFRESH_DEDUP_MS) return
       lastRefreshAt.current = now
-      void store.refreshActiveIfChanged(root)
+      void store.refreshActiveIfChanged(root, opts)
     },
     [store, root],
   )
@@ -82,7 +82,7 @@ export function FilesPanelHost({ host, store, target, visible = true, executionP
     prevPhaseRef.current = { rootKey, phase: executionPhase }
     if (prev.rootKey !== rootKey) return
     if (prev.phase === 'running' && executionPhase === 'idle' && visible && root) {
-      triggerRefresh()
+      triggerRefresh({ force: true })
     }
   }, [rootKey, executionPhase, visible, root, triggerRefresh])
 

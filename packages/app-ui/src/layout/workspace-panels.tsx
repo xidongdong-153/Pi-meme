@@ -106,8 +106,9 @@ export function WorkspacePanels({
   onSideChatContainer,
   onSideChatVisibilityChange,
   onChatVisibilityChange,
-  preserveToolOnUnifiedRef,
   exitFullWidthRequest,
+  closePanelRequest,
+  onClosePanelRequestHandled,
   children,
 }: {
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
@@ -159,8 +160,9 @@ export function WorkspacePanels({
   onSideChatContainer?: (element: HTMLDivElement | null) => void
   onSideChatVisibilityChange?: (visible: boolean) => void
   onChatVisibilityChange?: (visible: boolean) => void
-  preserveToolOnUnifiedRef?: { current: boolean }
   exitFullWidthRequest?: number
+  closePanelRequest?: { id: string; revision: number } | null
+  onClosePanelRequestHandled?: (revision: number) => void
   children: ReactNode
 }) {
   const { open: sidebarOpen, width: sidebarWidth, change: onSidebar } = sidebarLayout
@@ -332,6 +334,17 @@ export function WorkspacePanels({
     // 过期目标、撤权和未知面板均是终态，不能让旧请求永久阻塞后续打开。
     onPanelRequestHandled?.(requestPanel.revision)
   }, [requestPanel, open, props.target, onPanelRequestHandled, unified, setUnified])
+  const handledCloseRequest = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!closePanelRequest) {
+      handledCloseRequest.current = undefined
+      return
+    }
+    if (handledCloseRequest.current === closePanelRequest.revision) return
+    handledCloseRequest.current = closePanelRequest.revision
+    setLayout((value) => (value.tabs.includes(closePanelRequest.id) ? closePanel(value, closePanelRequest.id) : value))
+    onClosePanelRequestHandled?.(closePanelRequest.revision)
+  }, [closePanelRequest, setLayout, onClosePanelRequestHandled])
   const previousSideChatActive = useRef(sideChatActive)
   useEffect(() => {
     const previous = previousSideChatActive.current
@@ -493,13 +506,8 @@ export function WorkspacePanels({
     previousUnified.current = unified
     // 顶栏、快捷键和设置共用切换行为；首次恢复时保留已选工具。
     if (!unified && activeTool) setLayout((value) => ({ ...value, open: true }))
-    if (unified && preserveToolOnUnifiedRef?.current) {
-      preserveToolOnUnifiedRef.current = false
-      setToolActive(true)
-    } else {
-      setToolActive(false)
-    }
-  }, [unified, activeTool, setLayout, setToolActive, preserveToolOnUnifiedRef])
+    setToolActive(false)
+  }, [unified, activeTool, setLayout, setToolActive])
   useEffect(() => {
     if (!exitFullWidthRequest) return
     if (unified && showTool) {

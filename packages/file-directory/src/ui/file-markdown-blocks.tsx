@@ -32,6 +32,7 @@ import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/di
 import { normalizeExternalImageUrl, parseMediaDimensions } from '@pi-meme/ui/lib/markdown-html'
 import { useAppAppearance } from '@pi-meme/ui/lib/use-app-appearance'
 import { cn } from '@pi-meme/ui/lib/utils'
+import { isNotFoundError } from './file-store'
 import {
   classifyMarkdownLink,
   type FrontmatterEntry,
@@ -343,7 +344,7 @@ export function MarkdownImage({
 
   const [workspaceState, setWorkspaceState] = useState<{
     path: string | null
-    status: 'idle' | 'loading' | 'loaded' | 'error'
+    status: 'idle' | 'loading' | 'loaded' | 'missing' | 'error'
     dataUrl?: string
     error?: string
   }>(() =>
@@ -380,6 +381,10 @@ export function MarkdownImage({
       })
       .catch((cause: unknown) => {
         if (cancelled) return
+        if (isNotFoundError(cause)) {
+          setWorkspaceState({ path: workspacePath, status: 'missing' })
+          return
+        }
         const message = cause instanceof Error ? cause.message : String(cause)
         setWorkspaceState({ path: workspacePath, status: 'error', error: message || '图片加载失败' })
       })
@@ -463,9 +468,18 @@ export function MarkdownImage({
 
     if (activeState.status === 'loading' || activeState.status === 'idle') {
       return (
-        <span className="file-md-img-status" role="status">
+        <span className="file-md-img-status ui-loading-delayed" role="status">
           <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
           <span>正在加载图片…</span>
+        </span>
+      )
+    }
+
+    if (activeState.status === 'missing') {
+      return (
+        <span className="file-md-img-status" role="img" aria-label={alt || '图片不可用'}>
+          <ImageOff className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{alt || workspacePath}</span>
         </span>
       )
     }
