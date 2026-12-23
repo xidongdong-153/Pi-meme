@@ -883,7 +883,7 @@ export function WorkspacePanels({
                   >
                     <span
                       aria-hidden="true"
-                      className={`size-1.5 rounded-full ${swarmStatus.allTasksDone ? 'bg-amber-500' : 'bg-[var(--color-success)]'}`}
+                      className={`size-1.5 rounded-full ${swarmStatus.allTasksDone ? 'bg-warning' : 'bg-primary'}`}
                     />
                     {swarmStatus.runningCount > 0 && <span>{swarmStatus.runningCount}</span>}
                   </span>

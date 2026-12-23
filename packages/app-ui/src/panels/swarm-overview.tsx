@@ -78,10 +78,10 @@ function threadStatus(tasks: readonly SwarmTask[]) {
   if (!first) return undefined
   if (tasks.every((task) => task.status === first)) return taskGraphStatus[first]
   if (tasks.some((task) => task.status === 'running' || task.status === 'queued')) {
-    return { label: '进行中', tone: 'teal' }
+    return { label: '进行中', tone: 'accent' }
   }
   if (tasks.some((task) => task.status === 'failed' || task.status === 'interrupted')) {
-    return { label: '待处理', tone: 'red' }
+    return { label: '待处理', tone: 'danger' }
   }
   return { label: '待完成', tone: 'muted' }
 }

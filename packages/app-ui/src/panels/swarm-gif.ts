@@ -23,24 +23,67 @@ type GifOptions = {
 type GifFrame = { scene: GraphScene; title: string; caption: string; delay: number }
 type GifAvatars = ReadonlyMap<string, HTMLImageElement | undefined>
 
-const graphColors: Record<GraphColor, string> = {
+const darkGraphColors: Record<GraphColor, string> = {
   paper: '#08080a',
   panel: '#15151b',
   ink: '#d4d7dc',
   muted: '#858b94',
   line: '#494e58',
-  amber: '#d4ae62',
-  teal: '#6fcbbd',
-  green: '#78b693',
-  red: '#e88b91',
+  warning: '#d4ae62',
+  accent: '#52a896',
+  success: '#5fa87f',
+  danger: '#d4727a',
+}
+
+const lightGraphColors: Record<GraphColor, string> = {
+  paper: '#faf9f5',
+  panel: '#f2f0e9',
+  ink: '#1d201e',
+  muted: '#535a55',
+  line: '#b8b7ae',
+  warning: '#8c641e',
+  accent: '#1b6a58',
+  success: '#23734d',
+  danger: '#b9313d',
 }
 const maxSampledFrames = 200
 
+function resolveSwarmCssColor(
+  rootStyle: CSSStyleDeclaration,
+  probe: HTMLElement,
+  variableNames: readonly string[],
+  fallback: string,
+) {
+  for (const name of variableNames) {
+    if (!rootStyle.getPropertyValue(name).trim()) continue
+    probe.style.backgroundColor = ''
+    probe.style.backgroundColor = `var(${name})`
+    const resolved = getComputedStyle(probe).backgroundColor.trim()
+    if (resolved && resolved !== 'rgba(0, 0, 0, 0)' && resolved !== 'transparent') {
+      return resolved
+    }
+  }
+  return fallback
+}
+
 export function readSwarmGifPalette(root: HTMLElement): GifPalette {
   const style = getComputedStyle(root)
-  const palette: GifPalette = { ...graphColors, font: style.fontFamily || 'system-ui, sans-serif' }
-  for (const color of Object.keys(graphColors) as GraphColor[]) {
-    palette[color] = style.getPropertyValue(`--swarm-graph-${color}`).trim() || graphColors[color]
+  const light = root.ownerDocument.documentElement.dataset.appearance === 'light'
+  const fallbacks = light ? lightGraphColors : darkGraphColors
+  const palette: GifPalette = { ...fallbacks, font: style.fontFamily || 'system-ui, sans-serif' }
+  const probe = root.ownerDocument.createElement('span')
+  probe.style.position = 'fixed'
+  probe.style.visibility = 'hidden'
+  probe.style.pointerEvents = 'none'
+  root.appendChild(probe)
+  try {
+    for (const color of Object.keys(fallbacks) as GraphColor[]) {
+      const candidates =
+        color === 'paper' ? ['--swarm-graph-paper-solid', '--swarm-graph-paper'] : [`--swarm-graph-${color}`]
+      palette[color] = resolveSwarmCssColor(style, probe, candidates, fallbacks[color])
+    }
+  } finally {
+    probe.remove()
   }
   return palette
 }

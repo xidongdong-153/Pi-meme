@@ -687,9 +687,9 @@ function SwarmContent({
                   className={cn(
                     'size-1.5 rounded-full',
                     syncLabel === '实时运行中'
-                      ? 'bg-[var(--color-success)]'
+                      ? 'bg-primary'
                       : syncLabel === '任务已完成·待关闭'
-                        ? 'bg-amber-500'
+                        ? 'bg-warning'
                         : 'bg-muted-foreground',
                   )}
                 />

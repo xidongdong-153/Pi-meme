@@ -27,6 +27,7 @@
   --accent-foreground: var(--color-accentText);
   --destructive: var(--color-error);
   --destructive-foreground: #08080a;
+  --warning: #d4ae62;
   --border: var(--color-border);
   --input: var(--color-border);
   --ring: var(--color-accent);
@@ -72,6 +73,7 @@
 :root[data-appearance='light'] {
   color-scheme: light;
   --destructive-foreground: #faf9f5;
+  --warning: #8c641e;
   --surface-hairline: rgba(29, 32, 30, 0.09);
   --content-frame-border: var(--surface-hairline);
   --composer-background: color-mix(in srgb, var(--background), var(--foreground) 5%);

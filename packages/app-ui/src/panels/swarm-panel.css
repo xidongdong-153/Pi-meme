@@ -110,7 +110,7 @@ img.swarm-avatar {
 }
 
 .swarm-post-markdown .pi-del {
-  color: var(--color-muted);
+  color: var(--muted-foreground);
   text-decoration-line: line-through;
 }
 
@@ -236,8 +236,11 @@ img.swarm-avatar {
   place-items: center;
 }
 
+.swarm-frame-canvas[data-comparing='true'] > .swarm-frame-layer {
+  clip-path: inset(0 0 0 var(--swarm-frame-split));
+}
+
 .swarm-frame-history {
-  background: inherit;
   clip-path: inset(0 calc(100% - var(--swarm-frame-split)) 0 0);
 }
 

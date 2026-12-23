@@ -195,7 +195,11 @@ export function SwarmProgress({
         </div>
       </div>
       <Dialog open={modalOpen} onOpenChange={setTimelineOpen}>
-        <div className="swarm-frame-canvas" style={{ '--swarm-frame-split': `${comparison}%` } as CSSProperties}>
+        <div
+          className="swarm-frame-canvas"
+          data-comparing={compare || undefined}
+          style={{ '--swarm-frame-split': `${comparison}%` } as CSSProperties}
+        >
           <ProgressScene scene={compare ? currentScene : selectedScene} />
           {compare && (
             <>
@@ -289,7 +293,7 @@ export function SwarmProgress({
                     aria-pressed={active}
                     title={currentFrame ? '当前进度' : date}
                     className={cn(
-                      'swarm-frame-thumb relative h-14 w-20 shrink-0 overflow-hidden rounded-md border bg-background hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring',
+                      'swarm-frame-thumb relative h-14 w-20 shrink-0 overflow-hidden rounded-md border bg-[var(--swarm-graph-paper)] hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring',
                       active ? 'border-primary' : 'border-border',
                     )}
                     onClick={() => selectFrame(frameIndex)}

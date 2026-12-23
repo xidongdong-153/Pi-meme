@@ -1,21 +1,15 @@
 .swarm-panel {
-  --swarm-graph-paper: var(--color-background);
-  --swarm-graph-ink: var(--color-text);
-  --swarm-graph-muted: var(--color-muted);
-  --swarm-graph-line: color-mix(in srgb, var(--color-border), var(--color-text) 19%);
+  --swarm-graph-paper: color-mix(in srgb, var(--color-background) var(--theme-surface-opacity, 100%), transparent);
+  --swarm-graph-paper-solid: var(--color-background);
+  --swarm-graph-ink: var(--foreground);
+  --swarm-graph-muted: var(--muted-foreground);
+  --swarm-graph-line: color-mix(in srgb, var(--border), var(--foreground) 19%);
   --swarm-graph-panel: var(--color-surface);
-  --swarm-graph-amber: #d4ae62;
-  --swarm-graph-teal: #6fcbbd;
-  --swarm-graph-green: #78b693;
-  --swarm-graph-red: #e88b91;
+  --swarm-graph-warning: var(--color-warning, var(--warning));
+  --swarm-graph-accent: var(--primary);
+  --swarm-graph-success: var(--color-success);
+  --swarm-graph-danger: var(--color-error);
   min-width: 0;
-}
-
-:root[data-appearance='light'] .swarm-panel {
-  --swarm-graph-amber: #8c641e;
-  --swarm-graph-teal: #176f65;
-  --swarm-graph-green: #357254;
-  --swarm-graph-red: #a43442;
 }
 
 .swarm-graph-viewport,
@@ -90,21 +84,21 @@
 }
 
 .swarm-graph-item[data-related='true']:not([data-edge='true']) .swarm-graph-hit {
-  stroke: var(--swarm-graph-teal);
+  stroke: var(--swarm-graph-accent);
   stroke-width: 1.4;
 }
 
 .swarm-graph-item[data-edge='true']:is(:hover, :focus-visible, [aria-pressed='true'], [data-related='true'])
   .swarm-graph-marks
   > path:first-child {
-  stroke: var(--swarm-graph-teal);
+  stroke: var(--swarm-graph-accent);
   opacity: 1;
 }
 
 .swarm-graph-item[data-edge='true']:is(:hover, :focus-visible, [aria-pressed='true'], [data-related='true'])
   .swarm-graph-marks
   > path:nth-child(2) {
-  fill: var(--swarm-graph-teal);
+  fill: var(--swarm-graph-accent);
   opacity: 1;
 }
 
@@ -119,15 +113,15 @@
 }
 
 .swarm-graph-legend-mark[data-kind='done'] {
-  color: var(--swarm-graph-green);
+  color: var(--swarm-graph-success);
 }
 
 .swarm-graph-legend-mark[data-kind='message'] {
-  color: var(--swarm-graph-teal);
+  color: var(--swarm-graph-accent);
 }
 
 .swarm-graph-legend-mark[data-kind='waiting'] {
-  color: var(--swarm-graph-amber);
+  color: var(--swarm-graph-warning);
 }
 
 .swarm-graph-legend-mark:is([data-kind='waiting'], [data-kind='broadcast']) {

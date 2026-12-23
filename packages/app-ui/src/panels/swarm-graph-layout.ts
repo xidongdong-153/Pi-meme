@@ -1,4 +1,4 @@
-export type GraphColor = 'ink' | 'muted' | 'line' | 'paper' | 'panel' | 'amber' | 'teal' | 'green' | 'red'
+export type GraphColor = 'ink' | 'muted' | 'line' | 'paper' | 'panel' | 'warning' | 'accent' | 'success' | 'danger'
 
 export type HiveActivity = 'working' | 'waiting' | 'idle' | 'ended'
 
@@ -146,7 +146,7 @@ function hiveCell(cell: HiveCell, at: Point, width: number): GraphItem {
   const outline = box(x - width / 2, y - 23, width, 45, 9)
   const marks: GraphMark[] = []
   if (cell.recent) {
-    marks.push({ shape: 'path', d: outline, fill: 'teal', opacity: 0.17 })
+    marks.push({ shape: 'path', d: outline, fill: 'accent', opacity: 0.17 })
   }
   marks.push(
     { shape: 'avatar', at: { x, y: y - 6 }, src: cell.avatar, size: 30 },
@@ -167,11 +167,11 @@ const cellsPerGroup = 6
 
 function hiveTile(outline: string, complete: boolean, coordinator = false): GraphMark[] {
   const marks: GraphMark[] = [{ shape: 'path', d: outline, fill: 'panel' }]
-  if (complete) marks.push({ shape: 'path', d: outline, fill: 'green', opacity: 0.1 })
+  if (complete) marks.push({ shape: 'path', d: outline, fill: 'success', opacity: 0.1 })
   marks.push({
     shape: 'path',
     d: outline,
-    stroke: complete ? 'green' : coordinator ? 'teal' : 'line',
+    stroke: complete ? 'success' : coordinator ? 'accent' : 'line',
     width: complete || coordinator ? 1.7 : 1.2,
   })
   return marks
@@ -182,7 +182,7 @@ function hiveCoordinator(cell: HiveCell, at: Point, done: number, total: number)
   const outline = hexagon(at, hiveRadius)
   const marks = hiveTile(outline, total > 0 && done === total, true)
   if (cell.recent) {
-    marks.push({ shape: 'path', d: box(x - 33, y - 48, 66, 66, 16), fill: 'teal', opacity: 0.17 })
+    marks.push({ shape: 'path', d: box(x - 33, y - 48, 66, 66, 16), fill: 'accent', opacity: 0.17 })
   }
   marks.push(
     { shape: 'avatar', at: { x, y: y - 15 }, src: cell.avatar, size: 56 },
@@ -344,7 +344,7 @@ function hiveConnection(link: HiveLink, from: HivePort, to: HivePort): GraphItem
   const start = toward(from.at, control, from.inset)
   const end = toward(to.at, control, to.inset)
   const waiting = link.kind === 'waiting'
-  const color = waiting ? 'amber' : 'teal'
+  const color = waiting ? 'warning' : 'accent'
   return {
     key: JSON.stringify([link.kind, link.from, link.to]),
     marks: [
@@ -388,7 +388,7 @@ function arrowLink(link: MentionLink, from: Point, to: Point, names: ReadonlyMap
   const d = length
     ? `M${xy(start)} Q${xy(control)} ${xy(end)}`
     : `M${xy(start)} C${from.x + 43} ${from.y + 55} ${xy(incoming)} ${xy(end)}`
-  const color = link.recent ? 'teal' : 'muted'
+  const color = link.recent ? 'accent' : 'muted'
   const opacity = link.recent ? 1 : link.broadcast ? 0.54 : 0.68
   const marks: GraphMark[] = [
     { shape: 'path', d, stroke: color, width: thickness, dash: link.broadcast ? [4, 3] : undefined, opacity },
@@ -398,7 +398,7 @@ function arrowLink(link: MentionLink, from: Point, to: Point, names: ReadonlyMap
     const at = length
       ? { x: (start.x + 2 * control.x + end.x) / 4, y: (start.y + 2 * control.y + end.y) / 4 + 3 }
       : { x: control.x, y: control.y - 6 }
-    marks.push({ ...label(at, String(link.count), 10, link.recent ? 'teal' : 'muted'), halo: 'paper' })
+    marks.push({ ...label(at, String(link.count), 10, link.recent ? 'accent' : 'muted'), halo: 'paper' })
   }
   return {
     key: `edge:${link.id}`,
@@ -424,7 +424,13 @@ function mentionNode(node: MentionNode, { x, y }: Point): GraphItem {
     })
   }
   marks.push(
-    { shape: 'path', d: outline, fill: 'panel', stroke: node.recent || node.coordinator ? 'teal' : 'line', width: 1.2 },
+    {
+      shape: 'path',
+      d: outline,
+      fill: 'panel',
+      stroke: node.recent || node.coordinator ? 'accent' : 'line',
+      width: 1.2,
+    },
     {
       ...label({ x: x + (node.avatar ? 11 : 0), y: y + 4 }, node.name, 11.5),
       maxWidth: node.avatar ? nodeWidth - 38 : nodeWidth - 15,
