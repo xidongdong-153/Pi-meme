@@ -42,7 +42,7 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { useReorderableTabs } from '@pi-meme/ui/lib/use-reorderable-tabs'
 import { BrowserFavicon, BrowserOmnibox } from '@pi-meme/browser/ui/browser-omnibox'
-import { isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
+import { formatBrowserSite, isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
 import type { BrowserPlatform, BrowserSnapshot, BrowserTab } from '@pi-meme/contracts/browser'
 import type { UiContributionProps, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
 import { PageHeader, PageHeaderNavigation, PageHeaderSidebar } from './page-header'
@@ -814,17 +814,14 @@ export function WorkspacePanels({
   const frequentSites = useMemo(() => {
     if (!webHeroEnabled || !browserSnapshot?.history.length) return []
     const now = Date.now()
-    return [...browserSnapshot.history]
-      .sort((a, b) => {
-        const localA = isLocalBrowserUrl(a.url) ? 25 : 0
-        const localB = isLocalBrowserUrl(b.url) ? 25 : 0
-        const ageA = Math.max(1, (now - Date.parse(a.visitedAt)) / 3_600_000)
-        const ageB = Math.max(1, (now - Date.parse(b.visitedAt)) / 3_600_000)
-        const scoreA = localA + (a.visitCount ?? 1) * 8 + 60 / ageA
-        const scoreB = localB + (b.visitCount ?? 1) * 8 + 60 / ageB
-        return scoreB - scoreA
-      })
-      .slice(0, 6)
+    const score = (entry: BrowserSnapshot['history'][number]) => {
+      const local = isLocalBrowserUrl(entry.url) ? 25 : 0
+      const count = typeof entry.visitCount === 'number' && Number.isFinite(entry.visitCount) ? entry.visitCount : 1
+      const ts = Date.parse(entry.visitedAt)
+      const age = Number.isFinite(ts) ? Math.max(1, (now - ts) / 3_600_000) : Number.POSITIVE_INFINITY
+      return local + count * 8 + 60 / age
+    }
+    return [...browserSnapshot.history].sort((a, b) => score(b) - score(a)).slice(0, 6)
   }, [webHeroEnabled, browserSnapshot?.history])
   const toolErrors = [
     ...new Set([
@@ -1390,41 +1387,44 @@ export function WorkspacePanels({
                           <h2 className="mb-2.5 text-xs font-medium text-muted-foreground">常访与最近</h2>
                           <div className="grid grid-cols-1 gap-2 @min-[28rem]:grid-cols-2 @min-[42rem]:grid-cols-3">
                             {frequentSites.map((item) => {
-                              const host = (() => {
-                                try {
-                                  return new URL(item.url).host
-                                } catch {
-                                  return item.url
-                                }
-                              })()
+                              const site = formatBrowserSite(item)
                               return (
                                 <div
                                   key={item.id}
-                                  className="group relative flex min-w-0 items-center rounded-xl border border-border/40 bg-secondary/35 transition-colors hover:bg-secondary/65"
+                                  className="group relative flex min-w-0 items-stretch rounded-xl border border-border/40 bg-secondary/35 transition-colors hover:bg-secondary/65 motion-reduce:transition-none"
                                 >
                                   <button
                                     type="button"
-                                    onClick={() => onOpenWebPage?.(item.url)}
-                                    className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 pr-8 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl cursor-pointer"
+                                    disabled={!site.valid}
+                                    title={site.tooltip}
+                                    onClick={() => {
+                                      if (site.valid) onOpenWebPage?.(item.url)
+                                    }}
+                                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2.5 pr-[2rem] text-left cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   >
-                                    <BrowserFavicon src={item.favicon} className="size-4 shrink-0" />
+                                    <BrowserFavicon
+                                      src={site.valid ? item.favicon : undefined}
+                                      className="size-4 shrink-0 text-muted-foreground"
+                                    />
                                     <div className="min-w-0 flex-1">
-                                      <p className="truncate text-xs font-medium text-foreground">
-                                        {item.title || host}
+                                      <p className="truncate text-xs font-medium leading-4 text-foreground">
+                                        {site.title}
                                       </p>
-                                      <p className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                                        {item.url}
-                                      </p>
+                                      {site.subtitle ? (
+                                        <p className="truncate text-[11px] leading-4 text-muted-foreground">
+                                          {site.subtitle}
+                                        </p>
+                                      ) : null}
                                     </div>
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`移除常访记录：${item.title || host}`}
+                                    aria-label={site.removeLabel}
                                     onClick={(event) => {
                                       event.stopPropagation()
                                       void browserPlatform?.history(item.id)
                                     }}
-                                    className="absolute right-1.5 inline-flex size-5 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-background/70 hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-muted-foreground opacity-0 pointer-events-none transition-opacity cursor-pointer hover:bg-background/70 hover:text-foreground group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                                   >
                                     <X className="size-3" />
                                   </button>

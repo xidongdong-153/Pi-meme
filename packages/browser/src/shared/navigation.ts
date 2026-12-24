@@ -1,4 +1,5 @@
 import type { BrowserSettings } from '@pi-meme/contracts/browser'
+import { systemMetadataUrl } from '@pi-meme/contracts/system-client-reads'
 
 export function browserUrl(input: string, search: BrowserSettings['search'] = 'bing') {
   const text = input.trim()
@@ -37,5 +38,59 @@ export function isLocalBrowserUrl(value: string) {
     )
   } catch {
     return false
+  }
+}
+export type BrowserSiteDisplay = {
+  valid: boolean
+  host: string
+  title: string
+  subtitle: string
+  tooltip?: string
+  removeLabel: string
+}
+function sanitizeHttpUrl(raw: string): { host: string; pathname: string; display: string; safeHref: string } | null {
+  const trimmed = raw.trim()
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  const safeHref = systemMetadataUrl(trimmed)
+  if (!safeHref) return null
+  const safe = new URL(safeHref)
+  if (!safe.host) return null
+  const pathname = safe.pathname.replace(/\/+$/, '')
+  return { host: safe.host, pathname, display: pathname ? `${safe.host}${pathname}` : safe.host, safeHref }
+}
+export function formatBrowserSite(item: { url: unknown; title: unknown }): BrowserSiteDisplay {
+  const site = typeof item.url === 'string' ? sanitizeHttpUrl(item.url) : null
+  if (!site) {
+    return {
+      valid: false,
+      host: '',
+      title: '无效链接',
+      subtitle: '',
+      tooltip: undefined,
+      removeLabel: '从历史中移除无效链接',
+    }
+  }
+  const rawTitle = typeof item.title === 'string' ? item.title.trim() : ''
+  const title = !rawTitle
+    ? site.host
+    : /^https?:\/\//i.test(rawTitle)
+      ? (sanitizeHttpUrl(rawTitle)?.display ?? site.host)
+      : rawTitle
+  const candidate = title === site.host ? site.pathname : site.display
+  const subtitle = candidate && candidate !== title ? candidate : ''
+  const tooltip = title !== site.display && title !== site.safeHref ? `${title}\n${site.safeHref}` : site.safeHref
+  return {
+    valid: true,
+    host: site.host,
+    title,
+    subtitle,
+    tooltip,
+    removeLabel: `从历史中移除：${title}`,
   }
 }
