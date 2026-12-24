@@ -84,6 +84,7 @@ export function MobileSessionDrawer({
   settingsOpen = false,
   settingsSection = 'general',
   settingsSaving = false,
+  showBrowserSettings = false,
   onOpenSettings,
   onGoHome,
 }: {
@@ -119,6 +120,7 @@ export function MobileSessionDrawer({
   settingsOpen?: boolean
   settingsSection?: SettingsSection
   settingsSaving?: boolean
+  showBrowserSettings?: boolean
   onOpenSettings?: (section: SettingsSection) => void
   onGoHome?: () => void
 }) {
@@ -553,6 +555,7 @@ export function MobileSessionDrawer({
                 </div>
                 <SettingsDirectory
                   mobile
+                  showBrowser={showBrowserSettings}
                   sectionId={settingsSection}
                   saving={settingsSaving}
                   onNavigate={(section) => {

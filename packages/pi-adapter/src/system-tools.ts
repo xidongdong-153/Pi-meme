@@ -15,6 +15,7 @@ const systemReadDescription = [
   `用 capabilities.describe 传 [操作名或最多 ${systemDescribeLimit} 个名称的数组,{format:"summary"}] 看速查，省略选项取 schema。`,
   '仅调用 available 且 allowed 的操作。默认目标为执行会话，勿用界面选择替代。codemode 可直接筛选返回值，图片用 image()。',
   '保留筛选传 cursor:nextCursor，按 nextOffset 或 continuation.args 续读。截断或 unknown 不代表完整结果。',
+  '内置网页先查 [{domain:"browser",group:"page"}]，档案用 group:"profile"。遇登录、验证码、2FA 或网站权限确认时停止操作，调用 browser.handOff 并提示用户接管。若无权限则直接提示，勿猜测凭据或重试。',
 ].join('\n')
 
 type SystemImage = { type: 'image'; data: string; mimeType: string }
@@ -73,11 +74,12 @@ export function createSystemTools(
             )
               throw new Error('工作台写操作需要普通模式和完全权限')
             const input = parameters as { operation: string; args: unknown[] }
+            const browser = typeof input.operation === 'string' && input.operation.startsWith('browser.')
             let result: unknown
             try {
               result = await request({ ...input, write, callId }, signal)
             } catch (cause) {
-              if (write) throw cause
+              if (write && !(browser && cause instanceof SystemReadError)) throw cause
               const error =
                 cause instanceof SystemReadError
                   ? { code: cause.code, message: cause.message, details: cause.details }

@@ -183,13 +183,13 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 输入框与已发送用户消息共享 6 类行内实体渲染：Skill、Agent Plugin、MCP、`@文件`、`/swarm` 以及文件选中引用（[输入框编辑器](../packages/chat/src/ui/composer/composer-editor.tsx)、[用户消息渲染](../packages/chat/src/ui/conversation/user-message-content.tsx)）。其中 Agent Plugin 提及通过 Pi 自定义条目 `pi-meme.plugin-mentions` 按对应用户消息 `entryId` 独立持久化并参与历史投影与索引，不污染发送给模型的 prompt 文本；乐观发送、刷新恢复、排队/插话与撤销回填全程保持双端一致（[消息投影](../packages/pi-runtime/src/sdk/message-projection.ts)、[插件标签](../packages/chat/src/ui/composer/editor-plugin-tokens.ts)）。
 
-文件选中多标签引用由 [file-references.ts](../packages/contracts/src/file-references.ts) 定义契约：在文件工作台（代码、Markdown 或 Diff）划词后可将多处选区（单条消息上限 32 条）作为行内标签加入主聊天或侧边聊天输入框，每条引用携带来源工作区 `WorkspaceRef`（隔离跨会话与远程 Host 并支持点击回跳）、相对路径、行号范围或 Markdown 标题锚点及截断后的片段（单条最多 200 行 / 8 KiB）。提交时由 `fileReferencesBlockText` 序列化为固定标题结尾块并附带正文 UTF-16 `offset`：未保存变更（`dirty`）、Diff 选区或不超过 20 行的短选区自动内联片段，较长的已保存代码仅传定位信息供模型按需读取。渲染与撤销回填通过 `parseFileReferencesBlock` 还原为可点击回跳的行内标签，消息复制与摘要使用可读短标签（[文件引用标签](../packages/chat/src/ui/composer/editor-file-ref-tokens.ts)、[撤销回填](../packages/chat/src/ui/composer/restore-user-message.ts)）。
+文件选中多标签引用由 [file-references.ts](../packages/contracts/src/file-references.ts) 定义契约：在文件工作台（代码、Markdown 或 Diff）划词后可将多处选区（单条消息上限 32 条）作为行内标签加入主聊天或侧边聊天输入框，每条引用携带来源工作区 `WorkspaceRef`（隔离跨会话与远程 Host 并支持点击回跳）、相对路径、行号范围或 Markdown 标题锚点及截断后的片段（单条最多 200 行 / 8 KiB）。提交时由 `fileReferencesBlockText` 序列化为固定标题结尾块并附带正文 UTF-16 `offset`：未保存变更（`dirty`）、Diff 选区或不超过 20 行的短选区自动内联片段，较长的已保存代码仅传定位信息供模型按需读取。渲染与撤销回填通过 `parseFileReferencesBlock` 还原为可点击回跳的行内标签，消息复制与摘要使用可读短标签（[文件引用标签](../packages/chat/src/ui/composer/editor-file-ref-tokens.ts)、[撤销回填](../packages/chat/src/ui/composer/restore-user-message.ts)）。与网页批注、附件同时存在时，严格按 `正文 → fileReferences → browserAnnotations → chat-attachments` 顺序序列化（[image-attachment.ts](../packages/chat/src/ui/composer/image-attachment.ts)），并在历史显示、排队编辑和撤销回填时按严格逆序剥离。
 
 实现见 [恢复判定](../packages/pi-runtime/src/sdk/recovery.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts) 和 [输入框按钮](../packages/chat/src/ui/composer/composer-toolbar.tsx)。
 
 ## 撤销用户消息
 
-点击用户消息的“撤销到此处”会先弹出确认窗口并只读预检（不启动休眠 Worker）：若从该消息起存在未撤销的文件变更，确认窗口会列出多轮合并后的文件增删摘要，并默认勾选“回退文件更改”；若文件已在外部被修改、跨轮记录中断或处于只读权限，仍可取消勾选仅撤销对话记录。确认后先暂停活跃 Goal、清空未投递队列并停止当前执行及子任务树；若勾选回退文件，则在文件回退屏障下原子校验并恢复目标文件（文件回退失败时直接报错返回，不破坏会话历史）。随后将原生 JSONL 回退到目标用户消息之前、清理被移除轮次的 `.changes/` 记录，并把原消息正文、附件、技能、插件提及与文件选中引用等完整回填到底部输入框，未投递的旧队列移入当前窗口的待恢复列表。撤销首条用户消息后保留空会话身份不被误删。“从这段回复新建会话”仍用于创建独立会话，不属于消息撤销。
+点击用户消息的“撤销到此处”会先弹出确认窗口并只读预检（不启动休眠 Worker）：若从该消息起存在未撤销的文件变更，确认窗口会列出多轮合并后的文件增删摘要，并默认勾选“回退文件更改”；若文件已在外部被修改、跨轮记录中断或处于只读权限，仍可取消勾选仅撤销对话记录。确认后先暂停活跃 Goal、清空未投递队列并停止当前执行及子任务树；若勾选回退文件，则在文件回退屏障下原子校验并恢复目标文件（文件回退失败时直接报错返回，不破坏会话历史）。随后将原生 JSONL 回退到目标用户消息之前、清理被移除轮次的 `.changes/` 记录，并把原消息正文、附件、网页批注、技能、插件提及与文件选中引用等完整回填到底部输入框，未投递的旧队列移入当前窗口的待恢复列表。撤销首条用户消息后保留空会话身份不被误删。“从这段回复新建会话”仍用于创建独立会话，不属于消息撤销。
 
 点击“停止当前任务”后，未执行队列保留。主输入框调整的模型或思考强度先暂存；清空输入后点击“继续当前任务”，按所选配置继续已有对话，保留历史，不回退原用户消息。有草稿时发送新的消息。需要修改并重发历史输入时，使用消息的“撤销到此处”入口回填至底部输入框后再发送。
 

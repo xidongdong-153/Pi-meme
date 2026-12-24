@@ -1,4 +1,5 @@
 import { setTimeout, clearTimeout } from 'node:timers'
+import { browserAgentOperations, browserOperationsWithWait } from '@pi-meme/contracts/browser-agent'
 import { randomUUID } from 'node:crypto'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import type {
@@ -39,10 +40,16 @@ function isViewportMeasurement(value: unknown) {
 }
 
 const allowed = new Set([
+  ...browserAgentOperations.map((op) => op.name),
   ...clientReadDefinitions.map((definition) => definition.name),
   ...visualizationClientOperationDefinitions.map((definition) => definition.name),
   'appearance.get',
   'appearance.save',
+  'browser.list',
+  'browser.screenshot',
+  'browser.open',
+  'browser.navigate',
+  'browser.close',
 ])
 function validIdentity(value: unknown): value is SystemClientIdentity {
   if (!value || typeof value !== 'object') return false
@@ -178,12 +185,25 @@ export class SystemClientBridge {
     }
     pending.finish(reply.result, reply.error, code as ReadErrorCode | undefined, reply.errorDetails)
   }
-  request(clientId: string | undefined, session: SessionRef, operation: string, args: unknown[], signal: AbortSignal) {
+  isPending(clientId: string, id: string, identity: SystemClientIdentity) {
+    const pending = this.pending.get(id)
+    return Boolean(
+      pending && pending.clientId === clientId && same(pending.identity, identity) && this.matches(clientId, identity),
+    )
+  }
+  request(
+    clientId: string | undefined,
+    session: SessionRef,
+    operation: string,
+    args: unknown[],
+    signal: AbortSignal,
+    executionId?: string,
+  ) {
     signal.throwIfAborted()
     const identity = this.identity(clientId)
     if (!clientId || !identity) throw new SystemReadError('disconnected', '发起客户端未连接')
     if (!this.supports(clientId, operation)) throw new SystemReadError('not-supported', '发起客户端不支持此操作')
-    const timeout = 30_000
+    const timeout = executionId ? 90_000 : browserOperationsWithWait.has(operation) ? 60_000 : 30_000
     const id = randomUUID()
     return new Promise<unknown>((resolve, reject) => {
       let settled = false
@@ -221,6 +241,7 @@ export class SystemClientBridge {
           args,
           session,
           ...identity,
+          ...(executionId !== undefined ? { executionId } : {}),
           deadline: Date.now() + timeout,
         })
       )

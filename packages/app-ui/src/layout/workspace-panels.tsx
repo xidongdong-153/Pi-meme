@@ -1,6 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
+import {
+  Download,
   Grid2X2,
+  History,
   Layers,
   LoaderCircle,
   MessageCircle,
@@ -8,8 +19,10 @@ import {
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
+  Pin,
   Plus,
   Search,
+  Settings,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -24,9 +37,13 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { useReorderableTabs } from '@pi-meme/ui/lib/use-reorderable-tabs'
+import { BrowserFavicon, BrowserOmnibox } from '@pi-meme/browser/ui/browser-omnibox'
+import { isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
+import type { BrowserPlatform, BrowserSnapshot, BrowserTab } from '@pi-meme/contracts/browser'
 import type { UiContributionProps, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
 import { PageHeader, PageHeaderNavigation, PageHeaderSidebar } from './page-header'
 import type { SidebarLayout } from './use-sidebar-layout'
@@ -58,12 +75,19 @@ import { usePaneMotion } from './pane-motion'
 import { ResizeHandle } from './resize-handle'
 import type { WorkspaceView } from './use-workspace-view'
 
+const emptyBrowserPanels: string[] = []
+const emptyBrowserTabs: BrowserTab[] = []
 const tabIconClassName =
   'flex size-3.5 shrink-0 items-center justify-center [&_img]:size-3.5 [&_img]:object-contain [&_svg]:size-3.5'
 
 export function WorkspacePanels({
   panels,
+  onOpenWebPage,
+  browserPlatform,
+  browserTabs = emptyBrowserTabs,
+  onBrowserSettings,
   onClosePanel,
+  browserPanelIds = emptyBrowserPanels,
   chatAnnotationCount = 0,
   chatFileReferenceCount = 0,
   swarmStatus,
@@ -112,7 +136,12 @@ export function WorkspacePanels({
   onClosePanelRequestHandled,
   children,
 }: {
+  onOpenWebPage?: (url: string) => void
+  browserPlatform?: BrowserPlatform
+  browserTabs?: BrowserTab[]
+  onBrowserSettings?: (section?: 'general' | 'history' | 'downloads' | 'clear') => void
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
+  browserPanelIds?: string[]
   chatAnnotationCount?: number
   chatFileReferenceCount?: number
   swarmStatus?: { active: boolean; runningCount: number; allTasksDone: boolean }
@@ -226,6 +255,7 @@ export function WorkspacePanels({
     }))
   }, [])
   const [search, setSearch] = useState('')
+  const [browserSnapshot, setBrowserSnapshot] = useState<BrowserSnapshot>()
   const [openError, setOpenError] = useState('')
   const openRevision = useRef(0)
   const handledRequest = useRef<number | undefined>(undefined)
@@ -343,6 +373,29 @@ export function WorkspacePanels({
       window.removeEventListener('pi-meme:workspace-discarded', remove)
     }
   }, [props.target.hostId])
+  useEffect(() => {
+    if (!browserPlatform) {
+      setBrowserSnapshot(undefined)
+      return
+    }
+    let cancelled = false
+    const refresh = () => {
+      void browserPlatform
+        .snapshot()
+        .then((value) => {
+          if (!cancelled) setBrowserSnapshot(value)
+        })
+        .catch(() => {})
+    }
+    refresh()
+    const release = browserPlatform.onEvent((event) => {
+      if (event.type === 'changed') refresh()
+    })
+    return () => {
+      cancelled = true
+      release()
+    }
+  }, [browserPlatform])
   const layout = state.layout
   useEffect(() => {
     onSystemSnapshot?.({ sessionId: session, layout: { ...layout, tabs: [...layout.tabs], toolActive } })
@@ -672,6 +725,16 @@ export function WorkspacePanels({
   useEffect(() => {
     if (visible && !isSubpage && !unified && layout.open && sidebarOpen && !bothPanesFit) onSidebar(false, sidebarWidth)
   }, [visible, isSubpage, layout.open, sidebarOpen, bothPanesFit, sidebarWidth, onSidebar, unified])
+  const browserIdsKey = browserPanelIds.join(',')
+  useEffect(() => {
+    if (!browserPanelIds.length) return
+    setLayout((value) => {
+      const missing = browserPanelIds.filter((id) => !value.tabs.includes(id))
+      return missing.length
+        ? { ...value, tabs: [...value.tabs, ...missing], active: value.active || missing[0] }
+        : value
+    })
+  }, [browserIdsKey, storageKey, setLayout])
   const pendingFocus = useRef(false)
   useEffect(() => {
     if (!focusComposerRequest) return
@@ -735,11 +798,34 @@ export function WorkspacePanels({
 
   const normalizedSearch = search.trim().toLocaleLowerCase()
   const matchesSearch = (title: string) => title.toLocaleLowerCase().includes(normalizedSearch)
-  const sideChatLauncherVisible = Boolean(onOpenSideChat) && matchesSearch('侧边聊天')
+  const webHeroEnabled = Boolean(browserPlatform && onOpenWebPage)
+  const sideChatLauncherVisible = Boolean(onOpenSideChat) && (webHeroEnabled || matchesSearch('侧边聊天'))
   const visiblePanels = available.filter(
     (panel) => panel.id !== sideChatTabId && resolvePanelAvailability(panel, props.target, dataFacts).launcherVisible,
   )
-  const filtered = visiblePanels.filter((panel) => matchesSearch(panel.title))
+  const filtered = webHeroEnabled ? visiblePanels : visiblePanels.filter((panel) => matchesSearch(panel.title))
+  const launcherTools = useMemo(
+    () => [
+      ...(onOpenSideChat ? [{ id: sideChatTabId, title: '侧边聊天', icon: <MessageSquarePlus /> }] : []),
+      ...visiblePanels.map((panel) => ({ id: panel.id, title: panel.title, icon: panel.icon })),
+    ],
+    [onOpenSideChat, visiblePanels],
+  )
+  const frequentSites = useMemo(() => {
+    if (!webHeroEnabled || !browserSnapshot?.history.length) return []
+    const now = Date.now()
+    return [...browserSnapshot.history]
+      .sort((a, b) => {
+        const localA = isLocalBrowserUrl(a.url) ? 25 : 0
+        const localB = isLocalBrowserUrl(b.url) ? 25 : 0
+        const ageA = Math.max(1, (now - Date.parse(a.visitedAt)) / 3_600_000)
+        const ageB = Math.max(1, (now - Date.parse(b.visitedAt)) / 3_600_000)
+        const scoreA = localA + (a.visitCount ?? 1) * 8 + 60 / ageA
+        const scoreB = localB + (b.visitCount ?? 1) * 8 + 60 / ageB
+        return scoreB - scoreA
+      })
+      .slice(0, 6)
+  }, [webHeroEnabled, browserSnapshot?.history])
   const toolErrors = [
     ...new Set([
       ...Object.values(errors),
@@ -834,6 +920,9 @@ export function WorkspacePanels({
           const isSideChat = id === sideChatTabId
           const directory = id === 'builtin:terminal' ? terminalCwd : undefined
           const title = directory || (isSideChat ? (panel?.title ?? '侧边聊天') : (panel?.title ?? '新标签页'))
+          const browserTab = id.startsWith('builtin:browser:')
+          const browserId = browserTab ? id.slice(16) : undefined
+          const browserTabItem = browserId ? browserTabs.find((item) => item.id === browserId) : undefined
           const closing = isClosingTab(id)
           const icon = panel?.icon ?? (isSideChat ? <MessageSquarePlus /> : <Grid2X2 />)
           const itemProps = reorder.getItemProps(id)
@@ -851,7 +940,7 @@ export function WorkspacePanels({
                   closeTab(id)
                 }
               }}
-              className={`group flex min-w-0 shrink-0 items-center rounded-md ${active === id && (!unified || showTool) ? 'bg-background/80 text-foreground shadow-xs' : 'text-muted-foreground hover:bg-background/40'}`}
+              className={`group flex min-w-0 shrink-0 items-center ${browserTab ? 'rounded-xl border border-transparent' : 'rounded-md'} ${active === id && (!unified || showTool) ? (browserTab ? 'border-border/60 bg-secondary/80 text-foreground shadow-xs' : 'bg-background/80 text-foreground shadow-xs') : 'text-muted-foreground hover:bg-background/40'}`}
             >
               <button
                 ref={(el) => {
@@ -881,12 +970,15 @@ export function WorkspacePanels({
                   itemProps.onKeyDown(event)
                 }}
                 onClick={() => selectTab(id)}
-                className={`flex h-7 min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs ${directory ? 'min-w-28 max-w-56' : unified ? 'min-w-20 max-w-36' : ''}`}
+                className={`flex h-7 min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs ${browserTab || directory ? 'min-w-28 max-w-56' : unified ? 'min-w-20 max-w-36' : ''}`}
               >
                 <span aria-hidden="true" className={tabIconClassName}>
                   {icon}
                 </span>
                 <span className={`${directory ? 'max-w-48' : 'max-w-28'} min-w-0 truncate`}>{title}</span>
+                {browserTabItem?.keepAlive ? (
+                  <Pin aria-label="后台常驻运行中" className="size-2.5 shrink-0 text-primary" />
+                ) : null}
                 {id === 'builtin:swarm' && swarmStatus?.active && (
                   <span
                     className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground tabular-nums"
@@ -907,7 +999,7 @@ export function WorkspacePanels({
                 aria-label={closing ? `正在关闭标签页：${title}` : `关闭标签页：${title}`}
                 disabled={closing}
                 aria-busy={closing || undefined}
-                className={`mr-1 inline-flex items-center rounded p-1 text-muted-foreground transition-opacity duration-200 ease-out hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed ${closing ? 'opacity-100 pointer-events-auto text-muted-foreground/60' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'}`}
+                className={`mr-1 inline-flex items-center rounded p-1 text-muted-foreground transition-opacity duration-200 ease-out hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed ${closing ? 'opacity-100 pointer-events-auto text-muted-foreground/60' : browserTab ? 'opacity-70 hover:opacity-100' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'}`}
                 onClick={(event) => {
                   event.stopPropagation()
                   closeTab(id)
@@ -1145,38 +1237,69 @@ export function WorkspacePanels({
                   <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 @min-[40rem]:px-8 @min-[40rem]:pt-[14vh]">
                     <div className="mx-auto w-full max-w-2xl space-y-6">
                       <div>
-                        <form
-                          onSubmit={(event) => {
-                            event.preventDefault()
-                            const firstId = sideChatLauncherVisible ? sideChatTabId : filtered[0]?.id
-                            if (!firstId) return
-                            setSearch('')
-                            if (firstId === sideChatTabId) handleOpenSideChat()
-                            else open(firstId, 'launcher')
-                          }}
-                        >
-                          <label className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full border border-border/60 bg-secondary/55 px-4 text-sm text-muted-foreground shadow-xs focus-within:border-ring/60 focus-within:bg-secondary/80">
-                            <Search className="size-4 shrink-0 text-muted-foreground" />
-                            <input
-                              autoFocus
-                              aria-label="查找工具和插件"
-                              placeholder="查找工具和插件"
-                              value={search}
-                              onChange={(event) => setSearch(event.target.value)}
-                              className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-                            />
-                            {search ? (
-                              <button
-                                type="button"
-                                aria-label="清空输入"
-                                onClick={() => setSearch('')}
-                                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
-                              >
-                                <X className="size-3" />
-                              </button>
-                            ) : null}
-                          </label>
-                        </form>
+                        {webHeroEnabled ? (
+                          <BrowserOmnibox
+                            variant="hero"
+                            platform={browserPlatform}
+                            value={search}
+                            onChange={setSearch}
+                            searchEngine={browserSnapshot?.settings.search}
+                            searchSuggestionsEnabled={browserSnapshot?.settings.searchSuggestions !== false}
+                            history={browserSnapshot?.history}
+                            searchQueries={browserSnapshot?.searchQueries}
+                            openTabs={browserTabs}
+                            tools={launcherTools}
+                            placeholder="输入网址、搜索或打开工具"
+                            autoFocus
+                            onSubmitUrl={(input) => {
+                              setSearch('')
+                              onOpenWebPage?.(input)
+                            }}
+                            onSwitchTab={(tabId) => {
+                              setSearch('')
+                              open(`builtin:browser:${tabId}`)
+                            }}
+                            onSelectTool={(toolId) => {
+                              setSearch('')
+                              if (toolId === sideChatTabId) handleOpenSideChat()
+                              else open(toolId, 'launcher')
+                            }}
+                            onRemoveSearchQuery={(query) => void browserPlatform?.searchQuery({ remove: query })}
+                          />
+                        ) : (
+                          <form
+                            onSubmit={(event) => {
+                              event.preventDefault()
+                              const firstId = sideChatLauncherVisible ? sideChatTabId : filtered[0]?.id
+                              if (!firstId) return
+                              setSearch('')
+                              if (firstId === sideChatTabId) handleOpenSideChat()
+                              else open(firstId, 'launcher')
+                            }}
+                          >
+                            <label className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full border border-border/60 bg-secondary/55 px-4 text-sm text-muted-foreground shadow-xs focus-within:border-ring/60 focus-within:bg-secondary/80">
+                              <Search className="size-4 shrink-0 text-muted-foreground" />
+                              <input
+                                autoFocus
+                                aria-label="查找工具和插件"
+                                placeholder="查找工具和插件"
+                                value={search}
+                                onChange={(event) => setSearch(event.target.value)}
+                                className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                              />
+                              {search ? (
+                                <button
+                                  type="button"
+                                  aria-label="清空输入"
+                                  onClick={() => setSearch('')}
+                                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground"
+                                >
+                                  <X className="size-3" />
+                                </button>
+                              ) : null}
+                            </label>
+                          </form>
+                        )}
                       </div>
 
                       <div>
@@ -1202,6 +1325,23 @@ export function WorkspacePanels({
                                 <Layers />
                                 扩展中心
                               </DropdownMenuItem>
+                              {onBrowserSettings ? (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onSelect={() => onBrowserSettings('history')}>
+                                    <History />
+                                    历史记录
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => onBrowserSettings('downloads')}>
+                                    <Download />
+                                    下载记录
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => onBrowserSettings('general')}>
+                                    <Settings />
+                                    浏览器设置
+                                  </DropdownMenuItem>
+                                </>
+                              ) : null}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
@@ -1244,6 +1384,56 @@ export function WorkspacePanels({
                           </p>
                         )}
                       </div>
+
+                      {frequentSites.length > 0 ? (
+                        <div>
+                          <h2 className="mb-2.5 text-xs font-medium text-muted-foreground">常访与最近</h2>
+                          <div className="grid grid-cols-1 gap-2 @min-[28rem]:grid-cols-2 @min-[42rem]:grid-cols-3">
+                            {frequentSites.map((item) => {
+                              const host = (() => {
+                                try {
+                                  return new URL(item.url).host
+                                } catch {
+                                  return item.url
+                                }
+                              })()
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="group relative flex min-w-0 items-center rounded-xl border border-border/40 bg-secondary/35 transition-colors hover:bg-secondary/65"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenWebPage?.(item.url)}
+                                    className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 pr-8 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl cursor-pointer"
+                                  >
+                                    <BrowserFavicon src={item.favicon} className="size-4 shrink-0" />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-xs font-medium text-foreground">
+                                        {item.title || host}
+                                      </p>
+                                      <p className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                                        {item.url}
+                                      </p>
+                                    </div>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`移除常访记录：${item.title || host}`}
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      void browserPlatform?.history(item.id)
+                                    }}
+                                    className="absolute right-1.5 inline-flex size-5 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-background/70 hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                                  >
+                                    <X className="size-3" />
+                                  </button>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
 
                       {toolErrors.length > 0 && (
                         <div role="alert" className="mt-3 flex items-start gap-2 text-xs text-destructive">

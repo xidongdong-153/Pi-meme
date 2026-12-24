@@ -39,6 +39,7 @@ export function systemReadInputSchema(name: string): SystemOperation['inputSchem
       'resources.list',
       'commands.list',
       'appearance.get',
+      'browser.list',
       'host.capabilities',
       'memory.status',
     ].includes(name)

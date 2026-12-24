@@ -36,6 +36,7 @@ import type {
   SettingsSnapshot,
   Theme,
 } from '@pi-meme/contracts/settings'
+import { browserInteractionFeature, browserInteractionOperations } from '@pi-meme/contracts/browser-agent'
 import type {
   SystemClientIdentity,
   SystemClientRegistration,
@@ -1285,7 +1286,26 @@ export class HostClient {
           }
           assertActive()
           if (!client) throw new SystemReadError('not-supported', '客户端操作不可用')
-          return client.handler(request, { assertActive })
+          return client.handler(request, {
+            assertActive,
+            confirmPending: async () => {
+              assertActive()
+              const browser = request.operation.startsWith('browser.')
+              // Older Hosts can still route legacy browser actions without supporting the pending check.
+              if (browser && !registration?.features?.includes(browserInteractionFeature)) return
+              const deadline = browser
+                ? AbortSignal.timeout(Math.min(30_000, Math.max(1, request.deadline - Date.now())))
+                : undefined
+              const signal =
+                deadline && registration ? AbortSignal.any([deadline, registration.controller.signal]) : deadline
+              const pending = await this.rpc('system:pending', [request.id, identity], null, signal).catch((cause) => {
+                assertActive()
+                throw cause
+              })
+              if (!pending) throw new SystemReadError('cancelled', '网页操作已取消')
+              assertActive()
+            },
+          })
         }
         void execute()
           .then(
@@ -1420,7 +1440,9 @@ export class HostClient {
         if (!features.includes('system-tools')) return
         while (current()) {
           const operations = (this.systemClient?.operations ?? []).filter(
-            (name) => !visualizationOperations.has(name) || features.includes('visualize-runtime'),
+            (name) =>
+              (!visualizationOperations.has(name) || features.includes('visualize-runtime')) &&
+              (!browserInteractionOperations.has(name) || features.includes(browserInteractionFeature)),
           )
           const confirmed = registration.confirmedOperations
           if (confirmed?.length === operations.length && operations.every((name, index) => name === confirmed[index]))

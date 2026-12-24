@@ -325,11 +325,20 @@ export function createWorkerSession(
             .catch((cause: unknown) => {
               if (worker === current && !controller.signal.aborted) {
                 const read = request.kind === 'system' && !request.systemRequest?.write
+                const operation = request.systemRequest?.operation
                 const failure = cause instanceof SystemReadError ? cause : undefined
+                const browserFailure =
+                  request.kind === 'system' &&
+                  typeof operation === 'string' &&
+                  operation.startsWith('browser.') &&
+                  failure !== undefined
+                const structured = read || browserFailure
                 send({
                   hostReply: request.id,
-                  error: read ? (failure?.message ?? '读取失败；未返回内部错误正文') : String(cause),
-                  ...(read ? { errorCode: failure?.code ?? 'internal-error', errorDetails: failure?.details } : {}),
+                  error: structured ? (failure?.message ?? '读取失败；未返回内部错误正文') : String(cause),
+                  ...(structured
+                    ? { errorCode: failure?.code ?? 'internal-error', errorDetails: failure?.details }
+                    : {}),
                 })
               }
             })

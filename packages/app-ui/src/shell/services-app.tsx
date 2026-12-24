@@ -1,3 +1,4 @@
+import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import type { PlatformAdapter } from '@pi-meme/contracts/host'
 import { AppearanceProvider } from '@pi-meme/settings/ui/appearance-provider'
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
@@ -26,10 +27,12 @@ function ServiceApp({
 
 export function ServicesApp({
   registry,
+  browser,
   workspaceViewStorage,
   nativeWindow,
   onBootComplete,
 }: {
+  browser?: BrowserPlatform
   workspaceViewStorage?: PlatformAdapter['workspaceView']
   registry: ServiceRegistry
   nativeWindow: boolean
@@ -253,6 +256,7 @@ export function ServicesApp({
             hostId={service.hostId}
             hostAddress={service.address}
             hostLocal={service.local}
+            browser={browser}
             nativeWindow={nativeWindow}
             localPlatform={service.local && client.nativePlatformAvailable}
             onHostConnection={() => {}}

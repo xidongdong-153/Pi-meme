@@ -1,3 +1,4 @@
+import { browserInteractionFeature } from '@pi-meme/contracts/browser-agent'
 import { validateVisualizationState } from '@pi-meme/contracts/visualize'
 import type { ContextWindowApi, ContextWindowTarget } from '@pi-meme/contracts/context-window'
 import { readSessionOperation } from './session-read-operations'
@@ -1467,6 +1468,7 @@ export async function createAppControl(options: Options) {
       fileOperations: ['preview', 'search', 'write', 'create', 'rename', 'delete', 'watch'],
       features: [
         'system-tools',
+        browserInteractionFeature,
         ...(options.visualizations ? (['visualize', 'visualize-runtime'] as const) : []),
         ...(options.imageGeneration ? ['image-generation' as const] : []),
         ...(options.models ? ['models' as const] : []),

@@ -24,6 +24,13 @@ import { HistoryMarkdown } from '@pi-meme/history/ui/history-markdown'
 import { MemorySettings } from '@pi-meme/memory/ui/memory-settings'
 import { resolveModelThinkingLevel, type PiMessage } from '@pi-meme/contracts/pi'
 import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sessions'
+import type { BrowserPlatform } from '@pi-meme/contracts/browser'
+import { BrowserFavicon } from '@pi-meme/browser/ui/browser-omnibox'
+import { BrowserPanel } from '@pi-meme/browser/ui/browser-panel'
+import { BrowserSettings } from '@pi-meme/browser/ui/browser-settings'
+import { useBrowser } from '@pi-meme/browser/ui/use-browser'
+import { annotationAttachment } from '@pi-meme/chat/ui/composer/image-attachment'
+import { parseAnnotations } from '@pi-meme/contracts/browser-annotations'
 import { useSchedules } from '@pi-meme/schedules/ui/use-schedules'
 import { ScheduleLocationSelector } from './shell/schedule-location-selector'
 import { ActivityPanel } from '@pi-meme/activities/ui/activity-panel'
@@ -133,6 +140,7 @@ import {
   Folder,
   Globe,
   Lightbulb,
+  LoaderCircle,
   Paperclip,
   PieChart,
   Sparkles,
@@ -183,6 +191,7 @@ function AppContent({
   host,
   plugins,
   call,
+  browser: browserPlatform,
   nativeWindow = false,
   localPlatform = false,
   hostId,
@@ -203,6 +212,7 @@ function AppContent({
   host: HostApi
   plugins: PluginClient
   call: <T>(method: string, args?: unknown[]) => Promise<T>
+  browser?: BrowserPlatform
   nativeWindow?: boolean
   localPlatform?: boolean
   hostId?: string
@@ -214,6 +224,7 @@ function AppContent({
   onBootComplete?: () => void
 }) {
   const mobileWeb = useMobileWeb(nativeWindow)
+  const browserUnstored = useRef<() => boolean>(() => false)
   const systemPanelSnapshot = useRef<{ sessionId: string; layout: PanelLayoutState } | null>(null)
   const receiveSystemPanelSnapshot = useCallback((snapshot: { sessionId: string; layout: PanelLayoutState } | null) => {
     systemPanelSnapshot.current = snapshot
@@ -399,7 +410,7 @@ function AppContent({
   )
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
-      if (fileStore.hasDirty() || chat.hasUnstoredDraft()) event.preventDefault()
+      if (fileStore.hasDirty() || chat.hasUnstoredDraft() || browserUnstored.current()) event.preventDefault()
     }
     window.addEventListener('beforeunload', unload)
     return () => window.removeEventListener('beforeunload', unload)
@@ -673,13 +684,22 @@ function AppContent({
     return () => chat.setReadVisible(false)
   }, [chatVisible, active, chatPaneVisible, mobileWeb, settingsOpen, chat.setReadVisible])
   const [mcpLocation, setMcpLocation] = useState<McpSettingsLocation>()
+  const [browserSettingsTarget, setBrowserSettingsTarget] = useState<'general' | 'history' | 'downloads' | 'clear'>(
+    'general',
+  )
+  useEffect(() => {
+    if (!settingsOpen || navigation.settings.section !== 'browser') setBrowserSettingsTarget('general')
+  }, [settingsOpen, navigation.settings.section])
   const openMcpSettings = (location: McpSettingsLocation) => {
     setMcpLocation(location)
     navigation.open({ kind: 'customization', section: 'mcp' })
   }
   const settingsReturnFocus = useRef<HTMLElement | null>(null)
   const confirmationReturnFocus = useRef<HTMLElement | null>(null)
-  function openSettings(section: SettingsSection = 'general') {
+  function openSettings(
+    section: SettingsSection = 'general',
+    browserTarget?: 'general' | 'history' | 'downloads' | 'clear',
+  ) {
     if (!settingsOpen) {
       const focused = document.activeElement
       const triggerId = focused?.closest('[role="menu"]')?.getAttribute('aria-labelledby')
@@ -690,6 +710,7 @@ function AppContent({
           : null
     }
     setMcpLocation(undefined)
+    setBrowserSettingsTarget(section === 'browser' ? (browserTarget ?? 'general') : 'general')
     navigation.openSettings(section)
   }
   function returnFromSettings() {
@@ -935,6 +956,7 @@ function AppContent({
   const assertRestartAllowed = () => {
     if (fileStore.hasDirty() || instructionsDirty || instructionsSaving || memoryDirty || memorySaving || dirtyPage)
       throw new Error('仍有未保存的文件、设置或页面，请先保存后再维护存储')
+    if (browserUnstored.current()) throw new Error('浏览器草稿尚未保存，请先重试保存后再维护存储')
     if (chat.hasDraftInput()) throw new Error('仍有未发送的草稿或附件，请先处理后再维护存储')
   }
   const restartGuard = useRef(assertRestartAllowed)
@@ -945,6 +967,10 @@ function AppContent({
   )
   async function beforeDeactivate(options?: { switchingHost?: boolean }) {
     if (instructionsSaving || memorySaving || storageMaintaining) return false
+    if (browserUnstored.current()) {
+      chat.setError('浏览器草稿尚未保存，请先重试保存')
+      return false
+    }
     const filesDirty = options?.switchingHost !== false && fileStore.hasDirty()
     if (!dirtyPage && !instructionsDirty && !memoryDirty && !filesDirty) return true
     const hasOtherDirty = Boolean(dirtyPage || instructionsDirty || memoryDirty)
@@ -2315,6 +2341,85 @@ function AppContent({
     if (appSession) void activities.store.refresh(appSession)
     void chat.refreshSnapshot()
   }, [gitAvailability.retry, contextState.retry, visualize.retry, appSession, activities.store, chat.refreshSnapshot])
+  const browserOwner = JSON.stringify([hostId ?? hostAddress ?? '', appSession?.sessionId ?? chat.workspaceUiKey])
+  const browserCurrentOwner = useRef(browserOwner)
+  browserCurrentOwner.current = browserOwner
+  const browser = useBrowser({
+    platform: runtimeSessionKey && !appSession ? undefined : browserPlatform,
+    owner: browserOwner,
+    active: active && chatVisible,
+    onDiscard: () => chat.composerStore.setAttachments((items) => items.filter((item) => !item.browserAnnotation)),
+    onAnnotationRemove: (id) =>
+      chat.composerStore.setAttachments((items) => items.filter((item) => item.browserAnnotation?.id !== id)),
+    onAnnotation: (annotation) => {
+      const sent = chat.chat.messages.some((message) => {
+        if (message.role !== 'user') return false
+        const content = 'content' in message ? message.content : ''
+        const text =
+          typeof content === 'string'
+            ? content
+            : content
+                .filter((part) => part.type === 'text')
+                .map((part) => part.text)
+                .join('')
+        return parseAnnotations(text, []).annotations.some((item) => item.id === annotation.id)
+      })
+      if (sent) return
+      chat.composerStore.setAttachments((items) =>
+        items.some((item) => item.id === annotation.id)
+          ? items.map((item) => (item.id === annotation.id ? annotationAttachment(annotation) : item))
+          : [...items, annotationAttachment(annotation)],
+      )
+    },
+    onFocusChat: () => setComposerFocusRequest((value) => value + 1),
+    onSubmit: () => {
+      navigation.home()
+      setComposerFocusRequest((value) => value + 1)
+      requestAnimationFrame(() => {
+        if (browserCurrentOwner.current === browserOwner) void chat.send()
+      })
+    },
+    onSettings: () => openSettings('browser'),
+    onOpen: (id) => {
+      navigation.home()
+      openTool(id)
+    },
+  })
+  browserUnstored.current = browser.hasUnstored
+  useEffect(() => {
+    if (!browser.ready) return
+    const attachments = [
+      ...chat.attachments,
+      ...chat.sendingAttachments,
+      ...chat.failedDrafts.flatMap((item) => item.attachments),
+    ]
+    const annotations = attachments
+      .flatMap((item) => (item.browserAnnotation ? [item.browserAnnotation] : []))
+      .filter((item, index, all) => all.findIndex((other) => other.id === item.id) === index)
+    browser.syncAnnotations(annotations)
+  }, [browser.ready, browser.syncAnnotations, chat.attachments, chat.sendingAttachments, chat.failedDrafts])
+  useEffect(() => {
+    if (!browserPlatform || !active || !chatVisible) return
+    const follow = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+      if (!(link instanceof HTMLAnchorElement) || link.hasAttribute('download') || !/^https?:/.test(link.href)) return
+      if (link.origin === window.location.origin && link.pathname.startsWith('/api/')) return
+      event.preventDefault()
+      event.stopPropagation()
+      void browserPlatform.openLink(link.href, browserOwner).catch((cause) => chat.setError(String(cause)))
+    }
+    document.addEventListener('click', follow, true)
+    return () => document.removeEventListener('click', follow, true)
+  }, [browserPlatform, browserOwner, active, chatVisible, chat.setError])
   const panels: UiPanel[] = [
     ...(contextApi
       ? [
@@ -2374,6 +2479,33 @@ function AppContent({
           onCloseMissing={() => dismissMissingLinkedFile(tab)}
         />
       ),
+    })),
+    ...browser.tabs.map((tab) => ({
+      id: `builtin:browser:${tab.id}`,
+      launcher: 'hidden' as const,
+      title: tab.title || '新网页',
+      icon: tab.loading ? (
+        <LoaderCircle className="size-3.5 animate-spin" />
+      ) : (
+        <BrowserFavicon key={tab.favicon} src={tab.favicon} />
+      ),
+      location: 'right' as const,
+      scope: 'app' as const,
+      render: () =>
+        browserPlatform ? (
+          <BrowserPanel
+            platform={browserPlatform}
+            saveError={browser.error}
+            onRetrySave={browser.retrySave}
+            tab={tab}
+            openTabs={browser.tabs}
+            onSwitchTab={(tabId) => openTool(`builtin:browser:${tabId}`)}
+            annotations={browser.workspace?.annotations ?? []}
+            editor={browser.workspace?.editor}
+            viewMode={workspaceView.unified ? 'unified' : 'split'}
+            onSettings={(section = 'general') => openSettings('browser', section)}
+          />
+        ) : null,
     })),
     {
       id: 'builtin:activities',
@@ -2588,6 +2720,7 @@ function AppContent({
   )
   useSystemClient(
     bridge,
+    browserPlatform,
     hostId,
     appearance.bridge,
     (request) =>
@@ -2703,7 +2836,8 @@ function AppContent({
     [serviceUI, bridge],
   )
   const appearanceMode = appearance.snapshot?.settings.appearance?.mode ?? 'system'
-  const mobileSettingsSection = resolveMobileSettingsSection(navigation.settings.section)
+  const showBrowserSettings = Boolean(browserPlatform)
+  const mobileSettingsSection = resolveMobileSettingsSection(navigation.settings.section, showBrowserSettings)
 
   const renderSettingsContent = (section: SettingsSection) => {
     if (section === 'shortcuts') return <ShortcutSettings />
@@ -2777,6 +2911,15 @@ function AppContent({
       onOpenDirectory: () => void settings.openDirectory(),
     }
 
+    if (section === 'browser')
+      return (
+        <BrowserSettings
+          platform={browserPlatform}
+          onOpen={(url) => void browser.create(url)}
+          initialSection={browserSettingsTarget === 'clear' ? 'general' : browserSettingsTarget}
+          openClear={browserSettingsTarget === 'clear'}
+        />
+      )
     if (section === 'host' && serviceUI) return serviceUI.remoteSettings
     if (section === 'host')
       return (
@@ -3263,6 +3406,7 @@ function AppContent({
       settingsOpen={settingsOpen}
       settingsSection={mobileSettingsSection}
       settingsSaving={instructionsSaving || memorySaving || storageMaintaining}
+      showBrowserSettings={showBrowserSettings}
       onOpenSettings={openSettings}
       onCloseSettings={navigation.closeSettings}
       serviceSwitchSlot={
@@ -3696,6 +3840,11 @@ function AppContent({
             onDataRetry={retryPanelData}
             onToolsVisibilityChange={setToolsVisible}
             onSystemSnapshot={receiveSystemPanelSnapshot}
+            onOpenWebPage={browserPlatform && browser.ready ? (url: string) => void browser.create(url) : undefined}
+            browserPlatform={browserPlatform}
+            browserTabs={browser.tabs}
+            onBrowserSettings={(section = 'general') => openSettings('browser', section)}
+            browserPanelIds={browser.tabs.map((tab) => `builtin:browser:${tab.id}`)}
             onClosePanel={(id) => {
               if (id.startsWith('builtin:file:')) {
                 const closing = fileTabsRef.current.find((tab) => tab.id === id)
@@ -3703,6 +3852,10 @@ function AppContent({
                 setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
               }
               if (id === sideChatTabId) return sideChats.close(currentSideChat?.scopeKey ?? currentWorkspaceSession)
+              if (id.startsWith('builtin:browser:')) {
+                void browser.close(id.slice(16))
+                return
+              }
               if (id === 'builtin:files') {
                 const ref: WorkspaceRef | undefined = pluginProps.target.session ?? pluginProps.target.project
                 if (!ref || !fileStore.hasDirty(ref)) return true

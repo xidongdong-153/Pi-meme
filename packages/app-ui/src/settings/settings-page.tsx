@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import {
   ChartNoAxesCombined,
+  Globe,
   Info,
   Image,
   Keyboard,
@@ -66,6 +67,12 @@ export const SETTINGS_GROUPS = [
   {
     label: '系统',
     sections: [
+      {
+        id: 'browser',
+        label: '浏览器',
+        icon: Globe,
+        description: '管理此电脑的内置浏览器、网页批注、下载和网站权限。',
+      },
       { id: 'host', label: '远程', icon: Server, description: '管理 HTTPS 和 SSH 远程连接，查看状态或暂停 SSH 通道。' },
       { id: 'about', label: '关于', icon: Info, description: '查看 Pi meme 和 Pi 运行时版本，检查应用更新。' },
     ],
@@ -78,12 +85,14 @@ const sections = SETTINGS_GROUPS.flatMap<Section>((group) => group.sections)
 
 const MOBILE_HIDDEN_SECTIONS: ReadonlySet<SettingsSection> = new Set(['shortcuts'])
 
-export function isMobileSettingsSectionAvailable(sectionId: SettingsSection): boolean {
-  return !MOBILE_HIDDEN_SECTIONS.has(sectionId)
+export function isMobileSettingsSectionAvailable(sectionId: SettingsSection, showBrowser = false): boolean {
+  if (MOBILE_HIDDEN_SECTIONS.has(sectionId)) return false
+  if (sectionId === 'browser' && !showBrowser) return false
+  return true
 }
 
-export function resolveMobileSettingsSection(sectionId: SettingsSection): SettingsSection {
-  return isMobileSettingsSectionAvailable(sectionId) ? sectionId : 'general'
+export function resolveMobileSettingsSection(sectionId: SettingsSection, showBrowser = false): SettingsSection {
+  return isMobileSettingsSectionAvailable(sectionId, showBrowser) ? sectionId : 'general'
 }
 
 export function getSettingsSection(sectionId: SettingsSection): Section {
@@ -101,9 +110,11 @@ export function SettingsDirectory({
   saving,
   onNavigate,
   mobile = false,
+  showBrowser = false,
   className,
 }: SettingsNavigationProps & {
   mobile?: boolean
+  showBrowser?: boolean
   className?: string
 }) {
   const [query, setQuery] = useState('')
@@ -111,7 +122,7 @@ export function SettingsDirectory({
   const visibleGroups = SETTINGS_GROUPS.map((group) => ({
     ...group,
     sections: group.sections.filter((entry) => {
-      if (mobile && !isMobileSettingsSectionAvailable(entry.id)) return false
+      if (mobile && !isMobileSettingsSectionAvailable(entry.id, showBrowser)) return false
       return `${entry.label} ${entry.description} ${entry.id}`.toLowerCase().includes(search)
     }),
   })).filter((group) => group.sections.length > 0)

@@ -23,6 +23,7 @@ paths:
   - 'packages/git/**'
   - 'packages/file-directory/**'
   - 'packages/terminal/**'
+  - 'packages/browser/**'
   - 'packages/activities/**'
   - 'packages/memory/**'
   - 'packages/visualize/**'
@@ -154,6 +155,7 @@ stateDiagram-v2
 | `sandbox-macos` / `sandbox-linux` / `sandbox-windows` | [macOS 沙箱](../packages/sandbox-macos/src/)、[Linux 沙箱](../packages/sandbox-linux/src/)、[Windows 沙箱](../packages/sandbox-windows/src/) |
 | `usage`                                               | [原生会话用量与活动展示](../packages/usage/src/)                                                                                             |
 | `git`                                                 | [工作区、提交与分支 review，保存的轮次差异及文件撤销入口](../packages/git/src/)                                                              |
+| `browser`                                             | [内置网页工具的 Host 存储与客户端协作](../packages/browser/src/)                                                                             |
 
 Git 工作区 review 读取本地仓库；轮次差异使用会话及所属 Swarm 成员保存的 `edit/write` 前后快照，不覆盖任意命令造成的文件修改。轮次撤销通过正式 HostApi 写回文件。接口和权限见 [HostApi](host-api.md#git-查看与轮次撤销)，记录归属与撤销边界见[本轮文件变更](sessions.md#本轮文件变更)。
 
@@ -165,7 +167,7 @@ Agent 项目服务由 [activities](../packages/activities/src/server/service.ts)
 
 ## 界面组合
 
-[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组提供 11 项设置；具体配置含义见[配置与安全](configuration.md)。插件、技能与规则及 MCP 服务收口到左侧栏“插件”统一页面中分折叠区块管理，[创建向导](skills-and-extensions.md)将对应系统技能放入新聊天草稿。
+[设置导航](../packages/app-ui/src/settings/settings-page.tsx) 由 app-ui 组合，按个人、Agent、系统分组提供 12 项设置（其中 `系统 → 浏览器` 在 Desktop 提供完整管理界面，Web 弹框仅显示不可用说明、移动端隐藏）；具体配置含义见[配置与安全](configuration.md)。插件、技能与规则及 MCP 服务收口到左侧栏“插件”统一页面中分折叠区块管理，[创建向导](skills-and-extensions.md)将对应系统技能放入新聊天草稿。
 
 首页左侧栏常驻显示 `+ 新聊天`、`定时任务`、`插件`、已置顶与分组项目/会话列表及底部 `设置`；当外部插件通过 `navigation.register` 注册页面时，在 `插件` 下方及插件卡片中同时提供入口。返回首页恢复原聊天，切页不终止任务、PTY 或项目服务。页面路由捕获同 Host 目标，不修改后台聊天选择；仅当前插件页挂载。工具面板位置仍只允许 `right`，分栏模式在当前聊天右侧打开可关闭标签页；完整视图由应用将当前会话与工具合并为顶栏标签，工具独占内容区，聊天保持挂载；标签和宽度按 Host、会话保存。活动工具仅在当前会话存在受管服务时出现在工具目录；停止最后一个服务后，已经打开的标签保留结果，关闭、切换或刷新后不恢复空标签。关闭标签不会停止服务。六类 render 槽为 `composer`、`composer-actions`、`tool-card`、`message`、`status`、`settings`；四类消息统一动作使用 `messageActions.register`。输入框 API 复用唯一草稿与提交守卫，发送前处理逐项授权；响应式投影直接订阅 ChatStream，元数据与正文分开订阅。
 
@@ -175,7 +177,7 @@ Agent 项目服务由 [activities](../packages/activities/src/server/service.ts)
 
 正式接口 [HostApi](host-api.md) 使用稳定 `ProjectRef` / `SessionRef` 操作显式目标；App 内部 `/api/rpc` 和客户端选择继续服务内置界面。正式操作不读取或改变界面选择。
 
-[PlatformAdapter](../packages/contracts/src/host.ts) 提供本机文件选择、连接配置、文件管理器/编辑器启动和主题导入导出等平台操作；Electron preload 只连接平台 channel。Remote 目录查询、会话和插件安装经 Host，不把远程路径交给本机文件选择器。
+[PlatformAdapter](../packages/contracts/src/host.ts) 提供本机文件选择、连接配置、文件管理器/编辑器启动、内置浏览器控制（`browser` 字段，契约见 [browser.ts](../packages/contracts/src/browser.ts)）和主题导入导出等平台操作；Electron preload 只连接平台 channel。内置浏览器的主进程实现在 [apps/desktop/src/main/browser/](../apps/desktop/src/main/browser/)，外部网页选取与可信批注浮层分别使用独立 preload（[browser-guest.ts](../apps/desktop/src/preload/browser-guest.ts)、[browser-overlay.ts](../apps/desktop/src/preload/browser-overlay.ts)），Host 的 `/api/rpc` 对 `browser:*` 方法仅允许本机来源（[transport-app.ts](../packages/host/src/transport-app.ts)）。Remote 目录查询、会话和插件安装经 Host，不把远程路径交给本机文件选择器。
 
 “在…打开”只在 macOS Desktop 的本机项目菜单中显示；Web（包括 localhost Host）和远程项目隐藏入口，不查询本机应用。判断使用服务的本机属性与客户端 `nativePlatformAvailable`，不能只看 `service.local`。顶栏与侧栏共用此限制，侧栏的“复制项目路径”不受影响。
 

@@ -7,6 +7,7 @@ paths:
   - packages/host/src/system-client-bridge.ts
   - packages/pi-adapter/src/system-tools.ts
   - packages/app-ui/src/session/use-system-client.ts
+  - packages/contracts/src/browser-agent.ts
   - packages/host/src/memory-system.ts
 ---
 
@@ -24,24 +25,25 @@ Codemode 中 `await tools.system_read({operation,args})` 直接得到公开 JSON
 
 以运行时 `capabilities` 为准，目录按修订分页，默认 50 项、最多 100 项。`args` 按参数顺序传数组，省略的会话目标默认为当前执行根会话。显式 `SessionRef` 使用 `{hostId, sessionId}`，项目工作区可使用 `{hostId, projectId}`。不能传界面选择或路径冒充身份。
 
-按主题查阅[终端](#终端)、[定时任务](#定时任务)、[后台活动的生命周期](host-api.md#agent-项目服务)和[项目与会话](#项目与会话管理)。例如用 `system_read({operation: "capabilities", args: [{domain: "terminal"}]})` 查终端操作，再用 `system_read({operation: "capabilities.describe", args: ["terminal.read"]})` 查参数。下表列出其他能力的读写条件。
+按主题查阅[终端](#终端)、[定时任务](#定时任务)、[Desktop 网页](#desktop-网页)、[后台活动的生命周期](host-api.md#agent-项目服务)和[项目与会话](#项目与会话管理)。例如用 `system_read({operation: "capabilities", args: [{domain: "terminal"}]})` 查终端操作，再用 `system_read({operation: "capabilities.describe", args: ["terminal.read"]})` 查参数。下表列出其他能力的读写条件。
 
-| 能力         | 读取                                                                        | 修改                                                                                              |
-| ------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 可视化       | `visualizations.list`、`visualizations.read`、`visualizations.previewState` | `visualizations.export`；创建与保存版本沿用 `save_visualization`                                  |
-| 上下文窗口   | `contextWindow.list`、`get`、`item`、`reply`、`piece`、`image`              | 只读；默认摘要，正文和图片显式分页读取                                                            |
-| 文件         | `files.list`、`read`、`preview`、`search`                                   | `files.write`，需文件修订                                                                         |
-| Git 与计划   | `git.availability`、`git.snapshot`、`git.diff`、`plans.list`                | Git 现有专用入口保持原权限                                                                        |
-| 任务进度     | `taskProgress.list` 分页读取当前分支的任务与步骤                            | 内置 `update_plan` 向当前执行会话提交完整清单，普通和 Plan 模式均可使用                           |
-| 个人资料     | `profile.get`、`profile.avatar`                                             | `profile.save`，需修订                                                                            |
-| 外观         | `appearance.get`                                                            | `appearance.save`，需修订，仅发起客户端                                                           |
-| MCP          | `mcp.get`                                                                   | `mcp.save`、`mcp.delete`，需配置修订                                                              |
-| 指令与资源   | `instructions.get`、`resources.list`、`commands.list`                       | `instructions.save`，需指令修订                                                                   |
-| 插件默认选择 | `plugins.defaults`                                                          | `plugins.setDefaults`，仍走插件校验                                                               |
-| 记忆         | `memory.status`、`memory.list`、`memory.search`、`memory.get`               | `memory.remember`、`memory.update`、`memory.forget`；响应用户明确请求，不提供主开关或全 Host 清空 |
-| 用量与模型   | `usage.get`、`models.list`                                                  | 模型凭据不通过此目录返回                                                                          |
-| Swarm        | `swarm.status`、`swarm.readBoard`                                           | `swarm.create`、`swarm.post`、`swarm.manage`。协作执行中也可使用专用 Swarm 工具                   |
-| Agent 与目标 | `agents.list`、`goals.get`                                                  | 沿用已登记的执行读取和目标工具                                                                    |
+| 能力         | 读取                                                                                                       | 修改                                                                                                        |
+| ------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 可视化       | `visualizations.list`、`visualizations.read`、`visualizations.previewState`                                | `visualizations.export`；创建与保存版本沿用 `save_visualization`                                            |
+| 上下文窗口   | `contextWindow.list`、`get`、`item`、`reply`、`piece`、`image`                                             | 只读；默认摘要，正文和图片显式分页读取                                                                      |
+| 文件         | `files.list`、`read`、`preview`、`search`                                                                  | `files.write`，需文件修订                                                                                   |
+| Git 与计划   | `git.availability`、`git.snapshot`、`git.diff`、`plans.list`                                               | Git 现有专用入口保持原权限                                                                                  |
+| 任务进度     | `taskProgress.list` 分页读取当前分支的任务与步骤                                                           | 内置 `update_plan` 向当前执行会话提交完整清单，普通和 Plan 模式均可使用                                     |
+| 个人资料     | `profile.get`、`profile.avatar`                                                                            | `profile.save`，需修订                                                                                      |
+| 外观         | `appearance.get`                                                                                           | `appearance.save`，需修订，仅发起客户端                                                                     |
+| MCP          | `mcp.get`                                                                                                  | `mcp.save`、`mcp.delete`，需配置修订                                                                        |
+| 指令与资源   | `instructions.get`、`resources.list`、`commands.list`                                                      | `instructions.save`，需指令修订                                                                             |
+| 插件默认选择 | `plugins.defaults`                                                                                         | `plugins.setDefaults`，仍走插件校验                                                                         |
+| 记忆         | `memory.status`、`memory.list`、`memory.search`、`memory.get`                                              | `memory.remember`、`memory.update`、`memory.forget`；响应用户明确请求，不提供主开关或全 Host 清空           |
+| 用量与模型   | `usage.get`、`models.list`                                                                                 | 模型凭据不通过此目录返回                                                                                    |
+| Swarm        | `swarm.status`、`swarm.readBoard`                                                                          | `swarm.create`、`swarm.post`、`swarm.manage`。协作执行中也可使用专用 Swarm 工具                             |
+| Agent 与目标 | `agents.list`、`goals.get`                                                                                 | 沿用已登记的执行读取和目标工具                                                                              |
+| Desktop 网页 | `browser.list/read/query/extract/waitFor/screenshot/console.list/network.list` 及 `browserClientReadNames` | `browser.open/navigate/close/upload/downloads.saveToWorkspace` 等写操作，详见 [Desktop 网页](#desktop-网页) |
 
 短名称沿用该行前缀，例如文件的 `read` 完整名称为 `files.read`。
 
@@ -162,6 +164,45 @@ Agent 不能删除当前执行根会话或其所属项目，避免工具执行�
 
 Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 另包含 `configure/create/update/remove/clear/stop/retry`，带修订及幂等键；记忆服务回执仅保留最近 256 条，不是永久防重放。完整范围、自动学习条件与费用见 [记忆](memory.md)。
 
+### Desktop 网页
+
+网页属于发起对话的 Desktop 和明确会话。读取、等待、控制台与网络观测复用已加载的标签，默认静默保留前台焦点。能力目录按客户端实际支持报告 `available`，Web 入口的 Desktop 网页操作不可用。Host 通过 `browserInteractionFeature`（`'browser-interaction'`，定义于 [browser-agent.ts](../packages/contracts/src/browser-agent.ts)）协商交互能力；浏览器档案只读集合 `browserClientReadNames`（统一带 `group: 'profile'`）定义于 [system-client-reads.ts](../packages/contracts/src/system-client-reads.ts)。
+
+写入（含 `browser.evaluate` 与 `browser.fetch`）需要普通任务和完全权限，默认开启，无需额外浏览器开关；`browser.*` 操作失败（包括写操作抛出的 `SystemReadError`）会在 [system-tools.ts](../packages/pi-adapter/src/system-tools.ts) 与 [worker-session.ts](../packages/pi-adapter/src/worker-session.ts) 返回结构化 `{code, message, details}`。
+
+| 操作                                                            | 参数                                                    | 返回与行为                                                                                                                                              |
+| --------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `browser.list`                                                  | `[]`                                                    | 列出会话的标签。`selected` 表示会话选中的网页标签，`visible` 表示网页当前显示在面板内。兼容字段 `active` 仍标记前台标签。                               |
+| `browser.read`                                                  | `[tabId,options?]`                                      | `auto` 优先读取当前已挂载的 DOM，超预算时读取视口。支持 `full`、`viewport`、`subtree`、`tree`、`json`，以及输出 Markdown 的 `mode: 'article'`。         |
+| `browser.query`                                                 | `[tabId, target, {limit?,interactiveOnly?}?]`           | 按 `css`、`role`、`text` 检索匹配元素（支持 `within` 限定作用域，`text` 默认提升到最近可交互祖先并去重）并返回 `elementId`、`selector` 与坐标。         |
+| `browser.extract`                                               | `[tabId,{itemCss,fields,root?,limit?,offset?}]`         | 字段可用子 CSS 选择器字符串，或 `{css?,attr?,all?}`。`{attr:"text"}` 读取当前项文本。结果的 `fieldDiagnostics` 按当前页统计 `unmatched` 和 `empty`。    |
+| `browser.waitFor`                                               | `[tabId,{kind,...,timeoutMs?}]`                         | 默认等待 10 秒，上限 45 秒。旧的对象包裹和三项写法仍可使用。                                                                                            |
+| `browser.screenshot`                                            | `[tabId,{documentId?,target?,fullPage?,fullElement?}?]` | 返回 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。整页模式暂时隐藏视口固定控件，并将 sticky 元素放回文档位置。                                       |
+| `browser.console.list` / `network.list`                         | `[tabId,query?]`                                        | 分页读取已捕获的控制台或脱敏网络日志。主动中止带 `canceled: true`。`failedOnly` 保留请求错误和 HTTP 4xx/5xx。                                           |
+| `browser.open` / `navigate` / `close`                           | `[url,opts?]` / `[tabId,url,opts?]` / `[tabId]`         | 打开、导航或关闭网页。默认等 `domcontentloaded`，支持 `{waitUntil,timeoutMs,waitFor,readAfter}`。                                                       |
+| `browser.back` / `forward` / `reload` / `activate`              | `[tabId,opts?]` / `[tabId]`                             | 历史导航或刷新返回 `navigated`、`previousDocumentId`，支持 `waitFor` 和 `readAfter`。`activate` 将标签切到前台。                                        |
+| `browser.keepAlive`                                             | `[tabId, enabled]`                                      | 开启或关闭标签的持久后台常驻。常驻标签关闭后台节流并保留离屏视图（`-20000, -20000`），前台保持当前网页与焦点。                                          |
+| `browser.click` / `dblclick` / `hover` / `drag`                 | `[tabId,documentId,target,...]`                         | 支持元素 ID、CSS、角色、文本及可见视口内的 CSS 坐标。点击、双击和悬停可传 `waitFor`、`readAfter`。                                                      |
+| `browser.input` / `paste` / `press` / `select`                  | `[tabId,documentId,target,...]`                         | 输入模式接受 `replace`、`append`、`type`；按键、粘贴和下拉选项均校验文档代次与可见状态。                                                                |
+| `browser.scroll` / `scrollIntoView` / `closeOverlay` / `dialog` | `[tabId,...]`                                           | 滚动、将目标滚至视口中央、按 ID 关闭弹层并报告尝试顺序，以及处理 `alert`/`confirm`/`prompt`/`beforeunload` 原生弹窗。                                   |
+| `browser.upload`                                                | `[tabId,documentId,target,paths]`                       | 经 Host `browserFiles.prepareUpload` 读取工作区内相对路径的普通文件并注入（单文件 ≤ 16 MiB、单次总计 ≤ 32 MiB、最多 10 个）；禁止越出工作区或私有文件。 |
+| `browser.downloads.saveToWorkspace`                             | `[downloadId,relativePath]`                             | 经 Host `browserFiles.saveDownload` 将已完成的浏览器下载安全保存到当前会话工作区的指定相对路径（≤ 16 MiB）；校验路径不越出工作区。                      |
+| `browser.batch`                                                 | `[tabId,steps,{stopOnError?,readAfter?}?]`              | 顺序执行最多 20 步，支持 `{op:"waitFor",condition,timeoutMs?}`；默认遇错停止。                                                                          |
+| `browser.setViewport`                                           | `[tabId,{width,height,deviceScaleFactor?,mobile?}       | null]`                                                                                                                                                  | 固定标签 CSS 视口（240–2560）、像素比（1–3）和移动布局；传 `null` 恢复随面板尺寸变化。 |
+| `browser.find` / `selectText`                                   | `[tabId,documentId,...]`                                | 页内查找返回匹配数与当前序号；`selectText` 选中主文档或同源帧文本（最多 4000 字符），不写入系统剪贴板。                                                 |
+| `browser.evaluate` / `fetch`                                    | `[tabId, documentId, ...]`                              | 完全权限下默认可用。`evaluate` 在主世界执行有界 JS 返回纯 JSON；`fetch` 复用页面登录态发起 HTTP(S)/相对路径请求（`timeoutMs` 100–20000，默认 10000）。  |
+| `browser.handOff`                                               | `[tabId,{reason,actionHint?}]`                          | 遇到登录、验证码、2FA 或网站权限确认时切出标签并发出 `agent-handoff` 提示，立即返回 `{ handedOff: true, tabId }`（不阻塞等待用户操作）。                |
+
+Host 的 `browserFiles` 桥接实现在 [service.ts](../packages/host/src/service.ts) 与 [system-operations.ts](../packages/host/src/system-operations.ts)：上传使用 `O_NOFOLLOW` 和 `realpath` 检查，拒绝符号链接越界、非普通文件及 Host 私有路径；下载保存同样校验目标相对路径归属当前工作区。
+
+使用 `capabilities.describe(["browser.batch", {format: "summary"}])` 读取常用步骤、等待写法和示例。完整 schema 可用 `format: "schema"`，超长输出按回执的 `continuation` 续读。
+
+`readAfter` 默认短暂等待主内容 DOM 和可见浮层有限动画稳定；`documentProgress` 描述主文档导航阶段，`contentState` 与 `contentSignals` 描述主内容状态和活动信号。操作前后的可见 CSS 视口变化时，回执会附上 `viewportChange`。点击遇到遮挡时，`error.details.blocker` 给出命中元素信息，可用 `browser.scrollIntoView` 后重试。
+
+等待条件支持 `url`、`domStable`、`selector`、`element`、`text`、`ready`、`loadState`、`networkIdle` 与 `download`。用户点击工具条「接管」会中止当前写操作并返回 `cancelled`。
+
+同一文档中，节点及其操作身份未变时复用元素 ID。换文档、控件被替换或引用失效后重新读取。长截图采集已布局的网页画面，保留滚动位置；视口截图与坐标输入共用视口坐标，长截图的 `meta.rect` 使用文档坐标。
+
 ## 执行与客户端路由
 
 ```mermaid
@@ -189,7 +230,7 @@ Host 用执行身份校验运行代次、运行状态和取消信号。写入使
 
 客户端请求绑定提交时的 `clientId/connectionId/registrationId/documentGeneration`。同一文档重连时，先按新事件通道、文档内存凭据和递增连接序号重新注册，再读取能力和会话快照。Host 结束被替换的连接及其待回执操作。重载页面会创建新的文档代次，沿用 `clientId` 仍须符合连接归属校验。事件和回执均核对当前连接、注册和文档。读取 `client.state/navigation/panels`、`composer.*`、外观、快捷键、入口连接、SSH、平台能力与插件 UI 元数据时不跳页、不挂载面板、不发送草稿或执行插件钩子。输入框先取明确 ref 与数字修订；失效后重新读取。
 
-网页交接最多等待 15 分钟，支持等待条件的网页操作最多等待 60 秒，其他客户端请求最多等待 30 秒。断线、取消或超时不会转发给其他客户端，也不会自动重放点击、输入或配置修改。超时可能发生在客户端已经执行之后，错误会说明结果不确定；先读取现状再决定下一步。Desktop 浏览器新增工作区摘要、批注、档案设置、历史、下载和权限读取，摘要不恢复标签或保存工作区，历史查询不清空数据。执行 Host、外观 Host、本地浏览器档案与发起客户端分别报告，详见 [客户端覆盖](agent-read-coverage.md#发起客户端的覆盖与隔离)。
+支持等待条件的网页操作（`browserOperationsWithWait`）最多等待 60 秒，其他客户端请求最多等待 30 秒（[system-client-bridge.ts](../packages/host/src/system-client-bridge.ts) 另保留 `executionId` 分支的 90 秒上限）。`browser.handOff` 显式切出标签并发出 `agent-handoff` 提示后立即返回 `{ handedOff: true, tabId }`，不阻塞等待用户操作。断线、取消或超时不会转发给其他客户端，也不会自动重放点击、输入或配置修改。超时可能发生在客户端已经执行之后，错误会说明结果不确定；先读取现状再决定下一步。Desktop 浏览器新增工作区摘要、批注、档案设置、历史、下载和权限读取，摘要不恢复标签或保存工作区，历史查询不清空数据。执行 Host、外观 Host、本地浏览器档案与发起客户端分别报告，详见 [客户端覆盖](agent-read-coverage.md#发起客户端的覆盖与隔离)。
 
 ## 新增内置能力
 

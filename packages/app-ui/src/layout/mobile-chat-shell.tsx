@@ -62,6 +62,7 @@ export function MobileChatShell({
   settingsOpen = false,
   settingsSection = 'general',
   settingsSaving = false,
+  showBrowserSettings = false,
   onOpenSettings,
   onCloseSettings,
   settingsContent,
@@ -111,6 +112,7 @@ export function MobileChatShell({
   settingsOpen?: boolean
   settingsSection?: SettingsSection
   settingsSaving?: boolean
+  showBrowserSettings?: boolean
   onOpenSettings?: (section: SettingsSection) => void
   onCloseSettings?: () => void
   settingsContent?: ReactNode
@@ -420,6 +422,7 @@ export function MobileChatShell({
         settingsOpen={settingsOpen}
         settingsSection={settingsSection}
         settingsSaving={settingsSaving}
+        showBrowserSettings={showBrowserSettings}
         onOpenSettings={onOpenSettings}
         onGoHome={onCloseSettings}
       />

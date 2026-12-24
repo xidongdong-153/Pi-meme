@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@pi-meme/app-ui": "workspace:*",
+    "@pi-meme/browser": "workspace:*",
     "@pi-meme/client": "workspace:*",
     "@pi-meme/contracts": "workspace:*",
     "@pi-meme/ui": "workspace:*",

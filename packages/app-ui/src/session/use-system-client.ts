@@ -1,29 +1,106 @@
 import { useEffect, useRef } from 'react'
 import type { DesktopBridge } from '@pi-meme/contracts/desktop'
+import type { BrowserPlatform } from '@pi-meme/contracts/browser'
+import {
+  browserAgentOperations,
+  browserWaitDefaultMs,
+  normalizeBrowserWaitOptions,
+  type BrowserAgentTabSummary,
+  type BrowserWaitObservation,
+  type BrowserWaitResult,
+} from '@pi-meme/contracts/browser-agent'
 import { migrateAppearance, resolvedMode, resolveTheme } from '@pi-meme/settings/shared/appearance'
 import { clientReadDefinitions, clientReadList, systemMetadataUrl } from '@pi-meme/contracts/system-client-reads'
 import type { SystemClientRequest, SystemClientExecutionContext } from '@pi-meme/contracts/system-tools'
 import type { Theme, AppearancePatch } from '@pi-meme/contracts/settings'
 import type { AppearanceController } from '@pi-meme/settings/ui/appearance-provider'
-import { readRevision, SystemReadError } from '@pi-meme/contracts/system-read'
+import {
+  readRevision,
+  SystemReadError,
+  type ReadErrorCode,
+  type SystemReadErrorDetails,
+} from '@pi-meme/contracts/system-read'
 import { visualizationClientOperationDefinitions } from '@pi-meme/contracts/visualize'
 
 const visualizationClientOperations = new Set(
   visualizationClientOperationDefinitions.map((definition) => definition.name),
 )
 
+const browserWrites = new Set([
+  'browser.open',
+  'browser.navigate',
+  'browser.close',
+  ...browserAgentOperations.filter(({ write }) => write).map(({ name }) => name),
+])
+
+async function callBrowser(
+  agent: NonNullable<BrowserPlatform['agent']>,
+  owner: string,
+  request: SystemClientRequest,
+  deadline = request.deadline,
+) {
+  const result = await agent(owner, request.operation.slice(8), request.args, deadline)
+  if (result && typeof result === 'object' && 'type' in result && result.type === 'browser-agent-read-error') {
+    const failure = result as {
+      type: 'browser-agent-read-error'
+      errorCode: ReadErrorCode
+      error: string
+      errorDetails?: SystemReadErrorDetails
+    }
+    throw new SystemReadError(failure.errorCode, failure.error, failure.errorDetails)
+  }
+  return result
+}
+
+async function waitForBrowser(
+  agent: NonNullable<BrowserPlatform['agent']>,
+  owner: string,
+  request: SystemClientRequest,
+  context: SystemClientExecutionContext,
+): Promise<BrowserWaitResult> {
+  const startedAt = Date.now()
+  const { timeoutMs = browserWaitDefaultMs } = normalizeBrowserWaitOptions(request.args)
+  const deadline = Math.min(startedAt + timeoutMs, request.deadline - 1_500)
+  const probeDeadline = deadline + 500
+  let latest: BrowserWaitObservation | undefined
+  for (;;) {
+    await context.confirmPending()
+    try {
+      latest = (await callBrowser(agent, owner, request, probeDeadline)) as BrowserWaitObservation
+    } catch (cause) {
+      if (!latest || !(cause instanceof SystemReadError) || cause.code !== 'timeout' || Date.now() < deadline)
+        throw cause
+    }
+    context.assertActive()
+    const observedAt = Date.now()
+    const remaining = deadline - observedAt
+    if (latest.matched || remaining <= 0) {
+      const { matched, ...observation } = latest
+      return {
+        ...observation,
+        status: matched ? 'matched' : 'timed-out',
+        elapsedMs: Math.max(0, observedAt - startedAt),
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)))
+  }
+}
+
 export function useSystemClient(
   bridge: DesktopBridge,
+  browser?: BrowserPlatform,
   hostId?: string,
   appearanceBridge: DesktopBridge = bridge,
   readSnapshot?: (request: SystemClientRequest) => Promise<unknown>,
   readAppearance?: AppearanceController['getSystemSnapshot'],
   handleVisualization?: (request: SystemClientRequest, context: SystemClientExecutionContext) => Promise<unknown>,
 ) {
-  const environment = { hostId, appearanceBridge, readSnapshot, readAppearance, handleVisualization }
+  const environment = { browser, hostId, appearanceBridge, readSnapshot, readAppearance, handleVisualization }
   const latest = useRef(environment)
   latest.current = environment
   const client = useRef<ReturnType<NonNullable<DesktopBridge['registerSystemClient']>>>(undefined)
+  const hasBrowser = Boolean(browser?.agent)
+  const hasBrowserInteraction = hasBrowser && browser?.agentInteraction === true
   const hasRead = Boolean(readSnapshot)
   const hasVisualization = Boolean(handleVisualization)
   const supportsProjectApps = Boolean(
@@ -39,18 +116,73 @@ export function useSystemClient(
         } catch {
           /* 存储不可用不阻止资源清理。 */
         }
+        if (browser) {
+          const owner = JSON.stringify([hostId, sessionId])
+          void browser
+            .workspace(owner)
+            .then(async (workspace) => {
+              for (const tab of workspace.tabs) await browser.close(tab.id)
+              await browser.saveWorkspace(owner, { tabs: [], annotations: [] })
+            })
+            .catch((cause) => console.error('删除会话后的网页清理失败', cause))
+        }
       }
     }
     window.addEventListener('pi-meme:sessions-deleted', remove)
     return () => window.removeEventListener('pi-meme:sessions-deleted', remove)
-  }, [hostId])
+  }, [browser, hostId])
   useEffect(() => {
+    const browserWritesByTab = new Map<string, Promise<unknown>>()
     const registration = bridge.registerSystemClient?.(async (request, context) => {
-      const { hostId, appearanceBridge, readSnapshot, handleVisualization } = latest.current
+      const { browser, hostId, appearanceBridge, readSnapshot, handleVisualization } = latest.current
       if (!hostId || request.session.hostId !== hostId) throw new Error('客户端请求的 Host 身份不匹配')
       if (visualizationClientOperations.has(request.operation)) {
         if (!handleVisualization) throw new SystemReadError('not-supported', '当前客户端不支持可视化运行时 v2')
         return handleVisualization(request, context)
+      }
+      if (request.operation.startsWith('browser.')) {
+        const agent = browser?.agent
+        if (!agent) throw new SystemReadError('not-supported', '当前客户端不支持 Desktop 网页操作')
+        const owner = JSON.stringify([request.session.hostId, request.session.sessionId])
+        if (request.operation === 'browser.waitFor') return waitForBrowser(agent, owner, request, context)
+        if (!browserWrites.has(request.operation)) {
+          if (request.operation === 'browser.list' || request.operation === 'browser.workspace') {
+            const [result, panels] = await Promise.all([
+              callBrowser(agent, owner, request),
+              readSnapshot?.({ ...request, operation: 'client.panels', args: [] }) as
+                Promise<{ layout?: { active: string } }> | undefined,
+            ])
+            const activePanelId = panels?.layout?.active
+            const selected = (tab: BrowserAgentTabSummary) => activePanelId === `builtin:browser:${tab.id}`
+            if (request.operation === 'browser.list' && Array.isArray(result))
+              return (result as BrowserAgentTabSummary[]).map((tab) => ({ ...tab, selected: selected(tab) }))
+            if (request.operation === 'browser.workspace') {
+              const workspace = result as { tabs: BrowserAgentTabSummary[] }
+              return {
+                ...workspace,
+                tabs: workspace.tabs.map((tab) => ({ ...tab, selected: selected(tab) })),
+                selectedTabId: workspace.tabs.find(selected)?.id,
+              }
+            }
+            return result
+          }
+          return callBrowser(agent, owner, request)
+        }
+        const write = async () => {
+          await context.confirmPending()
+          return callBrowser(agent, owner, request)
+        }
+        if (request.operation === 'browser.open' || request.operation === 'browser.downloads.saveToWorkspace')
+          return write()
+        const key = JSON.stringify([owner, request.args[0]])
+        const previous = browserWritesByTab.get(key)
+        const pending = previous ? previous.then(write, write) : write()
+        browserWritesByTab.set(key, pending)
+        try {
+          return await pending
+        } finally {
+          if (browserWritesByTab.get(key) === pending) browserWritesByTab.delete(key)
+        }
       }
       if (
         request.operation !== 'appearance.get' &&
@@ -146,10 +278,24 @@ export function useSystemClient(
         .filter((definition) =>
           definition.name === 'client.projectApps.list' && !supportsProjectApps
             ? false
-            : definition.name.startsWith('themes.') || definition.name === 'appearance.effective' || hasRead,
+            : definition.name.startsWith('browser.')
+              ? hasBrowser
+              : definition.name.startsWith('themes.') || definition.name === 'appearance.effective' || hasRead,
         )
         .map((definition) => definition.name),
+      ...(hasBrowser
+        ? [
+            'browser.list',
+            ...browserAgentOperations
+              .filter(({ name }) => name === 'browser.read' || hasBrowserInteraction)
+              .map(({ name }) => name),
+            'browser.screenshot',
+            'browser.open',
+            'browser.navigate',
+            'browser.close',
+          ]
+        : []),
     ]
     client.current?.updateOperations(operations)
-  }, [bridge, hasRead, hasVisualization, supportsProjectApps])
+  }, [bridge, hasBrowser, hasBrowserInteraction, hasRead, hasVisualization, supportsProjectApps])
 }

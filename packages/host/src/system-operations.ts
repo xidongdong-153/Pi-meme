@@ -1,3 +1,12 @@
+import {
+  browserAgentOperations,
+  browserNavigateInputSchema,
+  browserOpenInputSchema,
+  browserScreenshotInputSchema,
+  browserScreenshotParameters,
+  browserWaitInputSchemaForArgs,
+  normalizeBrowserWaitOptions,
+} from '@pi-meme/contracts/browser-agent'
 import type { HostApi, ProjectRef, SessionRef, WorkspaceRef, MutationOptions } from '@pi-meme/contracts/app-host'
 import {
   systemCapabilitiesParameters,
@@ -34,12 +43,103 @@ import { systemReadInputSchema } from './system-read-schemas'
 import type { TerminalService } from './terminal-service'
 
 const capabilitiesDescribeExamples = [
-  '["sessions.list",{"format":"summary"}]',
-  '[["sessions.list","files.read"],{"format":"summary"}]',
-  '["files.read",{"format":"schema"}]',
+  '["browser.waitFor",{"format":"summary"}]',
+  '[["browser.batch","browser.click","browser.hover"],{"format":"summary"}]',
+  '["browser.batch",{"format":"schema"}]',
 ]
 
 type CapabilityDescriptionFormat = 'summary' | 'schema'
+
+const browserWaitUsage = {
+  forms: {
+    standalone: '[tabId,{kind,...,timeoutMs?}]',
+    actionOptions: '{waitFor:{kind,...,timeoutMs?},readAfter?}',
+    batchStep: '{op:"waitFor",condition,timeoutMs?}',
+    wrapped: '{condition,timeoutMs?} 也可用于独立等待和操作选项',
+  },
+  examples: {
+    standalone: ['tab-1', { kind: 'text', text: '文稿详情', state: 'visible', timeoutMs: 5000 }],
+    action: {
+      operation: 'browser.click',
+      args: [
+        'tab-1',
+        123,
+        { role: 'link', name: '文稿' },
+        {
+          waitFor: { kind: 'selector', target: { css: 'main article' }, state: 'attached', timeoutMs: 5000 },
+          readAfter: { format: 'tree' },
+        },
+      ],
+    },
+    batchStep: { op: 'waitFor', condition: { kind: 'text', text: '文稿详情', state: 'visible' }, timeoutMs: 5000 },
+  },
+  urlMatch: {
+    path: '默认比较 origin（协议、主机和端口）及路径，忽略查询参数和片段。',
+    exact: '比较完整 URL，包括查询参数和片段。',
+  },
+  conditions: [
+    '{kind:"url",url,match?:"path"|"exact"}',
+    '{kind:"selector",target,state:"visible"|"hidden"|"inViewport"|"attached"|"detached",documentId?}',
+    '{kind:"element",role,name,state:"visible"|"hidden"|"inViewport",documentId?}',
+    '{kind:"text",text,state:"visible"|"hidden"|"inViewport",documentId?}',
+    '{kind:"ready"}',
+    '{kind:"loadState",state:"domcontentloaded"|"load"}',
+    '{kind:"domStable",quietMs?}',
+    '{kind:"networkIdle",idleMs?}',
+    '{kind:"download",since?}',
+  ],
+  guidance: [
+    '等待新页面的目标时，可省略 documentId 并使用 CSS、角色或文字。',
+    'visible 允许首屏外已渲染的目标，inViewport 检查目标是否进入视口，attached 检查 DOM 是否挂载。ready 观察主文档加载。',
+    'readAfter 默认短暂等待页面稳定，可传 {settle:false} 略过。异步结果优先等待明确的元素、文字或网址。',
+    '查看独立等待的 status 或操作回执的 wait.status。matched 表示条件已满足。操作内等待超时后先阅读当前页面，再判断下一步。',
+  ],
+}
+
+const browserBatchUsage = {
+  wait: browserWaitUsage,
+  steps: [
+    '{op:"click",target,options?}',
+    '{op:"hover"|"dblclick",target}',
+    '{op:"drag",from,to}',
+    '{op:"input",target,text,mode?}',
+    '{op:"paste",target?,text,html?}',
+    '{op:"press",target?,key}',
+    '{op:"select",target,selection}',
+    '{op:"scroll",delta?,deltaX?,deltaY?,target?,to?}',
+    '{op:"scrollIntoView",target,options?}',
+    '{op:"closeOverlay",overlayId,options?}',
+    browserWaitUsage.forms.batchStep,
+    '{op:"navigate",url}',
+    '{op:"back"|"forward"|"reload"}',
+    '{op:"dialog",action:"accept"|"dismiss",promptText?}',
+  ],
+  execution: [
+    '页面意外切换后，可用匹配成功的 waitFor 或导航步骤确认新文档，再继续点击、输入和滚动。click.options.waitFor 匹配成功也能确认新文档。',
+    '等待超时和步骤报错默认停止。stopOnError:false 允许跳过可继续的失败，后续步骤仍检查文档。等待中断或用户接管会停止。遇到待处理的原生弹窗，下一步需要是 dialog。',
+    'readAfter 可在最后返回当前页快照。results 含逐步结果，未继续时查看 stoppedReason。',
+  ],
+}
+
+const operationUsage = new Map<string, object>([
+  ['browser.waitFor', browserWaitUsage],
+  ['browser.batch', browserBatchUsage],
+])
+
+function capabilityGuidance(definitions: readonly Pick<SystemOperation, 'name' | 'domain' | 'group'>[]) {
+  const domain = definitions[0]?.domain
+  if (!domain || !definitions.every((entry) => entry.domain === domain)) return
+  if (domain !== 'browser' || !definitions.some((entry) => entry.group === 'page')) return
+  const guidance = [
+    '用 browser.list 定位 tabId。browser.read 交互时传 {format:"tree"}，阅读文章传 {mode:"article",maxChars:6000}，保持选项用 cursor 续读。',
+    '用当前文档的 elementId、{role}、{css} 或 {text} 定位，歧义时加 within。非交互节点用 browser.query 传 {interactiveOnly:false}，批量提取用 browser.extract。',
+    '遇遮挡先看 error.details.blocker，用 browser.scrollIntoView 居中目标，或用 browser.closeOverlay 关闭 overlays 中的指定弹层并核对状态。',
+    'readAfter 默认短暂等待页面稳定。异步结果用 waitFor 等待，换页后须确认新文档，等待条件和批处理步骤见速查。',
+  ]
+  const names = definitions.filter(({ name }) => operationUsage.has(name)).map(({ name }) => name)
+  if (names.length) guidance.push(`用 capabilities.describe 的 {format:"summary"} 速查 ${names.join('、')}。`)
+  return guidance
+}
 
 export type SystemOperationContext = {
   api: HostApi
@@ -54,6 +154,10 @@ export type SystemOperationContext = {
   client: (operation: string, args: unknown[]) => Promise<unknown>
   read: (operation: string, args: unknown[]) => Promise<unknown>
   write: (operation: string, args: unknown[]) => Promise<unknown>
+  browserFiles?: {
+    prepareUpload: (paths: string[]) => Promise<Array<{ name: string; dataBase64: string; size: number }>>
+    saveDownload: (relativePath: string, dataBase64: string) => Promise<{ savedPath: string; size: number }>
+  }
 }
 
 /** 内置能力只在此显式登记；不接受 Agent 提供的 RPC 名称或对象路径。 */
@@ -578,6 +682,83 @@ export function createSystemOperations(context: SystemOperationContext) {
     ],
   ] as const)
     register(name, description, parameters, write, 'client', (args) => context.client(name, args))
+  for (const spec of [
+    {
+      name: 'browser.list',
+      description:
+        '列出当前会话的 Desktop 网页和文档进度。selected 表示会话选中的网页标签，visible 表示网页当前在面板中显示。保留 active 字段。',
+      parameters: '[]',
+      write: false,
+      inputSchema: systemReadInputSchema('browser.list'),
+      examples: ['[]'],
+    },
+    {
+      name: 'browser.screenshot',
+      description:
+        '输出 1:1 CSS 像素 PNG。默认截取视口或目标的可见部分。fullPage 截取整页并暂时隐藏视口固定控件，target 与 fullElement 截取完整元素矩形。长截图返回文档坐标。',
+      parameters: browserScreenshotParameters,
+      write: false,
+      inputSchema: browserScreenshotInputSchema,
+      examples: [
+        '["tab-1"]',
+        '["tab-1",{"fullPage":true}]',
+        '["tab-1",{"target":{"css":"article"},"fullElement":true}]',
+      ],
+    },
+    {
+      name: 'browser.open',
+      description: '在所属会话打开网页，返回文档进度。可用 waitFor 确认目标内容，再用 readAfter 读取',
+      parameters: '[url,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
+      write: true,
+      inputSchema: browserOpenInputSchema,
+      examples: ['["https://example.com"]', '["https://example.com",{"readAfter":{"format":"tree"}}]'],
+    },
+    {
+      name: 'browser.navigate',
+      description: '导航已有网页并返回文档进度，可用 waitFor 确认目标内容，再用 readAfter 读取',
+      parameters: '[tabId,url,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
+      write: true,
+      inputSchema: browserNavigateInputSchema,
+      examples: ['["tab-1","https://example.com"]', '["tab-1","https://example.com",{"readAfter":true}]'],
+    },
+    {
+      name: 'browser.close',
+      description: '关闭所属会话的网页',
+      parameters: '[tabId]',
+      write: true,
+      inputSchema: {
+        type: 'array',
+        prefixItems: [{ type: 'string', minLength: 1, maxLength: 256 }],
+        minItems: 1,
+        maxItems: 1,
+      },
+      examples: ['["tab-1"]'],
+    },
+  ]) {
+    operations.set(spec.name, {
+      definition: {
+        name: spec.name,
+        description: spec.description,
+        parameters: spec.parameters,
+        write: spec.write,
+        scope: 'client',
+        domain: 'browser',
+        group: 'page',
+        examples: spec.examples,
+        inputSchema: spec.inputSchema,
+      },
+      run: (args) => {
+        if (spec.write) {
+          validateReadArguments(spec.inputSchema, args, {
+            operation: spec.name,
+            parameters: spec.parameters,
+            examples: spec.examples,
+          })
+        }
+        return context.client(spec.name, args)
+      },
+    })
+  }
   register('host.capabilities', '读取执行 Host 的实际业务能力与 API 版本', '[]', false, 'host', () =>
     api.capabilities(),
   )
@@ -656,6 +837,59 @@ export function createSystemOperations(context: SystemOperationContext) {
       definition: { domain: definition.name.split('.')[0], ...definition },
       run: (args) =>
         definition.scope === 'client' ? context.client(definition.name, args) : context.read(definition.name, args),
+    })
+  }
+  for (const definition of browserAgentOperations) {
+    operations.set(definition.name, {
+      definition,
+      run: async (args) => {
+        if (definition.write) {
+          validateReadArguments(definition.inputSchema, args, {
+            operation: definition.name,
+            parameters: definition.parameters,
+            examples: definition.examples,
+          })
+          if (!context.clientAvailable(definition.name))
+            throw new SystemReadError(
+              context.clientUnavailableReason?.() ?? 'disconnected',
+              '发起客户端不支持此网页操作或已断开',
+            )
+        }
+        if (definition.name === 'browser.waitFor') {
+          const [tabId] = args
+          const { condition, timeoutMs } = normalizeBrowserWaitOptions(args)
+          // Keep the client request compatible with Desktop versions that accept the original wait tuple.
+          return context.client(
+            definition.name,
+            timeoutMs === undefined ? [tabId, condition] : [tabId, condition, { timeoutMs }],
+          )
+        }
+        if (definition.name === 'browser.upload') {
+          if (!context.browserFiles) throw new SystemReadError('not-supported', '当前服务不支持从工作区读取上传文件')
+          const [tabId, docId, target, paths] = args as [string, number, unknown, string[]]
+          const prepared = await context.browserFiles.prepareUpload(paths)
+          return context.client(definition.name, [tabId, docId, target, prepared])
+        }
+        if (definition.name === 'browser.downloads.saveToWorkspace') {
+          if (!context.browserFiles) throw new SystemReadError('not-supported', '当前服务不支持保存下载到工作区')
+          const [downloadId, relativePath] = args as [string, string]
+          const downloaded = (await context.client(definition.name, [downloadId])) as {
+            name: string
+            size: number
+            dataBase64: string
+          }
+          if (
+            !downloaded ||
+            typeof downloaded.name !== 'string' ||
+            typeof downloaded.dataBase64 !== 'string' ||
+            typeof downloaded.size !== 'number'
+          )
+            throw new SystemReadError('internal-error', '客户端返回的下载数据无效')
+          const saved = await context.browserFiles.saveDownload(relativePath, downloaded.dataBase64)
+          return { savedPath: saved.savedPath, name: downloaded.name, size: saved.size }
+        }
+        return context.client(definition.name, args)
+      },
     })
   }
   const visualizations = api.visualizations
@@ -739,7 +973,8 @@ export function createSystemOperations(context: SystemOperationContext) {
     const state = availability(entry.definition)
     if (!state.available) throw new SystemReadError(state.reason ?? 'not-supported', '此读取能力在当前上下文不可用')
     try {
-      validateReadArguments(entry.definition.inputSchema, args, {
+      const schema = name === 'browser.waitFor' ? browserWaitInputSchemaForArgs(args) : entry.definition.inputSchema
+      validateReadArguments(schema, args, {
         operation: name,
         parameters: entry.definition.parameters,
         examples: entry.definition.examples,
@@ -748,7 +983,7 @@ export function createSystemOperations(context: SystemOperationContext) {
       if (name === 'capabilities')
         throw new SystemReadError(
           'invalid-input',
-          'capabilities 接受一个查询对象，例如 args: [{"domain":"sessions"}]。翻页时保留原筛选，将 nextCursor 原样传到同一个对象的 cursor 字段。',
+          'capabilities 接受一个查询对象，例如 args: [{"domain":"browser","group":"page"}]。翻页时保留原筛选，将 nextCursor 原样传到同一个对象的 cursor 字段。',
         )
       throw cause
     }
@@ -766,10 +1001,11 @@ export function createSystemOperations(context: SystemOperationContext) {
     const entry = operations.get(name)
     if (!entry) throw new SystemReadError('not-supported', `操作 ${name} 不存在，请先查询 capabilities`)
     const { inputSchema, outputSchema, ...definition } = entry.definition
+    const usage = operationUsage.get(name)
     return {
       ...definition,
       ...(format === 'summary'
-        ? {}
+        ? { ...(usage ? { usage } : {}) }
         : {
             inputSchema: inputSchema ?? { type: 'array', maxItems: 8, description: definition.parameters },
             outputSchema: outputSchema ?? {
@@ -805,7 +1041,7 @@ export function createSystemOperations(context: SystemOperationContext) {
   )
   register(
     'capabilities',
-    '按域、分组、范围、读写或关键词筛选操作与可用原因。翻页将 nextCursor 传给 cursor 并保留原筛选。',
+    '按域、分组、范围、读写或关键词筛选操作与可用原因。网页交互目录首页附用法指引。翻页将 nextCursor 传给 cursor 并保留原筛选。',
     systemCapabilitiesParameters,
     false,
     'host',
@@ -818,6 +1054,7 @@ export function createSystemOperations(context: SystemOperationContext) {
       const domain = query.domain === undefined ? undefined : readString(query.domain, '能力域', 128)
       const group = query.group === undefined ? undefined : readString(query.group, '能力分组', 128)
       const search = query.query === undefined ? '' : readString(query.query, '能力搜索词', 500).toLocaleLowerCase()
+      const groupRank = (value?: string) => (value === 'page' ? 0 : value === 'profile' ? 2 : 1)
       const definitions = [...operations.values()]
         .map(({ definition }) => ({
           name: definition.name,
@@ -837,13 +1074,18 @@ export function createSystemOperations(context: SystemOperationContext) {
             (query.write === undefined || definition.write === query.write) &&
             (!search || `${definition.name} ${definition.description}`.toLocaleLowerCase().includes(search)),
         )
+        .sort((a, b) =>
+          a.domain === 'browser' && b.domain === 'browser' ? groupRank(a.group) - groupRank(b.group) : 0,
+        )
       const page = readPage(
         definitions,
         { ...query, limit: readInteger(query.limit, 50, systemReadPageLimit, 1) },
         JSON.stringify([session, domain, group, query.scope, query.write, search]),
       )
+      const guidance = query.cursor || query.offset ? undefined : capabilityGuidance(definitions)
       return {
         session,
+        ...(guidance ? { guidance } : {}),
         operations: page.items,
         total: page.total,
         revision: page.revision,

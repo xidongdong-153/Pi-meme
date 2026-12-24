@@ -83,6 +83,10 @@ Host 启动时另有[临时文件清理](../packages/host/src/storage/cleanup-te
 
 记忆主开关、自动学习开关与提炼模型在根 `app.json` 的 `memory`。条目、任务、配置指纹、来源水位及用量 outbox 在 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json`；后台用量日志为 `runtime/state/usage/background-usage.jsonl`。这些不是缓存；清空记忆不会抹去已发生的费用。见[记忆](memory.md)。
 
+### 内置浏览器数据
+
+内置浏览器（`@pi-meme/browser`）的设置、权限、历史（含访问频次与站点图标）、曾搜词、下载记录与按聊天分片的工作区及批注截图存于 `runtime/state/modules/%40pi-meme%2Fbrowser/`，随 Host 数据目录迁移一并保留。Chromium 登录态、Cookie、网站存储与缓存位于 Electron `userData` 下的 `persist:pi-meme-browser-v1` 分区，仍属于当前 Desktop。见[内置浏览器](browser.md#实现与存储)。
+
 ### SSH 连接资料与摘要
 
 入口 Host 的 `ssh-connections.json` 保存连接 ID、目标、可选端口和身份文件路径、启用状态及已确认的 Host 身份；凭据库中的 `ssh-host:<连接ID>` 保存远端令牌，SSH 私钥不复制。`runtime/cache/remote-services.json` 仅保存远端项目与会话摘要；清缓存不移除连接或凭据。

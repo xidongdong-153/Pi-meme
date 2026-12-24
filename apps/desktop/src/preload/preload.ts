@@ -1,5 +1,42 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import type { DesktopWindowCommand, PlatformAdapter, PlatformPrepareRequest } from '@pi-meme/contracts/host'
+
+function browserCall<T>(method: string, ...args: unknown[]): Promise<T> {
+  return ipcRenderer.invoke('browser:call', method, args)
+}
+const browser: BrowserPlatform = {
+  snapshot: () => browserCall('snapshot'),
+  settings: (value) => browserCall('settings', value),
+  permission: (value) => browserCall('permission', value),
+  agent: (owner, operation, args, deadline) => browserCall('agent', owner, operation, args, deadline),
+  agentInteraction: true,
+  workspace: (owner) => browserCall('workspace', owner),
+  saveWorkspace: (owner, value) => browserCall('saveWorkspace', owner, value),
+  rebind: (from, to) => browserCall('rebind', from, to),
+  create: (owner, id, url) => browserCall('create', owner, id, url),
+  close: (id) => browserCall('close', id),
+  present: (id, bounds, theme, colors, capturePreview) =>
+    browserCall('present', id, bounds, theme, colors, capturePreview),
+  preview: (id) => browserCall('preview', id),
+  command: (id, command) => browserCall('command', id, command),
+  history: (id) => browserCall('history', id),
+  suggest: (query) => browserCall('suggest', query),
+  searchQuery: (value) => browserCall('searchQuery', value),
+  navigationHistory: (id) => browserCall('navigationHistory', id),
+  download: (id, action) => browserCall('download', id, action),
+  chooseDownloadDirectory: () => browserCall('chooseDownloadDirectory'),
+  clear: (parts) => browserCall('clear', parts),
+  openLink: (url, owner) => browserCall('openLink', url, owner),
+  stopAgent: (owner, tabId) => browserCall('stopAgent', owner, tabId),
+  resolveHandOff: (owner, tabId) => browserCall('resolveHandOff', owner, tabId),
+  agentState: (owner, tabId) => browserCall('agentState', owner, tabId),
+  onEvent: (listener) => {
+    const callback = (_event: Electron.IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)
+    ipcRenderer.on('browser:event', callback)
+    return () => ipcRenderer.removeListener('browser:event', callback)
+  },
+}
 
 let prepareHandler: ((request: PlatformPrepareRequest) => Promise<void>) | undefined
 let hadPrepareOwner = false
@@ -37,6 +74,7 @@ ipcRenderer.on('platform:lifecycle-cancel', (_event, request: PlatformPrepareReq
   for (const listener of prepareCancellations) listener(request)
 })
 const platform: PlatformAdapter = {
+  browser,
   lifecycle: {
     onPrepare: (handler) => {
       if (prepareHandler) throw new Error('当前窗口已注册界面准备处理器')

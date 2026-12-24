@@ -234,6 +234,7 @@ function ConnectedWebApp() {
       {client && registry ? (
         <ServicesApp
           registry={registry}
+          browser={platform?.browser}
           workspaceViewStorage={platform?.workspaceView}
           nativeWindow={Boolean(platform)}
           onBootComplete={markBootComplete}

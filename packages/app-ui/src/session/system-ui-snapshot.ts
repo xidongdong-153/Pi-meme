@@ -290,6 +290,7 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
     const adapter = platform()
     return {
       platform: adapter ? 'desktop' : 'web',
+      browser: Boolean(adapter?.browser),
       directoryPicker: Boolean(adapter?.chooseDirectory),
       projectApps: Boolean(adapter?.getProjectApps),
       openPath: Boolean(adapter?.openPath),
