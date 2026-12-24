@@ -3,9 +3,9 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronRight,
-  Columns2,
   Copy,
   ExternalLink,
+  FolderInput,
   ListTree,
   MessagesSquare,
   MoreHorizontal,
@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  SquareSplitHorizontal,
 } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import {
@@ -57,6 +58,16 @@ export type FileBreadcrumbProps = {
   onQuoteDocument?: () => void
   onAskSideChatDocument?: () => void
   onOpenExternalFile?: (path: string) => void
+  /** 是否允许 Markdown 文档内部并排（双编辑器组时传 false，避免出现四列）。 */
+  allowDocSplit?: boolean
+  groupSide?: 'left' | 'right'
+  splitActive?: boolean
+  canSplitRight?: boolean
+  onSplitRight?: () => void
+  onMoveToOtherGroup?: (path: string) => void
+  onCopyToOtherGroup?: (path: string) => void
+  onMergeIntoLeft?: () => void
+  onCloseGroup?: () => void
 }
 
 export function FileBreadcrumb({
@@ -86,6 +97,15 @@ export function FileBreadcrumb({
   onQuoteDocument,
   onAskSideChatDocument,
   onOpenExternalFile,
+  allowDocSplit = true,
+  groupSide = 'left',
+  splitActive = false,
+  canSplitRight = false,
+  onSplitRight,
+  onMoveToOtherGroup,
+  onCopyToOtherGroup,
+  onMergeIntoLeft,
+  onCloseGroup,
 }: FileBreadcrumbProps) {
   const path = tab?.path ?? ''
   const segments = path ? path.split('/').filter(Boolean) : []
@@ -93,7 +113,7 @@ export function FileBreadcrumb({
   const dirty = tabDirty(tab)
   const isText = tab?.preview?.kind === 'text'
   const mode: FileTabMode = tab?.mode ?? 'preview'
-  const allowSplit = Boolean(markdown && isText && canWrite && !narrowTree && !mobile)
+  const allowSplit = Boolean(markdown && isText && canWrite && !narrowTree && !mobile && allowDocSplit)
   const effectiveMode: FileTabMode = mode === 'split' && !allowSplit ? 'edit' : mode
   const isPreviewMode = effectiveMode === 'preview'
   const showOutlineControl = Boolean(tab && isText && markdown && isPreviewMode && headings.length > 0)
@@ -194,8 +214,7 @@ export function FileBreadcrumb({
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <Columns2 className="size-3" />
-              分栏
+              并排
             </Button>
             <Button
               size="sm"
@@ -321,6 +340,38 @@ export function FileBreadcrumb({
               className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
             >
               <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
+              {!mobile &&
+              ((splitActive && groupSide === 'right' && onMergeIntoLeft) ||
+                (!splitActive && canSplitRight && onSplitRight) ||
+                (splitActive && onMoveToOtherGroup) ||
+                onCopyToOtherGroup) ? (
+                <>
+                  <DropdownMenuSeparator />
+                  {splitActive && groupSide === 'right' && onMergeIntoLeft && (
+                    <DropdownMenuItem onSelect={onMergeIntoLeft}>
+                      <SquareSplitHorizontal className="size-4" />
+                      合并到左侧
+                    </DropdownMenuItem>
+                  )}
+                  {!splitActive && canSplitRight && onSplitRight && (
+                    <DropdownMenuItem onSelect={onSplitRight}>
+                      <SquareSplitHorizontal className="size-4" />
+                      向右拆分
+                    </DropdownMenuItem>
+                  )}
+                  {splitActive && onMoveToOtherGroup && (
+                    <DropdownMenuItem onSelect={() => onMoveToOtherGroup(path)}>
+                      <SquareSplitHorizontal className="size-4" />
+                      移至{groupSide === 'left' ? '右侧' : '左侧'}组
+                    </DropdownMenuItem>
+                  )}
+                  {onCopyToOtherGroup && (
+                    <DropdownMenuItem onSelect={() => onCopyToOtherGroup(path)}>
+                      <FolderInput className="size-4" />在{groupSide === 'left' ? '右侧' : '左侧'}组打开副本
+                    </DropdownMenuItem>
+                  )}
+                </>
+              ) : null}
               {(onQuoteDocument || onAskSideChatDocument) && (
                 <>
                   <DropdownMenuSeparator />
@@ -347,6 +398,12 @@ export function FileBreadcrumb({
                 <Copy className="size-3.5" />
                 复制相对路径
               </DropdownMenuItem>
+              {!mobile && splitActive && groupSide === 'right' && onCloseGroup && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={onCloseGroup}>关闭本组</DropdownMenuItem>
+                </>
+              )}
               {onOpenExternalFile && !tab.deletedOnDisk && (
                 <>
                   <DropdownMenuSeparator />

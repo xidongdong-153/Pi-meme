@@ -507,6 +507,7 @@ export type FileEditorProps = {
   editable: boolean
   onChange: (value: string) => void
   line?: number
+  lineSeq?: number
   endLine?: number
   column?: number
   /** Optional stable cache key (e.g. `${rootKey}:${path}`) to preserve cursor, scroll, and undo history across tab switches. */
@@ -541,6 +542,7 @@ export function FileEditor({
   editable,
   onChange,
   line,
+  lineSeq,
   endLine,
   column,
   cacheKey,
@@ -761,7 +763,8 @@ export function FileEditor({
       rafId = requestAnimationFrame(() => {
         rafId = 0
         const currentView = viewRef.current
-        if (!currentView) return
+        // 折叠或隐藏容器（clientHeight 为 0）时浏览器会把 scrollTop 归零并派发 scroll，忽略该非用户滚动。
+        if (!currentView || currentView.scrollDOM.clientHeight === 0) return
         scrollChangeRef.current?.(currentView.scrollDOM.scrollTop)
       })
     }
@@ -785,7 +788,8 @@ export function FileEditor({
           touchCache(activeKeyRef.current, {
             ...existing,
             state: view.state,
-            scrollTop: view.scrollDOM.scrollTop,
+            // 卸载发生在隐藏容器（clientHeight=0）时保留原滚动记忆，不把 0 写进缓存。
+            scrollTop: view.scrollDOM.clientHeight > 0 ? view.scrollDOM.scrollTop : existing.scrollTop,
           })
         }
       }
@@ -809,7 +813,8 @@ export function FileEditor({
         touchCache(prevKey, {
           ...existing,
           state: view.state,
-          scrollTop: view.scrollDOM.scrollTop,
+          // 切换发生于隐藏容器（clientHeight=0）时保留原滚动记忆，不把 0 写进缓存。
+          scrollTop: view.scrollDOM.clientHeight > 0 ? view.scrollDOM.scrollTop : existing.scrollTop,
         })
       }
     }
@@ -996,7 +1001,7 @@ export function FileEditor({
       }
     }, 1200)
     lineHandledRef.current?.()
-  }, [line, endLine, column, path, cacheKey])
+  }, [line, lineSeq, endLine, column, path, cacheKey])
 
   return (
     <div

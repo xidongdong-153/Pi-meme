@@ -1,7 +1,5 @@
 import {
-  lazy,
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -9,35 +7,32 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react'
 import {
   AlertTriangle,
   ChevronRight,
   ChevronsDownUp,
-  Clock,
-  ExternalLink,
   FilePlus,
   FolderPlus,
   LocateFixed,
-  PanelLeft,
   RefreshCw,
   Search,
   X,
 } from 'lucide-react'
-import type { EditorView } from '@codemirror/view'
 import type { FileEntry, WorkspaceRef } from '@pi-meme/contracts/app-host'
-import { sameWorkspaceRoot, type FileCodeReference, type FileSelectionInput } from '@pi-meme/contracts/file-references'
+import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
 import type { UiContributionProps } from '@pi-meme/plugin-sdk/ui'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { FileBreadcrumb } from './file-breadcrumb'
-import { FileConflictDiffDialog } from './file-conflict-diff'
-import { FileFindBar } from './file-find-bar'
-import { FileMarkdown } from './file-markdown'
-import { useFileFind, type FileFindMode } from './use-file-find'
+import { FileQuickOpen } from './file-quick-open'
+import { ancestorDirectories, tabDirty, workspaceRootKey, type FileStore } from './file-store'
+import { groupById, otherGroupId, type GroupId } from './file-groups'
+import { FileGroupPane } from './file-group-pane'
+import { PreviewGroupSplit } from './preview-group-split'
 import {
   absoluteFilePath,
   FileListPathMenu,
@@ -45,23 +40,7 @@ import {
   type FilePathFormat,
   writePathToClipboard,
 } from './file-path-menu'
-import { FileQuickOpen } from './file-quick-open'
-import type { FileEditorLineRange, FileEditorSelectionRange } from './file-editor'
-import { FileSelectionMenu } from './file-selection-menu'
-import {
-  activeTabOf,
-  ancestorDirectories,
-  isMarkdownPath,
-  tabDirty,
-  workspaceRootKey,
-  type FileStore,
-  type FileTabMode,
-} from './file-store'
-import { FileTabBar } from './file-tab-bar'
 import { MAX_TREE_WIDTH, MIN_TREE_WIDTH } from './file-workspace-storage'
-import { extractTocHeadings, parseFrontmatter } from './markdown-utils'
-
-const FileEditor = lazy(() => import('./file-editor').then((module) => ({ default: module.FileEditor })))
 
 export type { FileSelectionInput }
 
@@ -76,6 +55,8 @@ export type FilesPanelProps = Pick<UiContributionProps, 'target'> & {
   onQuoteToComposer?: (references: FileSelectionInput[]) => void
   onAskSideChat?: (references: FileSelectionInput[]) => void
   onOpenExternalFile?: (relativePath: string) => void | Promise<void>
+  /** 请求外层右侧栏加宽到指定像素（用于左右分屏空间不足时自动扩宽）。 */
+  onRequestExpandRight?: (targetOuterWidth: number) => void
 }
 
 export function FilesPanel({
@@ -90,6 +71,7 @@ export function FilesPanel({
   onQuoteToComposer,
   onAskSideChat,
   onOpenExternalFile,
+  onRequestExpandRight,
 }: FilesPanelProps) {
   const hostId = target.session?.hostId ?? target.project?.hostId ?? target.hostId
   const sessionId = target.session?.sessionId
@@ -113,6 +95,7 @@ export function FilesPanel({
       onQuoteToComposer={onQuoteToComposer}
       onAskSideChat={onAskSideChat}
       onOpenExternalFile={onOpenExternalFile}
+      onRequestExpandRight={onRequestExpandRight}
     />
   )
 }
@@ -122,7 +105,7 @@ function baseName(path: string): string {
   return index >= 0 ? path.slice(index + 1) : path
 }
 
-function isInsideInteractiveOverlay(target: EventTarget | null): boolean {
+function isInsideInteractiveOverlayLocal(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false
   return Boolean(
     target.closest('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]'),
@@ -253,6 +236,13 @@ type CrudDialogState =
   | { kind: 'rename'; path: string; entryKind: FileNodeKind }
   | { kind: 'delete'; path: string; entryKind: FileNodeKind }
 
+/** 主动拆分所需的预览区最小可用宽度（px），不含目录树宽度。 */
+const SPLIT_MIN_AVAILABLE_WIDTH = 480
+/** 单次拆分尝试的宽限期（等待外层右侧栏展开动画完成），超时仍不足则拒绝并提示。 */
+const SPLIT_EXPAND_GRACE_MS = 450
+
+type PendingCloseRequest = { kind: 'tabs'; groupId: GroupId; paths: string[] } | { kind: 'close-right-group' }
+
 function Browser({
   store,
   root,
@@ -265,6 +255,7 @@ function Browser({
   onQuoteToComposer,
   onAskSideChat,
   onOpenExternalFile,
+  onRequestExpandRight,
 }: {
   store: FileStore
   root: WorkspaceRef
@@ -277,71 +268,57 @@ function Browser({
   onQuoteToComposer?: (references: FileSelectionInput[]) => void
   onAskSideChat?: (references: FileSelectionInput[]) => void
   onOpenExternalFile?: (relativePath: string) => void | Promise<void>
+  onRequestExpandRight?: (targetOuterWidth: number) => void
 }) {
   const state = useSyncExternalStore(store.subscribe, () => store.state(root))
-  const activeTab = activeTabOf(state)
-  const rootId = useMemo(() => workspaceRootKey(root), [root])
-  const markdownImageCache = useMemo(() => store.getMarkdownImageCache(root), [store, root])
-
   const panelRef = useRef<HTMLElement>(null)
   const treeRef = useRef<HTMLElement>(null)
   const treeSearchInputRef = useRef<HTMLInputElement>(null)
-  const contentAreaRef = useRef<HTMLDivElement>(null)
-  const markdownContentRef = useRef<HTMLDivElement | null>(null)
-  const editorViewRef = useRef<EditorView | null>(null)
+  const workbenchRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
+  const splitRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const findClosersRef = useRef(new Map<GroupId, (opts?: { restoreFocus?: boolean }) => void>())
+  const findOpenersRef = useRef(new Map<GroupId, () => void>())
 
   const [containerWidth, setContainerWidth] = useState(0)
-  const [contentAreaWidth, setContentAreaWidth] = useState(0)
   const [resizing, setResizing] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [outlineOpen, setOutlineOpen] = useState(true)
-  const [activeHeadingId, setActiveHeadingId] = useState('')
-  const [navigateToHash, setNavigateToHash] = useState<{ id: string; seq: number }>()
   const [actionError, setActionError] = useState('')
-  const [pendingClosePaths, setPendingClosePaths] = useState<string[]>()
+  const [notice, setNotice] = useState('')
+  const [pendingClose, setPendingClose] = useState<PendingCloseRequest>()
   const [closingSaveBusy, setClosingSaveBusy] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
-  const [docChangeSeq, setDocChangeSeq] = useState(0)
   const [crudDialog, setCrudDialog] = useState<CrudDialogState>()
   const [crudInput, setCrudInput] = useState('')
   const [crudError, setCrudError] = useState('')
   const [crudBusy, setCrudBusy] = useState(false)
-  const [conflictDiffOpen, setConflictDiffOpen] = useState(false)
   const prevTreeShownRef = useRef(false)
   const lastAutoRevealedPathRef = useRef('')
   const suppressNextAutoRevealRef = useRef(false)
   const revealCancelRef = useRef<(() => void) | null>(null)
 
   useEffect(() => () => revealCancelRef.current?.(), [])
+  useEffect(
+    () => () => {
+      if (splitRetryTimerRef.current) clearTimeout(splitRetryTimerRef.current)
+    },
+    [],
+  )
 
-  // Observe panel & content area widths strictly via ResizeObserver (never window.innerWidth / matchMedia).
   useEffect(() => {
     const el = panelRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? 0
-      setContainerWidth(Math.round(width))
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    const el = contentAreaRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? 0
-      setContentAreaWidth(Math.round(width))
+      setContainerWidth(Math.round(entries[0]?.contentRect.width ?? 0))
     })
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
 
   const narrowTree = mobile || (containerWidth > 0 && containerWidth < 640)
-  const wideOutline = !mobile && containerWidth >= 920
   const isSearching = Boolean(state.query.trim())
   const treeShown = visible && !state.treeHidden && (!narrowTree || drawerOpen) && !isSearching
+  const splitActive = state.groups.length === 2
 
   const tabFlagsKey = state.tabs
     .map((tab) => `${tab.path}\0${tabDirty(tab) ? 1 : 0}${tab.deletedOnDisk ? 1 : 0}${tab.externalConflict ? 1 : 0}`)
@@ -393,101 +370,16 @@ function Browser({
     }
   }, [state.activePath, state.expanded, tabFlagsKey])
 
-  const activeMarkdown = activeTab ? isMarkdownPath(activeTab.path) : false
-  const activeCanWrite = store.canWrite(state)
-  const activeDirty = tabDirty(activeTab)
-  const activeRevision =
-    activeTab?.preview?.kind === 'text' && activeTab.preview.revision ? activeTab.preview.revision : undefined
-
-  const activeReferencedRanges = useMemo<FileEditorLineRange[]>(() => {
-    if (!fileReferences?.length || !activeTab) return []
-    const ranges: FileEditorLineRange[] = []
-    for (const ref of fileReferences) {
-      if ((ref.pathScope ?? 'workspace') !== 'workspace') continue
-      if (ref.path !== activeTab.path) continue
-      if (!sameWorkspaceRoot(ref.root, root)) continue
-      if (ref.startLine === undefined) continue
-      ranges.push({
-        startLine: ref.startLine,
-        endLine: ref.endLine !== undefined && ref.endLine >= ref.startLine ? ref.endLine : ref.startLine,
-      })
-    }
-    return ranges
-  }, [fileReferences, activeTab?.path, root])
-
-  const handleReferenceLines = useCallback(
-    (ranges: FileEditorSelectionRange[]) => {
-      if (!activeTab || !onQuoteToComposer || !ranges.length) return
-      const inlineSnippet = activeDirty || activeTab.deletedOnDisk
-      const inputs: FileSelectionInput[] = ranges.map((range) => ({
-        root,
-        path: activeTab.path,
-        pathScope: 'workspace',
-        source: 'code',
-        startLine: range.startLine,
-        endLine: range.endLine,
-        snippet: range.text,
-        ...(range.truncated ? { truncated: true } : {}),
-        ...(activeRevision ? { revision: activeRevision } : {}),
-        ...(inlineSnippet ? { dirty: true } : {}),
-      }))
-      onQuoteToComposer(inputs)
-    },
-    [activeTab?.path, activeTab?.deletedOnDisk, activeRevision, activeDirty, root, onQuoteToComposer],
-  )
-
-  const buildWholeDocumentReference = useCallback((): FileSelectionInput[] => {
-    if (!activeTab) return []
-    return [
-      {
-        root,
-        path: activeTab.path,
-        pathScope: 'workspace',
-        source: activeMarkdown ? 'markdown' : 'file',
-        ...(activeMarkdown && activeHeadingId ? { headingId: activeHeadingId } : {}),
-        ...(activeRevision ? { revision: activeRevision } : {}),
-        ...(activeDirty ? { dirty: true } : {}),
-      },
-    ]
-  }, [activeTab?.path, activeMarkdown, activeHeadingId, activeRevision, activeDirty, root])
-  const allowSplit = Boolean(
-    activeMarkdown && activeTab?.preview?.kind === 'text' && activeCanWrite && !narrowTree && !mobile,
-  )
-  const effectiveMode: FileTabMode = activeTab
-    ? activeTab.mode === 'split' && !allowSplit
-      ? 'edit'
-      : activeTab.mode
-    : 'preview'
-  const isTextTab = Boolean(activeTab && activeTab.preview?.kind === 'text')
-  const isTabLoading = Boolean(activeTab && activeTab.loading && !activeTab.preview)
-  const isReadingMarkdown = Boolean(isTextTab && activeMarkdown && effectiveMode === 'preview')
-  const findMode: FileFindMode = !isTextTab ? 'none' : isReadingMarkdown ? 'dom' : 'editor'
-  const fileFind = useFileFind({
-    mode: findMode,
-    loading: isTabLoading,
-    fileKey: activeTab ? `${rootId}:${activeTab.path}` : '',
-    visible,
-    editorViewRef,
-    domRootRef: markdownContentRef,
-  })
-  const handleEditorDocChanged = useCallback(() => {
-    setDocChangeSeq((seq) => seq + 1)
-  }, [])
-  const handleEditorEscapeFind = useCallback(() => fileFind.closeFind({ restoreFocus: true }), [fileFind.closeFind])
-  const findPaneWidth =
-    activeMarkdown && effectiveMode === 'split' ? Math.floor(contentAreaWidth / 2) : contentAreaWidth
-  const compactFind = mobile || (findPaneWidth > 0 && findPaneWidth < 480)
-  const findDocumentKey = `${activeTab?.path ?? ''}:${activeTab?.loadId ?? 0}:${activeTab?.syncVersion ?? 0}:${effectiveMode}:${docChangeSeq}:${activeTab?.draft.length ?? 0}`
-
   // Close narrow drawer automatically if panel grows wide.
   useEffect(() => {
     if (!narrowTree && drawerOpen) setDrawerOpen(false)
   }, [narrowTree, drawerOpen])
 
-  // Load root directory & ensure restored active tab is loaded lazily.
+  // Load root directory & ensure restored active tabs (both groups) are loaded lazily.
   useEffect(() => {
     void store.loadDirectory(root)
     void store.ensureActiveLoaded(root)
+    void store.ensureGroupActiveLoaded(root, 'right')
   }, [store, root])
 
   // Auto-reveal active tab in directory tree without stealing keyboard focus.
@@ -505,7 +397,8 @@ function Browser({
       lastAutoRevealedPathRef.current = ''
       return
     }
-    if (activeTab?.deletedOnDisk) return
+    const doc = state.tabs.find((tab) => tab.path === activePath)
+    if (doc?.deletedOnDisk) return
     if (!becameShown && lastAutoRevealedPathRef.current === activePath) return
 
     lastAutoRevealedPathRef.current = activePath
@@ -526,7 +419,7 @@ function Browser({
       cancelled = true
       cancelScroll?.()
     }
-  }, [store, root, treeShown, state.activePath, activeTab?.deletedOnDisk])
+  }, [store, root, treeShown, state.activePath, state.tabs])
 
   // Debounced filename search.
   useEffect(() => {
@@ -536,91 +429,373 @@ function Browser({
     return () => clearTimeout(timer)
   }, [store, root, state.query])
 
-  // Fallback keyboard handler when focus is on document.body (outside panelRef).
   useEffect(() => {
-    if (!visible) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return
-      if (pendingClosePaths !== undefined || quickOpen || crudDialog !== undefined) return
-      if (
-        document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]')
-      ) {
-        return
+    if (!actionError) return
+    const timer = setTimeout(setActionError, 5000, '')
+    return () => clearTimeout(timer)
+  }, [actionError])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(setNotice, 3500, '')
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  const showNotice = useCallback((message: string) => setNotice(message), [])
+
+  /** 预览可用宽度 = 右侧工作台总宽（不含目录树）。 */
+  const availablePreviewWidth = useCallback(() => {
+    const el = workbenchRef.current ?? panelRef.current
+    if (!el) return 0
+    return Math.round(el.getBoundingClientRect().width)
+  }, [])
+
+  /** 尝试向右拆分（或检查当前分屏可用空间）；空间不足时优先请求外层右侧栏加宽，宽限后仍不足则拒绝。 */
+  const trySplitRight = useCallback(
+    (initialPath?: string, onSplit?: () => void): boolean => {
+      if (mobile) {
+        showNotice('移动端模式下不支持左右分屏')
+        return false
+      }
+      const current = store.state(root)
+      if (current.groups.length === 2) {
+        if (onSplit) {
+          onSplit()
+        } else {
+          store.setActiveGroup(root, 'right')
+          if (initialPath) void store.openFileInGroup(root, 'right', initialPath, { targetGroup: 'right' })
+        }
+        return true
       }
 
-      if (document.activeElement !== document.body) return
-
-      const mod = event.ctrlKey || event.metaKey
-      const key = event.key.toLowerCase()
-
-      if (mod && !event.shiftKey && !event.altKey && key === 'f' && fullWidth && isTextTab) {
-        event.preventDefault()
-        event.stopPropagation()
-        fileFind.openFind()
-        return
+      const executeSplit = () => {
+        if (onSplit) {
+          onSplit()
+        } else {
+          store.splitRight(root, { initialPath })
+        }
       }
 
-      if (fileFind.handleDocumentFindKeyDown(event)) {
-        return
+      const measure = () => {
+        const el = workbenchRef.current
+        return el ? Math.round(el.getBoundingClientRect().width) : availablePreviewWidth()
+      }
+      let avail = measure()
+      // 若尚未测量到 DOM 尺寸，用面板宽度扣除目录树估算
+      if (avail <= 0) {
+        const panelW = panelRef.current?.getBoundingClientRect().width ?? containerWidth
+        avail = Math.round(panelW - (!narrowTree && !current.treeHidden ? current.treeWidth : 0))
       }
 
-      if (event.key !== 'Escape') return
-
-      if (fileFind.open) {
-        event.preventDefault()
-        event.stopPropagation()
-        fileFind.closeFind({ restoreFocus: true })
-        return
+      if (avail >= SPLIT_MIN_AVAILABLE_WIDTH) {
+        executeSplit()
+        return true
       }
 
-      if (narrowTree && drawerOpen) {
-        event.preventDefault()
-        event.stopPropagation()
-        setDrawerOpen(false)
-        return
+      // 先收起左侧目录树释放空间（仅当目录树占宽明显且收起后即可满足时，作为温和退让；默认优先请求外层加宽）
+      const treeWidthNow = !narrowTree && !current.treeHidden ? current.treeWidth : 0
+      if (onRequestExpandRight) {
+        const outerEl = panelRef.current
+        // 外层目标宽度 = 当前外层宽度 + 缺口 + 余量
+        const deficit = SPLIT_MIN_AVAILABLE_WIDTH - avail + 40
+        const targetOuter = Math.round((outerEl?.getBoundingClientRect().width ?? containerWidth) + deficit)
+        onRequestExpandRight(targetOuter)
+        if (splitRetryTimerRef.current) clearTimeout(splitRetryTimerRef.current)
+        splitRetryTimerRef.current = setTimeout(() => {
+          splitRetryTimerRef.current = null
+          const afterState = store.state(root)
+          const afterEl = workbenchRef.current
+          const afterAvail = afterEl
+            ? Math.round(afterEl.getBoundingClientRect().width)
+            : (panelRef.current?.getBoundingClientRect().width ?? containerWidth) -
+              (!narrowTree && !afterState.treeHidden ? afterState.treeWidth : 0)
+          if (afterAvail >= SPLIT_MIN_AVAILABLE_WIDTH) {
+            executeSplit()
+          } else if (
+            !narrowTree &&
+            !afterState.treeHidden &&
+            afterAvail + afterState.treeWidth >= SPLIT_MIN_AVAILABLE_WIDTH
+          ) {
+            store.setTreeHidden(root, true)
+            executeSplit()
+          } else {
+            showNotice('面板宽度过窄，无法左右分屏。请拉宽右侧栏或收起左侧目录后重试。')
+          }
+        }, SPLIT_EXPAND_GRACE_MS)
+        showNotice('正在加宽右侧栏以容纳左右分屏…')
+        return false
       }
 
-      if (fullWidth && onRequestExitFullWidth) {
-        event.preventDefault()
-        event.stopPropagation()
-        onRequestExitFullWidth()
+      // 无外层加宽回调（如嵌入式全宽面板）：若收起目录树可满足，临时收起目录树再拆
+      if (treeWidthNow > 0 && avail + treeWidthNow >= SPLIT_MIN_AVAILABLE_WIDTH) {
+        store.setTreeHidden(root, true)
+        executeSplit()
+        return true
       }
+
+      showNotice('面板宽度过窄，无法左右分屏。请拉宽右侧面板后重试。')
+      return false
+    },
+    [mobile, narrowTree, availablePreviewWidth, onRequestExpandRight, containerWidth, store, root, showNotice],
+  )
+
+  const handleSplitRightShortcut = useCallback(() => {
+    const current = store.state(root)
+    if (current.groups.length === 2) {
+      // 已拆分时 Mod+\ 切换活动组
+      store.setActiveGroup(root, otherGroupId(current.activeGroupId))
+      return
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [
-    visible,
-    narrowTree,
-    drawerOpen,
-    fullWidth,
-    isTextTab,
-    onRequestExitFullWidth,
-    pendingClosePaths,
-    quickOpen,
-    fileFind.open,
-    fileFind.openFind,
-    fileFind.closeFind,
-    fileFind.handleDocumentFindKeyDown,
-    crudDialog,
-  ])
+    const active = current.activePath
+    trySplitRight(active || undefined)
+  }, [store, root, trySplitRight])
+
+  const handleRequestCloseGroup = useCallback(
+    (groupId: GroupId) => {
+      if (groupId === 'left') return
+      const current = store.state(root)
+      const right = groupById(current.groups, 'right')
+      if (!right) return
+      const paths = right.tabs.map((tab) => tab.path)
+      const needConfirm = store.dirtyPathsRequiringConfirmation(root, 'right', paths)
+      if (needConfirm.length > 0) {
+        setPendingClose({ kind: 'close-right-group' })
+      } else {
+        store.closeRightGroup(root)
+      }
+    },
+    [store, root],
+  )
+
+  const handleRequestCloseTabs = useCallback(
+    (groupId: GroupId, paths: string[]) => {
+      if (!paths.length) return
+      // 若关闭的是当前组最后一个标签且存在右组，会先触发自动收起/合并，同样按全局引用归零计算 dirty 确认
+      const dirtyPaths = store.dirtyPathsRequiringConfirmation(root, groupId, paths)
+      if (dirtyPaths.length > 0) {
+        setPendingClose({ kind: 'tabs', groupId, paths })
+      } else {
+        store.closeTabsInGroup(root, groupId, paths)
+      }
+    },
+    [store, root],
+  )
+
+  const pendingClosePaths = useMemo<string[]>(() => {
+    if (!pendingClose) return []
+    if (pendingClose.kind === 'close-right-group') {
+      const right = groupById(store.state(root).groups, 'right')
+      return right ? right.tabs.map((tab) => tab.path) : []
+    }
+    return pendingClose.paths
+  }, [pendingClose, store, root, state])
+
+  const pendingCloseGroupId: GroupId = pendingClose?.kind === 'tabs' ? pendingClose.groupId : 'right'
+  const pendingDirtyTabs = useMemo(() => {
+    if (!pendingClose) return []
+    const current = store.state(root)
+    const dirtySet = new Set(store.dirtyPathsRequiringConfirmation(root, pendingCloseGroupId, pendingClosePaths))
+    return current.tabs.filter((tab) => dirtySet.has(tab.path) && tabDirty(tab))
+  }, [pendingClose, store, root, pendingCloseGroupId, pendingClosePaths, state])
+
+  const executePendingClose = useCallback(() => {
+    if (!pendingClose) return
+    if (pendingClose.kind === 'close-right-group') store.closeRightGroup(root)
+    else store.closeTabsInGroup(root, pendingClose.groupId, pendingClose.paths)
+    setPendingClose(undefined)
+  }, [pendingClose, store, root])
+
+  const copyPath = useCallback(
+    async (path: string, format: FilePathFormat) => {
+      try {
+        await writePathToClipboard(format === 'absolute' ? absoluteFilePath(cwd, path) : path)
+      } catch {
+        setActionError('复制失败，请检查剪贴板权限后重试。')
+      }
+    },
+    [cwd],
+  )
+
+  const handleOpenExternal = useCallback(
+    (relativePath: string) => {
+      if (!onOpenExternalFile) return
+      void Promise.resolve(onOpenExternalFile(relativePath)).catch((cause) => {
+        setActionError(`外部应用打开失败：${cause instanceof Error ? cause.message : String(cause)}`)
+      })
+    },
+    [onOpenExternalFile],
+  )
+
+  const openTreeFile = useCallback(
+    (path: string, activate = true, targetGroup?: 'active' | 'other' | GroupId) => {
+      void store.openFile(root, path, { activate, ...(targetGroup ? { targetGroup } : {}) })
+      if (activate && narrowTree) setDrawerOpen(false)
+    },
+    [store, root, narrowTree],
+  )
+
+  const handleCloseTabFromTree = useCallback(
+    (path: string) => {
+      const current = store.state(root)
+      const activeGroup = groupById(current.groups, current.activeGroupId)
+      if (activeGroup?.tabs.some((tab) => tab.path === path)) {
+        handleRequestCloseTabs(activeGroup.id, [path])
+        return
+      }
+      const containingGroup = current.groups.find((group) => group.tabs.some((tab) => tab.path === path))
+      if (containingGroup) {
+        handleRequestCloseTabs(containingGroup.id, [path])
+      }
+    },
+    [store, root, handleRequestCloseTabs],
+  )
+
+  const handleTreeItemClick = useCallback(
+    (event: ReactMouseEvent, path: string) => {
+      if (event.altKey && !mobile) {
+        event.preventDefault()
+        trySplitRight(path, () => {
+          void store.openFile(root, path, { targetGroup: 'right', pinned: true })
+        })
+      } else {
+        void store.openFile(root, path, { pinned: true, targetGroup: 'active' })
+      }
+    },
+    [mobile, trySplitRight, store, root],
+  )
+
+  const handleOpenInRightFromMenu = useCallback(
+    (path: string) => {
+      trySplitRight(path, () => {
+        void store.openFile(root, path, { targetGroup: 'right', pinned: true })
+      })
+    },
+    [trySplitRight, store, root],
+  )
+
+  const handleOpenInOtherGroupFromMenu = useCallback(
+    (path: string) => {
+      trySplitRight(path, () => {
+        void store.openFile(root, path, { targetGroup: 'other', pinned: true })
+      })
+    },
+    [trySplitRight, store, root],
+  )
+
+  const handleToggleDirectory = useCallback(
+    (path: string) => {
+      store.toggleDirectory(root, path)
+    },
+    [store, root],
+  )
+
+  const handleRevealInTree = useCallback(
+    (path: string) => {
+      if (!path) return
+      const current = store.state(root)
+      if (current.tabs.find((tab) => tab.path === path)?.deletedOnDisk) return
+      if (!treeShown && visible) suppressNextAutoRevealRef.current = true
+      if (narrowTree) setDrawerOpen(true)
+      else if (current.treeHidden) store.setTreeHidden(root, false)
+      if (current.query) store.update(root, { query: '' })
+      lastAutoRevealedPathRef.current = path
+      revealCancelRef.current?.()
+      let cancelled = false
+      let cancelScroll: (() => void) | undefined
+      revealCancelRef.current = () => {
+        cancelled = true
+        cancelScroll?.()
+      }
+      void store.revealInTree(root, path).then(() => {
+        if (cancelled) return
+        cancelScroll = scheduleScrollToFile(treeRef, path, () => cancelled)
+      })
+    },
+    [store, root, narrowTree, treeShown, visible],
+  )
+
+  // Focus active group's editor / find target when switching groups via shortcut
+  const focusGroupContainer = useCallback((groupId: GroupId) => {
+    const el = panelRef.current?.querySelector<HTMLElement>(`[data-editor-group="${groupId}"]`)
+    if (!el) return
+    const cm = el.querySelector<HTMLElement>('.cm-content')
+    if (cm) {
+      cm.focus({ preventScroll: true })
+      if (el.contains(document.activeElement)) return
+    }
+    const scrollable = el.querySelector<HTMLElement>('[data-markdown-content], .markdown-body')
+    if (scrollable) {
+      scrollable.focus?.({ preventScroll: true })
+      if (el.contains(document.activeElement)) return
+    }
+    el.setAttribute('tabindex', '-1')
+    el.focus({ preventScroll: true })
+  }, [])
+
+  const handleRegisterFindCloser = useCallback(
+    (groupId: GroupId, close: (opts?: { restoreFocus?: boolean }) => void) => {
+      findClosersRef.current.set(groupId, close)
+    },
+    [],
+  )
+
+  const handleRegisterFindOpener = useCallback((groupId: GroupId, open: () => void) => {
+    findOpenersRef.current.set(groupId, open)
+  }, [])
 
   // Scoped keyboard shortcuts on the panel container (runs before outer <aside> onKeyDown).
   // Intentionally does NOT bind Cmd/Ctrl+W to avoid conflicting with browser/Electron close tab/window.
   const handlePanelKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLElement>) => {
       if (!visible) return
+      if (isComposingEvent(event.nativeEvent)) return
       const mod = event.ctrlKey || event.metaKey
       const key = event.key.toLowerCase()
+      const current = store.state(root)
+      const gid = current.activeGroupId
+      const activeGroup = groupById(current.groups, gid)
 
-      if (mod && key === 's') {
-        event.preventDefault()
-        event.stopPropagation()
-        const current = store.state(root)
-        if (store.canWrite(current)) void store.save(root)
+      // F6 在左右编辑器组间循环切换
+      if (event.key === 'F6' && !mod && !event.altKey && !event.shiftKey) {
+        if (current.groups.length === 2) {
+          event.preventDefault()
+          event.stopPropagation()
+          const next = otherGroupId(gid)
+          store.setActiveGroup(root, next)
+          focusGroupContainer(next)
+        }
         return
       }
 
-      if (mod && key === 'p' && !event.shiftKey) {
+      // Mod+\ ：未拆分时向右拆分当前活动文件；已拆分时切换活动组
+      if (mod && !event.shiftKey && !event.altKey && (event.key === '\\' || event.code === 'Backslash')) {
+        event.preventDefault()
+        event.stopPropagation()
+        handleSplitRightShortcut()
+        return
+      }
+
+      // Mod+Alt+ArrowLeft / ArrowRight：切换活动编辑器组（不含 Shift，避让非 Mac 跨组移动快捷键）
+      if (mod && event.altKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        if (current.groups.length === 2) {
+          event.preventDefault()
+          event.stopPropagation()
+          const next: GroupId = event.key === 'ArrowLeft' ? 'left' : 'right'
+          store.setActiveGroup(root, next)
+          focusGroupContainer(next)
+          return
+        }
+      }
+
+      if (mod && !event.shiftKey && !event.altKey && key === 's') {
+        event.preventDefault()
+        event.stopPropagation()
+        const activePath = activeGroup?.activePath
+        if (activePath && store.canWrite(current, activePath)) void store.saveTab(root, activePath)
+        return
+      }
+
+      if (mod && key === 'p' && !event.shiftKey && !event.altKey) {
         event.preventDefault()
         event.stopPropagation()
         setQuickOpen(true)
@@ -628,17 +803,21 @@ function Browser({
       }
 
       if (mod && !event.shiftKey && !event.altKey && key === 'f') {
-        if (isInsideInteractiveOverlay(event.target) || isInsideInteractiveOverlay(document.activeElement)) return
+        if (isInsideInteractiveOverlayLocal(event.target) || isInsideInteractiveOverlayLocal(document.activeElement))
+          return
         if (event.target === treeSearchInputRef.current) {
           event.preventDefault()
           event.stopPropagation()
           treeSearchInputRef.current?.select()
           return
         }
-        if (isTextTab) {
+        const activePath = activeGroup?.activePath
+        const activeDoc = activePath ? current.tabs.find((tab) => tab.path === activePath) : undefined
+        const isText = activeDoc?.preview?.kind === 'text'
+        if (isText) {
           event.preventDefault()
           event.stopPropagation()
-          fileFind.openFind()
+          findOpenersRef.current.get(gid)?.()
           return
         }
         if (store.capabilities?.fileOperations?.includes('search') && treeSearchInputRef.current) {
@@ -650,39 +829,33 @@ function Browser({
         return
       }
 
-      if (fileFind.handleDocumentFindKeyDown(event.nativeEvent)) {
-        return
-      }
-
-      if (event.altKey && !mod && event.key === 'ArrowLeft') {
-        if (store.canGoBack(store.state(root))) {
+      if (event.altKey && !mod && !event.shiftKey && event.key === 'ArrowLeft') {
+        if (store.canGoBack(current, gid)) {
           event.preventDefault()
           event.stopPropagation()
-          void store.goBack(root)
+          void store.goBack(root, gid)
         }
         return
       }
 
-      if (event.altKey && !mod && event.key === 'ArrowRight') {
-        if (store.canGoForward(store.state(root))) {
+      if (event.altKey && !mod && !event.shiftKey && event.key === 'ArrowRight') {
+        if (store.canGoForward(current, gid)) {
           event.preventDefault()
           event.stopPropagation()
-          void store.goForward(root)
+          void store.goForward(root, gid)
         }
         return
       }
 
       if (event.key === 'Escape') {
         if (event.defaultPrevented) return
-        if (pendingClosePaths !== undefined || quickOpen || crudDialog !== undefined) return
-        if (isInsideInteractiveOverlay(event.target) || isInsideInteractiveOverlay(document.activeElement)) return
-
-        if (fileFind.open) {
-          event.preventDefault()
-          event.stopPropagation()
-          fileFind.closeFind({ restoreFocus: true })
+        if (pendingClose !== undefined || quickOpen || crudDialog !== undefined) return
+        if (isInsideInteractiveOverlayLocal(event.target) || isInsideInteractiveOverlayLocal(document.activeElement))
           return
-        }
+
+        // 仅关闭当前活动组的查找条
+        const closer = findClosersRef.current.get(gid)
+        closer?.({ restoreFocus: true })
 
         if (narrowTree && drawerOpen) {
           event.preventDefault()
@@ -702,178 +875,91 @@ function Browser({
       store,
       root,
       visible,
-      isTextTab,
       narrowTree,
       drawerOpen,
       fullWidth,
       onRequestExitFullWidth,
-      pendingClosePaths,
+      pendingClose,
       quickOpen,
-      fileFind.open,
-      fileFind.openFind,
-      fileFind.closeFind,
-      fileFind.handleDocumentFindKeyDown,
       crudDialog,
+      focusGroupContainer,
+      handleSplitRightShortcut,
     ],
   )
 
+  // Fallback keyboard handler when focus is on document.body (outside panelRef).
   useEffect(() => {
-    if (!actionError) return
-    const timer = setTimeout(setActionError, 4000, '')
-    return () => clearTimeout(timer)
-  }, [actionError])
-
-  useEffect(() => {
-    setActionError('')
-  }, [activeTab?.path])
-
-  // Close conflict diff dialog if conflict clears or active tab changes.
-  useEffect(() => {
-    if (!activeTab?.externalConflict && conflictDiffOpen) {
-      setConflictDiffOpen(false)
-    }
-  }, [activeTab?.externalConflict, activeTab?.path, conflictDiffOpen])
-
-  const copyPath = useCallback(
-    async (path: string, format: FilePathFormat) => {
-      try {
-        await writePathToClipboard(format === 'absolute' ? absoluteFilePath(cwd, path) : path)
-      } catch {
-        setActionError('复制失败，请检查剪贴板权限后重试。')
+    if (!visible) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isComposingEvent(event)) return
+      if (pendingClose !== undefined || quickOpen || crudDialog !== undefined) return
+      if (
+        document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]')
+      ) {
+        return
       }
-    },
-    [cwd],
-  )
+      if (document.activeElement !== document.body) return
 
-  const copyText = useCallback(async (content: string) => {
-    try {
-      await writePathToClipboard(content)
-    } catch {
-      setActionError('复制失败，请检查剪贴板权限后重试。')
-    }
-  }, [])
-
-  const handleOpenExternal = useCallback(
-    (relativePath: string) => {
-      if (!onOpenExternalFile) return
-      void Promise.resolve(onOpenExternalFile(relativePath)).catch((cause) => {
-        setActionError(`外部应用打开失败：${cause instanceof Error ? cause.message : String(cause)}`)
-      })
-    },
-    [onOpenExternalFile],
-  )
-
-  const loadImage = useCallback(
-    async (relativePath: string): Promise<string> => {
-      const result = await store.host.files.preview(root, relativePath)
-      if (result.kind === 'image') return result.dataUrl
-      if (result.kind === 'unsupported') {
-        if (result.reason === 'too-large') throw new Error('图片超过 8 MiB 预览上限')
-        throw new Error('该文件不是支持预览的图片格式')
-      }
-      throw new Error('目标文件不是图片')
-    },
-    [store, root],
-  )
-
-  const openTreeFile = useCallback(
-    (path: string, activate = true) => {
-      void store.openFile(root, path, { activate })
-      if (activate && narrowTree) setDrawerOpen(false)
-    },
-    [store, root, narrowTree],
-  )
-
-  const handleToggleDirectory = useCallback(
-    (path: string) => {
-      store.toggleDirectory(root, path)
-    },
-    [store, root],
-  )
-
-  const openMarkdownLink = useCallback(
-    (path: string, hash?: string) => {
-      void store.openFile(root, path, { pinned: true, hash })
-    },
-    [store, root],
-  )
-
-  const handleRequestClose = useCallback(
-    (paths: string[]) => {
-      if (!paths.length) return
+      const mod = event.ctrlKey || event.metaKey
       const current = store.state(root)
-      const dirtyTargets = paths.filter((p) => tabDirty(current.tabs.find((t) => t.path === p)))
-      if (dirtyTargets.length > 0) {
-        setPendingClosePaths(paths)
-      } else {
-        store.closeTabs(root, paths)
+      if (event.key === 'F6' && !mod && !event.altKey && !event.shiftKey && current.groups.length === 2) {
+        event.preventDefault()
+        event.stopPropagation()
+        const next = otherGroupId(current.activeGroupId)
+        store.setActiveGroup(root, next)
+        focusGroupContainer(next)
+        return
       }
-    },
-    [store, root],
-  )
-
-  const handleRevealInTree = useCallback(
-    (path: string) => {
-      if (!path) return
-      const current = store.state(root)
-      if (current.tabs.find((tab) => tab.path === path)?.deletedOnDisk) return
-      if (!treeShown && visible) {
-        suppressNextAutoRevealRef.current = true
+      if (mod && !event.shiftKey && !event.altKey && (event.key === '\\' || event.code === 'Backslash')) {
+        event.preventDefault()
+        event.stopPropagation()
+        handleSplitRightShortcut()
+        return
       }
-      if (narrowTree) {
-        setDrawerOpen(true)
-      } else if (current.treeHidden) {
-        store.setTreeHidden(root, false)
+      if (
+        mod &&
+        event.altKey &&
+        !event.shiftKey &&
+        (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+        current.groups.length === 2
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        const next: GroupId = event.key === 'ArrowLeft' ? 'left' : 'right'
+        store.setActiveGroup(root, next)
+        focusGroupContainer(next)
+        return
       }
-      if (current.query) {
-        store.update(root, { query: '' })
+      if (event.key === 'Escape') {
+        const closer = findClosersRef.current.get(current.activeGroupId)
+        closer?.({ restoreFocus: true })
+        if (narrowTree && drawerOpen) {
+          event.preventDefault()
+          setDrawerOpen(false)
+          return
+        }
+        if (fullWidth && onRequestExitFullWidth) {
+          event.preventDefault()
+          onRequestExitFullWidth()
+        }
       }
-      lastAutoRevealedPathRef.current = path
-      revealCancelRef.current?.()
-      let cancelled = false
-      let cancelScroll: (() => void) | undefined
-      revealCancelRef.current = () => {
-        cancelled = true
-        cancelScroll?.()
-      }
-      void store.revealInTree(root, path).then(() => {
-        if (cancelled) return
-        cancelScroll = scheduleScrollToFile(treeRef, path, () => cancelled)
-      })
-    },
-    [store, root, narrowTree, treeShown, visible],
-  )
-
-  const handleToggleTree = useCallback(() => {
-    if (narrowTree) {
-      setDrawerOpen((open) => !open)
-    } else {
-      store.setTreeHidden(root, !store.state(root).treeHidden)
     }
-  }, [store, root, narrowTree])
-
-  const handleToggleMode = useCallback(
-    (mode: FileTabMode) => {
-      if (!activeTab) return
-      store.setTabMode(root, activeTab.path, mode)
-    },
-    [store, root, activeTab],
-  )
-
-  const handleNavigateHeading = useCallback((id: string) => {
-    setNavigateToHash((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
-  }, [])
-
-  const handleClearPendingNav = useCallback(() => {
-    if (activeTab) store.clearPendingNavigation(root, activeTab.path)
-  }, [store, root, activeTab])
-
-  const handleScrollTopChange = useCallback(
-    (scrollTop: number) => {
-      if (activeTab) store.setTabScrollTop(root, activeTab.path, scrollTop)
-    },
-    [store, root, activeTab],
-  )
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    visible,
+    narrowTree,
+    drawerOpen,
+    fullWidth,
+    onRequestExitFullWidth,
+    pendingClose,
+    quickOpen,
+    crudDialog,
+    store,
+    root,
+    focusGroupContainer,
+    handleSplitRightShortcut,
+  ])
 
   const openCreateDialog = useCallback((entryKind: FileNodeKind, parentDir: string) => {
     setCrudError('')
@@ -925,30 +1011,9 @@ function Browser({
     }
   }
 
-  const handleToggleMarkdownTask = useCallback(
-    (lineNumber: number, checked: boolean) => {
-      if (!activeTab) return
-      void store.toggleMarkdownTask(root, activeTab.path, lineNumber, checked)
-    },
-    [store, root, activeTab],
-  )
-
   const canCreate = store.canCreate()
   const canRename = store.canRename()
   const canDelete = store.canDelete()
-
-  const activeHeadings = useMemo(() => {
-    if (!activeTab || !activeMarkdown || activeTab.preview?.kind !== 'text') return []
-    const fm = parseFrontmatter(activeTab.draft)
-    return extractTocHeadings(fm ? fm.body : activeTab.draft)
-  }, [activeTab, activeMarkdown])
-
-  const pendingDirtyTabs = useMemo(() => {
-    if (!pendingClosePaths) return []
-    return pendingClosePaths
-      .map((p) => state.tabs.find((t) => t.path === p))
-      .filter((t): t is NonNullable<typeof t> => tabDirty(t))
-  }, [pendingClosePaths, state.tabs])
 
   const treeContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-r border-border/70 bg-background">
@@ -1052,15 +1117,17 @@ function Browser({
         canRename={canRename}
         canDelete={canDelete}
         openPathSet={decoration.openPathSet}
-        onCloseTab={(path) => handleRequestClose([path])}
+        onCloseTab={handleCloseTabFromTree}
         onNewFile={(dir) => openCreateDialog('file', dir)}
         onNewFolder={(dir) => openCreateDialog('directory', dir)}
         onRename={openRenameDialog}
         onDelete={openDeleteDialog}
         onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
+        onOpenInRight={!mobile ? handleOpenInRightFromMenu : undefined}
+        onOpenInOtherGroup={!mobile ? handleOpenInOtherGroupFromMenu : undefined}
       >
         {isSearching ? (
-          <>
+          <div>
             {state.matches.map((entry) => {
               const isActive = decoration.activePath === entry.relativePath
               const isOpen = decoration.openPathSet.has(entry.relativePath)
@@ -1081,7 +1148,14 @@ function Browser({
                     isDeleted,
                     isConflict,
                   })}
-                  onClick={() => openTreeFile(entry.relativePath, true)}
+                  onClick={(event) => {
+                    if (event.altKey && !mobile) {
+                      handleTreeItemClick(event, entry.relativePath)
+                    } else {
+                      openTreeFile(entry.relativePath, true, 'active')
+                    }
+                    if (activateNarrowClose(narrowTree)) setDrawerOpen(false)
+                  }}
                   onMouseDown={(event) => {
                     if (event.button === 1) event.preventDefault()
                   }}
@@ -1133,7 +1207,7 @@ function Browser({
                 加载更多
               </Button>
             )}
-          </>
+          </div>
         ) : (
           <Directory
             store={store}
@@ -1141,13 +1215,51 @@ function Browser({
             path=""
             mobile={mobile}
             decoration={decoration}
-            onOpenFile={openTreeFile}
+            onOpenFile={(path, activate, ev) => {
+              if (ev && ev.altKey && !mobile) handleTreeItemClick(ev, path)
+              else openTreeFile(path, activate ?? true, 'active')
+              if (activate !== false && narrowTree) setDrawerOpen(false)
+            }}
             onToggleDirectory={handleToggleDirectory}
             depth={0}
           />
         )}
       </FileListPathMenu>
     </div>
+  )
+
+  const renderGroup = (id: GroupId) => (
+    <FileGroupPane
+      store={store}
+      root={root}
+      groupId={id}
+      splitActive={splitActive}
+      isActiveGroup={state.activeGroupId === id}
+      panelVisible={visible}
+      mobile={mobile}
+      narrowTree={narrowTree}
+      treeHidden={state.treeHidden}
+      containerWidth={containerWidth}
+      cwd={cwd}
+      fileReferences={fileReferences}
+      onQuoteToComposer={onQuoteToComposer}
+      onAskSideChat={onAskSideChat}
+      onOpenExternalFile={onOpenExternalFile}
+      onNotify={showNotice}
+      onRequestCloseTabs={handleRequestCloseTabs}
+      onRequestSplitRight={(initialPath, onSplit) => trySplitRight(initialPath, onSplit)}
+      onRequestCloseGroup={handleRequestCloseGroup}
+      onRequestOpenQuickOpen={() => setQuickOpen(true)}
+      onRequestOpenTree={() => (narrowTree ? setDrawerOpen(true) : store.setTreeHidden(root, false))}
+      onFocusGroup={() => {
+        if (state.activeGroupId !== id) store.setActiveGroup(root, id)
+      }}
+      onRegisterFindCloser={handleRegisterFindCloser}
+      onRegisterFindOpener={handleRegisterFindOpener}
+      onRevealInTree={handleRevealInTree}
+      recentPaths={state.recentPaths}
+      stateTabs={state.tabs}
+    />
   )
 
   return (
@@ -1252,88 +1364,12 @@ function Browser({
           </div>
         )}
 
-        {/* Right workbench pane: TabBar + Breadcrumb + FindBar + Notices + Active Document */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <FileTabBar
-            tabs={state.tabs}
-            activePath={state.activePath}
-            hasAbsolutePath={Boolean(cwd)}
-            mobile={mobile}
-            onActivate={(path) => store.activateTab(root, path)}
-            onRequestClose={handleRequestClose}
-            onRevealInTree={handleRevealInTree}
-            onCopyPath={(path, format) => void copyPath(path, format)}
-            onReorder={(sourcePath, targetIndex) => store.reorderTab(root, sourcePath, targetIndex)}
-            onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
-          />
-
-          <FileBreadcrumb
-            tab={activeTab}
-            canWrite={activeCanWrite}
-            hasAbsolutePath={Boolean(cwd)}
-            treeHidden={state.treeHidden}
-            narrowTree={narrowTree}
-            mobile={mobile}
-            wideOutline={wideOutline}
-            outlineOpen={outlineOpen}
-            headings={activeHeadings}
-            activeHeadingId={activeHeadingId}
-            canGoBack={store.canGoBack(state)}
-            canGoForward={store.canGoForward(state)}
-            onGoBack={() => void store.goBack(root)}
-            onGoForward={() => void store.goForward(root)}
-            onToggleTree={handleToggleTree}
-            onToggleMode={handleToggleMode}
-            onToggleOutlineSidebar={() => setOutlineOpen((open) => !open)}
-            onNavigateHeading={handleNavigateHeading}
-            findOpen={fileFind.open}
-            onOpenFind={
-              isTextTab
-                ? () => {
-                    if (fileFind.open) fileFind.controllerRef.current?.focusInput()
-                    else fileFind.openFind()
-                  }
-                : undefined
-            }
-            onReload={() => {
-              if (activeTab) void store.reloadTab(root, activeTab.path)
-            }}
-            onSave={() => {
-              if (activeTab) void store.saveTab(root, activeTab.path)
-            }}
-            onCopyPath={(path, format) => void copyPath(path, format)}
-            onQuoteDocument={
-              activeTab && !activeTab.deletedOnDisk && onQuoteToComposer
-                ? () => onQuoteToComposer(buildWholeDocumentReference())
-                : undefined
-            }
-            onAskSideChatDocument={
-              activeTab && !activeTab.deletedOnDisk && onAskSideChat
-                ? () => onAskSideChat(buildWholeDocumentReference())
-                : undefined
-            }
-            onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
-          />
-
-          {compactFind && (
-            <FileFindBar
-              open={fileFind.open && isTextTab}
-              openSeq={fileFind.openSeq}
-              adapter={fileFind.adapter}
-              documentKey={findDocumentKey}
-              contentLength={activeTab?.draft.length ?? 0}
-              visible={visible}
-              compact
-              mobile={mobile}
-              options={fileFind.options}
-              onOptionsChange={fileFind.setOptions}
-              snapshot={fileFind.snapshot}
-              onSnapshotChange={fileFind.setSnapshot}
-              onClose={fileFind.closeFind}
-              controllerRef={fileFind.controllerRef}
-            />
-          )}
-
+        {/* Right workbench: single or split editor groups */}
+        <div
+          ref={workbenchRef}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          data-file-workbench="true"
+        >
           {actionError && (
             <div
               role="alert"
@@ -1352,309 +1388,41 @@ function Browser({
             </div>
           )}
 
+          {notice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary/70 px-3 py-1.5 text-xs text-foreground"
+            >
+              <span className="min-w-0 flex-1 break-words">{notice}</span>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="关闭提示"
+                onClick={() => setNotice('')}
+                className="size-5 shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3" />
+              </Button>
+            </div>
+          )}
+
           {state.error && (
             <p role="alert" className="shrink-0 break-words border-b border-border px-3 py-2 text-destructive">
               {state.error}
             </p>
           )}
 
-          {/* External conflict non-blocking banner */}
-          {activeTab?.externalConflict && (
-            <div
-              role="status"
-              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-1.5 text-xs"
-            >
-              <span className="flex items-center gap-1.5 text-foreground">
-                <AlertTriangle className="size-3.5 shrink-0 text-primary" />
-                文件已被外部修改，本地仍有未保存改动。
-              </span>
-              <div className="flex items-center gap-1.5">
-                {activeTab.externalConflict.preview.kind === 'text' && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
-                    onClick={() => setConflictDiffOpen(true)}
-                  >
-                    查看差异
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
-                  onClick={() => store.resolveExternalConflict(root, activeTab.path, 'reload')}
-                >
-                  重新加载
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
-                  onClick={() => store.resolveExternalConflict(root, activeTab.path, 'keep-local')}
-                >
-                  保留本地
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Save or inline error banner when preview exists */}
-          {activeTab?.preview && activeTab.error && (
-            <div
-              role="alert"
-              className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
-            >
-              <span className="min-w-0 flex-1 break-words">{activeTab.error}</span>
-              {activeDirty && activeCanWrite && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={activeTab.saving}
-                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
-                  onClick={() => void store.saveTab(root, activeTab.path)}
-                >
-                  重试保存
-                </Button>
-              )}
-            </div>
-          )}
-
-          {/* Main content area */}
-          <div ref={contentAreaRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {activeTab && activeTab.preview?.kind === 'text' && (
-              <FileSelectionMenu
-                containerRef={contentAreaRef}
-                editorViewRef={editorViewRef}
-                root={root}
-                path={activeTab.path}
-                revision={activeRevision}
-                dirty={activeDirty || activeTab.deletedOnDisk}
-                activeHeadingId={activeMarkdown ? activeHeadingId : undefined}
-                enabled={visible}
-                dismissKey={fileFind.dismissSelectionSeq}
-                mobile={mobile}
-                onQuoteToComposer={onQuoteToComposer}
-                onAskSideChat={onAskSideChat}
-                onCopyText={(text) => void copyText(text)}
-              />
-            )}
-
-            {!activeTab ? (
-              <EmptyWorkbench
-                recentPaths={state.recentPaths}
-                mobile={mobile}
-                narrowTree={narrowTree}
-                onOpenRecent={(path) => void store.openFile(root, path, { pinned: true })}
-                onOpenTree={() => setDrawerOpen(true)}
-                onOpenQuickOpen={() => setQuickOpen(true)}
-              />
-            ) : activeTab.loading && !activeTab.preview ? (
-              <p role="status" aria-busy="true" className="ui-loading-delayed p-5 text-muted-foreground">
-                正在读取文件…
-              </p>
-            ) : activeTab.error && !activeTab.preview ? (
-              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                <AlertTriangle className="size-8 text-destructive/80" />
-                <div className="space-y-1">
-                  <p className="text-sm font-medium text-foreground">无法读取文件</p>
-                  <p className="max-w-md break-words text-xs text-destructive">{activeTab.error}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => void store.reloadTab(root, activeTab.path)}>
-                    <RefreshCw className="size-3.5" />
-                    重试
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => store.closeTab(root, activeTab.path)}>
-                    关闭标签
-                  </Button>
-                </div>
-              </div>
-            ) : activeTab.preview?.kind === 'text' ? (
-              activeMarkdown && effectiveMode === 'preview' ? (
-                <FileMarkdown
-                  filePath={activeTab.path}
-                  initialHash={activeTab.pendingHash}
-                  navigateToHash={navigateToHash}
-                  onHashHandled={handleClearPendingNav}
-                  loadImage={loadImage}
-                  imageCache={markdownImageCache}
-                  onOpenFile={openMarkdownLink}
-                  initialScrollTop={activeTab.scrollTop}
-                  onScrollTopChange={handleScrollTopChange}
-                  showOutlineSidebar={wideOutline && outlineOpen}
-                  onCloseOutlineSidebar={() => setOutlineOpen(false)}
-                  onActiveHeadingChange={setActiveHeadingId}
-                  canToggleTasks={activeCanWrite && !activeTab.externalConflict && !activeTab.deletedOnDisk}
-                  onToggleTask={handleToggleMarkdownTask}
-                  contentRef={markdownContentRef}
-                  overlay={
-                    !compactFind ? (
-                      <FileFindBar
-                        open={fileFind.open && isTextTab}
-                        openSeq={fileFind.openSeq}
-                        adapter={fileFind.adapter}
-                        documentKey={findDocumentKey}
-                        contentLength={activeTab.draft.length}
-                        visible={visible}
-                        options={fileFind.options}
-                        onOptionsChange={fileFind.setOptions}
-                        snapshot={fileFind.snapshot}
-                        onSnapshotChange={fileFind.setSnapshot}
-                        onClose={fileFind.closeFind}
-                        controllerRef={fileFind.controllerRef}
-                      />
-                    ) : undefined
-                  }
-                >
-                  {activeTab.draft}
-                </FileMarkdown>
-              ) : activeMarkdown && effectiveMode === 'split' ? (
-                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-                  <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-border/70">
-                    {!compactFind && (
-                      <FileFindBar
-                        open={fileFind.open && isTextTab}
-                        openSeq={fileFind.openSeq}
-                        adapter={fileFind.adapter}
-                        documentKey={findDocumentKey}
-                        contentLength={activeTab.draft.length}
-                        visible={visible}
-                        options={fileFind.options}
-                        onOptionsChange={fileFind.setOptions}
-                        snapshot={fileFind.snapshot}
-                        onSnapshotChange={fileFind.setSnapshot}
-                        onClose={fileFind.closeFind}
-                        controllerRef={fileFind.controllerRef}
-                      />
-                    )}
-                    <Suspense
-                      fallback={
-                        <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
-                          正在加载编辑器…
-                        </p>
-                      }
-                    >
-                      <FileEditor
-                        path={activeTab.path}
-                        content={activeTab.draft}
-                        editable={activeCanWrite}
-                        onChange={(value) => store.editTab(root, activeTab.path, value)}
-                        line={activeTab.pendingLine}
-                        endLine={activeTab.pendingEndLine}
-                        column={activeTab.pendingColumn}
-                        cacheKey={`${rootId}:${activeTab.path}`}
-                        loadId={activeTab.loadId}
-                        scrollTop={activeTab.scrollTop}
-                        onScrollChange={handleScrollTopChange}
-                        onLineHandled={handleClearPendingNav}
-                        subscribeEvict={store.subscribeEvict}
-                        referencedRanges={activeReferencedRanges}
-                        onReferenceLines={onQuoteToComposer ? handleReferenceLines : undefined}
-                        editorViewRef={editorViewRef}
-                        onRequestFind={fileFind.openFind}
-                        onRequestFindStep={fileFind.stepFind}
-                        onRequestFindClose={handleEditorEscapeFind}
-                        onDocChanged={handleEditorDocChanged}
-                        findRulerPositions={fileFind.snapshot.rulerPositions}
-                        findOpen={fileFind.open}
-                      />
-                    </Suspense>
-                  </div>
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                    <FileMarkdown
-                      filePath={activeTab.path}
-                      initialHash={activeTab.pendingHash}
-                      navigateToHash={navigateToHash}
-                      onHashHandled={handleClearPendingNav}
-                      loadImage={loadImage}
-                      imageCache={markdownImageCache}
-                      onOpenFile={openMarkdownLink}
-                      showOutlineSidebar={false}
-                      onActiveHeadingChange={setActiveHeadingId}
-                      canToggleTasks={activeCanWrite && !activeTab.externalConflict && !activeTab.deletedOnDisk}
-                      onToggleTask={handleToggleMarkdownTask}
-                    >
-                      {activeTab.draft}
-                    </FileMarkdown>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {!compactFind && (
-                    <FileFindBar
-                      open={fileFind.open && isTextTab}
-                      openSeq={fileFind.openSeq}
-                      adapter={fileFind.adapter}
-                      documentKey={findDocumentKey}
-                      contentLength={activeTab.draft.length}
-                      visible={visible}
-                      options={fileFind.options}
-                      onOptionsChange={fileFind.setOptions}
-                      snapshot={fileFind.snapshot}
-                      onSnapshotChange={fileFind.setSnapshot}
-                      onClose={fileFind.closeFind}
-                      controllerRef={fileFind.controllerRef}
-                    />
-                  )}
-                  <Suspense
-                    fallback={
-                      <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
-                        正在加载编辑器…
-                      </p>
-                    }
-                  >
-                    <FileEditor
-                      path={activeTab.path}
-                      content={activeTab.draft}
-                      editable={effectiveMode === 'edit' && activeCanWrite}
-                      onChange={(value) => store.editTab(root, activeTab.path, value)}
-                      line={activeTab.pendingLine}
-                      endLine={activeTab.pendingEndLine}
-                      column={activeTab.pendingColumn}
-                      cacheKey={`${rootId}:${activeTab.path}`}
-                      loadId={activeTab.loadId}
-                      scrollTop={activeTab.scrollTop}
-                      onScrollChange={handleScrollTopChange}
-                      onLineHandled={handleClearPendingNav}
-                      subscribeEvict={store.subscribeEvict}
-                      referencedRanges={activeReferencedRanges}
-                      onReferenceLines={onQuoteToComposer ? handleReferenceLines : undefined}
-                      editorViewRef={editorViewRef}
-                      onRequestFind={fileFind.openFind}
-                      onRequestFindStep={fileFind.stepFind}
-                      onRequestFindClose={handleEditorEscapeFind}
-                      onDocChanged={handleEditorDocChanged}
-                      findRulerPositions={fileFind.snapshot.rulerPositions}
-                      findOpen={fileFind.open}
-                    />
-                  </Suspense>
-                </>
-              )
-            ) : activeTab.preview?.kind === 'image' ? (
-              <ImagePreview key={activeTab.path} src={activeTab.preview.dataUrl} size={activeTab.preview.size} />
-            ) : activeTab.preview?.kind === 'unsupported' ? (
-              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
-                <p>
-                  {activeTab.preview.reason === 'too-large'
-                    ? '文件过大，文本上限为 1 MiB，图片上限为 8 MiB。'
-                    : activeTab.preview.reason === 'encoding'
-                      ? '文件不是有效的 UTF-8 文本，暂不支持预览。'
-                      : '二进制文件暂不支持预览。'}
-                </p>
-                {onOpenExternalFile && (
-                  <Button size="sm" variant="outline" onClick={() => handleOpenExternal(activeTab.path)}>
-                    <ExternalLink className="size-3.5" />
-                    在外部应用打开
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
-                正在读取文件…
-              </p>
-            )}
-          </div>
+          <PreviewGroupSplit
+            splitActive={splitActive}
+            ratio={state.splitRatio}
+            onRatioChange={(next) => store.setSplitRatio(root, next)}
+            mobile={mobile}
+            activeGroupId={state.activeGroupId}
+            onActiveGroupFallback={(id) => store.setActiveGroup(root, id)}
+            renderLeft={() => renderGroup('left')}
+            renderRight={() => renderGroup('right')}
+          />
         </div>
       </div>
 
@@ -1667,7 +1435,7 @@ function Browser({
         tabs={state.tabs}
         recentPaths={state.recentPaths}
         mobile={mobile}
-        onSelectFile={(path) => void store.openFile(root, path, { pinned: true })}
+        onSelectFile={(path) => void store.openFile(root, path, { pinned: true, targetGroup: 'active' })}
       />
 
       {/* File CRUD Dialogs: Create / Rename / Delete */}
@@ -1775,24 +1543,11 @@ function Browser({
         </DialogContent>
       </Dialog>
 
-      {/* External conflict line-level diff dialog */}
-      {activeTab?.externalConflict?.preview.kind === 'text' && (
-        <FileConflictDiffDialog
-          open={conflictDiffOpen}
-          onOpenChange={setConflictDiffOpen}
-          path={activeTab.path}
-          diskContent={activeTab.externalConflict.preview.content.replace(/\r\n/g, '\n')}
-          localContent={activeTab.draft}
-          onAcceptDisk={() => store.resolveExternalConflict(root, activeTab.path, 'reload')}
-          onKeepLocal={() => store.resolveExternalConflict(root, activeTab.path, 'keep-local')}
-        />
-      )}
-
       {/* Dirty tab close confirmation dialog */}
       <Dialog
-        open={pendingClosePaths !== undefined}
+        open={pendingClose !== undefined}
         onOpenChange={(open) => {
-          if (!open && !closingSaveBusy) setPendingClosePaths(undefined)
+          if (!open && !closingSaveBusy) setPendingClose(undefined)
         }}
       >
         <DialogContent>
@@ -1802,9 +1557,11 @@ function Browser({
               : `有 ${pendingDirtyTabs.length} 个文件存在未保存修改`}
           </DialogTitle>
           <DialogDescription>
-            {pendingDirtyTabs.length <= 1
-              ? '关闭标签前可保存修改，或直接丢弃未保存内容。'
-              : '关闭这些标签前可全部保存，或丢弃未保存内容。'}
+            {pendingClose?.kind === 'close-right-group'
+              ? '关闭本组前，以下不再被其他编辑器组引用的文件存在未保存修改。'
+              : pendingDirtyTabs.length <= 1
+                ? '关闭标签前可保存修改，或直接丢弃未保存内容。'
+                : '关闭这些标签前可全部保存，或丢弃未保存内容。'}
           </DialogDescription>
           {pendingDirtyTabs.length > 1 && (
             <ul className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-border/60 bg-secondary/20 p-2 text-xs text-muted-foreground">
@@ -1816,16 +1573,18 @@ function Browser({
             </ul>
           )}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" disabled={closingSaveBusy} onClick={() => setPendingClosePaths(undefined)}>
+            <Button variant="ghost" disabled={closingSaveBusy} onClick={() => setPendingClose(undefined)}>
               取消
             </Button>
             <Button
               variant="outline"
               disabled={closingSaveBusy}
               onClick={() => {
-                const paths = pendingClosePaths!
-                setPendingClosePaths(undefined)
-                store.closeTabs(root, paths)
+                store.discardDirtyPaths(
+                  root,
+                  pendingDirtyTabs.map((tab) => tab.path),
+                )
+                executePendingClose()
               }}
             >
               丢弃修改
@@ -1833,7 +1592,6 @@ function Browser({
             <Button
               disabled={closingSaveBusy}
               onClick={async () => {
-                const paths = pendingClosePaths!
                 setClosingSaveBusy(true)
                 try {
                   let allOk = true
@@ -1841,10 +1599,7 @@ function Browser({
                     const ok = await store.saveTab(root, tab.path)
                     if (!ok) allOk = false
                   }
-                  if (allOk) {
-                    setPendingClosePaths(undefined)
-                    store.closeTabs(root, paths)
-                  }
+                  if (allOk) executePendingClose()
                 } finally {
                   setClosingSaveBusy(false)
                 }
@@ -1859,70 +1614,12 @@ function Browser({
   )
 }
 
-function EmptyWorkbench({
-  recentPaths,
-  mobile,
-  narrowTree,
-  onOpenRecent,
-  onOpenTree,
-  onOpenQuickOpen,
-}: {
-  recentPaths: string[]
-  mobile: boolean
-  narrowTree: boolean
-  onOpenRecent: (path: string) => void
-  onOpenTree: () => void
-  onOpenQuickOpen: () => void
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-6">
-      <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
-        <FileIcon path="" directory expanded className="size-8 opacity-80" />
-        <p className="text-sm text-foreground">从左侧目录选择文件开始浏览或编辑</p>
-        <div className="mt-1 flex items-center gap-2">
-          {narrowTree && (
-            <Button size="sm" variant="outline" onClick={onOpenTree}>
-              <PanelLeft className="size-3.5" />
-              打开文件目录
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onClick={onOpenQuickOpen}>
-            <Search className="size-3.5" />
-            快速打开
-          </Button>
-        </div>
-      </div>
+function activateNarrowClose(narrowTree: boolean): boolean {
+  return narrowTree
+}
 
-      {recentPaths.length > 0 && (
-        <div className="w-full max-w-sm space-y-1.5">
-          <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-muted-foreground">
-            <Clock className="size-3" />
-            <span>最近打开</span>
-          </div>
-          <ul className="divide-y divide-border/40 rounded-lg border border-border/60 bg-card/40">
-            {recentPaths.map((path) => (
-              <li key={path}>
-                <button
-                  type="button"
-                  onClick={() => onOpenRecent(path)}
-                  className={cn(
-                    'flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-                    mobile ? 'min-h-11 py-2' : 'py-2',
-                  )}
-                >
-                  <FileIcon path={baseName(path)} className="size-4 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs text-foreground">{baseName(path)}</span>
-                    <span className="block truncate text-[10px] text-muted-foreground">{path}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  )
+function isComposingEvent(event: { isComposing?: boolean; keyCode?: number }): boolean {
+  return Boolean(event.isComposing || event.keyCode === 229)
 }
 
 const Entry = memo(
@@ -1959,7 +1656,7 @@ const Entry = memo(
     hasDirtyDescendant: boolean
     hasConflictDescendant: boolean
     decoration?: TreeDecoration
-    onOpenFile: (path: string, activate?: boolean) => void
+    onOpenFile: (path: string, activate?: boolean, event?: ReactMouseEvent) => void
     onToggleDirectory: (path: string) => void
     depth: number
   }) => {
@@ -1984,12 +1681,12 @@ const Entry = memo(
           }
           aria-expanded={directory ? expanded : undefined}
           aria-current={isActive ? 'true' : undefined}
-          onClick={() => {
+          onClick={(event) => {
             if (directory) {
               setVisited(true)
               onToggleDirectory(entry.relativePath)
             } else {
-              onOpenFile(entry.relativePath, true)
+              onOpenFile(entry.relativePath, true, event)
             }
           }}
           onMouseDown={(event) => {
@@ -2089,7 +1786,7 @@ function Directory({
   path: string
   mobile: boolean
   decoration: TreeDecoration
-  onOpenFile: (path: string, activate?: boolean) => void
+  onOpenFile: (path: string, activate?: boolean, event?: ReactMouseEvent) => void
   onToggleDirectory: (path: string) => void
   depth: number
 }) {
@@ -2127,33 +1824,5 @@ function Directory({
         )
       })}
     </ul>
-  )
-}
-
-function ImagePreview({ src, size }: { src: string; size: number }) {
-  const [actual, setActual] = useState(false)
-  const [dimensions, setDimensions] = useState('')
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="file-image-stage flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-        <img
-          src={src}
-          alt="文件预览"
-          className={actual ? 'max-w-none shrink-0' : 'max-h-full max-w-full object-contain'}
-          onLoad={(event) => {
-            const image = event.currentTarget
-            setDimensions(`${image.naturalWidth} × ${image.naturalHeight}`)
-          }}
-        />
-      </div>
-      <div className="flex shrink-0 items-center justify-between border-t border-border px-3 py-2 text-muted-foreground">
-        <span>
-          {dimensions} · {(size / 1024).toFixed(1)} KiB
-        </span>
-        <Button size="sm" variant="ghost" onClick={() => setActual(!actual)}>
-          {actual ? '适应窗口' : '实际大小'}
-        </Button>
-      </div>
-    </div>
   )
 }

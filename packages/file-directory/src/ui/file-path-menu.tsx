@@ -1,5 +1,15 @@
 import { useState, type ReactNode } from 'react'
-import { Copy, ExternalLink, FilePlus, FolderPlus, Pencil, Trash2, X } from 'lucide-react'
+import {
+  Copy,
+  ExternalLink,
+  FilePlus,
+  FolderInput,
+  FolderPlus,
+  Pencil,
+  SquareSplitHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -58,6 +68,8 @@ export function FileListPathMenu({
   onRename,
   onDelete,
   onOpenExternalFile,
+  onOpenInRight,
+  onOpenInOtherGroup,
 }: {
   children: ReactNode
   onCopy: (path: string, format: FilePathFormat) => void
@@ -72,6 +84,8 @@ export function FileListPathMenu({
   onRename?: (path: string, kind: FileNodeKind) => void
   onDelete?: (path: string, kind: FileNodeKind) => void
   onOpenExternalFile?: (path: string) => void
+  onOpenInRight?: (path: string) => void
+  onOpenInOtherGroup?: (path: string) => void
 }) {
   const [target, setTarget] = useState<{ path: string; kind: FileNodeKind }>()
 
@@ -158,6 +172,23 @@ export function FileListPathMenu({
                 <Copy className="size-3.5" />
                 复制相对路径
               </ContextMenuItem>
+            </>
+          )}
+          {target && target.kind === 'file' && (onOpenInRight || onOpenInOtherGroup) && (
+            <>
+              <ContextMenuSeparator />
+              {onOpenInRight && (
+                <ContextMenuItem onSelect={() => onOpenInRight(target.path)}>
+                  <SquareSplitHorizontal className="size-4" />
+                  在右侧打开
+                </ContextMenuItem>
+              )}
+              {onOpenInOtherGroup && (
+                <ContextMenuItem onSelect={() => onOpenInOtherGroup(target.path)}>
+                  <FolderInput className="size-4" />
+                  在另一组打开
+                </ContextMenuItem>
+              )}
             </>
           )}
           {target && target.kind === 'file' && onOpenExternalFile && (

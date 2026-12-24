@@ -1,4 +1,4 @@
-import { memo, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useContext, useId, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChevronDown } from 'lucide-react'
 import {
   fileReferenceBasename,
@@ -38,9 +38,10 @@ function FileReferencePill({ reference }: { reference: FileCodeReference }) {
   const fullLabel = formatFileReferenceFullLabel(reference)
   const location = fileReferenceLocationLabel(reference)
   const canOpen = Boolean(openFileReference || openFile)
-  const handleClick = () => {
+  const handleClick = (event: ReactMouseEvent) => {
+    const targetGroup = event.altKey ? 'other' : undefined
     if (openFileReference) {
-      void openFileReference(reference)
+      void openFileReference(reference, targetGroup ? { targetGroup } : undefined)
       return
     }
     if (!openFile) return
@@ -49,6 +50,7 @@ function FileReferencePill({ reference }: { reference: FileCodeReference }) {
     void openFile(reference.path, {
       line: reference.startLine !== undefined ? String(reference.startLine) : undefined,
       session,
+      ...(targetGroup ? { targetGroup } : {}),
     })
   }
   return (

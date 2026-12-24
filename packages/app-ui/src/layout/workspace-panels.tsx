@@ -107,6 +107,7 @@ export function WorkspacePanels({
   onSideChatVisibilityChange,
   onChatVisibilityChange,
   exitFullWidthRequest,
+  expandRightRequest,
   closePanelRequest,
   onClosePanelRequestHandled,
   children,
@@ -161,6 +162,7 @@ export function WorkspacePanels({
   onSideChatVisibilityChange?: (visible: boolean) => void
   onChatVisibilityChange?: (visible: boolean) => void
   exitFullWidthRequest?: number
+  expandRightRequest?: { width: number; revision: number } | null
   closePanelRequest?: { id: string; revision: number } | null
   onClosePanelRequestHandled?: (revision: number) => void
   children: ReactNode
@@ -655,6 +657,16 @@ export function WorkspacePanels({
   }, [exitFullWidthRequest])
   const workspaceWidth = Math.max(0, containerWidth - (sidebarOpen ? sidebarWidth : 0))
   const maxWidth = Math.max(0, workspaceWidth - Math.min(480, containerWidth * 0.6))
+  const lastExpandRequestRevision = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!expandRightRequest) return
+    if (lastExpandRequestRevision.current === expandRightRequest.revision) return
+    lastExpandRequestRevision.current = expandRightRequest.revision
+    if (unified || isSubpage || !layout.open) return
+    const clamped = Math.max(280, Math.min(1200, Math.round(expandRightRequest.width), Math.round(maxWidth)))
+    if (clamped <= layout.width) return
+    setLayout((value) => ({ ...value, open: true, width: clamped }))
+  }, [expandRightRequest, unified, isSubpage, layout.open, layout.width, maxWidth, setLayout])
   const rightWidth = Math.min(layout.width, maxWidth)
   const bothPanesFit = containerWidth - sidebarWidth >= 480 + 280
   useEffect(() => {

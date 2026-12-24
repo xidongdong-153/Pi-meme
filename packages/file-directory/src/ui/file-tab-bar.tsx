@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react'
-import { ChevronDown, Copy, ExternalLink, FolderSearch, X } from 'lucide-react'
+import { ChevronDown, Copy, ExternalLink, FolderInput, FolderSearch, SquareSplitHorizontal, X } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import {
@@ -72,6 +72,15 @@ export type FileTabBarProps = {
   activePath: string
   hasAbsolutePath: boolean
   mobile?: boolean
+  /** 当前已拆分为左右两组。 */
+  splitActive?: boolean
+  /** 当前组在左右分组中的位置（用于文案「移至左侧/右侧」）。 */
+  groupSide?: 'left' | 'right'
+  canSplitRight?: boolean
+  onSplitRight?: () => void
+  onMoveTabToOtherGroup?: (path: string) => void
+  onCopyTabToOtherGroup?: (path: string) => void
+  onRequestCloseGroup?: () => void
   onActivate: (path: string) => void
   onRequestClose: (paths: string[]) => void
   onRevealInTree: (path: string) => void
@@ -85,6 +94,13 @@ export function FileTabBar({
   activePath,
   hasAbsolutePath,
   mobile = false,
+  splitActive = false,
+  groupSide = 'left',
+  canSplitRight = false,
+  onSplitRight,
+  onMoveTabToOtherGroup,
+  onCopyTabToOtherGroup,
+  onRequestCloseGroup,
   onActivate,
   onRequestClose,
   onRevealInTree,
@@ -181,13 +197,18 @@ export function FileTabBar({
     }
   }
 
-  if (!tabs.length) return null
-
   const cleanTabPaths = tabs.filter((tab) => !tabDirty(tab)).map((tab) => tab.path)
   const allTabPaths = tabs.map((tab) => tab.path)
+  const otherSideLabel = groupSide === 'left' ? '右侧' : '左侧'
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+  const splitShortcut = isMac ? '⌘\\' : 'Ctrl+\\'
+  const showSplitButton = Boolean(!splitActive && !mobile && onSplitRight && canSplitRight)
 
   return (
-    <div className="file-tab-bar flex shrink-0 items-stretch border-b border-border/70 bg-card/40">
+    <div
+      className="file-tab-bar flex shrink-0 items-stretch border-b border-border/70 bg-card/40"
+      data-editor-group-bar={groupSide}
+    >
       <div
         ref={scrollerRef}
         role="tablist"
@@ -233,6 +254,20 @@ export function FileTabBar({
                     }
                   }}
                   onKeyDown={(event) => {
+                    // 跨组移动标签：Mac ⌘⇧←/→（左组仅→，右组仅←），Windows/Linux Ctrl+Alt+Shift+←/→（避让 useReorderableTabs 的 Ctrl+Shift+←/→）
+                    if (splitActive && onMoveTabToOtherGroup) {
+                      const expectedKey = groupSide === 'left' ? 'ArrowRight' : 'ArrowLeft'
+                      const isMoveCombo = isMac
+                        ? event.metaKey && !event.ctrlKey && !event.altKey && event.shiftKey
+                        : event.ctrlKey && !event.metaKey && event.altKey && event.shiftKey
+                      if (isMoveCombo && event.key === expectedKey) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        const targetPath = activePath || tab.path
+                        onMoveTabToOtherGroup(targetPath)
+                        return
+                      }
+                    }
                     itemProps.onKeyDown(event)
                     if (event.defaultPrevented) return
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -312,7 +347,7 @@ export function FileTabBar({
                   </button>
                 </div>
               </ContextMenuTrigger>
-              <ContextMenuContent className="min-w-44">
+              <ContextMenuContent className="min-w-52">
                 <ContextMenuItem onSelect={() => onRequestClose([tab.path])}>关闭</ContextMenuItem>
                 <ContextMenuItem disabled={!otherPaths.length} onSelect={() => onRequestClose(otherPaths)}>
                   关闭其他
@@ -324,6 +359,36 @@ export function FileTabBar({
                   关闭已保存
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => onRequestClose(allTabPaths)}>全部关闭</ContextMenuItem>
+                {!mobile &&
+                  ((!splitActive && onSplitRight && canSplitRight) ||
+                    (splitActive && onMoveTabToOtherGroup) ||
+                    onCopyTabToOtherGroup ||
+                    (splitActive && groupSide === 'right' && onRequestCloseGroup)) && (
+                    <>
+                      <ContextMenuSeparator />
+                      {!splitActive && onSplitRight && canSplitRight && (
+                        <ContextMenuItem onSelect={() => onSplitRight()}>
+                          <SquareSplitHorizontal className="size-4" />
+                          <span className="flex-1">向右拆分</span>
+                          <span className="ml-3 text-[10px] text-muted-foreground">{splitShortcut}</span>
+                        </ContextMenuItem>
+                      )}
+                      {splitActive && onMoveTabToOtherGroup && (
+                        <ContextMenuItem onSelect={() => onMoveTabToOtherGroup(tab.path)}>
+                          <SquareSplitHorizontal className="size-4" />
+                          移至{otherSideLabel}组
+                        </ContextMenuItem>
+                      )}
+                      {onCopyTabToOtherGroup && (
+                        <ContextMenuItem onSelect={() => onCopyTabToOtherGroup(tab.path)}>
+                          <FolderInput className="size-4" />在{otherSideLabel}组打开副本
+                        </ContextMenuItem>
+                      )}
+                      {splitActive && groupSide === 'right' && onRequestCloseGroup && (
+                        <ContextMenuItem onSelect={() => onRequestCloseGroup()}>关闭本组</ContextMenuItem>
+                      )}
+                    </>
+                  )}
                 <ContextMenuSeparator />
                 <ContextMenuItem disabled={tab.deletedOnDisk} onSelect={() => onRevealInTree(tab.path)}>
                   <FolderSearch className="size-3.5" />
@@ -359,82 +424,98 @@ export function FileTabBar({
       </div>
 
       <div className="flex shrink-0 items-center border-l border-border/60 px-1">
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`已打开文件（${tabs.length}）`}
-              className={cn('gap-1 px-1.5 text-[11px] text-muted-foreground', mobile ? 'min-h-9 min-w-9' : 'h-7')}
-            >
-              <span>{tabs.length}</span>
-              <ChevronDown className="size-3" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" side="bottom" className="max-h-80 w-72 overflow-y-auto">
-            <div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] font-medium text-muted-foreground">
-              <span className="truncate">已打开文件（{tabs.length}）</span>
-              <div className="flex shrink-0 items-center gap-2">
-                {cleanTabPaths.length > 0 && (
+        {showSplitButton && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="向右拆分编辑器"
+            title={`向右拆分编辑器（${splitShortcut}）`}
+            onClick={() => onSplitRight?.()}
+            className={cn('text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
+          >
+            <SquareSplitHorizontal className="size-3.5" />
+          </Button>
+        )}
+        {tabs.length > 0 && (
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`已打开文件（${tabs.length}）`}
+                className={cn('gap-1 px-1.5 text-[11px] text-muted-foreground', mobile ? 'min-h-9 min-w-9' : 'h-7')}
+              >
+                <span>{tabs.length}</span>
+                <ChevronDown className="size-3" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="bottom" className="max-h-80 w-72 overflow-y-auto">
+              <div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                <span className="truncate">已打开文件（{tabs.length}）</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  {cleanTabPaths.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        onRequestClose(cleanTabPaths)
+                      }}
+                      className="text-primary hover:underline"
+                    >
+                      关闭已保存
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setMenuOpen(false)
-                      onRequestClose(cleanTabPaths)
+                      onRequestClose(allTabPaths)
                     }}
-                    className="text-primary hover:underline"
+                    className="text-muted-foreground hover:text-foreground hover:underline"
                   >
-                    关闭已保存
+                    全部关闭
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    onRequestClose(allTabPaths)
-                  }}
-                  className="text-muted-foreground hover:text-foreground hover:underline"
-                >
-                  全部关闭
-                </button>
+                </div>
               </div>
-            </div>
-            <DropdownMenuSeparator />
-            {tabs.map((tab) => {
-              const name = baseName(tab.path)
-              const dir = parentDir(tab.path)
-              const dirty = tabDirty(tab)
-              const active = tab.path === activePath
-              return (
-                <DropdownMenuItem
-                  key={tab.path}
-                  onSelect={() => onActivate(tab.path)}
-                  className={cn('flex items-center gap-2 pr-1', active && 'bg-secondary/70 font-medium')}
-                >
-                  <FileIcon path={name} className="size-3.5 shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <div className={cn('truncate text-xs', tab.deletedOnDisk && 'line-through text-muted-foreground')}>
-                      {name}
-                    </div>
-                    {dir && <div className="truncate text-[10px] text-muted-foreground">{dir}</div>}
-                  </div>
-                  {dirty && <span aria-label="未保存" className="size-1.5 shrink-0 rounded-full bg-primary" />}
-                  <button
-                    type="button"
-                    aria-label={`关闭 ${name}`}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onRequestClose([tab.path])
-                    }}
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-secondary text-muted-foreground hover:text-foreground"
+              <DropdownMenuSeparator />
+              {tabs.map((tab) => {
+                const name = baseName(tab.path)
+                const dir = parentDir(tab.path)
+                const dirty = tabDirty(tab)
+                const active = tab.path === activePath
+                return (
+                  <DropdownMenuItem
+                    key={tab.path}
+                    onSelect={() => onActivate(tab.path)}
+                    className={cn('flex items-center gap-2 pr-1', active && 'bg-secondary/70 font-medium')}
                   >
-                    <X className="size-3" />
-                  </button>
-                </DropdownMenuItem>
-              )
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                    <FileIcon path={name} className="size-3.5 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={cn('truncate text-xs', tab.deletedOnDisk && 'line-through text-muted-foreground')}
+                      >
+                        {name}
+                      </div>
+                      {dir && <div className="truncate text-[10px] text-muted-foreground">{dir}</div>}
+                    </div>
+                    {dirty && <span aria-label="未保存" className="size-1.5 shrink-0 rounded-full bg-primary" />}
+                    <button
+                      type="button"
+                      aria-label={`关闭 ${name}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onRequestClose([tab.path])
+                      }}
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-secondary text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </DropdownMenuItem>
+                )
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </div>
   )

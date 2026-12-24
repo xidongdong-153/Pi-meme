@@ -155,4 +155,29 @@ export const READONLY_EDITING_SHORTCUTS: ReadonlyEditingShortcut[] = [
     keybinding: 'Mod+F',
     description: '在打开的文本或 Markdown 文件中呼出搜索框，支持大小写、全字、正则与选区查找',
   },
+  {
+    id: 'split-editor-right',
+    title: '向右拆分／切换编辑器组',
+    keybinding: 'Mod+\\',
+    description: '在文件面板中向右拆分出对照编辑器组（再次按下在左右组之间切换）',
+  },
+  {
+    id: 'focus-other-group',
+    title: '切换活动编辑器组',
+    keybinding: 'Mod+Alt+ArrowLeft / Mod+Alt+ArrowRight / F6',
+    description: '在文件左右编辑器组之间切换焦点与活动组',
+  },
+  {
+    id: 'move-tab-group',
+    title: '标签移至另一组',
+    keybinding: '⌘⇧←/→ / Ctrl+Alt+Shift+ArrowLeft/Right',
+    description:
+      '在文件面板标签获得焦点时按方向移至另一编辑器组（左组按向右移动，右组按向左移动；Mac ⌘⇧←/→，Win/Linux Ctrl+Alt+Shift+ArrowLeft/Right，也可用标签右键菜单）',
+  },
+  {
+    id: 'open-in-other-group',
+    title: '在另一组打开文件',
+    keybinding: 'Alt+点击',
+    description: '按住 Alt 点击目录树或聊天中的文件链接，在另一侧编辑器组中打开',
+  },
 ]

@@ -15,8 +15,19 @@ import { cn } from '@pi-meme/ui/lib/utils'
 
 export const MarkdownLinkContext = React.createContext<{
   loadPreview?: (url: string) => Promise<LinkPreview>
-  openFile?: (path: string, location?: { line?: string; column?: string; session?: SessionRef }) => Promise<void>
-  openFileReference?: (reference: FileCodeReference) => Promise<void> | void
+  openFile?: (
+    path: string,
+    location?: {
+      line?: string
+      column?: string
+      session?: SessionRef
+      targetGroup?: 'active' | 'other' | 'left' | 'right'
+    },
+  ) => Promise<void>
+  openFileReference?: (
+    reference: FileCodeReference,
+    options?: { targetGroup?: 'other' | 'right' },
+  ) => Promise<void> | void
 }>({})
 export const MarkdownWorkingDirectoryContext = React.createContext<string | undefined>(undefined)
 export const MarkdownFileSessionContext = React.createContext<SessionRef | undefined>(undefined)
@@ -58,10 +69,16 @@ function FileLink({ href, children, title }: { href: string; children: React.Rea
   const target = fileLinkTarget(href, cwd)!
   const description = [title, target.label, openFile ? '在标签页中打开' : '复制路径'].filter(Boolean).join('。')
   const [status, setStatus] = React.useState<{ message: string; failed?: boolean }>()
-  const activate = async (opener?: typeof openFile) => {
+  const activate = async (opener?: typeof openFile, targetGroup?: 'other' | 'right') => {
     setStatus(undefined)
     try {
-      if (opener) await opener(target.path, { line: target.line, column: target.column, session })
+      if (opener)
+        await opener(target.path, {
+          line: target.line,
+          column: target.column,
+          session,
+          ...(targetGroup ? { targetGroup } : {}),
+        })
       else {
         await navigator.clipboard.writeText(
           target.path + (target.line ? `:${target.line}${target.column ? `:${target.column}` : ''}` : ''),
@@ -81,7 +98,7 @@ function FileLink({ href, children, title }: { href: string; children: React.Rea
             type="button"
             className="pi-link pi-file-link"
             aria-description={description}
-            onClick={() => void activate(openFile)}
+            onClick={(event) => void activate(openFile, event.altKey ? 'other' : undefined)}
             onBlur={() => setStatus((previous) => (previous?.failed ? previous : undefined))}
           >
             {children}
@@ -95,6 +112,9 @@ function FileLink({ href, children, title }: { href: string; children: React.Rea
             {title ? <span className="block">{title}</span> : null}
             <span className="font-mono">{target.label}</span>
           </div>
+          {openFile && (
+            <ContextMenuItem onSelect={() => void activate(openFile, 'right')}>在右侧组打开</ContextMenuItem>
+          )}
           <ContextMenuItem onSelect={() => void activate()}>
             <Copy aria-hidden="true" />
             复制路径

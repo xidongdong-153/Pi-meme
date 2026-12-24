@@ -235,6 +235,10 @@ function AppContent({
   const [pluginDescriptors, setPluginDescriptors] = useState<UiPluginDescriptor[]>([])
   const fileStore = useMemo(() => new FileStore(host), [host])
   const [exitFullWidthRequest, setExitFullWidthRequest] = useState(0)
+  const [expandRightRequest, setExpandRightRequest] = useState<{ width: number; revision: number } | null>(null)
+  const handleRequestExpandRight = useCallback((targetOuterWidth: number) => {
+    setExpandRightRequest((prev) => ({ width: targetOuterWidth, revision: (prev?.revision ?? 0) + 1 }))
+  }, [])
   const [closePanelRequests, setClosePanelRequests] = useState<{ id: string; revision: number }[]>([])
   const closePanelSeqRef = useRef(0)
   const [closeFilesGuard, setCloseFilesGuard] = useState<{
@@ -1108,7 +1112,7 @@ function AppContent({
     [loadLinkedFile, mobileWeb, pluginProps.target],
   )
   const openFileReference = useCallback(
-    async (reference: FileCodeReference) => {
+    async (reference: FileCodeReference, options?: { targetGroup?: 'other' | 'right' }) => {
       if (reference.pathScope === 'linked') {
         const session: SessionRef | undefined =
           'sessionId' in reference.root
@@ -1132,12 +1136,22 @@ function AppContent({
         appSession && !('sessionId' in reference.root) && reference.root.hostId === appSession.hostId
           ? { hostId: appSession.hostId, sessionId: appSession.sessionId }
           : reference.root
+      const stateBefore = fileStore.state(root)
+      const tg = options?.targetGroup
+      const resolvedTargetGroup = !tg
+        ? undefined
+        : tg === 'other'
+          ? stateBefore.activeGroupId === 'left'
+            ? 'right'
+            : 'left'
+          : tg
       const opened = await fileStore.openFile(root, reference.path, {
         pinned: true,
         activate: true,
         line: reference.startLine,
         endLine: reference.endLine,
         hash: reference.headingId,
+        ...(resolvedTargetGroup ? { targetGroup: resolvedTargetGroup } : {}),
       })
       if (!opened) return
       if (mobileWeb) {
@@ -1160,12 +1174,18 @@ function AppContent({
   const markdownLinks = useMemo(
     () => ({
       loadPreview: (url: string) => call<LinkPreview>('chat:link-preview', [url]),
-      openFileReference: (reference: FileCodeReference) => {
-        void openFileReference(reference)
+      openFileReference: (reference: FileCodeReference, options?: { targetGroup?: 'other' | 'right' }) => {
+        void openFileReference(reference, options)
       },
       openFile: async (
         path: string,
-        location?: { line?: string; column?: string; hash?: string; session?: SessionRef },
+        location?: {
+          line?: string
+          column?: string
+          hash?: string
+          session?: SessionRef
+          targetGroup?: 'active' | 'other' | 'left' | 'right'
+        },
       ) => {
         const session = location?.session ?? appSession
         if (!session) throw new Error('当前内容没有可用的会话文件读取器')
@@ -1180,7 +1200,27 @@ function AppContent({
           isCurrentSession && workspaceCwd ? resolveWorkspaceRelativePath(cleanPath, workspaceCwd) : null
 
         if (relativePath !== null) {
-          const opened = await fileStore.openFile(session, relativePath, { pinned: true, line, column, hash })
+          const stateBefore = fileStore.state(session)
+          const tg = location?.targetGroup
+          const resolvedTargetGroup =
+            !tg || tg === 'active'
+              ? undefined
+              : tg === 'other'
+                ? stateBefore.activeGroupId === 'left'
+                  ? 'right'
+                  : 'left'
+                : tg
+          const opened = await fileStore.openFile(
+            { hostId: session.hostId, sessionId: session.sessionId },
+            relativePath,
+            {
+              pinned: true,
+              line,
+              column,
+              hash,
+              ...(resolvedTargetGroup ? { targetGroup: resolvedTargetGroup } : {}),
+            },
+          )
           if (!opened) return
           if (mobileWeb) {
             setMobileLinkedFile(null)
@@ -2451,6 +2491,7 @@ function AppContent({
           onQuoteToComposer={handleQuoteToComposer}
           onAskSideChat={!mobileWeb ? handleAskSideChat : undefined}
           onOpenExternalFile={handleOpenExternalFile}
+          onRequestExpandRight={handleRequestExpandRight}
           executionPhase={chat.chat.executionPhase ?? (chat.chat.running ? 'running' : 'idle')}
         />
       ),
@@ -3763,6 +3804,7 @@ function AppContent({
             onRightRequestHandled={() => setPlanRequest(undefined)}
             workspaceView={workspaceView}
             exitFullWidthRequest={exitFullWidthRequest}
+            expandRightRequest={expandRightRequest}
             closePanelRequest={closePanelRequests[0] ?? null}
             onClosePanelRequestHandled={(revision) => {
               setClosePanelRequests((prev) => prev.filter((item) => item.revision !== revision))

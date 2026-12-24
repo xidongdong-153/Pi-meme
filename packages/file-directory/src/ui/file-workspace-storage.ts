@@ -1,4 +1,5 @@
 import type { WorkspaceRef } from '@pi-meme/contracts/app-host'
+import { clampSplitRatio, DEFAULT_SPLIT_RATIO, type GroupId } from './file-groups'
 
 export type PersistedTabMode = 'preview' | 'edit' | 'split'
 
@@ -7,6 +8,23 @@ export type PersistedTab = {
   pinned: boolean
   mode: PersistedTabMode
   scrollTop: number
+}
+
+export type PersistedGroupTab = {
+  path: string
+  instanceId: string
+  viewMode?: PersistedTabMode
+  scrollTop: number
+}
+
+export type PersistedEditorGroup = {
+  tabs: PersistedGroupTab[]
+  activePath: string
+}
+
+export type PersistedGroups = {
+  left: PersistedEditorGroup
+  right?: PersistedEditorGroup
 }
 
 export type PersistedWorkspaceState = {
@@ -18,6 +36,11 @@ export type PersistedWorkspaceState = {
   expanded: string[]
   treeWidth: number
   treeHidden: boolean
+  /** 左右编辑组布局（可选，旧客户端忽略该字段并继续使用顶层 tabs/activePath）。 */
+  version?: 3
+  activeGroupId?: GroupId
+  splitRatio?: number
+  groups?: PersistedGroups
 }
 
 export const MAX_TABS = 24
@@ -57,9 +80,67 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
+function isFiniteNonNegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function sanitizeGroupTabs(raw: unknown, groupId: GroupId, allowSplit: boolean): PersistedGroupTab[] | null {
+  if (!Array.isArray(raw)) return null
+  const seenPaths = new Set<string>()
+  const tabs: PersistedGroupTab[] = []
+  for (let i = 0; i < raw.length && tabs.length < MAX_TABS; i += 1) {
+    const item = raw[i]
+    if (!item || typeof item !== 'object') continue
+    const entry = item as Record<string, unknown>
+    if (!isNonEmptyString(entry.path) || seenPaths.has(entry.path)) continue
+    seenPaths.add(entry.path)
+    const rawMode = entry.viewMode !== undefined ? entry.viewMode : entry.mode
+    const viewMode: PersistedTabMode | undefined =
+      rawMode === 'edit' || rawMode === 'preview'
+        ? rawMode
+        : rawMode === 'split'
+          ? allowSplit
+            ? 'split'
+            : 'preview'
+          : undefined
+    tabs.push({
+      path: entry.path,
+      instanceId: isNonEmptyString(entry.instanceId) ? entry.instanceId : `restored-${groupId}-${i}-${entry.path}`,
+      ...(viewMode ? { viewMode } : {}),
+      scrollTop: isFiniteNonNegative(entry.scrollTop) ? entry.scrollTop : 0,
+    })
+  }
+  return tabs
+}
+
+function sanitizeEditorGroup(raw: unknown, groupId: GroupId, allowSplit: boolean): PersistedEditorGroup | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const tabs = sanitizeGroupTabs(record.tabs, groupId, allowSplit)
+  if (!tabs) return null
+  const paths = new Set(tabs.map((tab) => tab.path))
+  const activePath =
+    isNonEmptyString(record.activePath) && paths.has(record.activePath) ? record.activePath : (tabs[0]?.path ?? '')
+  return { tabs, activePath }
+}
+
+function sanitizePersistedGroups(raw: unknown): PersistedGroups | null {
+  if (raw === undefined) return null
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const hasRight = record.right !== undefined
+  const left = sanitizeEditorGroup(record.left, 'left', !hasRight)
+  if (!left) return null
+  const right = hasRight ? sanitizeEditorGroup(record.right, 'right', false) : undefined
+  if (hasRight && !right) return null
+  return { left, ...(right ? { right } : {}) }
+}
+
 function sanitizePersistedState(raw: unknown): PersistedWorkspaceState | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
+
+  const groups = sanitizePersistedGroups(record.groups)
 
   const seenTabs = new Set<string>()
   const tabs: PersistedTab[] = []
@@ -75,16 +156,16 @@ function sanitizePersistedState(raw: unknown): PersistedWorkspaceState | null {
         // 向后兼容旧数据：隐式预览槽已移除，所有旧 pinned: false 归一化为普通标签。
         pinned: true,
         mode: entry.mode === 'edit' || entry.mode === 'split' ? entry.mode : 'preview',
-        scrollTop:
-          typeof entry.scrollTop === 'number' && Number.isFinite(entry.scrollTop) && entry.scrollTop >= 0
-            ? entry.scrollTop
-            : 0,
+        scrollTop: isFiniteNonNegative(entry.scrollTop) ? entry.scrollTop : 0,
       })
     }
   }
 
-  const activePath =
-    typeof record.activePath === 'string' && seenTabs.has(record.activePath) ? record.activePath : (tabs[0]?.path ?? '')
+  let legacyActivePath: string | undefined =
+    typeof record.activePath === 'string' && (record.activePath === '' || seenTabs.has(record.activePath))
+      ? record.activePath
+      : undefined
+  if (legacyActivePath === undefined) legacyActivePath = tabs[0]?.path ?? ''
 
   const recentPaths: string[] = []
   const seenRecent = new Set<string>()
@@ -110,9 +191,60 @@ function sanitizePersistedState(raw: unknown): PersistedWorkspaceState | null {
   const treeWidth = typeof record.treeWidth === 'number' ? clampTreeWidth(record.treeWidth) : DEFAULT_TREE_WIDTH
   const treeHidden = Boolean(record.treeHidden)
 
+  if (groups) {
+    const legacyModeByPath = new Map<string, PersistedTabMode>()
+    if (!groups.right) {
+      for (const tab of tabs) legacyModeByPath.set(tab.path, tab.mode)
+    }
+    const leftModeByPath = new Map<string, PersistedTab>()
+    const combinedTabs: PersistedTab[] = []
+    for (const group of [groups.left, groups.right].filter((g): g is PersistedEditorGroup => Boolean(g))) {
+      for (const tab of group.tabs) {
+        if (!groups.right && tab.viewMode === undefined && legacyModeByPath.get(tab.path) === 'split') {
+          tab.viewMode = 'split'
+        }
+        if (!leftModeByPath.has(tab.path) && combinedTabs.length < MAX_TABS) {
+          const item: PersistedTab = {
+            path: tab.path,
+            pinned: true,
+            mode: tab.viewMode ?? 'preview',
+            scrollTop: tab.scrollTop,
+          }
+          leftModeByPath.set(tab.path, item)
+          combinedTabs.push(item)
+        }
+      }
+    }
+    const activeGroupId: GroupId = groups.right ? (record.activeGroupId === 'right' ? 'right' : 'left') : 'left'
+    const activeGroup = activeGroupId === 'right' && groups.right ? groups.right : groups.left
+    const mirroredTabs = combinedTabs.length
+      ? combinedTabs
+      : groups.left.tabs.map((tab) => ({
+          path: tab.path,
+          pinned: true,
+          mode: (tab.viewMode ?? 'preview') as PersistedTabMode,
+          scrollTop: tab.scrollTop,
+        }))
+    const knownPaths = new Set(mirroredTabs.map((tab) => tab.path))
+    const activePath =
+      activeGroup.activePath && knownPaths.has(activeGroup.activePath) ? activeGroup.activePath : legacyActivePath
+    return {
+      tabs: mirroredTabs,
+      activePath,
+      recentPaths,
+      expanded,
+      treeWidth,
+      treeHidden,
+      version: 3,
+      activeGroupId,
+      splitRatio: typeof record.splitRatio === 'number' ? clampSplitRatio(record.splitRatio) : DEFAULT_SPLIT_RATIO,
+      groups,
+    }
+  }
+
   return {
     tabs,
-    activePath,
+    activePath: legacyActivePath,
     recentPaths,
     expanded,
     treeWidth,

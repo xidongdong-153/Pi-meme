@@ -12,7 +12,39 @@ import {
 } from './file-workspace-storage'
 import { toggleMarkdownTaskAtLine } from './markdown-utils'
 
+import {
+  DEFAULT_SPLIT_RATIO,
+  activeGroupOf,
+  activePathsOf,
+  allOpenPathsOf,
+  clampSplitRatio,
+  createEmptyGroup,
+  createGroupTabRef,
+  createInstanceId,
+  fallbackGroupActivePath,
+  groupById,
+  groupsToPersisted,
+  instanceEditorCacheKeys,
+  instanceIdsForPath,
+  mergeRightGroupIntoLeft,
+  otherGroupId,
+  pushGroupNavHistory,
+  type EditorGroupState,
+  type GroupCollections,
+  type GroupId,
+  type GroupTabRef,
+  type GroupViewMode,
+} from './file-groups'
+
 export type FileTabMode = PersistedTabMode
+
+export type OpenTargetGroup = 'active' | 'other' | GroupId
+
+export function resolveTargetGroupId(state: GroupCollections, target?: OpenTargetGroup): GroupId {
+  if (!target || target === 'active') return state.activeGroupId
+  if (target === 'other') return otherGroupId(state.activeGroupId)
+  return target
+}
 
 export type ExternalConflict = {
   preview: FilePreview
@@ -20,6 +52,9 @@ export type ExternalConflict = {
 }
 
 export type FileTabState = {
+  /** 文档池缓冲按 path 唯一，instanceId 表示当前承载该视图投影的标签实例 id（供 cacheKey 与逐出使用）。 */
+  instanceId: string
+  navSeq: number
   path: string
   pinned: boolean
   mode: FileTabMode
@@ -48,6 +83,10 @@ export type OpenFileOptions = {
   pinned?: boolean
   /** 是否同时激活目标标签（默认 `true`，设为 `false` 可后台打开）。 */
   activate?: boolean
+  /** 目标编辑组（默认当前活动组；'other' 表示打开到另一组，未拆分时先幂等拆出右组）。 */
+  targetGroup?: OpenTargetGroup
+  /** 显式指定本组视图模式（覆盖默认模式推导）。 */
+  viewMode?: GroupViewMode
   hash?: string
   line?: number
   endLine?: number
@@ -65,8 +104,12 @@ export type FileState = {
   expanded: string[]
   treeHidden: boolean
   treeWidth: number
+  /** 按 path 唯一的共享文档缓冲池（存储共享 preview/draft/saved 等；视图字段镜像活动组投影）。 */
   tabs: FileTabState[]
   activePath: string
+  groups: EditorGroupState[]
+  activeGroupId: GroupId
+  splitRatio: number
   previewPath?: string
   recentPaths: string[]
   /** Mirrors `activePath` for backward compatibility. */
@@ -83,7 +126,6 @@ export type FileState = {
 const MAX_CLEAN_LOADED_TEXT_BYTES = 12 * 1024 * 1024
 const MAX_CLEAN_LOADED_IMAGES = 6
 const MAX_MARKDOWN_IMAGE_CACHE = 32
-const MAX_NAV_HISTORY = 50
 
 class BoundedImageMap extends Map<string, string> {
   constructor(private readonly maxSize: number) {
@@ -102,7 +144,21 @@ class BoundedImageMap extends Map<string, string> {
   }
 }
 
-export const workspaceRootKey = (root: WorkspaceRef) => JSON.stringify(root)
+/**
+ * 归一化 WorkspaceRef，避免传入含 project/cwd/status 等附加字段的完整 Session 对象时
+ * 因 JSON 序列化差异产生多份并行的 FileState（不同内存桶却共用同一 localStorage 键）。
+ */
+export function normalizeWorkspaceRef(root: WorkspaceRef): WorkspaceRef {
+  if ('sessionId' in root && typeof root.sessionId === 'string' && root.sessionId) {
+    return { hostId: root.hostId, sessionId: root.sessionId }
+  }
+  if ('projectId' in root && typeof root.projectId === 'string' && root.projectId) {
+    return { hostId: root.hostId, projectId: root.projectId }
+  }
+  return root
+}
+
+export const workspaceRootKey = (root: WorkspaceRef) => JSON.stringify(normalizeWorkspaceRef(root))
 
 export const isMarkdownPath = (path: string) => /\.(?:md|markdown|mdx)$/i.test(path)
 
@@ -111,7 +167,46 @@ export function tabDirty(tab: FileTabState | undefined): boolean {
 }
 
 export function activeTabOf(state: FileState): FileTabState | undefined {
-  return state.activePath ? state.tabs.find((tab) => tab.path === state.activePath) : undefined
+  const path = state.activePath || activeGroupOf(state).activePath
+  return path
+    ? projectTabInGroup(state, state.groups.find((g) => g.id === state.activeGroupId) ?? state.groups[0], path)
+    : undefined
+}
+
+/** 将文档缓冲与某组内某标签实例的视图状态合并，供渲染层直接传给现有 TabBar/Breadcrumb/Editor/Markdown。 */
+export function projectTabInGroup(
+  state: { tabs: readonly FileTabState[] },
+  group: EditorGroupState | undefined,
+  path: string,
+): FileTabState | undefined {
+  const doc = state.tabs.find((tab) => tab.path === path)
+  if (!doc || !group) return doc
+  const ref = group.tabs.find((tab) => tab.path === path)
+  if (!ref) return doc
+  const baseMode: FileTabMode = ref.viewMode ?? (doc.mode === 'split' ? 'split' : 'preview')
+  return {
+    ...doc,
+    instanceId: ref.instanceId,
+    navSeq: ref.navSeq,
+    mode: baseMode,
+    scrollTop: ref.scrollTop,
+    pendingHash: ref.pendingHash,
+    pendingLine: ref.pendingLine,
+    pendingEndLine: ref.pendingEndLine,
+    pendingColumn: ref.pendingColumn,
+  }
+}
+
+/** 投影某组全部标签（供该组 FileTabBar / QuickOpen 展示），顺序与组内 GroupTabRef 一致。 */
+export function projectGroupTabs(state: { tabs: readonly FileTabState[] }, group: EditorGroupState): FileTabState[] {
+  const docs = new Map(state.tabs.map((tab) => [tab.path, tab]))
+  const list: FileTabState[] = []
+  for (const ref of group.tabs) {
+    const doc = docs.get(ref.path)
+    if (!doc) continue
+    list.push(projectTabInGroup({ tabs: [doc] }, group, ref.path)!)
+  }
+  return list
 }
 
 export const fileDirty = (state: FileState): boolean => state.tabs.some(tabDirty)
@@ -140,8 +235,11 @@ function createEmptyTab(
   mode: FileTabMode = 'preview',
   scrollTop = 0,
   lastAccessedAt = Date.now(),
+  instanceId?: string,
 ): FileTabState {
   return {
+    instanceId: instanceId ?? createInstanceId(),
+    navSeq: 0,
     path,
     pinned,
     mode,
@@ -184,6 +282,8 @@ export class FileStore {
   private readonly markdownImages = new Map<string, Map<string, string>>()
   private lastAccessTs = 0
   private activationSeq = 0
+  private navSeqCounter = 0
+  private lastSplitRatio = DEFAULT_SPLIT_RATIO
   private disposed = false
   capabilities?: AppHostCapabilities
   private readonly ready: Promise<void>
@@ -233,18 +333,47 @@ export class FileStore {
       this.persistTimers.delete(id)
       const current = this.states.get(id)
       if (!current) return
+      const activeGroup = activeGroupOf(current)
+      const unionPaths: string[] = []
+      const seenPaths = new Set<string>()
+      for (const group of current.groups) {
+        for (const ref of group.tabs) {
+          if (!seenPaths.has(ref.path)) {
+            seenPaths.add(ref.path)
+            unionPaths.push(ref.path)
+          }
+        }
+      }
+      const isSingleGroup = current.groups.length === 1
+      const docModes = new Map<string, FileTabMode>()
+      for (const tab of current.tabs) docModes.set(tab.path, tab.mode)
+      const legacyTabs = unionPaths.slice(0, MAX_TABS).flatMap((path) => {
+        const doc = current.tabs.find((tab) => tab.path === path)
+        if (!doc) return []
+        const ref = activeGroup.tabs.find((item) => item.path === path)
+        const mode: FileTabMode =
+          ref?.viewMode ?? (doc.mode === 'split' ? (isSingleGroup ? 'split' : 'preview') : doc.mode)
+        return [
+          {
+            path,
+            pinned: true,
+            mode,
+            scrollTop: ref?.scrollTop ?? doc.scrollTop ?? 0,
+          },
+        ]
+      })
+      const savedGroups = groupsToPersisted(current.groups, docModes)
       saveWorkspaceState(root, {
-        tabs: current.tabs.map((tab) => ({
-          path: tab.path,
-          pinned: true,
-          mode: tab.mode,
-          scrollTop: tab.scrollTop,
-        })),
-        activePath: current.activePath,
+        tabs: legacyTabs,
+        activePath: activeGroup.activePath,
         recentPaths: current.recentPaths,
         expanded: current.expanded,
         treeWidth: current.treeWidth,
         treeHidden: current.treeHidden,
+        version: 3,
+        activeGroupId: current.activeGroupId,
+        splitRatio: current.splitRatio,
+        groups: savedGroups,
       })
     }
     const existing = this.persistTimers.get(id)
@@ -261,26 +390,109 @@ export class FileStore {
     let value = this.states.get(id)
     if (!value) {
       const persisted = loadWorkspaceState(root)
-      const tabs = (persisted?.tabs ?? []).map((item) =>
-        createEmptyTab(item.path, true, item.mode, item.scrollTop, this.nextAccessTime()),
-      )
-      const activePath = persisted?.activePath ?? ''
-      if (activePath) {
-        const activeTab = tabs.find((tab) => tab.path === activePath)
-        if (activeTab) activeTab.lastAccessedAt = this.nextAccessTime()
+      const docByPath = new Map<string, FileTabState>()
+      let groups: [EditorGroupState] | [EditorGroupState, EditorGroupState]
+      let activeGroupId: GroupId = 'left'
+      const splitRatio = persisted?.splitRatio ?? this.lastSplitRatio
+
+      if (persisted?.groups) {
+        const isSinglePersistedGroup = !persisted.groups.right
+        const buildGroup = (
+          groupId: GroupId,
+          saved: {
+            tabs: readonly { path: string; instanceId: string; viewMode?: PersistedTabMode; scrollTop: number }[]
+            activePath: string
+          },
+        ): EditorGroupState => {
+          const refs: GroupTabRef[] = []
+          for (const item of saved.tabs) {
+            const isSplit = isSinglePersistedGroup && item.viewMode === 'split'
+            const groupViewMode: GroupViewMode | undefined = isSplit
+              ? undefined
+              : item.viewMode === 'edit'
+                ? 'edit'
+                : 'preview'
+            if (!docByPath.has(item.path)) {
+              const docMode: FileTabMode = isSplit ? 'split' : (groupViewMode ?? 'preview')
+              docByPath.set(
+                item.path,
+                createEmptyTab(item.path, true, docMode, item.scrollTop, this.nextAccessTime(), item.instanceId),
+              )
+            }
+            refs.push(
+              createGroupTabRef(item.path, {
+                instanceId: item.instanceId,
+                ...(groupViewMode ? { viewMode: groupViewMode } : {}),
+                scrollTop: item.scrollTop,
+              }),
+            )
+          }
+          const activePath =
+            saved.activePath && refs.some((ref) => ref.path === saved.activePath)
+              ? saved.activePath
+              : (refs[0]?.path ?? '')
+          return {
+            id: groupId,
+            tabs: refs,
+            activePath,
+            navHistory: activePath ? [{ path: activePath }] : [],
+            navIndex: activePath ? 0 : -1,
+          }
+        }
+        const left = buildGroup('left', persisted.groups.left)
+        if (persisted.groups.right) {
+          const right = buildGroup('right', persisted.groups.right)
+          groups = [left, right]
+          activeGroupId = persisted.activeGroupId === 'right' ? 'right' : 'left'
+        } else {
+          groups = [left]
+        }
+      } else {
+        const legacyTabs = (persisted?.tabs ?? []).slice(0, MAX_TABS)
+        const refs: GroupTabRef[] = []
+        for (const item of legacyTabs) {
+          const isSplit = item.mode === 'split'
+          const doc = createEmptyTab(item.path, true, item.mode, item.scrollTop, this.nextAccessTime())
+          docByPath.set(item.path, doc)
+          refs.push(
+            createGroupTabRef(item.path, {
+              instanceId: doc.instanceId,
+              ...(!isSplit ? { viewMode: item.mode === 'edit' ? 'edit' : 'preview' } : {}),
+              scrollTop: item.scrollTop,
+            }),
+          )
+        }
+        const requestedActive = persisted?.activePath ?? ''
+        const activePath =
+          requestedActive && refs.some((ref) => ref.path === requestedActive) ? requestedActive : (refs[0]?.path ?? '')
+        groups = [
+          {
+            id: 'left',
+            tabs: refs,
+            activePath,
+            navHistory: activePath ? [{ path: activePath }] : [],
+            navIndex: activePath ? 0 : -1,
+          },
+        ]
       }
+
+      const activeGroup = groupById(groups, activeGroupId) ?? groups[0]
+      const activePath = activeGroup.activePath
       value = {
         root,
         entries: {},
         expanded: persisted?.expanded ?? [],
         treeHidden: persisted?.treeHidden ?? false,
         treeWidth: persisted?.treeWidth ?? DEFAULT_TREE_WIDTH,
-        tabs,
+        tabs: [...docByPath.values()],
         activePath,
+        groups,
+        activeGroupId: activeGroup.id,
+        splitRatio,
         recentPaths: persisted?.recentPaths ?? [],
         selected: activePath,
-        navHistory: activePath ? [{ path: activePath }] : [],
-        navIndex: activePath ? 0 : -1,
+        navHistory: [...activeGroup.navHistory],
+        navIndex: activeGroup.navIndex,
         query: '',
         matches: [],
         searching: false,
@@ -294,16 +506,108 @@ export class FileStore {
   update(root: WorkspaceRef, value: Partial<FileState>, shouldPersist = false) {
     if (this.disposed) return
     const prev = this.state(root)
-    const nextActive = value.activePath !== undefined ? value.activePath : prev.activePath
-    const next: FileState = {
+    let next: FileState = {
       ...prev,
       ...value,
-      activePath: nextActive,
-      selected: nextActive,
+      activePath: value.activePath !== undefined ? value.activePath : prev.activePath,
+      selected: value.activePath !== undefined ? value.activePath : prev.selected,
+    }
+    // 若外部调用方直接改了顶层 activePath（兼容路径），同步到当前活动组。
+    if (value.activePath !== undefined && (!value.groups || !value.activeGroupId)) {
+      const group = groupById(next.groups, next.activeGroupId) ?? next.groups[0]
+      if (group && group.activePath !== value.activePath) {
+        const existsInGroup = group.tabs.some((tab) => tab.path === value.activePath)
+        const nextGroup: EditorGroupState = existsInGroup
+          ? {
+              ...group,
+              activePath: value.activePath,
+              ...pushGroupNavHistory(group.navHistory, group.navIndex, value.activePath),
+            }
+          : { ...group, activePath: value.activePath }
+        next = {
+          ...next,
+          groups: next.groups.map((g) => (g.id === group.id ? nextGroup : g)) as FileState['groups'],
+          navHistory: [...nextGroup.navHistory],
+          navIndex: nextGroup.navIndex,
+        }
+      }
     }
     this.states.set(workspaceRootKey(root), next)
     if (shouldPersist) this.persist(root)
     this.emit()
+  }
+
+  private nextNavSeq(): number {
+    this.navSeqCounter += 1
+    return this.navSeqCounter
+  }
+
+  /** 所有组结构变更的统一收口：同步活动组镜像、清理全局引用归零的文档、仅精确逐出不再被任何组引用的实例缓存。 */
+  private commitGroups(
+    root: WorkspaceRef,
+    nextGroups: readonly EditorGroupState[],
+    nextActiveGroupId: GroupId,
+    extraPatch: Partial<FileState> = {},
+    shouldPersist = true,
+  ): void {
+    const prev = this.state(root)
+    const activeGroup = groupById(nextGroups, nextActiveGroupId) ?? nextGroups[0]
+    const normalizedActiveGroupId: GroupId = activeGroup.id
+    const groups = nextGroups as FileState['groups']
+
+    const nextInstanceIds = new Set<string>()
+    const openPaths = allOpenPathsOf({ groups })
+    for (const group of nextGroups) {
+      for (const tab of group.tabs) nextInstanceIds.add(tab.instanceId)
+    }
+
+    const removedInstanceIds: string[] = []
+    for (const group of prev.groups) {
+      for (const ref of group.tabs) {
+        if (!nextInstanceIds.has(ref.instanceId) && !removedInstanceIds.includes(ref.instanceId)) {
+          removedInstanceIds.push(ref.instanceId)
+        }
+      }
+    }
+
+    const sourceDocs = extraPatch.tabs ?? prev.tabs
+    const nextDocs = sourceDocs.filter((doc) => openPaths.has(doc.path))
+    const nextDocPaths = new Set(nextDocs.map((doc) => doc.path))
+    const recentPaths = [...(extraPatch.recentPaths ?? prev.recentPaths)]
+    for (const doc of sourceDocs) {
+      if (!nextDocPaths.has(doc.path) && doc.deletedOnDisk) {
+        const idx = recentPaths.indexOf(doc.path)
+        if (idx >= 0) recentPaths.splice(idx, 1)
+      }
+    }
+
+    this.lastSplitRatio = prev.splitRatio
+    const activePath = activeGroup.activePath
+    const merged: Partial<FileState> = {
+      ...extraPatch,
+      groups,
+      activeGroupId: normalizedActiveGroupId,
+      activePath,
+      selected: activePath,
+      navHistory: [...activeGroup.navHistory],
+      navIndex: activeGroup.navIndex,
+      recentPaths,
+      tabs: nextDocs,
+    }
+    this.update(root, merged, shouldPersist)
+    if (removedInstanceIds.length) {
+      this.notifyEvict(instanceEditorCacheKeys(workspaceRootKey(root), [], removedInstanceIds))
+    }
+  }
+
+  private ensureTargetGroup(root: WorkspaceRef, target: OpenTargetGroup | undefined): GroupId {
+    const state = this.state(root)
+    const targetId = resolveTargetGroupId(state, target)
+    if (targetId === 'right' && !groupById(state.groups, 'right')) {
+      const left = groupById(state.groups, 'left') ?? state.groups[0]
+      this.commitGroups(root, [{ ...left, id: 'left' }, createEmptyGroup('right')], 'right')
+    }
+    return targetId
   }
 
   private updateTab(
@@ -334,10 +638,9 @@ export class FileStore {
 
   private enforceLru(root: WorkspaceRef) {
     const current = this.state(root)
+    const keepPaths = activePathsOf(current)
     const cleanLoaded = current.tabs
-      .filter(
-        (tab) => tab.path !== current.activePath && !tabDirty(tab) && !tab.deletedOnDisk && tab.preview !== undefined,
-      )
+      .filter((tab) => !keepPaths.has(tab.path) && !tabDirty(tab) && !tab.deletedOnDisk && tab.preview !== undefined)
       .sort((a, b) => b.lastAccessedAt - a.lastAccessedAt)
 
     const toEvict = new Set<string>()
@@ -366,7 +669,9 @@ export class FileStore {
     const rootId = workspaceRootKey(root)
     const tabs = current.tabs.map((tab) => {
       if (!toEvict.has(tab.path)) return tab
-      evictedKeys.push(`${rootId}:${tab.path}`)
+      for (const key of instanceEditorCacheKeys(rootId, current.groups, instanceIdsForPath(current.groups, tab.path))) {
+        evictedKeys.push(key)
+      }
       return {
         ...tab,
         preview: undefined,
@@ -408,65 +713,87 @@ export class FileStore {
     return Boolean(this.capabilities?.fileOperations?.includes('delete'))
   }
 
-  canGoBack(state: FileState): boolean {
-    return state.navIndex > 0
-  }
-
-  canGoForward(state: FileState): boolean {
-    return state.navIndex >= 0 && state.navIndex < state.navHistory.length - 1
-  }
-
-  private pushNavHistory(
-    state: FileState,
-    path: string,
-    hash?: string,
-  ): { navHistory: NavHistoryEntry[]; navIndex: number } {
-    if (!path) return { navHistory: state.navHistory, navIndex: state.navIndex }
-    const current = state.navHistory[state.navIndex]
-    if (current && current.path === path && current.hash === hash) {
-      return { navHistory: state.navHistory, navIndex: state.navIndex }
+  canGoBack(state: FileState, groupId?: GroupId): boolean {
+    if (groupId) {
+      const group = groupById(state.groups, groupId)
+      return Boolean(group && group.navIndex > 0)
     }
-    const base = state.navIndex >= 0 ? state.navHistory.slice(0, state.navIndex + 1) : []
-    const next = [...base, { path, hash }].slice(-MAX_NAV_HISTORY)
-    return { navHistory: next, navIndex: next.length - 1 }
+    return activeGroupOf(state).navIndex > 0
   }
 
-  async goBack(root: WorkspaceRef): Promise<void> {
+  canGoForward(state: FileState, groupId?: GroupId): boolean {
+    const group = groupId ? groupById(state.groups, groupId) : activeGroupOf(state)
+    return Boolean(group && group.navIndex >= 0 && group.navIndex < group.navHistory.length - 1)
+  }
+
+  async goBack(root: WorkspaceRef, groupId?: GroupId): Promise<void> {
+    const gid = groupId ?? this.state(root).activeGroupId
     while (true) {
       const current = this.state(root)
-      if (!this.canGoBack(current)) return
-      const nextIndex = current.navIndex - 1
-      const target = current.navHistory[nextIndex]
+      const group = groupById(current.groups, gid)
+      if (!group || group.navIndex <= 0) return
+      const nextIndex = group.navIndex - 1
+      const target = group.navHistory[nextIndex]
       if (!target) return
-      this.update(root, { navIndex: nextIndex }, false)
-      const opened = await this.openFileInternal(root, target.path, { hash: target.hash }, false)
+      const nextGroup = { ...group, navIndex: nextIndex }
+      this.commitGroups(
+        root,
+        current.groups.map((g) => (g.id === gid ? nextGroup : g)),
+        current.activeGroupId === gid ? gid : current.activeGroupId,
+        {},
+        false,
+      )
+      const opened = await this.openFileInternal(root, target.path, { hash: target.hash, targetGroup: gid }, false)
       if (opened) return
       const latest = this.state(root)
-      if (latest.navHistory[nextIndex]?.path === target.path) {
-        const navHistory = latest.navHistory.filter((_, idx) => idx !== nextIndex)
+      const latestGroup = groupById(latest.groups, gid)
+      if (latestGroup && latestGroup.navHistory[nextIndex]?.path === target.path) {
+        const navHistory = latestGroup.navHistory.filter((_, idx) => idx !== nextIndex)
         const navIndex = Math.min(nextIndex, navHistory.length - 1)
-        this.update(root, { navHistory, navIndex }, false)
+        this.commitGroups(
+          root,
+          latest.groups.map((g) => (g.id === gid ? { ...g, navHistory, navIndex } : g)),
+          latest.activeGroupId,
+          {},
+          false,
+        )
       } else {
         return
       }
     }
   }
 
-  async goForward(root: WorkspaceRef): Promise<void> {
+  async goForward(root: WorkspaceRef, groupId?: GroupId): Promise<void> {
+    const gid = groupId ?? this.state(root).activeGroupId
     while (true) {
       const current = this.state(root)
-      if (!this.canGoForward(current)) return
-      const nextIndex = current.navIndex + 1
-      const target = current.navHistory[nextIndex]
+      const group = groupById(current.groups, gid)
+      if (!group || group.navIndex < 0 || group.navIndex >= group.navHistory.length - 1) return
+      const nextIndex = group.navIndex + 1
+      const target = group.navHistory[nextIndex]
       if (!target) return
-      this.update(root, { navIndex: nextIndex }, false)
-      const opened = await this.openFileInternal(root, target.path, { hash: target.hash }, false)
+      const nextGroup = { ...group, navIndex: nextIndex }
+      this.commitGroups(
+        root,
+        current.groups.map((g) => (g.id === gid ? nextGroup : g)),
+        current.activeGroupId === gid ? gid : current.activeGroupId,
+        {},
+        false,
+      )
+      const opened = await this.openFileInternal(root, target.path, { hash: target.hash, targetGroup: gid }, false)
       if (opened) return
       const latest = this.state(root)
-      if (latest.navHistory[nextIndex]?.path === target.path) {
-        const navHistory = latest.navHistory.filter((_, idx) => idx !== nextIndex)
+      const latestGroup = groupById(latest.groups, gid)
+      if (latestGroup && latestGroup.navHistory[nextIndex]?.path === target.path) {
+        const navHistory = latestGroup.navHistory.filter((_, idx) => idx !== nextIndex)
         const navIndex = Math.max(-1, Math.min(nextIndex - 1, navHistory.length - 1))
-        this.update(root, { navHistory, navIndex }, false)
+        this.commitGroups(
+          root,
+          latest.groups.map((g) => (g.id === gid ? { ...g, navHistory, navIndex } : g)),
+          latest.activeGroupId,
+          {},
+          false,
+        )
       } else {
         return
       }
@@ -487,6 +814,19 @@ export class FileStore {
     return state.tabs.filter(tabDirty)
   }
 
+  discardDirtyPaths(root: WorkspaceRef, paths: string[]): void {
+    if (!paths.length) return
+    const set = new Set(paths)
+    const current = this.state(root)
+    let changed = false
+    const tabs = current.tabs.map((item) => {
+      if (!set.has(item.path) || !tabDirty(item)) return item
+      changed = true
+      return { ...item, draft: item.saved }
+    })
+    if (changed) this.update(root, { tabs }, false)
+  }
+
   async saveAllDirty(root: WorkspaceRef): Promise<boolean> {
     const dirtyTabs = this.getDirtyTabs(root)
     if (!dirtyTabs.length) return true
@@ -505,7 +845,7 @@ export class FileStore {
     const rootId = workspaceRootKey(root)
     const tabs = current.tabs.map((tab) => {
       if (!tabDirty(tab)) return tab
-      evictedKeys.push(`${rootId}:${tab.path}`)
+      evictedKeys.push(...instanceEditorCacheKeys(rootId, current.groups, instanceIdsForPath(current.groups, tab.path)))
       return {
         ...tab,
         draft: tab.saved,
@@ -550,7 +890,9 @@ export class FileStore {
         clearTimeout(timer)
         this.persistTimers.delete(fromKey)
       }
-      const evictedKeys = existing.tabs.map((tab) => `${fromKey}:${tab.path}`)
+      const evictedKeys = existing.tabs.flatMap((tab) =>
+        instanceEditorCacheKeys(fromKey, existing.groups, instanceIdsForPath(existing.groups, tab.path)),
+      )
       this.states.delete(fromKey)
       this.states.set(toKey, { ...existing, root: toRoot })
       this.persist(toRoot, true)
@@ -582,7 +924,7 @@ export class FileStore {
     this.markdownImages.delete(key)
 
     const existing = this.states.get(key)
-    const evictedKeys = existing ? existing.tabs.map((tab) => `${key}:${tab.path}`) : []
+    const evictedKeys = existing ? instanceEditorCacheKeys(key, existing.groups) : []
     this.states.delete(key)
     removeSessionWorkspaceState(hostId, sessionId)
     this.notifyEvict(evictedKeys)
@@ -751,15 +1093,30 @@ export class FileStore {
   }
 
   async ensureActiveLoaded(root: WorkspaceRef): Promise<void> {
-    const tab = activeTabOf(this.state(root))
-    if (!tab) return
-    if (tab.preview === undefined && !tab.loading && !tab.error && !tab.deletedOnDisk) {
+    await this.ensureGroupActiveLoaded(root, this.state(root).activeGroupId)
+  }
+
+  async ensureGroupActiveLoaded(root: WorkspaceRef, groupId: GroupId): Promise<void> {
+    const state = this.state(root)
+    const group = groupById(state.groups, groupId)
+    if (!group || !group.activePath) return
+    const tab = state.tabs.find((item) => item.path === group.activePath)
+    if (tab && tab.preview === undefined && !tab.loading && !tab.error && !tab.deletedOnDisk) {
       await this.loadTab(root, tab.path)
     }
   }
 
   async openFile(root: WorkspaceRef, rawPath: string, opts?: OpenFileOptions): Promise<boolean> {
     return this.openFileInternal(root, rawPath, opts, true)
+  }
+
+  async openFileInGroup(
+    root: WorkspaceRef,
+    groupId: GroupId,
+    rawPath: string,
+    opts?: OpenFileOptions,
+  ): Promise<boolean> {
+    return this.openFileInternal(root, rawPath, { ...opts, targetGroup: groupId }, true)
   }
 
   private async openFileInternal(
@@ -771,54 +1128,107 @@ export class FileStore {
     const path = normalizeRelativePath(rawPath)
     if (!path) return false
 
-    const current = this.state(root)
-    const now = this.nextAccessTime()
-    const existing = current.tabs.find((tab) => tab.path === path)
+    const pre = this.state(root)
+    // activate:false 的后台打开不强制拆出右组（目标右组不存在时落左组后台打开）
     const activate = opts?.activate !== false
+    const requestedTarget = resolveTargetGroupId(pre, opts?.targetGroup)
+    const targetGid =
+      !activate && requestedTarget === 'right' && !groupById(pre.groups, 'right')
+        ? 'left'
+        : this.ensureTargetGroup(root, requestedTarget)
     const wantEditMode = Boolean(opts?.line)
-    const navPatch = activate && recordHistory ? this.pushNavHistory(current, path, opts?.hash) : {}
+    const explicitViewMode = opts?.viewMode
 
-    if (existing) {
-      if (activate) this.activationSeq += 1
-      const nextMode: FileTabMode = wantEditMode ? 'edit' : existing.mode
-      const shouldCheck =
-        activate && existing.preview !== undefined && (!existing.deletedOnDisk || existing.needsReload)
-      const forceCheck = existing.needsReload
-      const tabs = current.tabs.map((tab) =>
-        tab.path === path
+    const applyToExistingDoc = (): boolean => {
+      const current = this.state(root)
+      const group = groupById(current.groups, targetGid)
+      if (!group) return false
+      const doc = current.tabs.find((item) => item.path === path)
+      if (!doc) return false
+      const now = this.nextAccessTime()
+      const refIndex = group.tabs.findIndex((tab) => tab.path === path)
+      const existingRef = refIndex >= 0 ? group.tabs[refIndex] : undefined
+      const nextViewMode: GroupViewMode | undefined =
+        explicitViewMode ?? (wantEditMode ? 'edit' : (existingRef?.viewMode ?? 'preview'))
+
+      const nextNav =
+        activate && recordHistory
+          ? pushGroupNavHistory(group.navHistory, group.navIndex, path, opts?.hash)
+          : { navHistory: [...group.navHistory], navIndex: group.navIndex }
+
+      const ref: GroupTabRef = existingRef
+        ? {
+            ...existingRef,
+            ...(nextViewMode ? { viewMode: nextViewMode } : {}),
+            ...(activate
+              ? {
+                  navSeq: this.nextNavSeq(),
+                  pendingHash: opts?.hash ?? existingRef.pendingHash,
+                  pendingLine: opts?.line ?? existingRef.pendingLine,
+                  pendingEndLine: opts?.endLine ?? opts?.line ?? existingRef.pendingEndLine,
+                  pendingColumn: opts?.column ?? existingRef.pendingColumn,
+                }
+              : {}),
+          }
+        : createGroupTabRef(path, {
+            ...(nextViewMode ? { viewMode: nextViewMode } : {}),
+            navSeq: activate ? this.nextNavSeq() : 0,
+            ...(activate && opts?.hash !== undefined ? { pendingHash: opts.hash } : {}),
+            ...(activate && opts?.line !== undefined ? { pendingLine: opts.line } : {}),
+            ...(activate && (opts?.endLine ?? opts?.line) !== undefined
+              ? { pendingEndLine: opts?.endLine ?? opts?.line }
+              : {}),
+            ...(activate && opts?.column !== undefined ? { pendingColumn: opts.column } : {}),
+          })
+
+      const nextGroupTabs =
+        refIndex >= 0 ? group.tabs.map((item, idx) => (idx === refIndex ? ref : item)) : [...group.tabs, ref]
+      const nextGroup: EditorGroupState = {
+        ...group,
+        tabs: nextGroupTabs,
+        activePath: activate ? path : group.activePath,
+        navHistory: nextNav.navHistory,
+        navIndex: nextNav.navIndex,
+      }
+
+      const nextMode: FileTabMode = nextViewMode ?? (wantEditMode ? 'edit' : doc.mode)
+      const shouldCheck = activate && doc.preview !== undefined && (!doc.deletedOnDisk || doc.needsReload)
+      const forceCheck = doc.needsReload
+      const tabs = current.tabs.map((item) =>
+        item.path === path
           ? {
-              ...tab,
+              ...item,
               pinned: true,
               mode: nextMode,
-              needsReload: shouldCheck ? false : tab.needsReload,
-              pendingHash: activate ? (opts?.hash ?? tab.pendingHash) : tab.pendingHash,
-              pendingLine: activate ? (opts?.line ?? tab.pendingLine) : tab.pendingLine,
-              pendingEndLine: activate ? (opts?.endLine ?? opts?.line ?? tab.pendingEndLine) : tab.pendingEndLine,
-              pendingColumn: activate ? (opts?.column ?? tab.pendingColumn) : tab.pendingColumn,
               lastAccessedAt: now,
+              needsReload: shouldCheck ? false : item.needsReload,
             }
-          : tab,
+          : item,
       )
-      this.update(
+
+      if (activate) this.activationSeq += 1
+      this.commitGroups(
         root,
+        current.groups.map((g) => (g.id === targetGid ? nextGroup : g)),
+        activate ? targetGid : current.activeGroupId,
         {
           tabs,
-          activePath: activate ? path : current.activePath,
           recentPaths: addRecentPath(current.recentPaths, path),
-          ...navPatch,
         },
         true,
       )
-      if (existing.preview === undefined && !existing.loading && !existing.deletedOnDisk) {
-        return await this.loadTab(root, path)
-      }
-      if (shouldCheck) {
+
+      if (doc.preview === undefined && !doc.loading && !doc.deletedOnDisk) {
+        void this.loadTab(root, path)
+      } else if (shouldCheck) {
         void this.refreshActiveIfChanged(root, forceCheck ? { force: true } : undefined)
       }
       return true
     }
 
-    // Probe unopened path before inserting a tab so ENOENT never disrupts activePath, navHistory, or MAX_TABS.
+    if (applyToExistingDoc()) return true
+
+    // 新路径：先探测文件存在再插入，避免 ENOENT 污染 activePath / groups / MAX_TABS。
     const rootId = workspaceRootKey(root)
     const activationToken = activate ? ++this.activationSeq : 0
     const reqKey = `${rootId}:tab:${path}`
@@ -841,61 +1251,36 @@ export class FileStore {
     }
 
     if (!isCurrent() || !this.states.has(rootId)) return false
-    const latest = this.state(root)
-    const shouldActivate = activate && this.activationSeq === activationToken
-    const latestNow = this.nextAccessTime()
-    const latestNavPatch = shouldActivate && recordHistory ? this.pushNavHistory(latest, path, opts?.hash) : {}
 
-    const alreadyOpened = latest.tabs.find((tab) => tab.path === path)
-    if (alreadyOpened) {
-      const normalized = fetchedPreview?.kind === 'text' ? normalizeLineEndings(fetchedPreview.content) : ''
-      const tabs = latest.tabs.map((tab) =>
-        tab.path === path
-          ? {
-              ...tab,
-              pinned: true,
-              mode: wantEditMode ? 'edit' : tab.mode,
-              ...(fetchedPreview
-                ? {
-                    preview: fetchedPreview,
-                    draft: normalized,
-                    saved: normalized,
-                    loading: false,
-                    error: '',
-                    deletedOnDisk: false,
-                    needsReload: false,
-                    externalConflict: undefined,
-                    evicted: false,
-                    loadId: tab.loadId + 1,
-                  }
-                : { loading: false, error: fetchError }),
-              pendingHash: shouldActivate ? (opts?.hash ?? tab.pendingHash) : tab.pendingHash,
-              pendingLine: shouldActivate ? (opts?.line ?? tab.pendingLine) : tab.pendingLine,
-              pendingEndLine: shouldActivate ? (opts?.endLine ?? opts?.line ?? tab.pendingEndLine) : tab.pendingEndLine,
-              pendingColumn: shouldActivate ? (opts?.column ?? tab.pendingColumn) : tab.pendingColumn,
-              lastAccessedAt: latestNow,
-            }
-          : tab,
-      )
-      this.update(
-        root,
-        {
-          tabs,
-          activePath: shouldActivate ? path : latest.activePath,
-          recentPaths: addRecentPath(latest.recentPaths, path),
-          ...latestNavPatch,
-        },
-        true,
-      )
-      if (fetchedPreview) this.enforceLru(root)
-      return true
+    // 探测期间可能已被并发调用打开（openFile 的同 path 并发合并到同一文档缓冲），再次走已有文档分支。
+    const latestPre = this.state(root)
+    if (latestPre.tabs.some((tab) => tab.path === path)) {
+      return applyToExistingDoc()
     }
 
-    const newTab = createEmptyTab(path, true, wantEditMode ? 'edit' : 'preview', 0, latestNow)
-    newTab.pendingHash = opts?.hash
-    newTab.pendingLine = opts?.line
-    newTab.pendingEndLine = opts?.endLine ?? opts?.line
-    newTab.pendingColumn = opts?.column
+    // activate:false 时即便目标组右组不存在也不强制拆组：落到左组后台打开。
+    const targetGroupForInsert = targetGid === 'right' && !groupById(latestPre.groups, 'right') ? 'left' : targetGid
+
+    const latest = this.state(root)
+    const targetGroup = groupById(latest.groups, targetGroupForInsert) ?? latest.groups[0]
+    const shouldActivate = activate && this.activationSeq === activationToken
+
+    const nextMode: FileTabMode = explicitViewMode ?? (wantEditMode ? 'edit' : 'preview')
+    const scrollTop = 0
+    const newTab = createEmptyTab(path, true, nextMode, scrollTop, this.nextAccessTime(), undefined)
+    const ref = createGroupTabRef(path, {
+      instanceId: newTab.instanceId,
+      viewMode: nextMode === 'edit' ? 'edit' : 'preview',
+      scrollTop,
+      ...(shouldActivate ? { navSeq: this.nextNavSeq() } : {}),
+      ...(opts?.hash !== undefined && shouldActivate ? { pendingHash: opts.hash } : {}),
+      ...(opts?.line !== undefined && shouldActivate ? { pendingLine: opts.line } : {}),
+      ...(shouldActivate && (opts?.endLine ?? opts?.line) !== undefined
+        ? { pendingEndLine: opts?.endLine ?? opts?.line }
+        : {}),
+      ...(opts?.column !== undefined && shouldActivate ? { pendingColumn: opts.column } : {}),
+    })
+
     if (fetchedPreview) {
       const normalized = fetchedPreview.kind === 'text' ? normalizeLineEndings(fetchedPreview.content) : ''
       newTab.preview = fetchedPreview
@@ -906,17 +1291,21 @@ export class FileStore {
       newTab.error = fetchError
     }
 
-    const tabs = [...latest.tabs, newTab]
-    const evictedKeys: string[] = []
+    const nextTabs = [...latest.tabs.filter((tab) => tab.path !== path), newTab]
+    const protectedPaths = activePathsOf(latest)
+    if (shouldActivate) protectedPaths.add(path)
 
-    // Enforce MAX_TABS: prefer removing oldest clean online non-active tabs first; only fall back to deleted cached tabs if necessary.
-    while (tabs.length > MAX_TABS) {
+    // 全局文档池最多 MAX_TABS 个不同 path，豁免两组激活 path、dirty 与刚打开的文件。
+    const evictedInstanceIds: string[] = []
+    const removedDocPaths = new Set<string>()
+    while (nextTabs.filter((tab) => !removedDocPaths.has(tab.path)).length > MAX_TABS) {
       const findOldest = (allowDeleted: boolean) => {
         let oldestIdx = -1
         let oldestTime = Infinity
-        for (let i = 0; i < tabs.length; i += 1) {
-          const candidate = tabs[i]
-          if (candidate.path === path || candidate.path === latest.activePath || tabDirty(candidate)) continue
+        for (let i = 0; i < nextTabs.length; i += 1) {
+          const candidate = nextTabs[i]
+          if (removedDocPaths.has(candidate.path)) continue
+          if (protectedPaths.has(candidate.path) || tabDirty(candidate)) continue
           if (!allowDeleted && candidate.deletedOnDisk) continue
           if (candidate.lastAccessedAt < oldestTime) {
             oldestTime = candidate.lastAccessedAt
@@ -927,22 +1316,49 @@ export class FileStore {
       }
       const victimIdx = findOldest(false) >= 0 ? findOldest(false) : findOldest(true)
       if (victimIdx < 0) break
-      const [removed] = tabs.splice(victimIdx, 1)
-      this.request(`${rootId}:tab:${removed.path}`)
-      evictedKeys.push(`${rootId}:${removed.path}`)
+      const victim = nextTabs[victimIdx]
+      removedDocPaths.add(victim.path)
+      this.request(`${rootId}:tab:${victim.path}`)
+      for (const id of instanceIdsForPath(latest.groups, victim.path)) {
+        if (!evictedInstanceIds.includes(id)) evictedInstanceIds.push(id)
+      }
     }
 
-    this.update(
+    const nextGroups = latest.groups.map((group) => {
+      if (group.id !== targetGroup.id) {
+        if (removedDocPaths.size === 0) return group
+        return pruneGroupByRemovedDocs(group, removedDocPaths)
+      }
+      const groupTabs = nextGroupTabsWithoutRemoved(group.tabs, removedDocPaths)
+      const hasPath = groupTabs.some((tab) => tab.path === path)
+      const finalTabs = hasPath ? groupTabs : [...groupTabs, ref]
+      const nextNav = shouldActivate
+        ? pushGroupNavHistory(group.navHistory, group.navIndex, path, opts?.hash)
+        : { navHistory: [...group.navHistory], navIndex: group.navIndex }
+      return {
+        ...group,
+        tabs: finalTabs,
+        activePath: shouldActivate ? path : group.activePath,
+        navHistory: nextNav.navHistory,
+        navIndex: nextNav.navIndex,
+      }
+    }) as EditorGroupState[]
+
+    this.commitGroups(
       root,
+      nextGroups,
+      shouldActivate ? targetGroup.id : latest.activeGroupId,
       {
-        tabs,
-        activePath: shouldActivate ? path : latest.activePath,
+        tabs: nextTabs.filter((tab) => !removedDocPaths.has(tab.path)),
         recentPaths: addRecentPath(latest.recentPaths, path),
-        ...latestNavPatch,
       },
       true,
     )
-    this.notifyEvict(evictedKeys)
+
+    // 被上限淘汰的其它文档实例缓存，在 commit 之后一并精确清理（commit 只自动清理它自己发现的 prev 实例差集）。
+    if (evictedInstanceIds.length) {
+      this.notifyEvict(instanceEditorCacheKeys(rootId, nextGroups, evictedInstanceIds))
+    }
     if (fetchedPreview) this.enforceLru(root)
     return true
   }
@@ -952,21 +1368,42 @@ export class FileStore {
     await this.openFile(root, path)
   }
 
-  activateTab(root: WorkspaceRef, path: string): void {
+  activateTab(root: WorkspaceRef, path: string, groupId?: GroupId): void {
     const current = this.state(root)
-    const tab = current.tabs.find((item) => item.path === path)
-    if (!tab) return
+    const gid = groupId ?? current.activeGroupId
+    const group = groupById(current.groups, gid)
+    if (!group) return
+    if (group.activePath === path) {
+      // 已在当前组激活时也确保它是活动组
+      if (current.activeGroupId !== gid) this.setActiveGroup(root, gid)
+      return
+    }
+    const refIndex = group.tabs.findIndex((item) => item.path === path)
+    const doc = current.tabs.find((item) => item.path === path)
+    if (refIndex < 0 || !doc) return
     this.activationSeq += 1
-    const shouldCheck = tab.preview !== undefined && (!tab.deletedOnDisk || tab.needsReload)
-    const forceCheck = tab.needsReload
+    const shouldCheck = doc.preview !== undefined && (!doc.deletedOnDisk || doc.needsReload)
+    const forceCheck = doc.needsReload
+    const nextRef: GroupTabRef = { ...group.tabs[refIndex], navSeq: this.nextNavSeq() }
+    const nextGroup: EditorGroupState = {
+      ...group,
+      tabs: group.tabs.map((item, idx) => (idx === refIndex ? nextRef : item)),
+      activePath: path,
+      ...pushGroupNavHistory(group.navHistory, group.navIndex, path),
+    }
     const tabs = current.tabs.map((item) =>
       item.path === path
         ? { ...item, lastAccessedAt: this.nextAccessTime(), needsReload: shouldCheck ? false : item.needsReload }
         : item,
     )
-    const navPatch = this.pushNavHistory(current, path)
-    this.update(root, { tabs, activePath: path, ...navPatch }, true)
-    if (tab.preview === undefined && !tab.loading && !tab.error && !tab.deletedOnDisk) {
+    this.commitGroups(
+      root,
+      current.groups.map((g) => (g.id === gid ? nextGroup : g)),
+      gid,
+      { tabs },
+      true,
+    )
+    if (doc.preview === undefined && !doc.loading && !doc.error && !doc.deletedOnDisk) {
       void this.loadTab(root, path)
     } else if (shouldCheck) {
       void this.refreshActiveIfChanged(root, forceCheck ? { force: true } : undefined)
@@ -981,113 +1418,409 @@ export class FileStore {
     this.update(root, { tabs }, true)
   }
 
-  reorderTab(
-    root: WorkspaceRef,
-    sourcePath: string,
-    targetIndex: number,
-    opts?: { immediatePersist?: boolean },
-  ): boolean {
+  reorderTab(root: WorkspaceRef, sourcePath: string, targetIndex: number, opts?: { groupId?: GroupId }): boolean {
     const current = this.state(root)
-    const fromIndex = current.tabs.findIndex((tab) => tab.path === sourcePath)
+    const gid = opts?.groupId ?? current.activeGroupId
+    const group = groupById(current.groups, gid)
+    if (!group) return false
+    const fromIndex = group.tabs.findIndex((tab) => tab.path === sourcePath)
     if (fromIndex < 0) return false
-    const toIndex = Math.max(0, Math.min(Math.trunc(targetIndex), current.tabs.length - 1))
+    const toIndex = Math.max(0, Math.min(Math.trunc(targetIndex), group.tabs.length - 1))
     if (fromIndex === toIndex) return false
-    const nextTabs = [...current.tabs]
+    const nextTabs = [...group.tabs]
     const [moved] = nextTabs.splice(fromIndex, 1)
     nextTabs.splice(toIndex, 0, moved)
-    this.update(root, { tabs: nextTabs }, false)
-    this.persist(root, opts?.immediatePersist ?? true)
+    this.commitGroups(
+      root,
+      current.groups.map((g) => (g.id === gid ? { ...g, tabs: nextTabs } : g)),
+      current.activeGroupId,
+      {},
+      true,
+    )
     return true
   }
 
-  closeTabs(root: WorkspaceRef, paths: string[], opts?: { recordRecent?: boolean; purgeRecent?: boolean }): void {
+  closeTabs(
+    root: WorkspaceRef,
+    paths: string[],
+    opts?: { groupId?: GroupId; recordRecent?: boolean; purgeRecent?: boolean },
+  ): void {
+    const gid = opts?.groupId ?? this.state(root).activeGroupId
+    this.closeTabsInGroup(root, gid, paths, opts)
+  }
+
+  closeTabsInGroup(
+    root: WorkspaceRef,
+    groupId: GroupId,
+    paths: string[],
+    opts?: { recordRecent?: boolean; purgeRecent?: boolean },
+  ): void {
     if (!paths.length) return
-    const toClose = new Set(paths)
     const current = this.state(root)
+    const group = groupById(current.groups, groupId)
+    if (!group) return
+    const toClose = new Set(paths)
     const rootId = workspaceRootKey(root)
-
     for (const path of toClose) {
-      this.request(`${rootId}:tab:${path}`)
-    }
-
-    const activeIdx = current.tabs.findIndex((tab) => tab.path === current.activePath)
-    const remaining = current.tabs.filter((tab) => !toClose.has(tab.path))
-
-    let nextActive = current.activePath
-    if (toClose.has(current.activePath)) {
-      if (!remaining.length) {
-        nextActive = ''
-      } else {
-        const nextIdx = Math.min(activeIdx, remaining.length - 1)
-        nextActive = remaining[Math.max(0, nextIdx)].path
+      // 只有被关闭的 path 后续全局不再打开时取消 in-flight 加载；这里保留保守取消，loadTab 结果由 doc 存在性判断安全落地。
+      if (!otherGroupReferencesPath(current.groups, groupId, path)) {
+        this.request(`${rootId}:tab:${path}`)
       }
     }
 
-    let recentPaths = current.recentPaths
-    if (opts?.purgeRecent) {
-      recentPaths = recentPaths.filter((item) => !toClose.has(item))
-    } else if (opts?.recordRecent !== false) {
-      for (const path of paths) {
-        const closedTab = current.tabs.find((tab) => tab.path === path)
-        if (closedTab?.deletedOnDisk) {
-          recentPaths = recentPaths.filter((item) => item !== path)
-        } else {
-          recentPaths = addRecentPath(recentPaths, path)
+    const activeIdx = group.tabs.findIndex((tab) => tab.path === group.activePath)
+    const removedActive = toClose.has(group.activePath)
+    const remaining = group.tabs.filter((tab) => !toClose.has(tab.path))
+    const nextActive = removedActive
+      ? fallbackGroupActivePath(remaining, activeIdx, group.activePath, true)
+      : group.activePath
+
+    const nextGroup: EditorGroupState = {
+      ...group,
+      tabs: remaining,
+      activePath: nextActive,
+    }
+
+    const recordRecent = opts?.recordRecent !== false
+    const purgeRecent = Boolean(opts?.purgeRecent)
+    const recentSet = new Set(current.recentPaths)
+    if (purgeRecent) {
+      for (const p of paths) recentSet.delete(p)
+    } else if (recordRecent) {
+      for (const p of paths) {
+        const doc = current.tabs.find((tab) => tab.path === p)
+        if (doc?.deletedOnDisk) recentSet.delete(p)
+        else if (
+          remaining.some((item) => item.path === p) === false &&
+          !otherGroupReferencesPath(current.groups, groupId, p)
+        ) {
+          recentSet.add(p)
         }
       }
     }
+    const recentPaths = [...recentSet]
 
-    this.update(
+    // 右组关闭最后一个 Tab → 自动收起右组回左组
+    if (groupId === 'right' && remaining.length === 0 && current.groups.length === 2) {
+      const left = groupById(current.groups, 'left')!
+      this.commitGroups(root, [{ ...left, id: 'left' }], 'left', { recentPaths }, true)
+      return
+    }
+
+    // 左组被关空但右组非空 → 右组提升为唯一左组（instanceId 不变，undo/滚动零丢失）
+    if (groupId === 'left' && remaining.length === 0 && current.groups.length === 2) {
+      const right = groupById(current.groups, 'right')!
+      this.commitGroups(root, [{ ...right, id: 'left' }], 'left', { recentPaths }, true)
+      return
+    }
+
+    this.commitGroups(
       root,
-      {
-        tabs: remaining,
-        activePath: nextActive,
-        recentPaths,
-      },
+      current.groups.map((g) => (g.id === groupId ? nextGroup : g)),
+      current.activeGroupId,
+      { recentPaths },
       true,
     )
-    this.notifyEvict(paths.map((path) => `${rootId}:${path}`))
 
     if (nextActive) {
-      const nextTab = remaining.find((tab) => tab.path === nextActive)
-      if (nextTab && nextTab.preview === undefined && !nextTab.loading && !nextTab.error && !nextTab.deletedOnDisk) {
+      const doc = current.tabs.find((tab) => tab.path === nextActive)
+      if (doc && doc.preview === undefined && !doc.loading && !doc.error && !doc.deletedOnDisk) {
         void this.loadTab(root, nextActive)
       }
     }
   }
 
-  closeTab(root: WorkspaceRef, path: string): void {
-    this.closeTabs(root, [path])
+  closeTab(root: WorkspaceRef, path: string, groupId?: GroupId): void {
+    this.closeTabsInGroup(root, groupId ?? this.state(root).activeGroupId, [path])
   }
 
-  setTabMode(root: WorkspaceRef, path: string, mode: FileTabMode): void {
-    const tab = this.state(root).tabs.find((item) => item.path === path)
-    if (!tab || tab.mode === mode) return
-    this.updateTab(root, path, (item) => ({ ...item, mode }), true)
+  /**
+   * 过滤一次关闭操作后需要弹未保存确认的文件路径：
+   * 只有「关闭后该 path 在全局所有组都不再被引用」且「未保存 dirty」时才需要确认。
+   */
+  dirtyPathsRequiringConfirmation(root: WorkspaceRef, groupId: GroupId, paths: string[]): string[] {
+    const state = this.state(root)
+    const result: string[] = []
+    for (const path of paths) {
+      if (!otherGroupReferencesPath(state.groups, groupId, path)) {
+        const doc = state.tabs.find((tab) => tab.path === path)
+        if (doc && tabDirty(doc) && !result.includes(path)) result.push(path)
+      }
+    }
+    return result
   }
 
-  setTabScrollTop(root: WorkspaceRef, path: string, scrollTop: number): void {
+  setActiveGroup(root: WorkspaceRef, groupId: GroupId): void {
+    const current = this.state(root)
+    const group = groupById(current.groups, groupId)
+    if (!group || current.activeGroupId === groupId) return
+    this.commitGroups(root, current.groups, groupId, {}, false)
+  }
+
+  splitRatioFor(root: WorkspaceRef): number {
+    return this.state(root).splitRatio
+  }
+
+  setSplitRatio(root: WorkspaceRef, ratio: number): void {
+    const clamped = clampSplitRatio(ratio)
+    const current = this.state(root)
+    if (Math.abs(current.splitRatio - clamped) < 0.0001) return
+    this.lastSplitRatio = clamped
+    this.update(root, { splitRatio: clamped }, true)
+  }
+
+  /** 幂等向右拆分：未拆分时创建右组并激活；带 initialPath 时将该文件在右组打开（左组保留原标签不动，方便直接对照）。 */
+  splitRight(root: WorkspaceRef, opts?: { initialPath?: string }): boolean {
+    const current = this.state(root)
+    if (current.groups.length === 2) {
+      if (opts?.initialPath) {
+        void this.openFileInGroup(root, 'right', opts.initialPath, { targetGroup: 'right' })
+      }
+      return true
+    }
+    const left = groupById(current.groups, 'left') ?? current.groups[0]
+    const right = createEmptyGroup('right')
+    const nextActiveGroup: GroupId = opts?.initialPath ? 'right' : current.activeGroupId
+    this.commitGroups(root, [{ ...left, id: 'left' }, right], nextActiveGroup, { splitRatio: current.splitRatio })
+    if (opts?.initialPath) {
+      void this.openFileInGroup(root, 'right', opts.initialPath, { targetGroup: 'right' })
+    }
+    return true
+  }
+
+  /** 合并右组到左组（无损，不触发未保存确认）。 */
+  mergeRightIntoLeft(root: WorkspaceRef): void {
+    const current = this.state(root)
+    const left = groupById(current.groups, 'left')
+    const right = groupById(current.groups, 'right')
+    if (!left || !right) return
+    const { left: mergedLeft } = mergeRightGroupIntoLeft(left, right)
+    // 被合并去重丢弃的右组实例由 commitGroups 通过 instanceId 差集精确 evict（Move 进左组的 instanceId 保留不动）。
+    this.commitGroups(root, [{ ...mergedLeft, id: 'left' }], 'left', {}, true)
+  }
+
+  /** 关闭右组全部标签并收起右组（需先经 dirtyPathsRequiringConfirmation 确认）；左组原 activePath 不变。 */
+  closeRightGroup(root: WorkspaceRef): void {
+    const current = this.state(root)
+    if (current.groups.length !== 2) return
+    const left = groupById(current.groups, 'left')!
+    this.commitGroups(root, [{ ...left, id: 'left' }], 'left', {}, true)
+    const nextActive = left.activePath
+    if (nextActive) {
+      const doc = current.tabs.find((tab) => tab.path === nextActive)
+      if (doc && doc.preview === undefined && !doc.loading && !doc.error && !doc.deletedOnDisk) {
+        void this.loadTab(root, nextActive)
+      }
+    }
+  }
+
+  closeGroup(root: WorkspaceRef, groupId: GroupId): void {
+    if (groupId === 'left') {
+      // 左组不可直接关闭：其标签走引用计数关闭，右组非空则提升为左组。
+      const left = groupById(this.state(root).groups, 'left')
+      if (left)
+        this.closeTabsInGroup(
+          root,
+          'left',
+          left.tabs.map((tab) => tab.path),
+        )
+      return
+    }
+    this.closeRightGroup(root)
+  }
+
+  /** 将标签从源组移至另一组（Move 语义：保留 instanceId / scrollTop / viewMode / undo；不触发 dirty guard）。 */
+  moveTabToOtherGroup(root: WorkspaceRef, fromGroupId: GroupId, path: string, targetIndex?: number): void {
+    const toGroupId = otherGroupId(fromGroupId)
+    this.moveTabToGroup(root, fromGroupId, toGroupId, path, targetIndex)
+  }
+
+  moveTabToGroup(
+    root: WorkspaceRef,
+    fromGroupId: GroupId,
+    toGroupId: GroupId,
+    path: string,
+    targetIndex?: number,
+  ): void {
+    const current = this.state(root)
+    if (fromGroupId === toGroupId) return
+    const source = groupById(current.groups, fromGroupId)
+    if (!source) return
+    const sourceRefIdx = source.tabs.findIndex((tab) => tab.path === path)
+    if (sourceRefIdx < 0) return
+    const sourceRef = source.tabs[sourceRefIdx]
+
+    if (!groupById(current.groups, toGroupId)) {
+      // 未拆分时先建目标组（Move 后左组若被移空：左组只剩这一个标签时不让左组消失——左组保底为空组即可，由 collapse 规则处理）
+      const left = groupById(current.groups, 'left') ?? current.groups[0]
+      this.commitGroups(root, [{ ...left, id: 'left' }, createEmptyGroup('right')], toGroupId, {}, false)
+    }
+
+    const after = this.state(root)
+    const src = groupById(after.groups, fromGroupId)!
+    const dst = groupById(after.groups, toGroupId)!
+
+    // 源组移除（若是源组最后一个标签且源组为左组、右组非空 → 右组提升为左组；若源组为右组 → 自动收起右组，且此时目标即左组不应把右组删掉，因此特殊处理）
+    const srcRemaining = src.tabs.filter((tab) => tab.path !== path)
+    const srcNextActive =
+      src.activePath === path
+        ? fallbackGroupActivePath(srcRemaining, sourceRefIdx, src.activePath, true)
+        : src.activePath
+    const srcNav =
+      src.activePath === path && srcNextActive
+        ? pushGroupNavHistory(src.navHistory, src.navIndex, srcNextActive)
+        : { navHistory: [...src.navHistory], navIndex: src.navIndex }
+    const nextSource: EditorGroupState = {
+      ...src,
+      tabs: srcRemaining,
+      activePath: srcNextActive,
+      navHistory: srcNav.navHistory,
+      navIndex: srcNav.navIndex,
+    }
+
+    const dstExistingIdx = dst.tabs.findIndex((tab) => tab.path === path)
+    let nextDstTabs: GroupTabRef[]
+    if (dstExistingIdx >= 0) {
+      // 目标组已有同 path：合并，激活目标组已有实例；源实例因不再被引用而被 commitGroups 精确 evict。
+      const dstRef = dst.tabs[dstExistingIdx]
+      const reordered = dst.tabs.filter((tab) => tab.path !== path)
+      const insertAt =
+        targetIndex === undefined ? reordered.length : Math.min(Math.max(0, Math.trunc(targetIndex)), reordered.length)
+      nextDstTabs = [...reordered.slice(0, insertAt), dstRef, ...reordered.slice(insertAt)]
+    } else {
+      const insertAt =
+        targetIndex === undefined ? dst.tabs.length : Math.min(Math.max(0, Math.trunc(targetIndex)), dst.tabs.length)
+      nextDstTabs = [...dst.tabs.slice(0, insertAt), sourceRef, ...dst.tabs.slice(insertAt)]
+    }
+
+    const nextDst: EditorGroupState = {
+      ...dst,
+      tabs: nextDstTabs,
+      activePath: path,
+      ...pushGroupNavHistory(dst.navHistory, dst.navIndex, path),
+    }
+
+    let nextGroups: EditorGroupState[]
+    if (fromGroupId === 'left' && srcRemaining.length === 0 && dst.id === 'right') {
+      // 左组最后一个标签移入右组 → 直接形成单左组（含原右组全部标签与刚移入标签）
+      nextGroups = [{ ...nextDst, id: 'left' }]
+    } else if (fromGroupId === 'right' && toGroupId === 'left' && nextSource.tabs.length === 0) {
+      // 右组全部标签（最后一个）移入左组 → 收起右组
+      nextGroups = [{ ...nextDst, id: 'left' }]
+    } else {
+      nextGroups = after.groups.map((g) => (g.id === fromGroupId ? nextSource : g.id === toGroupId ? nextDst : g))
+    }
+
+    this.commitGroups(root, nextGroups, nextGroups.length === 1 ? 'left' : toGroupId, {}, true)
+    if (nextSource.activePath && nextSource.activePath !== src.activePath) {
+      const doc = this.state(root).tabs.find((tab) => tab.path === nextSource.activePath)
+      if (doc && doc.preview === undefined && !doc.loading && !doc.error && !doc.deletedOnDisk) {
+        void this.loadTab(root, doc.path)
+      }
+    }
+  }
+
+  /** 在另一组打开副本（Copy 语义：新 instanceId、继承源滚动、共享文档草稿；目标组已有同 path 仅激活）。 */
+  copyTabToOtherGroup(root: WorkspaceRef, fromGroupId: GroupId, path: string): void {
+    void this.openFileInGroup(root, otherGroupId(fromGroupId), path, { targetGroup: otherGroupId(fromGroupId) })
+  }
+
+  setTabMode(root: WorkspaceRef, path: string, mode: FileTabMode, groupId?: GroupId): void {
+    const current = this.state(root)
+    const gid = groupId ?? current.activeGroupId
+    const group = groupById(current.groups, gid)
+    if (!group) return
+
+    const isSingleDocSplit = mode === 'split' && current.groups.length === 1
+    const nextRefMode: GroupViewMode = mode === 'edit' ? 'edit' : 'preview'
+    // 组视图模式独立保存于本组的 GroupTabRef；只有单组内部「并排」('split') 才写入文档级 doc.mode。
+    const docs = current.tabs.map((item) => {
+      if (item.path !== path) return item
+      if (isSingleDocSplit) return { ...item, mode: 'split' as FileTabMode }
+      if (item.mode !== 'split') return item
+      // 从单文件内部并排切到普通预览/编辑时退出文档并排模式
+      return { ...item, mode: nextRefMode as FileTabMode }
+    })
+
+    const nextTabsRef = group.tabs.map((tab) => {
+      if (tab.path !== path) return tab
+      return { ...tab, viewMode: isSingleDocSplit ? ('preview' as GroupViewMode) : nextRefMode }
+    })
+
+    // 单组内部「并排」时该标签 ref.viewMode 留空，回退到文档级 mode='split'。
+    const finalRefs = isSingleDocSplit
+      ? group.tabs.map((tab) => {
+          if (tab.path !== path) return tab
+          const next = { ...tab }
+          delete next.viewMode
+          return next
+        })
+      : nextTabsRef
+
+    this.commitGroups(
+      root,
+      current.groups.map((g) => (g.id === gid ? { ...g, tabs: finalRefs } : g)),
+      current.activeGroupId,
+      { tabs: docs },
+      true,
+    )
+  }
+
+  setGroupTabViewMode(root: WorkspaceRef, groupId: GroupId, path: string, mode: GroupViewMode): void {
+    this.setTabMode(root, path, mode, groupId)
+  }
+
+  setTabScrollTop(root: WorkspaceRef, path: string, scrollTop: number, groupId?: GroupId): void {
     const current = this.states.get(workspaceRootKey(root))
     if (!current) return
-    const tab = current.tabs.find((item) => item.path === path)
-    if (!tab) return
+    const gid = groupId ?? current.activeGroupId
+    const group = groupById(current.groups, gid)
+    if (!group) return
+    const idx = group.tabs.findIndex((item) => item.path === path)
+    if (idx < 0) return
     const nextScroll = Math.max(0, Math.round(scrollTop))
-    if (tab.scrollTop === nextScroll) return
-    // Mutate scrollTop in place and debounce persist to avoid triggering React re-renders on every scroll frame.
-    tab.scrollTop = nextScroll
+    if (group.tabs[idx].scrollTop === nextScroll) return
+    // 原地修改并防抖持久化，避免滚动帧触发 React 全量重渲染。
+    const nextTabsRef = group.tabs.slice()
+    nextTabsRef[idx] = { ...nextTabsRef[idx], scrollTop: nextScroll }
+    const nextGroups = current.groups.map((g) => (g.id === gid ? { ...g, tabs: nextTabsRef } : g))
+    const nextActive = gid === current.activeGroupId
+    const next: FileState = {
+      ...current,
+      groups: nextGroups,
+      ...(nextActive ? { activePath: group.activePath } : {}),
+    }
+    this.states.set(workspaceRootKey(root), next)
     this.persist(root, false)
   }
 
-  clearPendingNavigation(root: WorkspaceRef, path: string): void {
-    const tab = this.state(root).tabs.find((item) => item.path === path)
-    if (!tab || (!tab.pendingHash && !tab.pendingLine && !tab.pendingEndLine && !tab.pendingColumn)) return
-    this.updateTab(root, path, (item) => ({
-      ...item,
-      pendingHash: undefined,
-      pendingLine: undefined,
-      pendingEndLine: undefined,
-      pendingColumn: undefined,
-    }))
+  setGroupTabScrollTop(root: WorkspaceRef, groupId: GroupId, path: string, scrollTop: number): void {
+    this.setTabScrollTop(root, path, scrollTop, groupId)
+  }
+
+  clearPendingNavigation(root: WorkspaceRef, path: string, groupId?: GroupId, navSeq?: number): void {
+    const current = this.state(root)
+    const gid = groupId ?? current.activeGroupId
+    const group = groupById(current.groups, gid)
+    if (!group) return
+    const ref = group.tabs.find((item) => item.path === path)
+    if (!ref || (!ref.pendingHash && !ref.pendingLine && !ref.pendingEndLine && !ref.pendingColumn)) return
+    if (navSeq !== undefined && ref.navSeq !== navSeq) return
+    const nextRefs = group.tabs.map((item) => {
+      if (item.path !== path) return item
+      const next = { ...item }
+      delete next.pendingHash
+      delete next.pendingLine
+      delete next.pendingEndLine
+      delete next.pendingColumn
+      return next
+    })
+    // 原地写引用不触发 emit，避免跳转闪烁/刚恢复滚动时产生二次渲染循环；下次任意更新会自然带出新引用。
+    this.states.set(workspaceRootKey(root), {
+      ...current,
+      groups: current.groups.map((g) => (g.id === gid ? { ...g, tabs: nextRefs } : g)),
+    })
+    this.persist(root, false)
   }
 
   editTab(root: WorkspaceRef, path: string, draft: string): void {
@@ -1326,7 +2059,6 @@ export class FileStore {
       }
 
       const normalized = latestPreview.kind === 'text' ? normalizeLineEndings(latestPreview.content) : ''
-      this.notifyEvict([`${rootId}:${path}`])
       this.updateTab(root, path, (item) => ({
         ...item,
         preview: latestPreview,
@@ -1367,11 +2099,9 @@ export class FileStore {
     const tab = this.state(root).tabs.find((item) => item.path === path)
     if (!tab?.externalConflict) return
     const incoming = tab.externalConflict.preview
-    const rootId = workspaceRootKey(root)
 
     if (action === 'reload') {
       const normalized = incoming.kind === 'text' ? normalizeLineEndings(incoming.content) : ''
-      this.notifyEvict([`${rootId}:${path}`])
       this.updateTab(root, path, (item) => ({
         ...item,
         preview: incoming,
@@ -1506,13 +2236,13 @@ export class FileStore {
       await Promise.all([...dirsToRefresh].map((dir) => this.silentReloadDirectory(root, dir)))
     }
 
-    // 2. Mark affected non-active cached tabs for deferred revalidation on next activation (never wipe cache).
+    // 2. Mark affected non-visible cached tabs for deferred revalidation on next activation (never wipe cache).
     const latest = this.states.get(workspaceRootKey(root))
     if (!latest) return
-    const rootId = workspaceRootKey(root)
+    const visiblePaths = activePathsOf(latest)
     let changedNonActive = false
     const tabs = latest.tabs.map((tab) => {
-      if (tab.path === latest.activePath || tab.preview === undefined) return tab
+      if (visiblePaths.has(tab.path) || tab.preview === undefined) return tab
       if (!overflow && !pathSet.has(tab.path)) return tab
       if (tab.needsReload) return tab
       changedNonActive = true
@@ -1525,13 +2255,8 @@ export class FileStore {
       this.update(root, { tabs }, false)
     }
 
-    // 3. If active tab is affected (or overflow), verify revision immediately.
-    const afterNonActive = this.states.get(rootId)
-    if (!afterNonActive) return
-    const activeTab = activeTabOf(afterNonActive)
-    if (activeTab && (overflow || pathSet.has(activeTab.path))) {
-      await this.refreshActiveIfChanged(root, { force: true })
-    }
+    // 3. 两组所有当前可见的激活文件均立即校验刷新（一次 fetch 同时更新共享文档缓冲）。
+    await this.refreshActiveIfChanged(root, { force: true })
   }
 
   private async silentReloadDirectory(root: WorkspaceRef, dirPath: string): Promise<void> {
@@ -1561,10 +2286,21 @@ export class FileStore {
   }
 
   async refreshActiveIfChanged(root: WorkspaceRef, opts?: { force?: boolean }): Promise<void> {
+    const state = this.states.get(workspaceRootKey(root))
+    if (!state) return
+    const paths = [...activePathsOf(state)]
+    await Promise.all(paths.map((path) => this.refreshPathIfChanged(root, path, opts)))
+  }
+
+  private async refreshPathIfChanged(
+    root: WorkspaceRef,
+    checkedPath: string,
+    opts?: { force?: boolean },
+  ): Promise<void> {
     const rootId = workspaceRootKey(root)
     const state = this.states.get(rootId)
     if (!state) return
-    const tab = activeTabOf(state)
+    const tab = state.tabs.find((item) => item.path === checkedPath)
     if (!tab || tab.loading || tab.saving || tab.preview === undefined) return
     if (tab.deletedOnDisk && !opts?.force && !tab.needsReload) return
 
@@ -1574,7 +2310,6 @@ export class FileStore {
     if (!opts?.force && !tab.needsReload && now - prevCheck < 250) return
     this.lastRefreshCheckAt.set(reqKey, now)
     const isCurrent = this.request(reqKey)
-    const checkedPath = tab.path
     const checkedLoadId = tab.loadId
 
     try {
@@ -1746,15 +2481,42 @@ export class FileStore {
       }
     }
 
+    // 重写文档池路径；旧路径的实例 key 清理（重命名后语言模式需随新扩展名重建，故为被改路径分配新 instanceId）。
     const tabs = current.tabs.map((tab) => {
       const rewritten = rewrite(tab.path)
       if (rewritten === tab.path) return tab
-      evictedKeys.push(`${rootId}:${tab.path}`)
+      evictedKeys.push(...instanceEditorCacheKeys(rootId, current.groups, instanceIdsForPath(current.groups, tab.path)))
+      const freshDocInstanceId = createInstanceId()
       return {
         ...tab,
         path: rewritten,
+        instanceId: freshDocInstanceId,
         preview:
           tab.preview && 'relativePath' in tab.preview ? { ...tab.preview, relativePath: rewritten } : tab.preview,
+      }
+    })
+
+    // 同步重写所有组的标签引用与导航栈，保持组内按 path 去重；被重命名的标签分配新 instanceId 以重载语言扩展。
+    const nextGroups = current.groups.map((group) => {
+      const refs: GroupTabRef[] = []
+      for (const ref of group.tabs) {
+        const rewritten = rewrite(ref.path)
+        if (rewritten === ref.path) {
+          if (!refs.some((r) => r.path === rewritten)) refs.push(ref)
+        } else {
+          if (refs.some((r) => r.path === rewritten)) continue
+          refs.push({ ...ref, path: rewritten, instanceId: createInstanceId() })
+        }
+      }
+      const nextActive = rewrite(group.activePath)
+      const resolvedActive = nextActive && refs.some((r) => r.path === nextActive) ? nextActive : (refs[0]?.path ?? '')
+      const navHistory = group.navHistory.map((entry) => ({ ...entry, path: rewrite(entry.path) }))
+      return {
+        ...group,
+        tabs: refs,
+        activePath: resolvedActive,
+        navHistory,
+        navIndex: refs.length ? Math.max(0, Math.min(group.navIndex, navHistory.length - 1)) : -1,
       }
     })
 
@@ -1762,25 +2524,17 @@ export class FileStore {
     for (const key of Object.keys(nextEntries)) {
       if (matchesRenamed(key)) delete nextEntries[key]
     }
-
-    const activePath = current.activePath ? rewrite(current.activePath) : ''
     const recentPaths = current.recentPaths.map(rewrite)
     const expanded = current.expanded.map(rewrite)
-    const navHistory = current.navHistory.map((entry) => ({ ...entry, path: rewrite(entry.path) }))
 
-    this.update(
+    this.commitGroups(
       root,
-      {
-        tabs,
-        activePath,
-        recentPaths,
-        expanded,
-        navHistory,
-        entries: nextEntries,
-      },
+      nextGroups,
+      current.activeGroupId,
+      { tabs, recentPaths, expanded, entries: nextEntries },
       true,
     )
-    this.notifyEvict(evictedKeys)
+    if (evictedKeys.length) this.notifyEvict(evictedKeys)
 
     const fromParent = ancestorDirectories(fromPath).at(-1) ?? ''
     const toParent = ancestorDirectories(nextPath).at(-1) ?? ''
@@ -1806,13 +2560,34 @@ export class FileStore {
       if (tab.preview === undefined) uncachedMatchPaths.push(tab.path)
       else cachedMatchPaths.add(tab.path)
     }
+
+    // 未缓存的匹配标签从所有组中移除（全局引用归零后由 commitGroups 删除文档缓冲与实例缓存）。
+    let baseGroups: EditorGroupState[] = current.groups
     if (uncachedMatchPaths.length) {
-      this.closeTabs(root, uncachedMatchPaths, { recordRecent: false, purgeRecent: true })
+      const removeSet = new Set(uncachedMatchPaths)
+      let nextGroups = current.groups.map((group) => {
+        if (!group.tabs.some((tab) => removeSet.has(tab.path))) return group
+        const activeIdx = group.tabs.findIndex((tab) => tab.path === group.activePath)
+        const remaining = group.tabs.filter((tab) => !removeSet.has(tab.path))
+        const removedActive = removeSet.has(group.activePath)
+        const activePath = fallbackGroupActivePath(remaining, activeIdx, group.activePath, removedActive)
+        return { ...group, tabs: remaining, activePath }
+      })
+      const rightEmpty = nextGroups.length === 2 && nextGroups.some((g) => g.id === 'right' && g.tabs.length === 0)
+      const leftEmpty = nextGroups.some((g) => g.id === 'left' && g.tabs.length === 0)
+      if (rightEmpty) {
+        const left = nextGroups.find((g) => g.id === 'left')!
+        nextGroups = [{ ...left, id: 'left' }]
+      } else if (leftEmpty && nextGroups.length === 2) {
+        const right = nextGroups.find((g) => g.id === 'right')!
+        nextGroups = [{ ...right, id: 'left' }]
+      }
+      baseGroups = nextGroups
     }
 
-    const afterClose = this.state(root)
+    const nextActiveGroupId: GroupId = groupById(baseGroups, current.activeGroupId) ? current.activeGroupId : 'left'
     const tabs = cachedMatchPaths.size
-      ? afterClose.tabs.map((tab) =>
+      ? current.tabs.map((tab) =>
           cachedMatchPaths.has(tab.path)
             ? {
                 ...tab,
@@ -1823,29 +2598,32 @@ export class FileStore {
               }
             : tab,
         )
-      : afterClose.tabs
-    const recentPaths = afterClose.recentPaths.filter((p) => !matchesTarget(p))
-    const expanded = afterClose.expanded.filter((p) => !matchesTarget(p))
-    const prevNavHistory = afterClose.navHistory
-    const prevNavIndex = afterClose.navIndex
-    let removedAtOrBefore = 0
-    const navHistory: NavHistoryEntry[] = []
-    for (let i = 0; i < prevNavHistory.length; i += 1) {
-      const entry = prevNavHistory[i]
-      if (matchesTarget(entry.path) && !cachedMatchPaths.has(entry.path)) {
-        if (i <= prevNavIndex) removedAtOrBefore += 1
-      } else {
-        navHistory.push(entry)
+      : current.tabs
+    const recentPaths = current.recentPaths.filter((p) => !matchesTarget(p))
+    const expanded = current.expanded.filter((p) => !matchesTarget(p))
+    const groups = baseGroups.map((group) => {
+      const prevNavHistory = group.navHistory
+      const prevNavIndex = group.navIndex
+      let removedAtOrBefore = 0
+      const navHistory: NavHistoryEntry[] = []
+      for (let i = 0; i < prevNavHistory.length; i += 1) {
+        const entry = prevNavHistory[i]
+        if (matchesTarget(entry.path) && !cachedMatchPaths.has(entry.path)) {
+          if (i <= prevNavIndex) removedAtOrBefore += 1
+        } else {
+          navHistory.push(entry)
+        }
       }
-    }
-    const navIndex =
-      navHistory.length === 0 ? -1 : Math.max(0, Math.min(prevNavIndex - removedAtOrBefore, navHistory.length - 1))
-    const nextEntries = { ...afterClose.entries }
+      const navIndex =
+        navHistory.length === 0 ? -1 : Math.max(0, Math.min(prevNavIndex - removedAtOrBefore, navHistory.length - 1))
+      return { ...group, navHistory, navIndex }
+    })
+    const nextEntries = { ...current.entries }
     for (const key of Object.keys(nextEntries)) {
       if (matchesTarget(key)) delete nextEntries[key]
     }
 
-    this.update(root, { tabs, recentPaths, expanded, navHistory, navIndex, entries: nextEntries }, true)
+    this.commitGroups(root, groups, nextActiveGroupId, { tabs, recentPaths, expanded, entries: nextEntries }, true)
 
     const parentDir = ancestorDirectories(targetPath).at(-1) ?? ''
     await this.silentReloadDirectory(root, parentDir)
@@ -1886,4 +2664,22 @@ export class FileStore {
     this.listeners.clear()
     this.evictListeners.clear()
   }
+}
+
+function otherGroupReferencesPath(groups: readonly EditorGroupState[], excludeGroupId: GroupId, path: string): boolean {
+  return groups.some((group) => group.id !== excludeGroupId && group.tabs.some((tab) => tab.path === path))
+}
+
+function nextGroupTabsWithoutRemoved(tabs: readonly GroupTabRef[], removedPaths: Set<string>): GroupTabRef[] {
+  if (!removedPaths.size) return [...tabs]
+  return tabs.filter((tab) => !removedPaths.has(tab.path))
+}
+
+function pruneGroupByRemovedDocs(group: EditorGroupState, removedPaths: Set<string>): EditorGroupState {
+  const remaining = group.tabs.filter((tab) => !removedPaths.has(tab.path))
+  if (remaining.length === group.tabs.length) return group
+  const activeIdx = group.tabs.findIndex((tab) => tab.path === group.activePath)
+  const removedActive = removedPaths.has(group.activePath)
+  const activePath = fallbackGroupActivePath(remaining, activeIdx, group.activePath, removedActive)
+  return { ...group, tabs: remaining, activePath }
 }

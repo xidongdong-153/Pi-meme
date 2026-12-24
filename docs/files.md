@@ -1,5 +1,5 @@
 ---
-description: '文件工作台的多 Tab 管理、目录树与文件增删改、代码高亮与文内搜索、Markdown 预览、工作区监听冲突对比与 AI 划词引用'
+description: '文件工作台的多 Tab 与左右双编辑器组对照、目录树与文件增删改、代码高亮与文内搜索、Markdown 预览、工作区监听冲突对比与 AI 划词引用'
 status: implemented
 paths:
   - 'packages/file-directory/**'
@@ -24,20 +24,43 @@ paths:
 
 右侧工具栏打开“文件”即挂载 [FilesPanelHost](../packages/app-ui/src/panels/files-panel-host.tsx) 与 [FilesPanel](../packages/file-directory/src/ui/files-panel.tsx)。在聊天或 Markdown 中点击文件链接时，[workspace-file-path.ts](../packages/app-ui/src/panels/workspace-file-path.ts) 会校验路径是否位于当前会话工作区内：工作区内路径自动切到 `builtin:files` 打开或激活对应标签页，并跳转到指定行号或 `#hash` 锚点；工作区外路径则在只读的独立 [LinkedFilePanel](../packages/app-ui/src/panels/linked-file-panel.tsx) 中预览（同样支持 Markdown/源码切换、图片预览与 `Mod+F` 文内查找）。
 
-顶栏面包屑（[file-breadcrumb.tsx](../packages/file-directory/src/ui/file-breadcrumb.tsx)）提供目录显隐切换、历史前进/后退（`Alt+←` / `Alt+→`，最多保留 50 条）、Markdown 视图切换（预览 / 编辑 / 分栏）、大纲开关、文内查找、刷新以及整篇文档引用与复制路径菜单；完整视图切换统一由会话顶栏按钮或 `Mod+Shift+F` 提供，完整视图下按 `Escape` 依次关闭划词菜单、文内查找栏、窄屏目录抽屉或切回聊天标签。面板宽度小于 `640px` 或处于移动端时，目录树自动折叠为抽屉；宽度达到 `920px` 且非移动端时，Markdown 大纲以固定侧栏展示，窄宽度下改用浮层。
+顶栏面包屑（[file-breadcrumb.tsx](../packages/file-directory/src/ui/file-breadcrumb.tsx)）提供目录显隐切换、历史前进/后退（`Alt+←` / `Alt+→`，按组独立、每组最多保留 50 条）、Markdown 视图切换（预览 / 并排 / 编辑；其中「并排」为单文件内部源码与预览对照，对应枚举值仍为 `'split'`）、大纲开关、文内查找、刷新以及整篇文档引用、跨组操作与复制路径菜单；完整视图切换统一由会话顶栏按钮或 `Mod+Shift+F` 提供。面板宽度小于 `640px` 或处于移动端时，目录树自动折叠为抽屉；宽度达到 `920px` 且非移动端时，Markdown 大纲以固定侧栏展示，窄宽度下改用浮层。
 
-多 Tab 状态由 [FileStore](../packages/file-directory/src/ui/file-store.ts)、[FileTabBar](../packages/file-directory/src/ui/file-tab-bar.tsx) 与 [file-workspace-storage.ts](../packages/file-directory/src/ui/file-workspace-storage.ts) 管理：
+多 Tab 与编辑器组状态由 [FileStore](../packages/file-directory/src/ui/file-store.ts)、[FileTabBar](../packages/file-directory/src/ui/file-tab-bar.tsx) 与 [file-workspace-storage.ts](../packages/file-directory/src/ui/file-workspace-storage.ts) 管理：
 
-- **点击即开独立标签**：不存在隐式预览槽（旧持久化数据中的 `pinned: false` 会归一化为普通标签），最多同时打开 `24` 个标签页、记录最近 `8` 个路径。同名文件自动补充父目录消歧，未保存标签显示圆点，磁盘已删除文件以删除线标识。
-- **缓存与持久化**：正文内容对已保存的在线干净标签执行有界 LRU 缓存（文本按 `12 MiB` 字节预算、非活动干净图片最多保留 `6` 份；未保存脏标签与磁盘已删除缓存标签永不逐出，仅保留内存缓存而不落盘正文）。标签列表、激活路径、视图模式（`preview` / `edit` / `split`）、滚动位置、展开目录、目录树宽度（`140–420px`，默认 `220px`）与显隐状态按 `WorkspaceRef` 持久化到 `localStorage`（前缀 `pi-meme:file-workspace:`），并在会话 ID 迁移或删除时同步清理。
-- **关闭与右键菜单**：支持中键关闭、关闭按钮及 `Enter`/`Space`/`ArrowLeft`/`ArrowRight` 键盘切换；存在未保存修改时弹出关闭确认，避免丢失内容。标签右键菜单提供**关闭**、**关闭其他**、**关闭右侧标签页**、**关闭已保存**、**全部关闭**、**在目录中定位**、**复制相对路径**、**复制绝对路径**，以及本地 Host 下的**在外部应用打开**。右侧下拉列表可检索与快速切换全部已打开标签。有意不绑定 `Mod+W`，避免误关浏览器或桌面窗口。
-- **拖拽重排**：文件标签栏复用 [useReorderableTabs](../packages/ui/src/lib/use-reorderable-tabs.ts) 支持指针拖拽重排、边界自动滚动、`Ctrl+Shift+ArrowLeft/Right/Home/End` 键盘重排与 `Escape` 取消，松手后单次提交顺序并兼容减少动态效果设置，交互细则见 [UI 体验与动效](ui-experience.md)。
+- **点击即开独立标签**：不存在隐式预览槽（旧持久化数据中的 `pinned: false` 会归一化为普通标签），全局文档缓冲池最多同时保留 `24` 个不同路径、记录最近 `8` 个路径。同名文件自动补充父目录消歧，未保存标签显示圆点，磁盘已删除文件以删除线标识。
+- **缓存与持久化**：正文内容对已保存的在线干净标签执行有界 LRU 缓存（文本按 `12 MiB` 字节预算、非活动干净图片最多保留 `6` 份；未保存脏标签与磁盘已删除缓存标签永不逐出，仅保留内存缓存而不落盘正文）。标签列表、左右编辑器组（`groups`）、活动组（`activeGroupId`）、分屏比例（`splitRatio`）、各组激活路径与视图模式（`preview` / `edit`；单组内部并排为 `split`）、滚动位置、展开目录、目录树宽度（`140–420px`，默认 `220px`）与显隐状态按 `WorkspaceRef` 持久化到 `localStorage`（前缀 `pi-meme:file-workspace:`，同时双写旧版 `tabs` / `activePath` 字段供旧客户端回退读取），并在会话 ID 迁移或删除时同步清理。
+- **关闭与右键菜单**：支持中键关闭、关闭按钮及 `Enter`/`Space`/`ArrowLeft`/`ArrowRight` 键盘切换；存在未保存修改时弹出关闭确认（双开同一文件时，只有该路径在所有组均不再被引用才触发未保存确认），避免丢失内容。标签右键菜单提供关闭系列操作、跨组移动/副本打开、**在目录中定位**、复制路径及外部应用打开。右侧下拉列表可快速切换当前组已打开标签。有意不绑定 `Mod+W`，避免误关浏览器或桌面窗口。
+- **拖拽重排**：文件标签栏复用 [useReorderableTabs](../packages/ui/src/lib/use-reorderable-tabs.ts) 支持指针拖拽重排、边界自动滚动、`Ctrl+Shift+ArrowLeft/Right/Home/End` 键盘重排与 `Escape` 取消；跨组移动通过右键菜单、面包屑「更多文档操作」或标签聚焦时的跨组快捷键完成：左组按向右、右组按向左（Mac `⌘⇧←/→`、Win/Linux `Ctrl+Alt+Shift+ArrowLeft/Right`，避免与非 Mac 组内重排快捷键冲突）。
+
+## 左右双编辑器组对照
+
+在 `builtin:files` 中可将目录树右侧的工作区拆成最多 **左右两个独立编辑器组**（[file-group-pane.tsx](../packages/file-directory/src/ui/file-group-pane.tsx) 与 [preview-group-split.tsx](../packages/file-directory/src/ui/preview-group-split.tsx)），共享同一棵目录树与同一份 `FileStore` 文档缓冲池。独立 `builtin:file:<json>`（`LinkedFilePanel`）与移动端抽屉保持单组。
+
+- **入口**：
+  - 单组时 `FileTabBar` 右端（`N⌄` 下拉左侧）显示「向右拆分」图标按钮，或按 `Mod+\`（Mac `⌘\`、Win/Linux `Ctrl+\`）；拆分后该主按钮隐藏，再按 `Mod+\` 在左右组间切换活动组。
+  - 目录树右键文件提供「在右侧打开」（未拆分时先拆分）与「在另一组打开」；按住 `Alt` 点击目录树文件在右侧打开。
+  - 聊天中的文件链接（`markdown-link.tsx` 与已发送消息引用标签）按住 `Alt` 点击或右键选择「在右侧组打开」，在另一组打开，便于左右对照；普通点击在当前活动组打开（即使另一组已打开同一路径，也各自保留自己的 Tab）。
+  - 标签右键与面包屑「…」菜单提供「移至左/右侧组」（Move，保留原实例的撤销栈与滚动）和「在左/右侧组打开副本」（Copy，新实例，共享文档草稿）；双组时右组菜单提供「合并到左侧」与「关闭本组」。
+- **共享文档池与实例隔离**：
+  - 状态分两层：`state.tabs` 为按 `path` 唯一的共享文档缓冲（`draft`/`saved`/`preview`/`loadId` 等），`state.groups` 保存每组各自的标签引用（`instanceId`、组内 `viewMode`、独立 `scrollTop`、行跳转序号与组内历史栈）。
+  - 编辑器 `cacheKey` 为 `${rootId}:${instanceId}`：`instanceId` 在创建与 Copy 时新生成，Move 与合并保留时不变，因此 Move 不丢撤销历史，而左右双开同一文件拥有各自独立的光标、滚动与撤销栈；在一侧编辑正文会实时同步到另一侧草稿（Markdown 预览通过 `useDeferredValue` 降低输入阻塞）。
+  - 文件外部变更与窗口聚焦刷新覆盖两组当前激活的全部路径，LRU 与关闭守卫按全局引用计算，不会因一侧关闭而逐出另一侧仍在使用的编辑器状态。
+- **宽度阈值与折叠**：
+  - 主动拆分时，若预览区可用宽度（面板宽减去展开的目录树宽）不足 `480px`，优先请求外层右侧栏自动加宽（上限受窗口宽度约束，最大 `1200px`）；等待加宽后仍不足则拒绝拆分并提示「面板宽度过窄…」。
+  - 已拆分后窗口或侧栏变窄，可用宽度低于 `380px` 时临时折叠为单组显示当前活动组（另一组 DOM 以 `hidden + inert` 保留状态），并显示顶部切换按钮；拉宽恢复到 `480px` 及以上自动还原双列。
+  - 分隔条支持指针拖动（松手提交比例并持久化）、双击恢复 `0.5`、`ArrowLeft`/`ArrowRight` 每次调整 `2%`（按住 `Shift` 调整 `10%`）。
+- **合并与关闭规则**：
+  - 「合并到左侧」：右组标签按序并入左组末尾并按 `path` 去重（左组原有实例原位保留，右组独有条目连同其实例原样并入），激活右组原活动文件，**不弹未保存确认、不丢草稿**。
+  - 「关闭本组」：关闭右组全部标签回到左组，仅对被全局不再引用且未保存的 dirty 文件汇总弹一次确认。
+  - 右组最后一个标签被关闭时自动收起右组；左组被关空而右组非空时，右组自动提升为唯一左组（`instanceId` 不变）。
+  - 快捷键：`Mod+\` 拆分/切换组，`Mod+Alt+←/→` 或 `F6` 切换活动组；组内后退/前进仍为 `Alt+←/→`。
 
 ## 目录树与文件增删改
 
 侧栏采用两行顶栏设计：第一行显示“目录”标题与快捷图标（**在目录中定位当前文件**、**折叠全部目录**、**新建文件**、**新建文件夹**、**刷新**）；第二行为工作区文件名搜索框，调用 Host `files.search`（1–200 字符，跳过 `.git` 与 `node_modules`，每页最多扫描 2000 项、返回 100 条并按游标翻页，60 秒超时清理）。
 
-目录树与多 Tab 状态双向联动：切换活动标签时自动展开祖先目录并高亮定位，文件节点与祖先目录同步标记已打开、未保存、外部冲突与磁盘已删除状态。目录树与空白区域右键菜单由 [file-path-menu.tsx](../packages/file-directory/src/ui/file-path-menu.tsx) 提供，支持新建文件/文件夹、重命名、删除、关闭对应标签、复制相对/绝对路径及本地外部打开。增删改与监听入口按 Host 声明的 `capabilities().fileOperations`（`preview`、`search`、`write`、`create`、`rename`、`delete`、`watch`）按需启用。
+目录树与多 Tab 状态双向联动：切换活动标签时自动展开祖先目录并高亮定位，文件节点与祖先目录同步标记已打开、未保存、外部冲突与磁盘已删除状态。目录树与空白区域右键菜单由 [file-path-menu.tsx](../packages/file-directory/src/ui/file-path-menu.tsx) 提供，支持新建文件/文件夹、重命名、删除、关闭对应标签、在右侧/另一组打开（文件节点）、复制相对/绝对路径及本地外部打开。增删改与监听入口按 Host 声明的 `capabilities().fileOperations`（`preview`、`search`、`write`、`create`、`rename`、`delete`、`watch`）按需启用。
 
 Host 侧文件操作实现见 [workspace-files.ts](../packages/host/src/workspace-files.ts)，完整接口定义见 [HostApi](host-api.md)：
 

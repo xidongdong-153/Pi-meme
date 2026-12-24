@@ -420,6 +420,8 @@ export const FileMarkdown = memo(
         if (rafId) return
         rafId = requestAnimationFrame(() => {
           rafId = 0
+          // 折叠或隐藏容器（clientHeight 为 0）时浏览器会把 scrollTop 归零并派发 scroll，忽略该非用户滚动。
+          if (container.clientHeight === 0) return
           scrollTopChangeRef.current?.(container.scrollTop)
           updateActiveHeading()
         })
