@@ -36,6 +36,7 @@ import type {
   SessionEntry,
 } from '@earendil-works/pi-coding-agent'
 import { effectiveAgentAccess, canUseExternalAgentTools, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { BrowserClientCapability } from '@pi-meme/contracts/browser-agent'
 import type {
   CollaborationContinuationMeta,
   PiEvent,
@@ -99,6 +100,7 @@ import { createToolOutputExtension } from '../extensions/tool-output'
 import { configureAgentGuidance } from './agent-guidance'
 import { expandSkills } from '../skill-prompt'
 import { toResourceSkillCommand } from '../skill-command'
+import { createBrowserDisclosureExtension } from '../extensions/browser-disclosure'
 import { branchSkillUsages, createSkillUsageExtension, skillUsageEntry } from '../extensions/skill-usage'
 import type { PiRuntimePaths } from '../runtime-paths'
 import type { ModelRestore } from '../runtime'
@@ -174,7 +176,12 @@ function toModel(model: SessionModel | undefined): PiModel | undefined {
 }
 
 export type RuntimePromptOrigin = PromptOrigin | 'stopped'
-export type RuntimeAdmission = { goalRun?: GoalRun; swarmActive?: boolean; swarmRecoveryContext?: string }
+export type RuntimeAdmission = {
+  goalRun?: GoalRun
+  swarmActive?: boolean
+  swarmRecoveryContext?: string
+  browserCapability?: BrowserClientCapability
+}
 
 /**
  * 会话级 Pi SDK 运行时：包装 `AgentSessionRuntime`，对上层暴露与旧 RPC 控制器一致的接口。
@@ -315,6 +322,7 @@ export class SdkSession {
   private stopped = false
   private admission?: AbortController
   private swarmActive = false
+  private browserCapability: BrowserClientCapability = 'none'
   private swarmRecoveryContext?: { session: AgentSession; text: string }
   private activeTurnOrigin?: PiTurnOrigin
   private runLastAssistant?: PiMessage
@@ -767,6 +775,11 @@ export class SdkSession {
             ]
           : []),
         ...(this.policy.resourceSnapshot ? [createSkillUsageExtension(this.policy.resourceSnapshot)] : []),
+        createBrowserDisclosureExtension({
+          capability: () => this.browserCapability,
+          taskMode: () => this.getTaskMode(),
+          accessMode: () => this.getAccessMode(),
+        }),
         createNestedInteractionsExtension(),
         createToolOutputExtension(executionAccess, runtimeMode),
         createPlanGuard(() => this.activeMode ?? this.preparationMode ?? this.mode),
@@ -806,6 +819,7 @@ export class SdkSession {
               ),
               assignment: this.delegatedTask,
               swarmActive: this.swarmActive,
+              browserCapability: this.browserCapability,
               shell: shellDescription,
               restricted,
             })
@@ -1986,6 +2000,7 @@ export class SdkSession {
         )
         swarmRecoveryContext = admission?.swarmRecoveryContext
         this.swarmActive = Boolean(admission?.swarmActive || swarmRecoveryContext)
+        this.browserCapability = admission?.browserCapability ?? 'none'
         if (generation !== this.generation || this.queueCancelled) throw new Error('消息发送已取消')
         if (options?.model || options?.thinkingLevel !== undefined) {
           const model = options.model
@@ -3223,6 +3238,7 @@ export class SdkSession {
         this.goalInputEntryId = undefined
         this.goalAccounted.clear()
         this.swarmActive = false
+        this.browserCapability = 'none'
         this.swarmRecoveryContext = undefined
         this.visibleCollaborationMessages.clear()
         this.clearComposerHint()

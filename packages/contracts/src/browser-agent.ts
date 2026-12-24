@@ -1319,4 +1319,183 @@ export const browserInteractionOperations = new Set(
   browserAgentOperations.filter(({ name }) => name !== 'browser.read').map(({ name }) => name),
 )
 
+export const browserEntryToolName = 'enable_browser'
+export const browserClientCapabilities = ['none', 'basic', 'interactive'] as const
+export type BrowserClientCapability = (typeof browserClientCapabilities)[number]
+
+export const browserGuideTopics = ['overview', 'page', 'interact', 'wait-batch', 'files', 'profile'] as const
+export type BrowserGuideTopic = (typeof browserGuideTopics)[number]
+
+export const browserWaitUsage = {
+  forms: {
+    standalone: '[tabId,{kind,...,timeoutMs?}]',
+    actionOptions: '{waitFor:{kind,...,timeoutMs?},readAfter?}',
+    batchStep: '{op:"waitFor",condition,timeoutMs?}',
+    wrapped: '{condition,timeoutMs?} 也可用于独立等待和操作选项',
+  },
+  examples: {
+    standalone: ['tab-1', { kind: 'text', text: '文稿详情', state: 'visible', timeoutMs: 5000 }],
+    action: {
+      operation: 'browser.click',
+      args: [
+        'tab-1',
+        123,
+        { role: 'link', name: '文稿' },
+        {
+          waitFor: { kind: 'selector', target: { css: 'main article' }, state: 'attached', timeoutMs: 5000 },
+          readAfter: { format: 'tree' },
+        },
+      ],
+    },
+    batchStep: { op: 'waitFor', condition: { kind: 'text', text: '文稿详情', state: 'visible' }, timeoutMs: 5000 },
+  },
+  urlMatch: {
+    path: '默认比较 origin（协议、主机和端口）及路径，忽略查询参数和片段。',
+    exact: '比较完整 URL，包括查询参数和片段。',
+  },
+  conditions: [
+    '{kind:"url",url,match?:"path"|"exact"}',
+    '{kind:"selector",target,state:"visible"|"hidden"|"inViewport"|"attached"|"detached",documentId?}',
+    '{kind:"element",role,name,state:"visible"|"hidden"|"inViewport",documentId?}',
+    '{kind:"text",text,state:"visible"|"hidden"|"inViewport",documentId?}',
+    '{kind:"ready"}',
+    '{kind:"loadState",state:"domcontentloaded"|"load"}',
+    '{kind:"domStable",quietMs?}',
+    '{kind:"networkIdle",idleMs?}',
+    '{kind:"download",since?}',
+  ],
+  guidance: [
+    '等待新页面的目标时，可省略 documentId 并使用 CSS、角色或文字。',
+    'visible 允许首屏外已渲染的目标，inViewport 检查目标是否进入视口，attached 检查 DOM 是否挂载。ready 观察主文档加载。',
+    'readAfter 默认短暂等待页面稳定，可传 {settle:false} 略过。异步结果优先等待明确的元素、文字或网址。',
+    '查看独立等待的 status 或操作回执的 wait.status。matched 表示条件已满足。操作内等待超时后先阅读当前页面，再判断下一步。',
+  ],
+}
+
+export const browserBatchUsage = {
+  wait: browserWaitUsage,
+  steps: [
+    '{op:"click",target,options?}',
+    '{op:"hover"|"dblclick",target}',
+    '{op:"drag",from,to}',
+    '{op:"input",target,text,mode?}',
+    '{op:"paste",target?,text,html?}',
+    '{op:"press",target?,key}',
+    '{op:"select",target,selection}',
+    '{op:"scroll",delta?,deltaX?,deltaY?,target?,to?}',
+    '{op:"scrollIntoView",target,options?}',
+    '{op:"closeOverlay",overlayId,options?}',
+    browserWaitUsage.forms.batchStep,
+    '{op:"navigate",url}',
+    '{op:"back"|"forward"|"reload"}',
+    '{op:"dialog",action:"accept"|"dismiss",promptText?}',
+  ],
+  execution: [
+    '页面意外切换后，可用匹配成功的 waitFor 或导航步骤确认新文档，再继续点击、输入和滚动。click.options.waitFor 匹配成功也能确认新文档。',
+    '等待超时和步骤报错默认停止。stopOnError:false 允许跳过可继续的失败，后续步骤仍检查文档。等待中断或用户接管会停止。遇到待处理的原生弹窗，下一步需要是 dialog。',
+    'readAfter 可在最后返回当前页快照。results 含逐步结果，未继续时查看 stoppedReason。',
+  ],
+}
+
+export const browserPageGuidance = [
+  '用 browser.list 定位 tabId。browser.read 交互时传 {format:"tree"}，阅读文章传 {mode:"article",maxChars:6000}，保持选项用 cursor 续读。',
+  '用当前文档的 elementId、{role}、{css} 或 {text} 定位，歧义时加 within。非交互节点用 browser.query 传 {interactiveOnly:false}，批量提取用 browser.extract。',
+  '遇遮挡先看 error.details.blocker，用 browser.scrollIntoView 居中目标，或用 browser.closeOverlay 关闭 overlays 中的指定弹层并核对状态。',
+  'readAfter 默认短暂等待页面稳定。异步结果用 waitFor 等待，换页后须确认新文档，等待条件和批处理步骤见速查。',
+] as const
+
+export function formatBrowserGuide(
+  topic: BrowserGuideTopic,
+  capability: BrowserClientCapability,
+  canWrite: boolean,
+  supportsImage: boolean,
+): string {
+  if (capability === 'none') return '当前发起客户端不支持内置浏览器或已断开。'
+  const interactive = capability === 'interactive'
+  const lines: string[] = []
+  const modeNote = canWrite
+    ? interactive
+      ? '当前模式支持读写与页面交互（localhost 指用户本机）。'
+      : `当前客户端仅支持基础网页操作（${supportsImage ? 'list/read/screenshot' : 'list/read'} 与 open/navigate/close，不支持点击/输入等交互；localhost 指用户本机）。`
+    : '当前模式为浏览器只读（仅可使用 system_read；写入与交互需要普通模式且完全权限；localhost 指用户本机）。'
+  if (topic === 'overview') {
+    lines.push(
+      modeNote,
+      canWrite
+        ? '所有内置浏览器操作统一通过 system_read / system_write 调用：'
+        : '所有内置浏览器只读操作统一通过 system_read 调用：',
+      '- 查询页面能力目录：system_read({operation:"capabilities",args:[{domain:"browser",group:"page"}]})',
+      '- 查询档案只读目录：system_read({operation:"capabilities",args:[{domain:"browser",group:"profile"}]})',
+      '- 查看操作速查：system_read({operation:"capabilities.describe",args:[操作名,{format:"summary"}]})，省略 options 返回完整 schema。',
+      `- 核心读取：browser.list([])、browser.read([tabId,opts?])${
+        interactive
+          ? '、browser.query、browser.extract、browser.waitFor、browser.console.list、browser.network.list'
+          : ''
+      }${supportsImage ? '、browser.screenshot([tabId,opts?])' : '（当前模型不支持图片输入，优先用文字/树快照，跳过截图）'}`,
+    )
+    if (canWrite) {
+      lines.push(
+        `- 核心写入（system_write）：browser.open([url,opts?])、browser.navigate([tabId,url,opts?])、browser.close([tabId])${
+          interactive
+            ? '；交互与进阶：back/forward/reload/activate/keepAlive/click/dblclick/hover/drag/input/paste/press/select/scroll/scrollIntoView/closeOverlay/dialog/batch/setViewport/find/selectText/upload/downloads.saveToWorkspace/evaluate/fetch/handOff。'
+            : '。'
+        }`,
+      )
+      if (interactive)
+        lines.push(
+          '遇登录、验证码、2FA 或网站权限确认时立即停止操作，调用 browser.handOff 并提示用户接管。勿猜测凭据或重试。',
+        )
+    }
+    lines.push('按需深入查看：enable_browser({topic:"page"|"interact"|"wait-batch"|"files"|"profile"})。')
+    return lines.join('\n')
+  }
+  if (topic === 'page') {
+    lines.push(modeNote, ...browserPageGuidance.slice(0, interactive ? 2 : 1))
+    if (interactive)
+      lines.push(
+        '调试观测：browser.console.list([tabId,{level?,cursor?,offset?,limit?}])、browser.network.list([tabId,{failedOnly?,resourceType?,cursor?,offset?,limit?}])。',
+      )
+    if (supportsImage)
+      lines.push(
+        '截图：browser.screenshot([tabId,{documentId?,target?,fullPage?,fullElement?}?]) 返回 1:1 CSS 像素 PNG；长截图使用文档坐标。',
+      )
+    else lines.push('当前模型仅接受文本，请使用 browser.read({format:"tree"}) 或 {mode:"article"}。')
+    return lines.join('\n')
+  }
+  if (topic === 'interact') {
+    if (!canWrite)
+      return '当前模式不允许网页写操作或交互，请先切回普通模式并授予完全权限。可读页面请用 enable_browser({topic:"page"})。'
+    if (!interactive) return '当前客户端不支持网页点击/输入/滚动/脚本等交互操作，仅支持 open/navigate/close 与读取。'
+    return [
+      modeNote,
+      '交互必须携带当前 documentId；换文档或控件失效后重新 browser.read。',
+      browserPageGuidance[2],
+      browserPageGuidance[3],
+      '常用写操作：click/dblclick/hover/drag/input/paste/press/select/scroll/scrollIntoView/closeOverlay/dialog/find/selectText/setViewport/keepAlive/activate。',
+      '完全权限下默认可用 browser.evaluate 与 browser.fetch（复用页面登录态）。',
+      '遇登录、验证码、2FA 或网站权限确认时立即停止，调用 browser.handOff([tabId,{reason,actionHint?}]) 切出标签并提示用户接管。',
+    ].join('\n')
+  }
+  if (topic === 'wait-batch') {
+    if (!interactive) return '当前客户端不支持 browser.waitFor 与 browser.batch。'
+    const parts = [modeNote, '等待条件速查（browser.waitFor）：', JSON.stringify(browserWaitUsage)]
+    if (canWrite) parts.push('批处理速查（browser.batch）：', JSON.stringify(browserBatchUsage))
+    else parts.push('当前模式为只读，仅可使用 browser.waitFor，不可使用 browser.batch。')
+    return parts.join('\n')
+  }
+  if (topic === 'files') {
+    if (!canWrite || !interactive)
+      return '文件上传（browser.upload）与下载保存至工作区（browser.downloads.saveToWorkspace）需要支持交互的 Desktop 客户端及普通模式完全权限。'
+    return [
+      'browser.upload([tabId,documentId,target,paths])：上传当前工作区内相对路径的普通文件（单文件 ≤ 16 MiB、单次总计 ≤ 32 MiB、最多 10 个），禁止越出工作区或符号链接越界。',
+      'browser.downloads.saveToWorkspace([downloadId,relativePath])：将已完成的浏览器下载保存至当前工作区相对路径（≤ 16 MiB）。先用 browser.downloads.list 获取 downloadId。',
+    ].join('\n')
+  }
+  return [
+    '浏览器档案只读操作（system_read，group:"profile"）：',
+    'browser.workspace、browser.annotations.list/get/image、browser.settings.get、browser.history.list、browser.downloads.list/get、browser.permissions.list、browser.data.status。',
+    '均不修改数据、不触发导航、不返回本机敏感路径或 Cookie 正文。详情用 capabilities.describe 查询。',
+  ].join('\n')
+}
+
 export { pageQuery as browserPageQuerySchema }

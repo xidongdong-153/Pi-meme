@@ -1,5 +1,6 @@
 import { createSystemOperations } from './system-operations'
 import { SystemReadResults } from './system-read-results'
+import type { BrowserClientCapability } from '@pi-meme/contracts/browser-agent'
 import { createSettingsReads, systemSettingsReadDefinitions } from './system-settings-reads'
 import { createResourceReads, systemResourceReadDefinitions } from './system-resource-reads'
 import { projectAuditOperation } from './project-audit'
@@ -391,6 +392,18 @@ export async function createHost(options: HostOptions = {}) {
       subscriber({ hostId, type: 'system-request', value })
       return true
     })
+    const initiatingClientFor = (caller: { rootSessionKey: string; rootTaskId: string; epoch: number }) => {
+      const origin = executionClients.get(caller.rootSessionKey)
+      return origin?.rootTaskId === caller.rootTaskId &&
+        origin.epoch === caller.epoch &&
+        systemClients.matches(origin.clientId, origin.identity)
+        ? origin.clientId
+        : undefined
+    }
+    const browserCapabilityFor = (clientId: string | undefined): BrowserClientCapability => {
+      if (!clientId || !systemClients.supports(clientId, 'browser.read')) return 'none'
+      return systemClients.supports(clientId, 'browser.click') ? 'interactive' : 'basic'
+    }
     const systemChanged = () => {
       for (const subscribers of listeners.values())
         for (const subscriber of subscribers) subscriber({ hostId, type: 'system-changed' })
@@ -973,9 +986,11 @@ export async function createHost(options: HostOptions = {}) {
                       return undefined
                     })
                 : undefined
+            const browserCapability = browserCapabilityFor(initiatingClientFor(collaboration.goalCaller(session)))
             return {
               goalRun: run,
               taskProgressEnabled: settings.settings.taskProgressEnabled !== false,
+              browserCapability,
               ...swarm,
             }
           },
@@ -1208,14 +1223,7 @@ export async function createHost(options: HostOptions = {}) {
               const { avatarUrl, ...fields } = value
               return { profile: { ...fields, hasAvatar: Boolean(avatarUrl) }, revision: revisionOf(value) }
             }
-            const initiatingClient = () => {
-              const origin = executionClients.get(actor.rootSessionKey)
-              return origin?.rootTaskId === actor.rootTaskId &&
-                origin.epoch === actor.epoch &&
-                systemClients.matches(origin.clientId, origin.identity)
-                ? origin.clientId
-                : undefined
-            }
+            const initiatingClient = () => initiatingClientFor(actor)
             const maxBrowserFileBytes = 16 * 1024 * 1024
             const maxBrowserUploadTotalBytes = 32 * 1024 * 1024
             const resolveBrowserRelative = async (relative: string) => {

@@ -1,10 +1,13 @@
 import {
   browserAgentOperations,
+  browserBatchUsage,
   browserNavigateInputSchema,
   browserOpenInputSchema,
+  browserPageGuidance,
   browserScreenshotInputSchema,
   browserScreenshotParameters,
   browserWaitInputSchemaForArgs,
+  browserWaitUsage,
   normalizeBrowserWaitOptions,
 } from '@pi-meme/contracts/browser-agent'
 import type { HostApi, ProjectRef, SessionRef, WorkspaceRef, MutationOptions } from '@pi-meme/contracts/app-host'
@@ -50,77 +53,6 @@ const capabilitiesDescribeExamples = [
 
 type CapabilityDescriptionFormat = 'summary' | 'schema'
 
-const browserWaitUsage = {
-  forms: {
-    standalone: '[tabId,{kind,...,timeoutMs?}]',
-    actionOptions: '{waitFor:{kind,...,timeoutMs?},readAfter?}',
-    batchStep: '{op:"waitFor",condition,timeoutMs?}',
-    wrapped: '{condition,timeoutMs?} 也可用于独立等待和操作选项',
-  },
-  examples: {
-    standalone: ['tab-1', { kind: 'text', text: '文稿详情', state: 'visible', timeoutMs: 5000 }],
-    action: {
-      operation: 'browser.click',
-      args: [
-        'tab-1',
-        123,
-        { role: 'link', name: '文稿' },
-        {
-          waitFor: { kind: 'selector', target: { css: 'main article' }, state: 'attached', timeoutMs: 5000 },
-          readAfter: { format: 'tree' },
-        },
-      ],
-    },
-    batchStep: { op: 'waitFor', condition: { kind: 'text', text: '文稿详情', state: 'visible' }, timeoutMs: 5000 },
-  },
-  urlMatch: {
-    path: '默认比较 origin（协议、主机和端口）及路径，忽略查询参数和片段。',
-    exact: '比较完整 URL，包括查询参数和片段。',
-  },
-  conditions: [
-    '{kind:"url",url,match?:"path"|"exact"}',
-    '{kind:"selector",target,state:"visible"|"hidden"|"inViewport"|"attached"|"detached",documentId?}',
-    '{kind:"element",role,name,state:"visible"|"hidden"|"inViewport",documentId?}',
-    '{kind:"text",text,state:"visible"|"hidden"|"inViewport",documentId?}',
-    '{kind:"ready"}',
-    '{kind:"loadState",state:"domcontentloaded"|"load"}',
-    '{kind:"domStable",quietMs?}',
-    '{kind:"networkIdle",idleMs?}',
-    '{kind:"download",since?}',
-  ],
-  guidance: [
-    '等待新页面的目标时，可省略 documentId 并使用 CSS、角色或文字。',
-    'visible 允许首屏外已渲染的目标，inViewport 检查目标是否进入视口，attached 检查 DOM 是否挂载。ready 观察主文档加载。',
-    'readAfter 默认短暂等待页面稳定，可传 {settle:false} 略过。异步结果优先等待明确的元素、文字或网址。',
-    '查看独立等待的 status 或操作回执的 wait.status。matched 表示条件已满足。操作内等待超时后先阅读当前页面，再判断下一步。',
-  ],
-}
-
-const browserBatchUsage = {
-  wait: browserWaitUsage,
-  steps: [
-    '{op:"click",target,options?}',
-    '{op:"hover"|"dblclick",target}',
-    '{op:"drag",from,to}',
-    '{op:"input",target,text,mode?}',
-    '{op:"paste",target?,text,html?}',
-    '{op:"press",target?,key}',
-    '{op:"select",target,selection}',
-    '{op:"scroll",delta?,deltaX?,deltaY?,target?,to?}',
-    '{op:"scrollIntoView",target,options?}',
-    '{op:"closeOverlay",overlayId,options?}',
-    browserWaitUsage.forms.batchStep,
-    '{op:"navigate",url}',
-    '{op:"back"|"forward"|"reload"}',
-    '{op:"dialog",action:"accept"|"dismiss",promptText?}',
-  ],
-  execution: [
-    '页面意外切换后，可用匹配成功的 waitFor 或导航步骤确认新文档，再继续点击、输入和滚动。click.options.waitFor 匹配成功也能确认新文档。',
-    '等待超时和步骤报错默认停止。stopOnError:false 允许跳过可继续的失败，后续步骤仍检查文档。等待中断或用户接管会停止。遇到待处理的原生弹窗，下一步需要是 dialog。',
-    'readAfter 可在最后返回当前页快照。results 含逐步结果，未继续时查看 stoppedReason。',
-  ],
-}
-
 const operationUsage = new Map<string, object>([
   ['browser.waitFor', browserWaitUsage],
   ['browser.batch', browserBatchUsage],
@@ -130,12 +62,7 @@ function capabilityGuidance(definitions: readonly Pick<SystemOperation, 'name' |
   const domain = definitions[0]?.domain
   if (!domain || !definitions.every((entry) => entry.domain === domain)) return
   if (domain !== 'browser' || !definitions.some((entry) => entry.group === 'page')) return
-  const guidance = [
-    '用 browser.list 定位 tabId。browser.read 交互时传 {format:"tree"}，阅读文章传 {mode:"article",maxChars:6000}，保持选项用 cursor 续读。',
-    '用当前文档的 elementId、{role}、{css} 或 {text} 定位，歧义时加 within。非交互节点用 browser.query 传 {interactiveOnly:false}，批量提取用 browser.extract。',
-    '遇遮挡先看 error.details.blocker，用 browser.scrollIntoView 居中目标，或用 browser.closeOverlay 关闭 overlays 中的指定弹层并核对状态。',
-    'readAfter 默认短暂等待页面稳定。异步结果用 waitFor 等待，换页后须确认新文档，等待条件和批处理步骤见速查。',
-  ]
+  const guidance: string[] = [...browserPageGuidance]
   const names = definitions.filter(({ name }) => operationUsage.has(name)).map(({ name }) => name)
   if (names.length) guidance.push(`用 capabilities.describe 的 {format:"summary"} 速查 ${names.join('、')}。`)
   return guidance

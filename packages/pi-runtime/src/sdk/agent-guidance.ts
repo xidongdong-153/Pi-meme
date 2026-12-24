@@ -1,4 +1,5 @@
 import type { BeforeAgentStartEvent, ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
+import { browserEntryToolName, type BrowserClientCapability } from '@pi-meme/contracts/browser-agent'
 import { parseSwarmCommand, selectSwarmTools, swarmEntryToolName, swarmToolNames } from '@pi-meme/contracts/swarm'
 import { ultraDelegationPrompt, ultraPromptSection } from '../session-thinking'
 
@@ -14,7 +15,14 @@ export function configureAgentGuidance(
   pi: ExtensionAPI,
   event: BeforeAgentStartEvent,
   context: ExtensionContext,
-  run: { ultra: boolean; swarmActive: boolean; assignment?: string; shell?: string; restricted: boolean },
+  run: {
+    ultra: boolean
+    swarmActive: boolean
+    browserCapability: BrowserClientCapability
+    assignment?: string
+    shell?: string
+    restricted: boolean
+  },
 ) {
   const options = event.systemPromptOptions
   const { sections } = options
@@ -30,6 +38,10 @@ export function configureAgentGuidance(
       selected.add('tool_search')
       for (const name of available) selected.delete(name)
     }
+  }
+  if (inventory.has(browserEntryToolName)) {
+    if (run.browserCapability !== 'none') selected.add(browserEntryToolName)
+    else selected.delete(browserEntryToolName)
   }
   const canCollaborate = inventory.has(swarmEntryToolName) && swarmToolNames.every((name) => inventory.has(name))
   const requested =
