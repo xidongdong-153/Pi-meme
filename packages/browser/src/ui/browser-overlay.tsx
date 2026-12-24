@@ -22,6 +22,8 @@ import {
   Eye,
   EyeOff,
   GripVertical,
+  Hand,
+  LoaderCircle,
   MessageSquare,
   MoreHorizontal,
   MousePointer2,
@@ -268,6 +270,9 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
   }
 
   if (!state) return null
+
+  if (state.kind === 'agent') return <AgentOverlay platform={platform} state={state} />
+  if (state.kind === 'handoff') return <HandoffOverlay platform={platform} state={state} />
 
   if (state.kind === 'toolbar') {
     const viewportWidth = state.viewportWidth ?? 900
@@ -906,6 +911,530 @@ function ToolbarListItem({
       >
         <Trash2 className="size-3.5" />
       </Button>
+    </div>
+  )
+}
+
+const agentCurve = 'cubic-bezier(0.22, 1, 0.36, 1)'
+
+function clampOverlayValue(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; state: BrowserOverlayState }) {
+  const agent = state.agent
+  const isLight = state.theme === 'light'
+  const reducedMotion = Boolean(state.reducedMotion)
+  const active = Boolean(agent?.active)
+  const vw = state.viewportWidth ?? (typeof window === 'undefined' ? 800 : window.innerWidth)
+  const vh = state.viewportHeight ?? (typeof window === 'undefined' ? 600 : window.innerHeight)
+  const compact = vw < 440
+
+  const defaultX = compact
+    ? Math.round(vw * 0.56)
+    : Math.round(clampOverlayValue(vw * 0.78, 72, Math.max(72, vw - 148)))
+  const defaultY = compact
+    ? Math.round(clampOverlayValue(vh - 142, 64, Math.max(64, vh - 96)))
+    : Math.round(clampOverlayValue(vh * 0.74, 72, Math.max(72, vh - 108)))
+
+  const target = agent?.target
+  const nextX = target ? clampOverlayValue(target.x, 6, Math.max(6, vw - 6)) : undefined
+  const nextY = target ? clampOverlayValue(target.y, 6, Math.max(6, vh - 6)) : undefined
+
+  const [cursor, setCursor] = useState<{ x: number; y: number; duration: number }>({
+    x: nextX ?? defaultX,
+    y: nextY ?? defaultY,
+    duration: 0,
+  })
+  const [trail, setTrail] = useState<{ x: number; y: number; key: number } | null>(null)
+  const [ripple, setRipple] = useState<{ x: number; y: number; double: boolean; key: number } | null>(null)
+  const [takeoverPulse, setTakeoverPulse] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [mountedVisible, setMountedVisible] = useState(false)
+  const prevPos = useRef<{ x: number; y: number } | null>(null)
+  const lastSeq = useRef<number>(-1)
+  const lastTabKey = useRef(`${state.owner}:${state.tabId}`)
+  const pulseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const trailTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const rippleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const captionRef = useRef<HTMLDivElement>(null)
+  const [captionSize, setCaptionSize] = useState({ width: 108, height: 28 })
+
+  useEffect(() => {
+    const tabKey = `${state.owner}:${state.tabId}`
+    if (lastTabKey.current === tabKey) return
+    lastTabKey.current = tabKey
+    prevPos.current = null
+    lastSeq.current = -1
+    clearTimeout(pulseTimer.current)
+    clearTimeout(trailTimer.current)
+    clearTimeout(rippleTimer.current)
+    setTrail(null)
+    setRipple(null)
+    setTakeoverPulse(false)
+    setCursor({ x: nextX ?? defaultX, y: nextY ?? defaultY, duration: 0 })
+  }, [state.owner, state.tabId, nextX, nextY, defaultX, defaultY])
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setMountedVisible(active))
+    return () => cancelAnimationFrame(id)
+  }, [active])
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(pulseTimer.current)
+      clearTimeout(trailTimer.current)
+      clearTimeout(rippleTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!active) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        void platform.action({ type: 'agent-takeover' }).catch(() => {})
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [platform, active])
+
+  useEffect(() => {
+    const targetX = nextX ?? prevPos.current?.x ?? defaultX
+    const targetY = nextY ?? prevPos.current?.y ?? defaultY
+    const prev = prevPos.current
+    const dist = prev ? Math.hypot(targetX - prev.x, targetY - prev.y) : 0
+    const isLongJump = !reducedMotion && prev !== null && dist > 420
+    const duration =
+      reducedMotion || !prev ? 0 : isLongJump ? 90 : Math.round(clampOverlayValue(90 + dist * 0.16, 90, 160))
+
+    if (isLongJump && prev) {
+      const key = Date.now()
+      setTrail({ x: prev.x, y: prev.y, key })
+      clearTimeout(trailTimer.current)
+      trailTimer.current = setTimeout(setTrail, 180, null)
+    }
+    prevPos.current = { x: targetX, y: targetY }
+    setCursor({ x: targetX, y: targetY, duration })
+
+    const seq = agent?.seq ?? 0
+    if (
+      !reducedMotion &&
+      active &&
+      seq !== lastSeq.current &&
+      (agent?.gesture === 'click' || agent?.gesture === 'dblclick' || agent?.gesture === 'input')
+    ) {
+      lastSeq.current = seq
+      setRipple({ x: targetX, y: targetY, double: agent.gesture === 'dblclick', key: seq })
+      clearTimeout(rippleTimer.current)
+      rippleTimer.current = setTimeout(setRipple, agent.gesture === 'dblclick' ? 520 : 380, null)
+    } else if (seq !== lastSeq.current) {
+      lastSeq.current = seq
+    }
+  }, [active, nextX, nextY, defaultX, defaultY, agent?.seq, agent?.gesture, reducedMotion])
+
+  useLayoutEffect(() => {
+    const el = captionRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) setCaptionSize({ width: rect.width, height: rect.height })
+  }, [agent?.label, compact, isLight])
+
+  const triggerTakeoverPulse = () => {
+    setTakeoverPulse(true)
+    clearTimeout(pulseTimer.current)
+    pulseTimer.current = setTimeout(setTakeoverPulse, 650, false)
+  }
+
+  const runOverlayAction = async (type: 'agent-takeover' | 'agent-abort-task') => {
+    if (pending) return
+    setPending(true)
+    try {
+      await platform.action({ type })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const captionLabel = agent?.label || '正在浏览网页'
+  const showRect =
+    active &&
+    target?.rect &&
+    target.rect.width > 2 &&
+    target.rect.height > 2 &&
+    (agent?.gesture === 'click' ||
+      agent?.gesture === 'dblclick' ||
+      agent?.gesture === 'hover' ||
+      agent?.gesture === 'input' ||
+      agent?.gesture === 'drag')
+
+  const preferRight = cursor.x + 16 + captionSize.width + 10 <= vw
+  const captionX = preferRight
+    ? cursor.x + 14
+    : clampOverlayValue(cursor.x - captionSize.width - 10, 10, Math.max(10, vw - captionSize.width - 10))
+  const bottomReserved = 82
+  const preferBelow = cursor.y + 18 + captionSize.height <= vh - bottomReserved
+  const captionY = preferBelow
+    ? cursor.y + 18
+    : clampOverlayValue(cursor.y - captionSize.height - 10, 10, Math.max(10, vh - bottomReserved - captionSize.height))
+
+  const glowEdgeStyle = isLight
+    ? {
+        boxShadow:
+          'inset 0 0 0 1.5px rgba(37, 99, 235, 0.48), inset 0 0 22px rgba(37, 99, 235, 0.20), inset 0 0 64px rgba(59, 130, 246, 0.12)',
+        background: [
+          'radial-gradient(ellipse 38% 34% at 0% 0%, rgba(59, 130, 246, 0.20), transparent 72%)',
+          'radial-gradient(ellipse 38% 34% at 100% 0%, rgba(59, 130, 246, 0.20), transparent 72%)',
+          'radial-gradient(ellipse 40% 36% at 0% 100%, rgba(37, 99, 235, 0.22), transparent 72%)',
+          'radial-gradient(ellipse 40% 36% at 100% 100%, rgba(37, 99, 235, 0.22), transparent 72%)',
+          'linear-gradient(to bottom, rgba(59, 130, 246, 0.16), transparent 56px)',
+          'linear-gradient(to top, rgba(37, 99, 235, 0.18), transparent 64px)',
+          'linear-gradient(to right, rgba(59, 130, 246, 0.15), transparent 52px)',
+          'linear-gradient(to left, rgba(59, 130, 246, 0.15), transparent 52px)',
+        ].join(','),
+      }
+    : {
+        boxShadow:
+          'inset 0 0 0 1.5px rgba(59, 130, 246, 0.72), inset 0 0 26px rgba(37, 99, 235, 0.42), inset 0 0 76px rgba(56, 189, 248, 0.18)',
+        background: [
+          'radial-gradient(ellipse 40% 36% at 0% 0%, rgba(59, 130, 246, 0.42), transparent 72%)',
+          'radial-gradient(ellipse 40% 36% at 100% 0%, rgba(59, 130, 246, 0.42), transparent 72%)',
+          'radial-gradient(ellipse 42% 38% at 0% 100%, rgba(37, 99, 235, 0.46), transparent 72%)',
+          'radial-gradient(ellipse 42% 38% at 100% 100%, rgba(37, 99, 235, 0.46), transparent 72%)',
+          'linear-gradient(to bottom, rgba(59, 130, 246, 0.34), transparent 64px)',
+          'linear-gradient(to top, rgba(37, 99, 235, 0.38), transparent 72px)',
+          'linear-gradient(to right, rgba(59, 130, 246, 0.30), transparent 58px)',
+          'linear-gradient(to left, rgba(59, 130, 246, 0.30), transparent 58px)',
+        ].join(','),
+      }
+
+  const transitionStyle = reducedMotion ? 'none' : `opacity ${mountedVisible ? 240 : 180}ms ${agentCurve}`
+
+  return (
+    <div
+      tabIndex={-1}
+      className="relative h-full w-full overflow-hidden bg-transparent outline-none select-none"
+      style={{ opacity: mountedVisible ? 1 : 0, transition: transitionStyle }}
+      onKeyDown={(event) => {
+        if (!active) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          void platform.action({ type: 'agent-takeover' }).catch(() => {})
+          return
+        }
+        const target = event.target as HTMLElement | null
+        if (target?.tagName === 'BUTTON' && (event.key === 'Enter' || event.key === ' ' || event.key === 'Tab')) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      onPointerDown={(event) => {
+        if ((event.target as HTMLElement).closest('[data-agent-control-pill="true"]')) return
+        event.preventDefault()
+        event.stopPropagation()
+        triggerTakeoverPulse()
+      }}
+      onWheel={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+    >
+      <style>{`
+        @keyframes pi-agent-ripple {
+          0% { transform: translate(-50%, -50%) scale(0.25); opacity: 0.72; }
+          100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; }
+        }
+        @keyframes pi-agent-trail {
+          0% { opacity: 0.55; transform: translate(-50%, -50%) scale(1); }
+          100% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+        }
+      `}</style>
+
+      {/* 四周蓝色炫光边缘遮罩（多层渐变 + inset shadow，禁用全屏 filter blur） */}
+      <div className="pointer-events-none fixed inset-0" style={glowEdgeStyle} aria-hidden="true" />
+
+      {/* 目标元素弱高亮框 */}
+      {showRect && target?.rect ? (
+        <div
+          className="pointer-events-none fixed rounded-md"
+          aria-hidden="true"
+          style={{
+            left: target.rect.x - 2,
+            top: target.rect.y - 2,
+            width: target.rect.width + 4,
+            height: target.rect.height + 4,
+            border: isLight ? '1.5px solid rgba(37, 99, 235, 0.55)' : '1.5px solid rgba(96, 165, 250, 0.62)',
+            background: isLight ? 'rgba(59, 130, 246, 0.08)' : 'rgba(59, 130, 246, 0.12)',
+            transition: reducedMotion ? 'none' : `opacity 180ms ${agentCurve}`,
+          }}
+        />
+      ) : null}
+
+      {/* 长距离直达残影 */}
+      {trail && !reducedMotion ? (
+        <div
+          key={trail.key}
+          aria-hidden="true"
+          className="pointer-events-none fixed size-4 rounded-full"
+          style={{
+            left: trail.x,
+            top: trail.y,
+            background: isLight
+              ? 'radial-gradient(circle, rgba(37, 99, 235, 0.45), transparent 72%)'
+              : 'radial-gradient(circle, rgba(96, 165, 250, 0.55), transparent 72%)',
+            animation: `pi-agent-trail 180ms ${agentCurve} forwards`,
+          }}
+        />
+      ) : null}
+
+      {/* 点击波纹 */}
+      {ripple && !reducedMotion ? (
+        <>
+          <div
+            key={`${ripple.key}-1`}
+            aria-hidden="true"
+            className="pointer-events-none fixed size-7 rounded-full"
+            style={{
+              left: ripple.x,
+              top: ripple.y,
+              border: isLight ? '2px solid rgba(37, 99, 235, 0.65)' : '2px solid rgba(96, 165, 250, 0.85)',
+              animation: `pi-agent-ripple 360ms ${agentCurve} forwards`,
+            }}
+          />
+          {ripple.double ? (
+            <div
+              key={`${ripple.key}-2`}
+              aria-hidden="true"
+              className="pointer-events-none fixed size-7 rounded-full"
+              style={{
+                left: ripple.x,
+                top: ripple.y,
+                border: isLight ? '2px solid rgba(37, 99, 235, 0.55)' : '2px solid rgba(96, 165, 250, 0.72)',
+                animation: `pi-agent-ripple 360ms ${agentCurve} 110ms forwards`,
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Agent 操作光标与柔和点阵光晕 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 top-0"
+        style={{
+          transform: `translate3d(${cursor.x}px, ${cursor.y}px, 0)`,
+          transition: reducedMotion ? 'none' : `transform ${cursor.duration}ms ${agentCurve}`,
+          willChange: 'transform',
+        }}
+      >
+        <div
+          className="absolute -left-3.5 -top-3.5 size-7 rounded-full"
+          style={{
+            background: isLight
+              ? 'radial-gradient(circle, rgba(37, 99, 235, 0.30) 0%, rgba(59, 130, 246, 0.10) 48%, transparent 72%)'
+              : 'radial-gradient(circle, rgba(147, 197, 253, 0.38) 0%, rgba(59, 130, 246, 0.14) 50%, transparent 72%)',
+          }}
+        />
+        <svg
+          width="20"
+          height="22"
+          viewBox="0 0 20 22"
+          fill="none"
+          style={{ filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35))' }}
+        >
+          <path
+            d="M2.2 1.8L17.4 10.6L10.3 12.1L7.3 18.8L2.2 1.8Z"
+            fill={isLight ? '#0f172a' : '#11151d'}
+            stroke="#f8fafc"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+
+      {/* 光标右下跟随动作胶囊（浅色主题磨砂浅底，暗色主题深底高对比） */}
+      <div
+        ref={captionRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 top-0 max-w-52 truncate rounded-full px-2.5 py-1 text-[12px] font-medium leading-4 tracking-[0.01em]"
+        style={{
+          transform: `translate3d(${captionX}px, ${captionY}px, 0)`,
+          transition: reducedMotion ? 'none' : `transform ${cursor.duration}ms ${agentCurve}`,
+          willChange: 'transform',
+          background: isLight ? 'rgba(255, 255, 255, 0.80)' : 'rgba(20, 24, 32, 0.90)',
+          color: isLight ? '#0f172a' : '#f1f5f9',
+          border: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(255, 255, 255, 0.14)',
+          boxShadow: isLight ? '0 4px 14px rgba(15, 23, 42, 0.12)' : '0 6px 18px rgba(0, 0, 0, 0.42)',
+          ...(isLight
+            ? { backdropFilter: 'blur(12px) saturate(1.4)', WebkitBackdropFilter: 'blur(12px) saturate(1.4)' }
+            : {}),
+        }}
+      >
+        {captionLabel}
+      </div>
+
+      {/* 底部中央悬浮控制条（参考图 1/2，不占任何布局高度） */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-3.5 flex justify-center px-3">
+        <div
+          data-agent-control-pill="true"
+          role="region"
+          aria-label="Agent 浏览器控制"
+          className="pointer-events-auto flex max-w-full items-center gap-2.5 rounded-2xl px-3 py-2"
+          style={{
+            background: isLight ? 'rgba(255, 255, 255, 0.86)' : 'rgba(17, 20, 26, 0.94)',
+            color: isLight ? '#0f172a' : '#f1f5f9',
+            border: isLight ? '1px solid rgba(15, 23, 42, 0.12)' : '1px solid rgba(255, 255, 255, 0.12)',
+            boxShadow: isLight ? '0 10px 30px rgba(15, 23, 42, 0.16)' : '0 12px 32px rgba(0, 0, 0, 0.52)',
+            ...(isLight
+              ? { backdropFilter: 'blur(12px) saturate(1.4)', WebkitBackdropFilter: 'blur(12px) saturate(1.4)' }
+              : {}),
+          }}
+        >
+          <LoaderCircle
+            className={cn(
+              'size-4 shrink-0',
+              isLight ? 'text-blue-600' : 'text-blue-400',
+              !reducedMotion && 'animate-spin',
+            )}
+            aria-hidden="true"
+          />
+
+          {compact ? (
+            <span
+              className={cn(
+                'truncate text-xs font-medium whitespace-nowrap',
+                isLight ? 'text-blue-600' : 'text-blue-400',
+              )}
+            >
+              Agent 正在控制
+            </span>
+          ) : (
+            <div className="min-w-0 max-w-52 flex-1 leading-tight">
+              <p className="truncate text-[12px] font-medium">{agent?.taskTitle?.trim() || '浏览器任务'}</p>
+              <p className={cn('truncate text-[11px] font-medium', isLight ? 'text-blue-600' : 'text-blue-400')}>
+                Agent 正在控制
+              </p>
+            </div>
+          )}
+
+          <div className="flex shrink-0 items-center gap-1.5 pl-1">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void runOverlayAction('agent-takeover')}
+              className={cn(
+                'cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors disabled:opacity-60',
+                isLight
+                  ? 'bg-slate-900/6 text-slate-900 hover:bg-slate-900/12'
+                  : 'bg-white/10 text-slate-100 hover:bg-white/16',
+              )}
+              style={{
+                boxShadow: takeoverPulse
+                  ? isLight
+                    ? '0 0 0 2px rgba(37, 99, 235, 0.72)'
+                    : '0 0 0 2px rgba(96, 165, 250, 0.85)'
+                  : undefined,
+                transition: reducedMotion ? 'none' : 'box-shadow 180ms ease, background-color 120ms ease',
+              }}
+            >
+              接管
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void runOverlayAction('agent-abort-task')}
+              className={cn(
+                'cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors disabled:opacity-60',
+                isLight
+                  ? 'bg-red-500/10 text-red-600 hover:bg-red-500/16'
+                  : 'bg-red-500/14 text-red-400 hover:bg-red-500/22',
+              )}
+            >
+              {compact ? '终止' : '终止任务'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform; state: BrowserOverlayState }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const requestedSize = useRef({ width: 0, height: 0 })
+  const [pending, setPending] = useState(false)
+  const isLight = state.theme === 'light'
+  const handoff = state.handoff
+
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const report = () => {
+      const rect = container.getBoundingClientRect()
+      const width = Math.max(220, Math.ceil(Math.max(container.scrollWidth, rect.width) + 16))
+      const height = Math.max(48, Math.ceil(Math.max(container.scrollHeight, rect.height) + 12))
+      if (requestedSize.current.width === width && requestedSize.current.height === height) return
+      requestedSize.current = { width, height }
+      void platform.action({ type: 'resize-toolbar', width, height }).catch(() => {})
+    }
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [platform, handoff?.reason, handoff?.actionHint, state.viewportWidth])
+
+  if (!handoff) return null
+
+  return (
+    <div className="flex h-full w-full items-end justify-center bg-transparent p-1.5">
+      <div
+        ref={containerRef}
+        role="region"
+        aria-label="等待人工接管网页"
+        className="flex max-w-full items-center gap-3 rounded-2xl px-3.5 py-2"
+        style={{
+          background: isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(17, 20, 26, 0.95)',
+          color: isLight ? '#0f172a' : '#f1f5f9',
+          border: isLight ? '1px solid rgba(37, 99, 235, 0.28)' : '1px solid rgba(96, 165, 250, 0.35)',
+          boxShadow: isLight ? '0 10px 30px rgba(15, 23, 42, 0.16)' : '0 12px 32px rgba(0, 0, 0, 0.52)',
+          ...(isLight
+            ? { backdropFilter: 'blur(12px) saturate(1.4)', WebkitBackdropFilter: 'blur(12px) saturate(1.4)' }
+            : {}),
+        }}
+      >
+        <Hand className={cn('size-4 shrink-0', isLight ? 'text-blue-600' : 'text-blue-400')} aria-hidden="true" />
+        <div className="min-w-0 max-w-72 flex-1 space-y-0.5 leading-snug">
+          <p className="truncate text-xs font-medium">{handoff.reason}</p>
+          {handoff.actionHint ? (
+            <p className={cn('line-clamp-2 text-[11px]', isLight ? 'text-slate-600' : 'text-slate-400')}>
+              {handoff.actionHint}
+            </p>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            if (pending) return
+            setPending(true)
+            void platform
+              .action({ type: 'agent-handoff-resolve' })
+              .catch(() => {})
+              .finally(() => setPending(false))
+          }}
+          className={cn(
+            'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-60',
+            isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
+          )}
+        >
+          已完成，继续
+        </button>
+      </div>
     </div>
   )
 }

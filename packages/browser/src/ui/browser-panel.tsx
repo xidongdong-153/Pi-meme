@@ -39,6 +39,7 @@ import type {
   BrowserViewMode,
 } from '@pi-meme/contracts/browser'
 import type { ThemeColors } from '@pi-meme/contracts/settings'
+import { useReducedMotion } from '@pi-meme/ui/lib/use-reduced-motion'
 import { BrowserFavicon, BrowserOmnibox } from './browser-omnibox'
 
 export { BrowserFavicon }
@@ -64,6 +65,8 @@ export function BrowserPanel({
   annotations,
   editor,
   viewMode = 'split',
+  taskTitle,
+  agentRunning = false,
   onSettings,
   saveError,
   onRetrySave,
@@ -75,10 +78,13 @@ export function BrowserPanel({
   annotations: BrowserAnnotation[]
   editor?: BrowserAnnotation
   viewMode?: BrowserViewMode
+  taskTitle?: string
+  agentRunning?: boolean
   onSettings: (section?: 'general' | 'history' | 'downloads' | 'clear') => void
   saveError?: string
   onRetrySave?: () => void
 }) {
+  const reducedMotion = useReducedMotion()
   const viewport = useRef<HTMLDivElement>(null)
   const addressInput = useRef<HTMLInputElement>(null)
   const findInput = useRef<HTMLInputElement>(null)
@@ -93,6 +99,8 @@ export function BrowserPanel({
   currentAnnotations.current = annotations
   const currentViewMode = useRef(viewMode)
   currentViewMode.current = viewMode
+  const currentAgentMeta = useRef({ owner: tab.owner, taskTitle, running: agentRunning, reducedMotion })
+  currentAgentMeta.current = { owner: tab.owner, taskTitle, running: agentRunning, reducedMotion }
 
   const [snapshot, setSnapshot] = useState<BrowserSnapshot>()
   const [address, setAddress] = useState(tab.url === 'about:blank' ? '' : tab.url)
@@ -117,8 +125,8 @@ export function BrowserPanel({
   const menuRequest = useRef(0)
   const menuPreviewReady = useRef(false)
   const [annotating, setAnnotating] = useState(false)
-  const [agentActivity, setAgentActivity] = useState<{ active: boolean; label?: string } | null>(null)
-  const [handoff, setHandoff] = useState<{ reason: string; actionHint?: string } | null>(null)
+  const [agentActive, setAgentActive] = useState(false)
+  const [agentLabel, setAgentLabel] = useState('')
 
   const recent = snapshot?.history.slice(0, 6) ?? []
   const activeDownloads = snapshot?.downloads.filter((item) => item.state === 'progressing').length ?? 0
@@ -164,14 +172,14 @@ export function BrowserPanel({
 
   useEffect(() => {
     let cancelled = false
-    setAgentActivity(null)
-    setHandoff(null)
+    setAgentActive(false)
+    setAgentLabel('')
     void platform
       .agentState?.(tab.owner, tab.id)
       .then((state) => {
         if (cancelled || !state) return
-        setAgentActivity(state.activity?.active ? state.activity : null)
-        setHandoff(state.handoff)
+        setAgentActive(Boolean(state.activity?.active))
+        setAgentLabel(state.activity?.active ? state.activity.label || 'Agent 正在控制' : '')
       })
       .catch(() => {})
     return () => {
@@ -198,11 +206,15 @@ export function BrowserPanel({
     const release = platform.onEvent((event) => {
       if (event.type === 'target-url' && event.tabId === tab.id) setHoverUrl(event.url)
       if (event.type === 'annotation-mode' && event.tabId === tab.id) setAnnotating(event.enabled)
-      if (event.type === 'agent-activity' && event.tabId === tab.id)
-        setAgentActivity(event.active ? { active: true, label: event.label } : null)
-      if (event.type === 'agent-handoff' && event.tabId === tab.id)
-        setHandoff({ reason: event.reason, actionHint: event.actionHint })
-      if (event.type === 'agent-handoff-clear' && event.tabId === tab.id) setHandoff(null)
+      if (event.type === 'agent-activity' && event.owner === tab.owner && event.tabId === tab.id) {
+        setAgentActive(event.active)
+        setAgentLabel(event.active ? event.label || 'Agent 正在控制' : '')
+      }
+      if (event.type === 'agent-handoff' && event.owner === tab.owner && event.tabId === tab.id) {
+        setAgentActive(false)
+        setAgentLabel(event.reason)
+      }
+      if (event.type === 'agent-handoff-clear' && event.owner === tab.owner && event.tabId === tab.id) setAgentLabel('')
       if (event.type === 'find-result' && event.tabId === tab.id && event.text === findText.current)
         setFindResult({ active: event.active, matches: event.matches })
       if (event.type === 'browser-shortcut' && event.tabId === tab.id) {
@@ -388,6 +400,7 @@ export function BrowserPanel({
         void platform.command(tab.id, { type: 'annotation-state' }).catch(() => {})
         void platform.command(tab.id, { type: 'view-mode', mode: currentViewMode.current }).catch(() => {})
         void platform.command(tab.id, { type: 'markers', annotations: currentAnnotations.current }).catch(() => {})
+        void platform.command(tab.id, { type: 'agent-meta', ...currentAgentMeta.current }).catch(() => {})
         if (currentTab.current.keepAlive)
           void platform.command(tab.id, { type: 'keep-alive', enabled: true }).catch(() => {})
         if (editor) void platform.command(tab.id, { type: 'annotate', enabled: true })
@@ -409,6 +422,12 @@ export function BrowserPanel({
   useEffect(() => {
     void platform.command(tab.id, { type: 'markers', annotations }).catch(() => {})
   }, [platform, tab.id, annotations])
+
+  useEffect(() => {
+    void platform
+      .command(tab.id, { type: 'agent-meta', owner: tab.owner, taskTitle, running: agentRunning, reducedMotion })
+      .catch(() => {})
+  }, [platform, tab.id, tab.owner, taskTitle, agentRunning, reducedMotion])
 
   const changeZoom = async (value: number) => {
     const next = Math.round(Math.max(0.25, Math.min(3, value)) * 100) / 100
@@ -570,9 +589,10 @@ export function BrowserPanel({
           size="sm"
           variant="ghost"
           className={`h-8 shrink-0 rounded-full ${narrow ? 'px-2' : 'px-3'} ${annotating ? 'bg-primary/15 text-primary' : 'bg-secondary/80'}`}
-          aria-label="选择元素批注"
+          aria-label={agentActive ? 'Agent 控制期间暂不可批注，请先接管' : '选择元素批注'}
           aria-pressed={annotating}
-          disabled={tab.url === 'about:blank' || !!tab.error}
+          disabled={tab.url === 'about:blank' || !!tab.error || agentActive}
+          title={agentActive ? 'Agent 正在控制网页，请先点击「接管」' : undefined}
           onClick={() => void command({ type: 'annotate', enabled: !annotating })}
         >
           <MousePointer2 className="size-4" />
@@ -690,12 +710,15 @@ export function BrowserPanel({
               <Camera />
               截取屏幕截图
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => menuCommand({ type: 'annotate', enabled: true, region: true })}>
+            <DropdownMenuItem
+              disabled={agentActive}
+              onSelect={() => menuCommand({ type: 'annotate', enabled: true, region: true })}
+            >
               <SquareDashed />
               区域批注
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={!editor || editor.tabId !== tab.id}
+              disabled={agentActive || !editor || editor.tabId !== tab.id}
               onSelect={() => {
                 if (editor) menuCommand({ type: 'restore-editor', annotation: editor })
               }}
@@ -816,45 +839,9 @@ export function BrowserPanel({
         </p>
       ) : null}
 
-      {agentActivity?.active ? (
-        <div
-          role="status"
-          className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border bg-primary/10 px-3 text-xs text-foreground no-drag"
-        >
-          <span className="truncate">{agentActivity.label || 'Agent 正在操作此网页'}</span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6 px-2 text-[11px]"
-            onClick={() => void platform.stopAgent?.(tab.owner, tab.id)}
-          >
-            接管
-          </Button>
-        </div>
-      ) : null}
-
-      {handoff ? (
-        <div
-          role="status"
-          className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-secondary/80 px-3 py-2 text-xs text-foreground no-drag"
-        >
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="font-medium">{handoff.reason}</p>
-            {handoff.actionHint ? <p className="text-[11px] text-muted-foreground">{handoff.actionHint}</p> : null}
-          </div>
-          <Button
-            size="sm"
-            variant="default"
-            className="h-7 shrink-0 px-2.5 text-xs"
-            onClick={() => {
-              setHandoff(null)
-              void platform.resolveHandOff?.(tab.owner, tab.id)
-            }}
-          >
-            已完成，继续
-          </Button>
-        </div>
-      ) : null}
+      <span role="status" aria-live="polite" className="sr-only">
+        {agentLabel}
+      </span>
 
       <div ref={viewport} className="relative min-h-0 flex-1 bg-background">
         {preview && !tab.error && tab.url !== 'about:blank' ? (

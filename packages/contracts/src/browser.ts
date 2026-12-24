@@ -104,6 +104,24 @@ export type BrowserSnapshot = {
   searchQueries?: BrowserSearchQuery[]
   downloads: BrowserDownload[]
 }
+export type BrowserAgentTargetVisual = {
+  x: number
+  y: number
+  rect?: BrowserRect
+  from?: { x: number; y: number }
+}
+export type BrowserAgentVisualPhase = 'active' | 'thinking' | 'handoff'
+export type BrowserAgentGesture = 'move' | 'click' | 'dblclick' | 'hover' | 'drag' | 'input' | 'scroll'
+export type BrowserAgentActivity = {
+  active: boolean
+  phase?: BrowserAgentVisualPhase
+  operation?: string
+  label?: string
+  target?: BrowserAgentTargetVisual
+  gesture?: BrowserAgentGesture
+  seq?: number
+  taskTitle?: string
+}
 export type BrowserEvent =
   | { type: 'tab-closed'; owner: string; id: string }
   | { type: 'tab'; tab: BrowserTab }
@@ -120,7 +138,8 @@ export type BrowserEvent =
   | { type: 'discard'; owner: string }
   | { type: 'settings' }
   | { type: 'changed' }
-  | { type: 'agent-activity'; owner: string; tabId: string; active: boolean; operation?: string; label?: string }
+  | ({ type: 'agent-activity'; owner: string; tabId: string } & BrowserAgentActivity)
+  | { type: 'agent-abort-task'; owner: string; tabId: string }
   | { type: 'agent-handoff'; owner: string; tabId: string; reason: string; actionHint?: string }
   | { type: 'agent-handoff-clear'; owner: string; tabId: string }
 export type BrowserCommand =
@@ -136,6 +155,7 @@ export type BrowserCommand =
   | { type: 'annotation-state' }
   | { type: 'screenshot' }
   | { type: 'keep-alive'; enabled: boolean }
+  | { type: 'agent-meta'; owner: string; taskTitle?: string; running?: boolean; reducedMotion?: boolean }
 export interface BrowserPlatform {
   agent?: (owner: string, operation: string, args: unknown[], deadline?: number) => Promise<unknown>
   agentInteraction?: true
@@ -170,13 +190,13 @@ export interface BrowserPlatform {
     owner: string,
     tabId: string,
   ) => Promise<{
-    activity: { active: boolean; label?: string } | null
+    activity: BrowserAgentActivity | null
     handoff: { reason: string; actionHint?: string } | null
   }>
   onEvent: (listener: (event: BrowserEvent) => void) => () => void
 }
 export type BrowserOverlayState = {
-  kind: 'editor' | 'toolbar'
+  kind: 'editor' | 'toolbar' | 'agent' | 'handoff'
   tabId: string
   owner: string
   annotation?: BrowserAnnotation
@@ -193,12 +213,17 @@ export type BrowserOverlayState = {
   expanded: boolean
   toolbarOffset: { x: number; y: number }
   viewportWidth?: number
+  viewportHeight?: number
   theme: 'dark' | 'light'
   colors?: ThemeColors
+  reducedMotion?: boolean
+  agent?: BrowserAgentActivity
+  handoff?: { reason: string; actionHint?: string }
   error?: string
 }
 export type BrowserOverlayAction =
   | { type: 'ready' | 'cancel' | 'exit' | 'submit' | 'screenshot' | 'discard' | 'open-chat' }
+  | { type: 'agent-takeover' | 'agent-abort-task' | 'agent-handoff-resolve' }
   | { type: 'mode'; mode: BrowserAnnotationMode }
   | { type: 'comment'; text: string }
   | { type: 'include'; screenshot: BrowserSettings['screenshots'] }

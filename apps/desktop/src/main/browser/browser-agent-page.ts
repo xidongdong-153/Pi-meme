@@ -122,12 +122,12 @@ type BrowserPageResults = {
     closePoint?: BrowserAgentPointTarget
     triggerPoint?: BrowserAgentPointTarget
   }
-  selectText: { text: string; truncated: boolean }
+  selectText: { text: string; truncated: boolean; x?: number; y?: number; rect?: BrowserRect }
   resolve: BrowserPageResolvedTarget
   prepareInput: BrowserPageResolvedTarget & { fallbackApplied: boolean }
-  pasteDom: { handled: boolean; x?: number; y?: number }
-  focus: null
-  select: boolean
+  pasteDom: { handled: boolean; x?: number; y?: number; rect?: BrowserRect }
+  focus: { x?: number; y?: number; rect?: BrowserRect } | null
+  select: { changed: boolean; x?: number; y?: number; rect?: BrowserRect }
   scroll: { x: number; y: number; changed: boolean }
   scrollIntoView: { rect: BrowserRect; inViewport: boolean; scroll: { x: number; y: number }; changed: boolean }
   clearFileMarker: null
@@ -1872,7 +1872,14 @@ function browserAgentPage(
     selection.removeAllRanges()
     selection.addRange(range)
     const text = selection.toString()
-    return ok({ text: text.slice(0, 4000), truncated: text.length > 4000 })
+    const rect = viewportBox(element, true).rect
+    return ok({
+      text: text.slice(0, 4000),
+      truncated: text.length > 4000,
+      x: rect.x + rect.width / 2,
+      y: rect.y + rect.height / 2,
+      rect,
+    })
   }
 
   function focusedElement(): Element | null {
@@ -2836,7 +2843,8 @@ function browserAgentPage(
     if (disabled(element)) return fail('element-disabled')
     if (!focusTarget(element)) return fail('element-unfocusable')
     if (navigationKey(location.href) !== navigationKey(url)) return fail('stale-document')
-    return ok(null)
+    const box = viewportBox(element, true).rect
+    return ok({ x: box.x + box.width / 2, y: box.y + box.height / 2, rect: box })
   }
 
   if (request.type === 'prepareInput') {
@@ -2905,19 +2913,21 @@ function browserAgentPage(
       targetEl = item.element
       if (!isReadableElement(targetEl)) return fail('stale-element')
       if (!focusTarget(targetEl)) return fail('element-unfocusable')
-      if (!request.html) return ok({ handled: false, x: meta.x, y: meta.y })
+      if (!request.html) return ok({ handled: false, x: meta.x, y: meta.y, rect: meta.rect })
     }
     if (request.html && targetEl && isHtml(targetEl) && targetEl.isContentEditable) {
+      const box = viewportBox(targetEl, true).rect
+      const coords = { x: box.x + box.width / 2, y: box.y + box.height / 2, rect: box }
       const dt = new DataTransfer()
       dt.setData('text/plain', request.text)
       dt.setData('text/html', request.html)
       const pasteEvent = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })
       const notCanceled = targetEl.dispatchEvent(pasteEvent)
-      if (!notCanceled) return ok({ handled: true })
+      if (!notCanceled) return ok({ handled: true, ...coords })
       const doc = targetEl.ownerDocument
       if (typeof doc.execCommand === 'function') {
         doc.execCommand('insertHTML', false, request.html)
-        return ok({ handled: true })
+        return ok({ handled: true, ...coords })
       }
     }
     return ok({ handled: false })
@@ -2982,7 +2992,8 @@ function browserAgentPage(
       sel.dispatchEvent(new Event('input', { bubbles: true }))
       sel.dispatchEvent(new Event('change', { bubbles: true }))
     }
-    return ok(changed)
+    const box = viewportBox(sel, true).rect
+    return ok({ changed, x: box.x + box.width / 2, y: box.y + box.height / 2, rect: box })
   }
 
   function scrollContainer(element: Element): Element | undefined {

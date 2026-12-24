@@ -13,6 +13,7 @@ export function useBrowser({
   onSubmit,
   onSettings,
   onOpen,
+  onAbortTask,
 }: {
   platform?: BrowserPlatform
   rebindFrom?: string
@@ -25,6 +26,7 @@ export function useBrowser({
   onSubmit: () => void
   onSettings: () => void
   onOpen: (id: string) => void
+  onAbortTask?: (owner: string) => void
 }) {
   const [state, setState] = useState<{ owner: string; workspace: BrowserWorkspace; ready: boolean }>({
     owner,
@@ -42,6 +44,7 @@ export function useBrowser({
     onSubmit,
     onSettings,
     onOpen,
+    onAbortTask,
   })
   current.current = {
     owner,
@@ -53,6 +56,7 @@ export function useBrowser({
     onSubmit,
     onSettings,
     onOpen,
+    onAbortTask,
   }
   const workspace = useRef<BrowserWorkspace>({ tabs: [], annotations: [] })
   const loaded = useRef('')
@@ -152,6 +156,10 @@ export function useBrowser({
       if (event.type === 'changed') return
       if (event.type === 'agent-handoff') {
         if (event.owner === target.owner) target.onOpen(`builtin:browser:${event.tabId}`)
+        return
+      }
+      if (event.type === 'agent-abort-task') {
+        if (event.owner === target.owner) target.onAbortTask?.(event.owner)
         return
       }
       if (event.type === 'tab-closed') {

@@ -2384,6 +2384,18 @@ function AppContent({
       navigation.home()
       openTool(id)
     },
+    onAbortTask: (owner) => {
+      if (owner !== browserCurrentOwner.current) return
+      if (chat.taskControl?.action === 'stop') {
+        chat.taskControl.run()
+        return
+      }
+      if (appSession && (chat.chat.running || chat.chat.paused)) {
+        void host.sessions
+          .stopTask(appSession, { idempotencyKey: crypto.randomUUID() })
+          .catch((cause) => chat.setError(String(cause)))
+      }
+    },
   })
   browserUnstored.current = browser.hasUnstored
   useEffect(() => {
@@ -2503,6 +2515,8 @@ function AppContent({
             annotations={browser.workspace?.annotations ?? []}
             editor={browser.workspace?.editor}
             viewMode={workspaceView.unified ? 'unified' : 'split'}
+            taskTitle={title}
+            agentRunning={chat.chat.running}
             onSettings={(section = 'general') => openSettings('browser', section)}
           />
         ) : null,

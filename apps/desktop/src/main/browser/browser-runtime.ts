@@ -19,6 +19,9 @@ import {
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
+  BrowserAgentActivity,
+  BrowserAgentGesture,
+  BrowserAgentTargetVisual,
   BrowserAnnotation,
   BrowserAnnotationMode,
   BrowserCommand,
@@ -353,6 +356,13 @@ function navigationKey(raw: string) {
 }
 
 type Rpc = <T>(method: string, args?: unknown[]) => Promise<T>
+type ActiveAgentOp = {
+  id: string
+  operation: string
+  controller: AbortController
+  isWrite: boolean
+  visual: boolean
+}
 type Tab = {
   state: BrowserTab
   view: WebContentsView
@@ -384,16 +394,24 @@ type Tab = {
   domReady: boolean
   navigation: { phase: BrowserDocumentProgress['phase']; committed: boolean; startedAt: number; finishedAt?: number }
   inPageNavigatedAt: number
-  agentAbort?: AbortController
-  agentActivity?: { active: boolean; label?: string }
+  agentOps: Map<string, ActiveAgentOp>
+  agentActivity?: BrowserAgentActivity
+  agentSeq: number
+  agentGraceTimer?: ReturnType<typeof setTimeout>
+  agentTaskTitle?: string
+  agentOwnerRunning: boolean
   agentHandoff?: { reason: string; actionHint?: string }
+  agentHandoffWidth?: number
+  agentHandoffHeight?: number
+  reducedMotion: boolean
+  cdpInputDepth: number
   lastViewport: { width: number; height: number }
   agentKeepAliveUntil: number
   agentKeepAliveTimer?: ReturnType<typeof setTimeout>
   uploadTempDirs: string[]
   popupCollector?: Array<{ tabId: string; url: string }>
 }
-type Overlay = { view: WebContentsView; kind: 'editor' | 'toolbar'; tab: Tab }
+type Overlay = { view: WebContentsView; kind: 'editor' | 'toolbar' | 'agent' | 'handoff'; tab: Tab; ready?: boolean }
 
 type BrowserReadAfter = { readAfter?: BrowserReadAfterResult; snapshot?: BrowserAgentSnapshot }
 type BrowserBatchResult = {
@@ -480,6 +498,9 @@ export function registerBrowserRuntime(options: {
   const tabs = new Map<string, Tab>()
   const visitedWorkspaces = new Set<string>()
   const overlays = new Set<Overlay>()
+  const persistentOverlays = new Map<'agent' | 'handoff', Overlay>()
+  const ownerAgentMeta = new Map<string, { taskTitle?: string; running: boolean; reducedMotion?: boolean }>()
+  let agentHideTimer: ReturnType<typeof setTimeout> | undefined
   const activeDownloads = new Map<string, DownloadItem>()
   const guestSession = session.fromPartition('persist:pi-meme-browser-v1')
   let lastPanelViewport = { width: 1024, height: 768 }
@@ -508,7 +529,8 @@ export function registerBrowserRuntime(options: {
     }
   }
   const tabFor = (sender: WebContents) => [...tabs.values()].find((tab) => liveWeb(tab.view) === sender)
-  const overlayFor = (sender: WebContents) => [...overlays].find((item) => liveWeb(item.view) === sender)
+  const overlayFor = (sender: WebContents) =>
+    [...overlays, ...persistentOverlays.values()].find((item) => liveWeb(item.view) === sender)
   const detachTabView = (tab: Tab) => {
     // Electron can give an attached view native focus during navigation even when it is hidden.
     tab.view.setVisible(false)
@@ -570,7 +592,7 @@ export function registerBrowserRuntime(options: {
           .capturePage()
           .then((image) => image.resize({ width: Math.min(1200, image.getSize().width) }).toDataURL())
           .catch(() => null)
-  const closeOverlays = (kind?: Overlay['kind']) => {
+  const closeOverlays = (kind?: 'editor' | 'toolbar') => {
     for (const item of overlays)
       if (!kind || item.kind === kind) {
         overlays.delete(item)
@@ -578,6 +600,61 @@ export function registerBrowserRuntime(options: {
         if (attachedWindow && !attachedWindow.isDestroyed()) attachedWindow.contentView.removeChildView(item.view)
         liveWeb(item.view)?.close()
       }
+  }
+  const destroyPersistentOverlays = () => {
+    if (agentHideTimer) {
+      clearTimeout(agentHideTimer)
+      agentHideTimer = undefined
+    }
+    for (const item of persistentOverlays.values()) {
+      if (attachedWindow && !attachedWindow.isDestroyed()) attachedWindow.contentView.removeChildView(item.view)
+      liveWeb(item.view)?.close()
+    }
+    persistentOverlays.clear()
+  }
+  const hidePersistentOverlays = (kind?: 'agent' | 'handoff') => {
+    if (!kind || kind === 'agent') {
+      if (agentHideTimer) {
+        clearTimeout(agentHideTimer)
+        agentHideTimer = undefined
+      }
+    }
+    for (const [key, item] of persistentOverlays) {
+      if (kind && key !== kind) continue
+      if (item.view.getVisible()) item.view.setVisible(false)
+    }
+  }
+  const raiseOverlays = (tab: Tab) => {
+    const parent = attachedWindow?.contentView
+    if (!parent || !attachedWindow || attachedWindow.isDestroyed()) return
+    for (const item of overlays) {
+      if (item.tab === tab && item.view.getVisible()) parent.addChildView(item.view)
+    }
+    for (const kind of ['agent', 'handoff'] as const) {
+      const item = persistentOverlays.get(kind)
+      if (item && item.tab === tab && item.view.getVisible()) parent.addChildView(item.view)
+    }
+  }
+  const withCdpInput = async <T>(tab: Tab, run: () => Promise<T>): Promise<T> => {
+    tab.cdpInputDepth++
+    try {
+      return await run()
+    } finally {
+      tab.cdpInputDepth = Math.max(0, tab.cdpInputDepth - 1)
+    }
+  }
+  const hasVisualAgentOp = (tab: Tab) => {
+    for (const op of tab.agentOps.values()) if (op.visual) return true
+    return false
+  }
+  const emitAgentActivity = (tab: Tab) => {
+    const activity = tab.agentActivity
+    emit({
+      type: 'agent-activity',
+      owner: tab.state.owner,
+      tabId: tab.state.id,
+      ...(activity ?? { active: false }),
+    })
   }
   const picker = (tab: Tab, value: object) => {
     liveWeb(tab.view)?.send('browser:picker', value)
@@ -637,10 +714,256 @@ export function registerBrowserRuntime(options: {
     expanded: item.tab.expanded,
     toolbarOffset: item.tab.toolbarOffset,
     viewportWidth: item.tab.bounds?.width,
+    viewportHeight: item.tab.bounds?.height,
     theme: item.tab.theme,
     colors: item.tab.colors,
+    reducedMotion: item.tab.reducedMotion,
+    agent: item.kind === 'agent' ? item.tab.agentActivity : undefined,
+    handoff: item.kind === 'handoff' ? item.tab.agentHandoff : undefined,
     error: item.kind === 'editor' ? item.tab.editorError : undefined,
   })
+  const positionPersistentOverlay = (item: Overlay, tab: Tab) => {
+    const bounds = tab.bounds
+    if (!bounds) return
+    if (item.kind === 'agent') {
+      item.view.setBounds({
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+      })
+    } else if (item.kind === 'handoff') {
+      const maxWidth = Math.max(220, bounds.width - 16)
+      const width = Math.min(Math.max(260, tab.agentHandoffWidth ?? 420), maxWidth)
+      const height = Math.min(Math.max(48, tab.agentHandoffHeight ?? 68), Math.max(48, bounds.height - 16))
+      const x = bounds.x + Math.round((bounds.width - width) / 2)
+      const y = bounds.y + Math.max(8, bounds.height - height - 14)
+      item.view.setBounds({ x, y, width: Math.round(width), height: Math.round(height) })
+    }
+    const web = liveWeb(item.view)
+    if (web) web.send('browser:overlay-update', overlayState(item))
+  }
+  const ensurePersistentOverlay = (tab: Tab, kind: 'agent' | 'handoff') => {
+    const window = options.getWindow()
+    if (!window || window.isDestroyed()) return undefined
+    let item = persistentOverlays.get(kind)
+    if (item && !liveWeb(item.view)) {
+      persistentOverlays.delete(kind)
+      item = undefined
+    }
+    if (item) {
+      item.tab = tab
+      if (!window.contentView.children.includes(item.view)) window.contentView.addChildView(item.view)
+      positionPersistentOverlay(item, tab)
+      return item
+    }
+    const view = new WebContentsView({
+      webPreferences: {
+        partition: 'pi-meme-browser-chrome',
+        preload: path.join(__dirname, 'browser-overlay.js'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    })
+    view.setBackgroundColor('#00000000')
+    view.setVisible(false)
+    item = { view, kind, tab, ready: false }
+    persistentOverlays.set(kind, item)
+    window.contentView.addChildView(view)
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    view.webContents.on('will-navigate', (event) => event.preventDefault())
+    view.webContents.on('focus', () => {
+      lastFocusedSurface = 'overlay'
+    })
+    positionPersistentOverlay(item, tab)
+    void view.webContents.loadURL(`${options.origin()}/?browser-overlay=${kind}`).catch(() => {
+      if (persistentOverlays.get(kind) === item) persistentOverlays.delete(kind)
+    })
+    return item
+  }
+  const syncPersistentOverlays = (tab: Tab, opts?: { instantHide?: boolean }) => {
+    if (visible !== tab || !tab.bounds || tab.state.error || tab.state.url === 'about:blank') {
+      hidePersistentOverlays()
+      return
+    }
+    if (tab.agentHandoff) {
+      hidePersistentOverlays('agent')
+      const handoffOverlay = ensurePersistentOverlay(tab, 'handoff')
+      if (handoffOverlay?.ready) {
+        handoffOverlay.view.setVisible(true)
+        raiseOverlays(tab)
+      }
+      return
+    }
+    hidePersistentOverlays('handoff')
+    if (tab.agentActivity?.active) {
+      if (agentHideTimer) {
+        clearTimeout(agentHideTimer)
+        agentHideTimer = undefined
+      }
+      const agentOverlay = ensurePersistentOverlay(tab, 'agent')
+      if (agentOverlay?.ready) {
+        agentOverlay.view.setVisible(true)
+        raiseOverlays(tab)
+      }
+      return
+    }
+    const agentOverlay = persistentOverlays.get('agent')
+    if (!agentOverlay) return
+    if (opts?.instantHide || tab.reducedMotion) {
+      hidePersistentOverlays('agent')
+      return
+    }
+    if (agentOverlay.view.getVisible()) {
+      agentOverlay.tab = tab
+      const web = liveWeb(agentOverlay.view)
+      if (web) web.send('browser:overlay-update', { ...overlayState(agentOverlay), agent: { active: false } })
+      if (agentHideTimer) clearTimeout(agentHideTimer)
+      agentHideTimer = setTimeout(() => {
+        agentHideTimer = undefined
+        if (visible?.agentActivity?.active) return
+        agentOverlay.view.setVisible(false)
+      }, 200)
+    }
+  }
+  const clearAgentOverlay = (tab: Tab, instant = false) => {
+    if (tab.agentGraceTimer) {
+      clearTimeout(tab.agentGraceTimer)
+      tab.agentGraceTimer = undefined
+    }
+    tab.agentActivity = undefined
+    emitAgentActivity(tab)
+    if (visible === tab) syncPersistentOverlays(tab, { instantHide: instant })
+  }
+  const abortAllAgentOps = (tab: Tab, instant = true) => {
+    if (tab.agentGraceTimer) {
+      clearTimeout(tab.agentGraceTimer)
+      tab.agentGraceTimer = undefined
+    }
+    const ops = [...tab.agentOps.values()]
+    tab.agentOps.clear()
+    for (const op of ops) op.controller.abort()
+    clearAgentOverlay(tab, instant)
+  }
+  const isVisualAgentOperation = (operation: string) =>
+    new Set([
+      'open',
+      'navigate',
+      'back',
+      'forward',
+      'reload',
+      'read',
+      'query',
+      'extract',
+      'waitFor',
+      'find',
+      'screenshot',
+      'click',
+      'dblclick',
+      'hover',
+      'drag',
+      'input',
+      'paste',
+      'press',
+      'select',
+      'scroll',
+      'scrollIntoView',
+      'closeOverlay',
+      'dialog',
+      'upload',
+      'batch',
+      'setViewport',
+      'selectText',
+      'evaluate',
+      'fetch',
+    ]).has(operation)
+
+  const operationLabel = (operation: string) =>
+    (
+      ({
+        open: '正在打开网页',
+        navigate: '正在打开网址',
+        back: '正在后退网页',
+        forward: '正在前进网页',
+        reload: '正在刷新网页',
+        read: '正在浏览网页',
+        query: '正在查找网页元素',
+        extract: '正在提取网页内容',
+        waitFor: '正在等待页面就绪',
+        screenshot: '正在截取网页画面',
+        activate: '正在切换网页标签',
+        keepAlive: '正在更新后台常驻状态',
+        click: '正在点击网页元素',
+        dblclick: '正在双击网页元素',
+        hover: '正在悬停网页元素',
+        drag: '正在拖拽网页元素',
+        input: '正在输入网页内容',
+        paste: '正在粘贴网页内容',
+        press: '正在发送网页按键',
+        select: '正在选择下拉选项',
+        scroll: '正在滚动网页',
+        scrollIntoView: '正在滚动到网页元素',
+        closeOverlay: '正在关闭网页弹层',
+        setViewport: '正在调整网页视口',
+        find: '正在查找网页文字',
+        selectText: '正在选择网页文字',
+        dialog: '正在处理网页弹窗',
+        upload: '正在上传工作区文件',
+        batch: '正在批量执行网页操作',
+        evaluate: '正在执行页面脚本',
+        fetch: '正在发起页内请求',
+        handOff: '等待人工接管网页',
+      }) as Record<string, string>
+    )[operation] ?? `正在执行 ${operation}`
+
+  const pushAgentTarget = (
+    tab: Tab,
+    operation: string,
+    rawTarget?: { x: number; y: number; rect?: BrowserRect; from?: { x: number; y: number } },
+    gesture?: BrowserAgentGesture,
+    viewport?: BrowserViewportTransform,
+  ) => {
+    if (!tab.agentActivity?.active) return
+    const web = liveWeb(tab.view)
+    const zoom = web && !web.isDestroyed() ? web.getZoomFactor() : 1
+    let target: BrowserAgentTargetVisual | undefined
+    if (rawTarget) {
+      const pt = layoutRectInView({ x: rawTarget.x, y: rawTarget.y, width: 0, height: 0 }, zoom, viewport)
+      const from = rawTarget.from
+        ? layoutRectInView({ x: rawTarget.from.x, y: rawTarget.from.y, width: 0, height: 0 }, zoom, viewport)
+        : undefined
+      const rect = rawTarget.rect ? layoutRectInView(rawTarget.rect, zoom, viewport) : undefined
+      target = {
+        x: Math.round(pt.x),
+        y: Math.round(pt.y),
+        ...(rect
+          ? {
+              rect: {
+                x: Math.round(rect.x),
+                y: Math.round(rect.y),
+                width: Math.max(0, Math.round(rect.width)),
+                height: Math.max(0, Math.round(rect.height)),
+              },
+            }
+          : {}),
+        ...(from ? { from: { x: Math.round(from.x), y: Math.round(from.y) } } : {}),
+      }
+    }
+    tab.agentActivity = {
+      ...tab.agentActivity,
+      active: true,
+      phase: 'active',
+      operation,
+      label: operationLabel(operation),
+      ...(target ? { target } : {}),
+      gesture,
+      seq: ++tab.agentSeq,
+      taskTitle: tab.agentTaskTitle,
+    }
+    emitAgentActivity(tab)
+    if (visible === tab) syncPersistentOverlays(tab)
+  }
   const positionOverlays = (tab: Tab) => {
     const bounds = tab.bounds
     if (!bounds) return
@@ -685,8 +1008,11 @@ export function registerBrowserRuntime(options: {
         }
         item.view.webContents.send('browser:overlay-update', overlayState(item))
       }
+    for (const item of persistentOverlays.values()) {
+      if (item.tab === tab) positionPersistentOverlay(item, tab)
+    }
   }
-  const showOverlay = async (tab: Tab, kind: Overlay['kind']) => {
+  const showOverlay = async (tab: Tab, kind: 'editor' | 'toolbar') => {
     const window = options.getWindow()
     if (
       !window ||
@@ -875,8 +1201,33 @@ export function registerBrowserRuntime(options: {
         findInTab(tab, value.text, value)
         break
       case 'annotate':
+        if (value.enabled && tab.agentActivity?.active) {
+          throw new Error('Agent 正在控制网页，请先点击「接管」后再批注')
+        }
         await setEnabled(tab, value.enabled, value.region)
         break
+      case 'agent-meta': {
+        if (tab.state.owner !== value.owner) return
+        const prevMeta = ownerAgentMeta.get(value.owner)
+        const nextMeta = {
+          taskTitle: value.taskTitle !== undefined ? value.taskTitle : prevMeta?.taskTitle,
+          running: typeof value.running === 'boolean' ? value.running : (prevMeta?.running ?? false),
+          reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : prevMeta?.reducedMotion,
+        }
+        ownerAgentMeta.set(value.owner, nextMeta)
+        if (value.taskTitle !== undefined) tab.agentTaskTitle = value.taskTitle
+        if (typeof value.reducedMotion === 'boolean') tab.reducedMotion = value.reducedMotion
+        if (typeof value.running === 'boolean') tab.agentOwnerRunning = value.running
+        if (!tab.agentOwnerRunning && !hasVisualAgentOp(tab) && tab.agentActivity?.phase === 'thinking') {
+          clearAgentOverlay(tab, false)
+          break
+        }
+        if (tab.agentActivity) {
+          tab.agentActivity = { ...tab.agentActivity, taskTitle: tab.agentTaskTitle }
+        }
+        if (visible === tab) positionOverlays(tab)
+        break
+      }
       case 'view-mode':
         if (tab.viewMode !== value.mode) {
           tab.viewMode = value.mode
@@ -964,14 +1315,16 @@ export function registerBrowserRuntime(options: {
         attachedWindow = undefined
         if (!windowWeb.isDestroyed()) windowWeb.removeListener('focus', onWindowFocus)
         closeOverlays()
+        destroyPersistentOverlays()
         for (const tab of tabs.values()) {
-          tab.agentAbort?.abort()
+          abortAllAgentOps(tab, true)
           clearAgentKeepAlive(tab)
           tab.cdp.dispose()
           for (const dir of tab.uploadTempDirs) void rm(dir, { recursive: true, force: true }).catch(() => {})
           liveWeb(tab.view)?.close()
         }
         tabs.clear()
+        ownerAgentMeta.clear()
         visible = undefined
         lastFocusedSurface = 'window'
       })
@@ -990,6 +1343,7 @@ export function registerBrowserRuntime(options: {
     const initialViewport = { ...lastPanelViewport }
     view.setBounds({ x: 0, y: 0, width: initialViewport.width, height: initialViewport.height })
     const config = snapshot ?? (await refresh())
+    const initialMeta = ownerAgentMeta.get(owner)
     const tab: Tab = {
       view,
       state: {
@@ -1018,6 +1372,12 @@ export function registerBrowserRuntime(options: {
       domReady: false,
       navigation: { phase: 'opening', committed: false, startedAt: Date.now() },
       inPageNavigatedAt: 0,
+      agentOps: new Map(),
+      agentSeq: 0,
+      agentTaskTitle: initialMeta?.taskTitle,
+      agentOwnerRunning: Boolean(initialMeta?.running),
+      reducedMotion: Boolean(initialMeta?.reducedMotion),
+      cdpInputDepth: 0,
       lastViewport: initialViewport,
       agentKeepAliveUntil: 0,
       uploadTempDirs: [],
@@ -1059,6 +1419,15 @@ export function registerBrowserRuntime(options: {
       })
     })
     web.on('before-input-event', (event, input) => {
+      if (tab.agentActivity?.active && !tab.agentHandoff && tab.cdpInputDepth === 0) {
+        if (input.type === 'keyDown' && !input.isComposing && input.key.toLowerCase() === 'escape') {
+          event.preventDefault()
+          abortAllAgentOps(tab, true)
+          return
+        }
+        event.preventDefault()
+        return
+      }
       if (visible !== tab || input.type !== 'keyDown' || input.isComposing || input.alt) return
       const key = input.key.toLowerCase()
       const modifier = process.platform === 'darwin' ? input.meta : input.control
@@ -1240,22 +1609,30 @@ export function registerBrowserRuntime(options: {
       if (isMainFrame && code !== -3) {
         setNavigationPhase('failed', true)
         clearAgentKeepAlive(tab)
+        abortAllAgentOps(tab, true)
         web.setBackgroundThrottling(true)
         tab.state.error = `网页加载失败：${description}（${code}）`
         sync()
         detachTabView(tab)
-        if (visible === tab) closeOverlays()
+        if (visible === tab) {
+          closeOverlays()
+          hidePersistentOverlays()
+        }
       }
     })
     web.on('render-process-gone', (_event, details) => {
       setNavigationPhase('failed', true)
       clearAgentKeepAlive(tab)
+      abortAllAgentOps(tab, true)
       web.setBackgroundThrottling(true)
       tab.state.documentId++
       tab.state.error = `网页进程已退出：${details.reason}`
       tab.state.loading = false
       detachTabView(tab)
-      if (visible === tab) closeOverlays()
+      if (visible === tab) {
+        closeOverlays()
+        hidePersistentOverlays()
+      }
       publish(tab)
     })
     web.on('will-navigate', (event, target) => {
@@ -1537,14 +1914,53 @@ export function registerBrowserRuntime(options: {
   })
   ipcMain.handle('browser:overlay-action', async (event, action: BrowserOverlayAction) => {
     const item = overlayFor(event.sender)
-    if (!item || event.senderFrame !== event.sender.mainFrame || visible !== item.tab) throw new Error('批注目标已切换')
-    const tab = item.tab
+    if (!item || event.senderFrame !== event.sender.mainFrame) throw new Error('批注浮层已失效')
     if (!action || typeof action.type !== 'string') throw new Error('批注操作无效')
+    const isPersistent = item.kind === 'agent' || item.kind === 'handoff'
+    if (action.type === 'ready' && isPersistent) {
+      item.ready = true
+      if (visible === item.tab && item.tab.bounds && !item.tab.state.error && item.tab.state.url !== 'about:blank') {
+        if (item.kind === 'agent' && item.tab.agentActivity?.active && !item.tab.agentHandoff) {
+          positionPersistentOverlay(item, item.tab)
+          item.view.setVisible(true)
+          raiseOverlays(item.tab)
+        } else if (item.kind === 'handoff' && item.tab.agentHandoff) {
+          positionPersistentOverlay(item, item.tab)
+          item.view.setVisible(true)
+          raiseOverlays(item.tab)
+        }
+      }
+      return
+    }
+    if (visible !== item.tab) throw new Error('批注目标已切换')
+    const tab = item.tab
     if (action.type === 'ready') {
+      item.ready = true
       if (item.kind === 'toolbar' ? !tab.enabled : !tab.editorVisible) return
       positionOverlays(tab)
       item.view.setVisible(true)
+      raiseOverlays(tab)
       if (item.kind === 'editor') item.view.webContents.focus()
+      return
+    }
+    if (action.type === 'agent-takeover') {
+      if (item.kind !== 'agent') throw new Error('控制浮层已失效')
+      abortAllAgentOps(tab, true)
+      return
+    }
+    if (action.type === 'agent-abort-task') {
+      if (item.kind !== 'agent') throw new Error('控制浮层已失效')
+      const owner = tab.state.owner
+      const tabId = tab.state.id
+      abortAllAgentOps(tab, true)
+      emit({ type: 'agent-abort-task', owner, tabId })
+      return
+    }
+    if (action.type === 'agent-handoff-resolve') {
+      if (item.kind !== 'handoff') throw new Error('接管浮层已失效')
+      tab.agentHandoff = undefined
+      emit({ type: 'agent-handoff-clear', owner: tab.state.owner, tabId: tab.state.id })
+      syncPersistentOverlays(tab, { instantHide: true })
       return
     }
     if (action.type === 'mode') {
@@ -1594,7 +2010,7 @@ export function registerBrowserRuntime(options: {
     }
     if (action.type === 'resize-toolbar') {
       if (
-        item.kind !== 'toolbar' ||
+        (item.kind !== 'toolbar' && item.kind !== 'handoff') ||
         !Number.isFinite(action.width) ||
         !Number.isFinite(action.height) ||
         action.width < 120 ||
@@ -1605,6 +2021,14 @@ export function registerBrowserRuntime(options: {
         throw new Error('工具条尺寸无效')
       const width = Math.round(action.width)
       const height = Math.round(action.height)
+      if (item.kind === 'handoff') {
+        if (tab.agentHandoffWidth !== width || tab.agentHandoffHeight !== height) {
+          tab.agentHandoffWidth = width
+          tab.agentHandoffHeight = height
+          positionPersistentOverlay(item, tab)
+        }
+        return
+      }
       if (tab.toolbarWidth !== width || tab.toolbarHeight !== height) {
         tab.toolbarWidth = width
         tab.toolbarHeight = height
@@ -1836,7 +2260,7 @@ export function registerBrowserRuntime(options: {
     void save()
   })
   const cleanupTab = (tab: Tab) => {
-    tab.agentAbort?.abort()
+    abortAllAgentOps(tab, true)
     clearAgentKeepAlive(tab)
     tab.cdp.dispose()
     for (const dir of tab.uploadTempDirs) void rm(dir, { recursive: true, force: true }).catch(() => {})
@@ -1858,38 +2282,6 @@ export function registerBrowserRuntime(options: {
       return (target as { elementId: string }).elementId
     return undefined
   }
-
-  const operationLabel = (operation: string) =>
-    (
-      ({
-        navigate: '正在打开网址',
-        back: '正在后退网页',
-        forward: '正在前进网页',
-        reload: '正在刷新网页',
-        activate: '正在切换网页标签',
-        keepAlive: '正在更新后台常驻状态',
-        click: '正在点击网页元素',
-        dblclick: '正在双击网页元素',
-        hover: '正在悬停网页元素',
-        drag: '正在拖拽网页元素',
-        input: '正在输入网页内容',
-        paste: '正在粘贴网页内容',
-        press: '正在发送网页按键',
-        select: '正在选择下拉选项',
-        scroll: '正在滚动网页',
-        scrollIntoView: '正在滚动到网页元素',
-        closeOverlay: '正在关闭网页弹层',
-        setViewport: '正在调整网页视口',
-        find: '正在查找网页文字',
-        selectText: '正在选择网页文字',
-        dialog: '正在处理网页弹窗',
-        upload: '正在上传工作区文件',
-        batch: '正在批量执行网页操作',
-        evaluate: '正在执行页面脚本',
-        fetch: '正在发起页内请求',
-        handOff: '等待人工接管网页',
-      }) as Record<string, string>
-    )[operation] ?? `正在执行 ${operation}`
 
   const syncTabLiveState = (tab: Tab) => {
     const web = liveWeb(tab.view)
@@ -2772,8 +3164,12 @@ export function registerBrowserRuntime(options: {
     if (operation === 'handOff') {
       const payload = input[1] as { reason: string; actionHint?: string }
       tab.agentHandoff = payload
+      tab.agentHandoffWidth = undefined
+      tab.agentHandoffHeight = undefined
+      clearAgentOverlay(tab, true)
       emit({ type: 'open', tab: { ...tab.state } })
       emit({ type: 'agent-handoff', owner, tabId, reason: payload.reason, actionHint: payload.actionHint })
+      if (visible === tab) syncPersistentOverlays(tab)
       return { handedOff: true, tabId }
     }
 
@@ -3016,8 +3412,12 @@ export function registerBrowserRuntime(options: {
 
     if (operation === 'selectText') {
       const target = input[2] as BrowserAgentSelectorTarget
-      const selected = await runBrowserAgentPage(web, documentId, url, pageDeadline, { type: 'selectText', target })
+      const { x, y, rect, ...selected } = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
+        type: 'selectText',
+        target,
+      })
       assertDocument(documentId)
+      if (x !== undefined && y !== undefined) pushAgentTarget(tab, 'selectText', { x, y, rect }, 'move')
       return { tabId, documentId, ...selected }
     }
 
@@ -3073,25 +3473,30 @@ export function registerBrowserRuntime(options: {
         if (method !== 'escape' && !pointForMethod(method, current)) return false
         const delivered =
           method === 'escape'
-            ? await tab.cdp.dispatchKeyChord(limit, 'Escape', async () => {
-                current = await inspect(limit)
-                return Boolean(current.overlay && !current.closing && !current.coveredByAnother)
-              })
-            : await tab.cdp.withEmulatedFocus(limit, async (send) => {
-                const viewport = await readVisualViewport(send)
-                current = await inspect(limit)
-                const point = pointForMethod(method, current)
-                if (
-                  !point ||
-                  point.x < viewport.x ||
-                  point.y < viewport.y ||
-                  point.x >= viewport.x + viewport.width ||
-                  point.y >= viewport.y + viewport.height
-                )
-                  return false
-                await tab.cdp.clickWithSend(send, point.x - viewport.x, point.y - viewport.y, false)
-                return true
-              })
+            ? await withCdpInput(tab, () =>
+                tab.cdp.dispatchKeyChord(limit, 'Escape', async () => {
+                  current = await inspect(limit)
+                  return Boolean(current.overlay && !current.closing && !current.coveredByAnother)
+                }),
+              )
+            : await withCdpInput(tab, () =>
+                tab.cdp.withEmulatedFocus(limit, async (send) => {
+                  const viewport = await readVisualViewport(send)
+                  current = await inspect(limit)
+                  const point = pointForMethod(method, current)
+                  if (
+                    !point ||
+                    point.x < viewport.x ||
+                    point.y < viewport.y ||
+                    point.x >= viewport.x + viewport.width ||
+                    point.y >= viewport.y + viewport.height
+                  )
+                    return false
+                  pushAgentTarget(tab, 'closeOverlay', { x: point.x - viewport.x, y: point.y - viewport.y }, 'click')
+                  await tab.cdp.clickWithSend(send, point.x - viewport.x, point.y - viewport.y, false)
+                  return true
+                }),
+              )
         if (!delivered) return false
         attempts.push(method)
         await advanceBackgroundRendering(tab, Math.min(limit, Date.now() + 250))
@@ -3349,29 +3754,45 @@ export function registerBrowserRuntime(options: {
           const resolved = hoverTarget ?? (await resolvePoint(target))
           assertSignal()
           assertDocument(documentId)
+          const visualRect = resolved.meta?.rect
+            ? {
+                x: resolved.meta.rect.x + (resolved.input.x - resolved.point.x),
+                y: resolved.meta.rect.y + (resolved.input.y - resolved.point.y),
+                width: resolved.meta.rect.width,
+                height: resolved.meta.rect.height,
+              }
+            : undefined
+          pushAgentTarget(
+            tab,
+            operation,
+            { x: resolved.input.x, y: resolved.input.y, rect: visualRect },
+            hover ? 'hover' : operation === 'dblclick' ? 'dblclick' : 'click',
+          )
           if (hover) {
-            await tab.cdp.dispatchHover(pageDeadline, resolved.input.x, resolved.input.y)
+            await withCdpInput(tab, () => tab.cdp.dispatchHover(pageDeadline, resolved.input.x, resolved.input.y))
           } else {
             const elementId = resolved.meta?.elementId
-            await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y, {
-              button: opts.button,
-              clickCount: operation === 'dblclick' ? 2 : opts.clickCount,
-              modifiers: opts.modifiers,
-              verifyTarget: elementId
-                ? async (send) => {
-                    const viewport = await readVisualViewport(send)
-                    assertSignal()
-                    assertDocument(documentId)
-                    await runBrowserAgentPage(web, documentId, url, pageDeadline, {
-                      type: 'verifyPointer',
-                      target: elementId,
-                      point: { x: resolved.input.x + viewport.x, y: resolved.input.y + viewport.y },
-                    })
-                    assertSignal()
-                    assertDocument(documentId)
-                  }
-                : undefined,
-            })
+            await withCdpInput(tab, () =>
+              tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y, {
+                button: opts.button,
+                clickCount: operation === 'dblclick' ? 2 : opts.clickCount,
+                modifiers: opts.modifiers,
+                verifyTarget: elementId
+                  ? async (send) => {
+                      const viewport = await readVisualViewport(send)
+                      assertSignal()
+                      assertDocument(documentId)
+                      await runBrowserAgentPage(web, documentId, url, pageDeadline, {
+                        type: 'verifyPointer',
+                        target: elementId,
+                        point: { x: resolved.input.x + viewport.x, y: resolved.input.y + viewport.y },
+                      })
+                      assertSignal()
+                      assertDocument(documentId)
+                    }
+                  : undefined,
+              }),
+            )
             return {
               mayNavigate: resolved.meta?.mayNavigate && !opts.modifiers?.length && (opts.button ?? 'left') === 'left',
             }
@@ -3397,7 +3818,15 @@ export function registerBrowserRuntime(options: {
         const from = await resolvePoint(fromTarget)
         const to = await resolvePoint(toTarget)
         assertSignal()
-        await tab.cdp.dispatchDrag(pageDeadline, from.input.x, from.input.y, to.input.x, to.input.y)
+        pushAgentTarget(
+          tab,
+          'drag',
+          { x: to.input.x, y: to.input.y, from: { x: from.input.x, y: from.input.y } },
+          'drag',
+        )
+        await withCdpInput(tab, () =>
+          tab.cdp.dispatchDrag(pageDeadline, from.input.x, from.input.y, to.input.x, to.input.y),
+        )
       })
     }
 
@@ -3410,10 +3839,13 @@ export function registerBrowserRuntime(options: {
         const axId = getCrossOriginId(target)
         if (isPointTarget(target) || axId) {
           const resolved = await resolvePoint(target, false, 'input')
-          if (resolved.backendDOMNodeId)
-            await tab.cdp.focusBackendNode(pageDeadline, resolved.backendDOMNodeId, resolved.sessionId)
-          else await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y)
-          await tab.cdp.insertText(pageDeadline, text, mode)
+          pushAgentTarget(tab, 'input', { x: resolved.input.x, y: resolved.input.y }, 'input')
+          await withCdpInput(tab, async () => {
+            if (resolved.backendDOMNodeId)
+              await tab.cdp.focusBackendNode(pageDeadline, resolved.backendDOMNodeId, resolved.sessionId)
+            else await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y)
+            await tab.cdp.insertText(pageDeadline, text, mode)
+          })
           return
         }
         const prepared = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
@@ -3423,8 +3855,9 @@ export function registerBrowserRuntime(options: {
           text,
         })
         assertSignal()
+        pushAgentTarget(tab, 'input', { x: prepared.x, y: prepared.y, rect: prepared.rect }, 'input')
         if (!prepared.fallbackApplied) {
-          await tab.cdp.insertText(pageDeadline, text, mode)
+          await withCdpInput(tab, () => tab.cdp.insertText(pageDeadline, text, mode))
         }
       }, opts)
     }
@@ -3436,10 +3869,13 @@ export function registerBrowserRuntime(options: {
       return withPopupTracking(async () => {
         if (target && (isPointTarget(target) || getCrossOriginId(target))) {
           const resolved = await resolvePoint(target, false, 'input')
-          if (resolved.backendDOMNodeId)
-            await tab.cdp.focusBackendNode(pageDeadline, resolved.backendDOMNodeId, resolved.sessionId)
-          else await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y)
-          await tab.cdp.insertText(pageDeadline, payload.text, 'replace')
+          pushAgentTarget(tab, 'paste', { x: resolved.input.x, y: resolved.input.y }, 'input')
+          await withCdpInput(tab, async () => {
+            if (resolved.backendDOMNodeId)
+              await tab.cdp.focusBackendNode(pageDeadline, resolved.backendDOMNodeId, resolved.sessionId)
+            else await tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y)
+            await tab.cdp.insertText(pageDeadline, payload.text, 'replace')
+          })
           return
         }
         const domRes = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
@@ -3448,8 +3884,11 @@ export function registerBrowserRuntime(options: {
           text: payload.text,
           html: payload.html,
         })
+        if (domRes.x !== undefined && domRes.y !== undefined) {
+          pushAgentTarget(tab, 'paste', { x: domRes.x, y: domRes.y, rect: domRes.rect }, 'input')
+        }
         if (!domRes.handled) {
-          await tab.cdp.insertText(pageDeadline, payload.text, 'replace')
+          await withCdpInput(tab, () => tab.cdp.insertText(pageDeadline, payload.text, 'replace'))
         }
       }, opts)
     }
@@ -3466,6 +3905,7 @@ export function registerBrowserRuntime(options: {
             const axId = getCrossOriginId(target)
             if (isPointTarget(target) || axId) {
               const resolved = await resolvePoint(target, false, 'click')
+              pushAgentTarget(tab, 'press', { x: resolved.input.x, y: resolved.input.y }, 'move')
               beforeKey = async (send) => {
                 if (resolved.backendDOMNodeId)
                   await tab.cdp.focusBackendNodeWithSend(send, resolved.backendDOMNodeId, resolved.sessionId)
@@ -3473,14 +3913,17 @@ export function registerBrowserRuntime(options: {
               }
             } else {
               beforeKey = async () => {
-                await runBrowserAgentPage(web, documentId, url, pageDeadline, {
+                const focused = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
                   type: 'focus',
                   target: target as BrowserAgentSelectorTarget,
                 })
+                if (focused?.x !== undefined && focused?.y !== undefined) {
+                  pushAgentTarget(tab, 'press', { x: focused.x, y: focused.y, rect: focused.rect }, 'move')
+                }
               }
             }
           }
-          await tab.cdp.dispatchKeyChord(pageDeadline, key, beforeKey)
+          await withCdpInput(tab, () => tab.cdp.dispatchKeyChord(pageDeadline, key, beforeKey))
           return { enter, mayNavigate: before?.mayNavigateWithEnter }
         },
         {
@@ -3500,12 +3943,15 @@ export function registerBrowserRuntime(options: {
       }
       return withPopupTracking(
         async () => {
-          const didChange = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
+          const selected = await runBrowserAgentPage(web, documentId, url, pageDeadline, {
             type: 'select',
             target,
             option,
           })
-          return { delivery: didChange ? 'delivered_verified' : 'not_needed' }
+          if (selected.x !== undefined && selected.y !== undefined) {
+            pushAgentTarget(tab, 'select', { x: selected.x, y: selected.y, rect: selected.rect }, 'click')
+          }
+          return { delivery: selected.changed ? 'delivered_verified' : 'not_needed' }
         },
         { ...opts, settleNavigation: true },
       )
@@ -3519,9 +3965,11 @@ export function registerBrowserRuntime(options: {
       if (isPointTarget(opts.target)) {
         const point = await pointForInput(opts.target)
         assertSignal()
-        await tab.cdp.dispatchWheel(pageDeadline, point.x, point.y, deltaX, deltaY)
+        pushAgentTarget(tab, 'scroll', { x: point.x, y: point.y }, 'scroll')
+        await withCdpInput(tab, () => tab.cdp.dispatchWheel(pageDeadline, point.x, point.y, deltaX, deltaY))
         return { tabId, documentId, delivery: 'delivered_unverified' } satisfies BrowserActionReceipt
       }
+      pushAgentTarget(tab, 'scroll', undefined, 'scroll')
       await advanceBackgroundRendering(tab, pageDeadline)
       assertSignal()
       assertDocument(documentId)
@@ -3563,6 +4011,14 @@ export function registerBrowserRuntime(options: {
       })
       assertSignal()
       assertDocument(documentId)
+      if (result.rect) {
+        pushAgentTarget(
+          tab,
+          'scrollIntoView',
+          { x: result.rect.x + result.rect.width / 2, y: result.rect.y + result.rect.height / 2, rect: result.rect },
+          'move',
+        )
+      }
       return {
         tabId,
         documentId,
@@ -3590,6 +4046,7 @@ export function registerBrowserRuntime(options: {
       }
       return withPopupTracking(async () => {
         const resolved = await resolvePoint(target, true)
+        pushAgentTarget(tab, 'upload', { x: resolved.input.x, y: resolved.input.y }, 'click')
         if (resolved.meta?.isFileInput && resolved.meta.fileSelector) {
           const marker = resolved.meta.fileSelector
           try {
@@ -3603,8 +4060,10 @@ export function registerBrowserRuntime(options: {
           }
           return
         }
-        await tab.cdp.withInterceptedFileChooser(pageDeadline, tempPaths, () =>
-          tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y),
+        await withCdpInput(tab, () =>
+          tab.cdp.withInterceptedFileChooser(pageDeadline, tempPaths, () =>
+            tab.cdp.dispatchClick(pageDeadline, resolved.input.x, resolved.input.y),
+          ),
         )
       })
     }
@@ -3689,9 +4148,7 @@ export function registerBrowserRuntime(options: {
         const [owner, tabId] = args as [string, string]
         const tab = tabs.get(tabId)
         if (tab && tab.state.owner === owner) {
-          tab.agentAbort?.abort()
-          tab.agentActivity = undefined
-          emit({ type: 'agent-activity', owner, tabId, active: false })
+          abortAllAgentOps(tab, true)
         }
         return
       }
@@ -3701,6 +4158,7 @@ export function registerBrowserRuntime(options: {
         if (tab && tab.state.owner === owner) {
           tab.agentHandoff = undefined
           emit({ type: 'agent-handoff-clear', owner, tabId })
+          syncPersistentOverlays(tab, { instantHide: true })
         }
         return
       }
@@ -3918,23 +4376,60 @@ export function registerBrowserRuntime(options: {
             if (opened) {
               touchAgentKeepAlive(opened, navOpts.waitFor ? Math.max(30_000, deadline - Date.now()) : undefined)
               const controller = new AbortController()
-              const prevDocId = opened.state.documentId
-              const prevUrl = opened.state.url
-              const prevInPageAt = opened.inPageNavigatedAt
-              void liveWeb(opened.view)
-                ?.loadURL(opened.state.url)
-                .catch(() => {})
-              await waitForNavigationSettle(opened, {
-                prevDocId,
-                prevUrl,
-                prevInPageAt,
-                waitUntil: navOpts.waitUntil,
-                timeoutMs: navOpts.timeoutMs,
-                deadline,
-                signal: controller.signal,
-              })
-              emit({ type: 'tab', tab: { ...opened.state } })
-              return await finishNavigation(opened, owner, navOpts, deadline, controller.signal)
+              const opId = randomUUID()
+              opened.agentOps.set(opId, { id: opId, operation: 'open', controller, isWrite: true, visual: true })
+              if (opened.agentGraceTimer) {
+                clearTimeout(opened.agentGraceTimer)
+                opened.agentGraceTimer = undefined
+              }
+              opened.agentActivity = {
+                active: true,
+                phase: 'active',
+                operation: 'open',
+                label: operationLabel('open'),
+                seq: ++opened.agentSeq,
+                taskTitle: opened.agentTaskTitle,
+              }
+              emitAgentActivity(opened)
+              if (visible === opened) syncPersistentOverlays(opened)
+              try {
+                const prevDocId = opened.state.documentId
+                const prevUrl = opened.state.url
+                const prevInPageAt = opened.inPageNavigatedAt
+                void liveWeb(opened.view)
+                  ?.loadURL(opened.state.url)
+                  .catch(() => {})
+                await waitForNavigationSettle(opened, {
+                  prevDocId,
+                  prevUrl,
+                  prevInPageAt,
+                  waitUntil: navOpts.waitUntil,
+                  timeoutMs: navOpts.timeoutMs,
+                  deadline,
+                  signal: controller.signal,
+                })
+                emit({ type: 'tab', tab: { ...opened.state } })
+                return await finishNavigation(opened, owner, navOpts, deadline, controller.signal)
+              } finally {
+                opened.agentOps.delete(opId)
+                if (!hasVisualAgentOp(opened) && opened.agentActivity?.active) {
+                  if (opened.agentOwnerRunning && !opened.agentHandoff) {
+                    opened.agentActivity = {
+                      ...opened.agentActivity,
+                      active: true,
+                      phase: 'thinking',
+                      gesture: undefined,
+                    }
+                    emitAgentActivity(opened)
+                    opened.agentGraceTimer = setTimeout(() => {
+                      opened.agentGraceTimer = undefined
+                      if (!hasVisualAgentOp(opened)) clearAgentOverlay(opened, false)
+                    }, 8000)
+                  } else {
+                    clearAgentOverlay(opened, false)
+                  }
+                }
+              }
             }
             emit({ type: 'tab', tab: created })
             return agentTabMetadata(created)
@@ -3954,6 +4449,7 @@ export function registerBrowserRuntime(options: {
             if (visible === tab) {
               visible = undefined
               closeOverlays()
+              hidePersistentOverlays()
             }
             attachedWindow?.contentView.removeChildView(tab.view)
             cleanupTab(tab)
@@ -3964,24 +4460,89 @@ export function registerBrowserRuntime(options: {
           }
           if (operation === 'screenshot') {
             validateReadArguments(browserScreenshotInputSchema, input, { parameters: browserScreenshotParameters })
-            return await captureAgentScreenshot(tab, owner, input[1] as BrowserScreenshotOptions | undefined, deadline)
+            const shotOpId = randomUUID()
+            const shotController = new AbortController()
+            tab.agentOps.set(shotOpId, {
+              id: shotOpId,
+              operation: 'screenshot',
+              controller: shotController,
+              isWrite: false,
+              visual: true,
+            })
+            if (tab.agentGraceTimer) {
+              clearTimeout(tab.agentGraceTimer)
+              tab.agentGraceTimer = undefined
+            }
+            if (tab.enabled) await setEnabled(tab, false)
+            tab.agentActivity = {
+              ...(tab.agentActivity ?? { active: true }),
+              active: true,
+              phase: 'active',
+              operation: 'screenshot',
+              label: operationLabel('screenshot'),
+              gesture: undefined,
+              seq: ++tab.agentSeq,
+              taskTitle: tab.agentTaskTitle,
+            }
+            emitAgentActivity(tab)
+            if (visible === tab) syncPersistentOverlays(tab)
+            try {
+              return await captureAgentScreenshot(
+                tab,
+                owner,
+                input[1] as BrowserScreenshotOptions | undefined,
+                deadline,
+              )
+            } finally {
+              tab.agentOps.delete(shotOpId)
+              if (!hasVisualAgentOp(tab) && tab.agentActivity?.active) {
+                if (tab.agentOwnerRunning && !tab.agentHandoff) {
+                  tab.agentActivity = {
+                    ...tab.agentActivity,
+                    active: true,
+                    phase: 'thinking',
+                    gesture: undefined,
+                  }
+                  emitAgentActivity(tab)
+                  tab.agentGraceTimer = setTimeout(() => {
+                    tab.agentGraceTimer = undefined
+                    if (!hasVisualAgentOp(tab)) clearAgentOverlay(tab, false)
+                  }, 8000)
+                } else {
+                  clearAgentOverlay(tab, false)
+                }
+              }
+            }
           }
 
           touchAgentKeepAlive(tab, operation === 'batch' ? Math.max(30_000, deadline - Date.now()) : undefined)
           const isWrite = operation === 'navigate' || Boolean(definition?.write)
+          const isVisual = isVisualAgentOperation(operation)
+          const opId = randomUUID()
           const controller = new AbortController()
-          if (isWrite) {
-            tab.agentAbort = controller
-            const label = operationLabel(operation)
-            tab.agentActivity = { active: true, label }
-            emit({
-              type: 'agent-activity',
-              owner,
-              tabId: tab.state.id,
+          tab.agentOps.set(opId, { id: opId, operation, controller, isWrite, visual: isVisual })
+          if (isVisual) {
+            if (tab.agentGraceTimer) {
+              clearTimeout(tab.agentGraceTimer)
+              tab.agentGraceTimer = undefined
+            }
+            if (tab.agentHandoff) {
+              tab.agentHandoff = undefined
+              emit({ type: 'agent-handoff-clear', owner, tabId: tab.state.id })
+            }
+            if (tab.enabled) await setEnabled(tab, false)
+            tab.agentActivity = {
+              ...(tab.agentActivity ?? { active: true }),
               active: true,
+              phase: 'active',
               operation,
-              label,
-            })
+              label: operationLabel(operation),
+              gesture: undefined,
+              seq: ++tab.agentSeq,
+              taskTitle: tab.agentTaskTitle,
+            }
+            emitAgentActivity(tab)
+            if (visible === tab) syncPersistentOverlays(tab)
           }
           try {
             if (operation === 'batch') {
@@ -4021,6 +4582,9 @@ export function registerBrowserRuntime(options: {
                 }
                 try {
                   let stepResult: unknown
+                  if (isVisualAgentOperation(step.op)) {
+                    pushAgentTarget(tab, step.op, undefined, undefined)
+                  }
                   if (step.op === 'navigate' || step.op === 'back' || step.op === 'forward' || step.op === 'reload') {
                     stepResult = await executeTabOperation(
                       tab,
@@ -4203,10 +4767,40 @@ export function registerBrowserRuntime(options: {
             }
             return await executeTabOperation(tab, owner, operation, input, deadline, controller.signal)
           } finally {
-            if (isWrite) {
-              if (tab.agentAbort === controller) tab.agentAbort = undefined
-              tab.agentActivity = undefined
-              emit({ type: 'agent-activity', owner, tabId: tab.state.id, active: false })
+            tab.agentOps.delete(opId)
+            if (isVisual) {
+              const remainingVisual = [...tab.agentOps.values()].filter((entry) => entry.visual)
+              if (remainingVisual.length > 0) {
+                const latest = remainingVisual[remainingVisual.length - 1]
+                tab.agentActivity = {
+                  ...(tab.agentActivity ?? { active: true }),
+                  active: true,
+                  phase: 'active',
+                  operation: latest.operation,
+                  label: operationLabel(latest.operation),
+                  gesture: undefined,
+                }
+                emitAgentActivity(tab)
+                if (visible === tab) syncPersistentOverlays(tab)
+              } else if (tab.agentHandoff) {
+                clearAgentOverlay(tab, true)
+                if (visible === tab) syncPersistentOverlays(tab)
+              } else if (tab.agentOwnerRunning && tab.agentActivity?.active) {
+                tab.agentActivity = {
+                  ...(tab.agentActivity ?? { active: true }),
+                  active: true,
+                  phase: 'thinking',
+                  gesture: undefined,
+                }
+                emitAgentActivity(tab)
+                if (tab.agentGraceTimer) clearTimeout(tab.agentGraceTimer)
+                tab.agentGraceTimer = setTimeout(() => {
+                  tab.agentGraceTimer = undefined
+                  if (!hasVisualAgentOp(tab)) clearAgentOverlay(tab, false)
+                }, 8000)
+              } else {
+                clearAgentOverlay(tab, false)
+              }
             }
           }
         } catch (cause) {
@@ -4244,7 +4838,14 @@ export function registerBrowserRuntime(options: {
         return options.rpc('browser:save-workspace', args)
       case 'rebind': {
         await options.rpc('browser:rebind', args)
-        for (const tab of tabs.values()) if (tab.state.owner === args[0]) tab.state.owner = String(args[1])
+        const from = String(args[0])
+        const to = String(args[1])
+        const meta = ownerAgentMeta.get(from)
+        if (meta) {
+          ownerAgentMeta.set(to, meta)
+          ownerAgentMeta.delete(from)
+        }
+        for (const tab of tabs.values()) if (tab.state.owner === from) tab.state.owner = to
         return
       }
       case 'create':
@@ -4255,6 +4856,7 @@ export function registerBrowserRuntime(options: {
           if (visible === tab) {
             visible = undefined
             closeOverlays()
+            hidePersistentOverlays()
           }
           attachedWindow?.contentView.removeChildView(tab.view)
           cleanupTab(tab)
@@ -4272,6 +4874,7 @@ export function registerBrowserRuntime(options: {
           tab.bounds = undefined
           if (visible === tab) {
             closeOverlays()
+            hidePersistentOverlays()
             visible = undefined
           }
           if (isKeepAliveEffective(tab)) {
@@ -4339,6 +4942,7 @@ export function registerBrowserRuntime(options: {
         if (tab.state.error || tab.state.url === 'about:blank') {
           detachTabView(tab)
           closeOverlays()
+          hidePersistentOverlays()
           return null
         }
         const parent = attachedWindow?.contentView
@@ -4349,6 +4953,8 @@ export function registerBrowserRuntime(options: {
           if (tab.editor && tab.editorVisible) await showOverlay(tab, 'editor')
         }
         positionOverlays(tab)
+        syncPersistentOverlays(tab)
+        raiseOverlays(tab)
         return null
       }
       case 'preview': {
