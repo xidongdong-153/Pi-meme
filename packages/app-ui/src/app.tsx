@@ -1,6 +1,7 @@
 import { useSystemClient } from './session/use-system-client'
 import { readSystemUiSnapshot } from './session/system-ui-snapshot'
 import type { SidebarLayout } from './layout/use-sidebar-layout'
+import { useReducedMotion } from './layout/pane-motion'
 import { useScrollbarVisibility } from './layout/use-scrollbar-visibility'
 import type { WorkspaceView } from './layout/use-workspace-view'
 import { useVisualizations } from '@pi-meme/visualize/ui/use-visualizations'
@@ -2172,7 +2173,9 @@ function AppContent({
   >([])
   const consumedHandoffIds = useRef(new Set<string>())
   const inFlightHandoffIds = useRef(new Set<string>())
-  const browserResolveHandOffRef = useRef<(tabId: string, handoffId?: string) => Promise<void>>(async () => {})
+  const browserResolveHandOffRef = useRef<
+    (tabId: string, handoffId?: string, resumeControl?: boolean) => Promise<void>
+  >(async () => {})
   const handoffRuntimeRef = useRef({
     browserOwner: '',
     ready: false,
@@ -2221,7 +2224,7 @@ function AppContent({
       if (sent) {
         consumedHandoffIds.current.add(event.handoffId)
         setPendingHandoffResumes((items) => items.filter((item) => item.handoffId !== event.handoffId))
-        await browserResolveHandOffRef.current(event.tabId, event.handoffId)
+        await browserResolveHandOffRef.current(event.tabId, event.handoffId, true)
       } else {
         setPendingHandoffResumes((items) =>
           items.some((item) => item.handoffId === event.handoffId)
@@ -2487,8 +2490,35 @@ function AppContent({
   const browserOwner = JSON.stringify([hostId ?? hostAddress ?? '', appSession?.sessionId ?? chat.workspaceUiKey])
   const browserCurrentOwner = useRef(browserOwner)
   browserCurrentOwner.current = browserOwner
+  const activeBrowserPlatform = runtimeSessionKey && !appSession ? undefined : browserPlatform
+  const reducedMotion = useReducedMotion()
+  const agentOwnerRunning = Boolean(
+    chat.chat.running ||
+    chat.chat.executionPhase === 'submitting' ||
+    chat.chat.executionPhase === 'running' ||
+    chat.chat.paused ||
+    chat.chat.compacting?.active ||
+    chat.chat.retry ||
+    chat.chat.goal?.status === 'active' ||
+    interaction,
+  )
+  useEffect(() => {
+    if (!activeBrowserPlatform?.agentMeta || chat.loading || chat.switching || chat.contentLoading) return
+    void activeBrowserPlatform
+      .agentMeta(browserOwner, { taskTitle: title, running: agentOwnerRunning, reducedMotion })
+      .catch(() => {})
+  }, [
+    activeBrowserPlatform,
+    browserOwner,
+    title,
+    agentOwnerRunning,
+    reducedMotion,
+    chat.loading,
+    chat.switching,
+    chat.contentLoading,
+  ])
   const browser = useBrowser({
-    platform: runtimeSessionKey && !appSession ? undefined : browserPlatform,
+    platform: activeBrowserPlatform,
     owner: browserOwner,
     active: active && chatVisible,
     onDiscard: () => chat.composerStore.setAttachments((items) => items.filter((item) => !item.browserAnnotation)),
@@ -2718,7 +2748,7 @@ function AppContent({
             editor={browser.workspace?.editor}
             viewMode={workspaceView.unified ? 'unified' : 'split'}
             taskTitle={title}
-            agentRunning={chat.chat.running}
+            agentRunning={agentOwnerRunning}
             agentState={browser.agentStates[tab.id]}
             onCleanupAgentTabs={cleanupAgentBrowserTabs}
             agentTabCount={agentBrowserTabCount}

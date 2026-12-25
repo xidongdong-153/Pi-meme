@@ -706,7 +706,8 @@ type Tab = {
   agentOps: Map<string, ActiveAgentOp>
   agentActivity?: BrowserAgentActivity
   agentSeq: number
-  agentGraceTimer?: ReturnType<typeof setTimeout>
+  agentControlledInRun: boolean
+  agentResumePending: boolean
   agentTaskTitle?: string
   agentOwnerRunning: boolean
   agentHandoff?: BrowserHandoffState
@@ -1426,26 +1427,33 @@ export function registerBrowserRuntime(options: {
       }, 200)
     }
   }
-  const clearAgentOverlay = (tab: Tab, instant = false) => {
-    if (tab.agentGraceTimer) {
-      clearTimeout(tab.agentGraceTimer)
-      tab.agentGraceTimer = undefined
+  const isOwnerAgentRunning = (tab: Tab) => ownerAgentMeta.get(tab.state.owner)?.running ?? tab.agentOwnerRunning
+  const enterThinkingState = (tab: Tab, label = '等待 Agent 下一步…') => {
+    tab.agentActivity = {
+      ...(tab.agentActivity ?? { active: true }),
+      active: true,
+      phase: 'thinking',
+      label,
+      target: undefined,
+      gesture: undefined,
+      seq: ++tab.agentSeq,
+      taskTitle: tab.agentTaskTitle,
     }
+    emitAgentActivity(tab)
+    if (visible === tab) syncPersistentOverlays(tab)
+  }
+  const clearAgentOverlay = (tab: Tab, instant = false) => {
     tab.agentActivity = undefined
     emitAgentActivity(tab)
     if (visible === tab) syncPersistentOverlays(tab, { instantHide: instant })
   }
   const abortAllAgentOps = (tab: Tab, instant = true) => {
-    if (tab.agentGraceTimer) {
-      clearTimeout(tab.agentGraceTimer)
-      tab.agentGraceTimer = undefined
-    }
     const ops = [...tab.agentOps.values()]
     tab.agentOps.clear()
     for (const op of ops) op.controller.abort()
     clearAgentOverlay(tab, instant)
   }
-  const clearPendingControl = (tab: Tab, handoffId?: string) => {
+  const clearPendingControl = (tab: Tab, handoffId?: string): boolean => {
     let cleared = false
     if (tab.agentHandoff && (!handoffId || !tab.agentHandoff.handoffId || tab.agentHandoff.handoffId === handoffId)) {
       tab.agentHandoff = undefined
@@ -1465,8 +1473,11 @@ export function registerBrowserRuntime(options: {
       })
       syncPersistentOverlays(tab, { instantHide: true })
     }
+    return cleared
   }
   const enterUserTakeover = (tab: Tab) => {
+    tab.agentControlledInRun = false
+    tab.agentResumePending = false
     abortAllAgentOps(tab, true)
     const handoffId = tab.userTakeover?.handoffId ?? randomUUID()
     tab.userTakeover = { handoffId, startedAt: Date.now() }
@@ -1728,6 +1739,80 @@ export function registerBrowserRuntime(options: {
       }
     for (const item of persistentOverlays.values()) {
       if (item.tab === tab) positionPersistentOverlay(item, tab)
+    }
+  }
+  const settleTabAfterVisualOp = (target: Tab) => {
+    if (!hasVisualAgentOp(target) && !target.userTakeover) {
+      if (target.agentHandoff) {
+        clearAgentOverlay(target, true)
+        if (visible === target) syncPersistentOverlays(target)
+      } else if (
+        target.agentActivity?.active &&
+        target.agentControlledInRun &&
+        (isOwnerAgentRunning(target) || target.agentResumePending)
+      ) {
+        enterThinkingState(target)
+      } else {
+        target.agentControlledInRun = false
+        clearAgentOverlay(target, false)
+      }
+    } else if (!target.userTakeover && hasVisualAgentOp(target)) {
+      const remainingVisual = [...target.agentOps.values()].filter((entry) => entry.visual)
+      if (remainingVisual.length > 0) {
+        const latest = remainingVisual[remainingVisual.length - 1]
+        target.agentActivity = {
+          ...(target.agentActivity ?? { active: true }),
+          active: true,
+          phase: 'active',
+          operation: latest.operation,
+          label: resolveActivityLabel(latest.operation, latest.intent),
+          gesture: undefined,
+          seq: ++target.agentSeq,
+          taskTitle: target.agentTaskTitle,
+        }
+        emitAgentActivity(target)
+        if (visible === target) syncPersistentOverlays(target)
+      }
+    }
+  }
+  const applyOwnerAgentMeta = (
+    owner: string,
+    patch: { taskTitle?: string; running?: boolean; reducedMotion?: boolean },
+  ) => {
+    const prevMeta = ownerAgentMeta.get(owner)
+    const nextMeta = {
+      taskTitle: patch.taskTitle !== undefined ? patch.taskTitle : prevMeta?.taskTitle,
+      running: typeof patch.running === 'boolean' ? patch.running : (prevMeta?.running ?? false),
+      reducedMotion: typeof patch.reducedMotion === 'boolean' ? patch.reducedMotion : prevMeta?.reducedMotion,
+    }
+    ownerAgentMeta.set(owner, nextMeta)
+    const endedRun = Boolean(prevMeta?.running) && nextMeta.running === false
+    for (const ownedTab of tabs.values()) {
+      if (ownedTab.state.owner !== owner) continue
+      if (nextMeta.taskTitle !== undefined) ownedTab.agentTaskTitle = nextMeta.taskTitle
+      if (typeof nextMeta.reducedMotion === 'boolean') ownedTab.reducedMotion = nextMeta.reducedMotion
+      ownedTab.agentOwnerRunning = nextMeta.running
+      if (nextMeta.running) {
+        ownedTab.agentResumePending = false
+        clearPasswordOverlays(ownedTab)
+      }
+      if (ownedTab.agentActivity) {
+        ownedTab.agentActivity = { ...ownedTab.agentActivity, taskTitle: ownedTab.agentTaskTitle }
+      }
+      if (nextMeta.running === false && (endedRun || !ownedTab.agentResumePending)) {
+        ownedTab.agentResumePending = false
+        ownedTab.agentControlledInRun = false
+        if (
+          !hasVisualAgentOp(ownedTab) &&
+          !ownedTab.agentHandoff &&
+          !ownedTab.userTakeover &&
+          ownedTab.agentActivity?.active
+        ) {
+          clearAgentOverlay(ownedTab, false)
+          continue
+        }
+      }
+      if (visible === ownedTab) positionOverlays(ownedTab)
     }
   }
   const showOverlay = async (
@@ -2030,29 +2115,7 @@ export function registerBrowserRuntime(options: {
         break
       case 'agent-meta': {
         if (tab.state.owner !== value.owner) return
-        const prevMeta = ownerAgentMeta.get(value.owner)
-        const nextMeta = {
-          taskTitle: value.taskTitle !== undefined ? value.taskTitle : prevMeta?.taskTitle,
-          running: typeof value.running === 'boolean' ? value.running : (prevMeta?.running ?? false),
-          reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : prevMeta?.reducedMotion,
-        }
-        ownerAgentMeta.set(value.owner, nextMeta)
-        if (value.taskTitle !== undefined) tab.agentTaskTitle = value.taskTitle
-        if (typeof value.reducedMotion === 'boolean') tab.reducedMotion = value.reducedMotion
-        if (typeof value.running === 'boolean') tab.agentOwnerRunning = value.running
-        if (value.running === true) {
-          for (const ownedTab of tabs.values()) {
-            if (ownedTab.state.owner === value.owner) clearPasswordOverlays(ownedTab)
-          }
-        }
-        if (!tab.agentOwnerRunning && !hasVisualAgentOp(tab) && tab.agentActivity?.phase === 'thinking') {
-          clearAgentOverlay(tab, false)
-          break
-        }
-        if (tab.agentActivity) {
-          tab.agentActivity = { ...tab.agentActivity, taskTitle: tab.agentTaskTitle }
-        }
-        if (visible === tab) positionOverlays(tab)
+        applyOwnerAgentMeta(value.owner, value)
         break
       }
       case 'view-mode':
@@ -2221,6 +2284,8 @@ export function registerBrowserRuntime(options: {
       inPageNavigatedAt: 0,
       agentOps: new Map(),
       agentSeq: 0,
+      agentControlledInRun: false,
+      agentResumePending: false,
       agentTaskTitle: initialMeta?.taskTitle,
       agentOwnerRunning: Boolean(initialMeta?.running),
       reducedMotion: Boolean(initialMeta?.reducedMotion),
@@ -3307,9 +3372,20 @@ export function registerBrowserRuntime(options: {
       if (item.kind !== 'agent') throw new Error('控制浮层已失效')
       const owner = tab.state.owner
       const tabId = tab.state.id
-      tab.userTakeover = undefined
-      tab.agentHandoff = undefined
-      abortAllAgentOps(tab, true)
+      for (const ownedTab of tabs.values()) {
+        if (ownedTab.state.owner !== owner) continue
+        ownedTab.agentControlledInRun = false
+        ownedTab.agentResumePending = false
+        if (ownedTab === tab) {
+          ownedTab.userTakeover = undefined
+          ownedTab.agentHandoff = undefined
+          abortAllAgentOps(ownedTab, true)
+        } else {
+          const pendingHandoffId = ownedTab.agentHandoff?.handoffId
+          abortAllAgentOps(ownedTab, true)
+          if (pendingHandoffId) clearPendingControl(ownedTab, pendingHandoffId)
+        }
+      }
       emit({ type: 'agent-abort-task', owner, tabId })
       return
     }
@@ -3780,6 +3856,8 @@ export function registerBrowserRuntime(options: {
   }
   getProfileSessionRef = getProfileSession
   const cleanupTab = (tab: Tab) => {
+    tab.agentControlledInRun = false
+    tab.agentResumePending = false
     tab.userTakeover = undefined
     tab.agentHandoff = undefined
     abortAllAgentOps(tab, true)
@@ -4789,6 +4867,8 @@ export function registerBrowserRuntime(options: {
     if (operation === 'handOff') {
       const payload = input[1] as { reason: string; actionHint?: string; resumeHint?: string }
       const handoffId = randomUUID()
+      tab.agentControlledInRun = false
+      tab.agentResumePending = false
       tab.userTakeover = undefined
       tab.agentHandoff = {
         handoffId,
@@ -5838,11 +5918,35 @@ export function registerBrowserRuntime(options: {
         return
       }
       case 'resolveHandOff': {
-        const [owner, tabId, handoffId] = args as [string, string, string | undefined]
+        const [owner, tabId, handoffId, resumeControl] = args as [
+          string,
+          string,
+          string | undefined,
+          boolean | undefined,
+        ]
         const tab = tabs.get(tabId)
         if (tab && tab.state.owner === owner) {
-          clearPendingControl(tab, typeof handoffId === 'string' ? handoffId : undefined)
+          const expectedHandoffId = typeof handoffId === 'string' ? handoffId : undefined
+          const cleared = clearPendingControl(tab, expectedHandoffId)
+          if (resumeControl === true && (cleared || (!tab.agentHandoff && !tab.userTakeover))) {
+            tab.agentControlledInRun = true
+            tab.agentResumePending = !isOwnerAgentRunning(tab)
+            if (tab.enabled) await setEnabled(tab, false)
+            clearPasswordOverlays(tab)
+            enterThinkingState(tab, '已交还，等待 Agent 继续…')
+          }
         }
+        return
+      }
+      case 'agentMeta': {
+        const [owner, meta] = args as [
+          string,
+          { taskTitle?: string; running?: boolean; reducedMotion?: boolean } | undefined,
+        ]
+        if (typeof owner !== 'string' || !owner || owner.length > 2048 || !meta || typeof meta !== 'object') {
+          throw new Error('浏览器 Agent 状态参数无效')
+        }
+        applyOwnerAgentMeta(owner, meta)
         return
       }
       case 'cleanupAgentTabs': {
@@ -6327,10 +6431,8 @@ export function registerBrowserRuntime(options: {
                 isWrite: true,
                 visual: true,
               })
-              if (opened.agentGraceTimer) {
-                clearTimeout(opened.agentGraceTimer)
-                opened.agentGraceTimer = undefined
-              }
+              opened.agentControlledInRun = true
+              opened.agentResumePending = false
               opened.agentActivity = {
                 active: true,
                 phase: 'active',
@@ -6365,23 +6467,7 @@ export function registerBrowserRuntime(options: {
                 }
               } finally {
                 opened.agentOps.delete(opId)
-                if (!hasVisualAgentOp(opened) && opened.agentActivity?.active && !opened.userTakeover) {
-                  if (opened.agentOwnerRunning && !opened.agentHandoff) {
-                    opened.agentActivity = {
-                      ...opened.agentActivity,
-                      active: true,
-                      phase: 'thinking',
-                      gesture: undefined,
-                    }
-                    emitAgentActivity(opened)
-                    opened.agentGraceTimer = setTimeout(() => {
-                      opened.agentGraceTimer = undefined
-                      if (!hasVisualAgentOp(opened) && !opened.userTakeover) clearAgentOverlay(opened, false)
-                    }, 8000)
-                  } else {
-                    clearAgentOverlay(opened, false)
-                  }
-                }
+                settleTabAfterVisualOp(opened)
               }
             }
             emit({ type: 'tab', tab: created })
@@ -6442,12 +6528,10 @@ export function registerBrowserRuntime(options: {
               isWrite: false,
               visual: true,
             })
-            if (tab.agentGraceTimer) {
-              clearTimeout(tab.agentGraceTimer)
-              tab.agentGraceTimer = undefined
-            }
             if (!tab.userTakeover) {
               if (tab.enabled) await setEnabled(tab, false)
+              tab.agentControlledInRun = true
+              tab.agentResumePending = false
               tab.agentActivity = {
                 ...(tab.agentActivity ?? { active: true }),
                 active: true,
@@ -6470,23 +6554,7 @@ export function registerBrowserRuntime(options: {
               )
             } finally {
               tab.agentOps.delete(shotOpId)
-              if (!hasVisualAgentOp(tab) && tab.agentActivity?.active && !tab.userTakeover) {
-                if (tab.agentOwnerRunning && !tab.agentHandoff) {
-                  tab.agentActivity = {
-                    ...tab.agentActivity,
-                    active: true,
-                    phase: 'thinking',
-                    gesture: undefined,
-                  }
-                  emitAgentActivity(tab)
-                  tab.agentGraceTimer = setTimeout(() => {
-                    tab.agentGraceTimer = undefined
-                    if (!hasVisualAgentOp(tab) && !tab.userTakeover) clearAgentOverlay(tab, false)
-                  }, 8000)
-                } else {
-                  clearAgentOverlay(tab, false)
-                }
-              }
+              settleTabAfterVisualOp(tab)
             }
           }
 
@@ -6498,15 +6566,13 @@ export function registerBrowserRuntime(options: {
           tab.agentOps.set(opId, { id: opId, operation, intent: opIntent, controller, isWrite, visual: isVisual })
           clearPasswordOverlays(tab)
           if (isVisual && !tab.userTakeover) {
-            if (tab.agentGraceTimer) {
-              clearTimeout(tab.agentGraceTimer)
-              tab.agentGraceTimer = undefined
-            }
             if (tab.agentHandoff) {
               tab.agentHandoff = undefined
               emit({ type: 'agent-handoff-clear', owner, tabId: tab.state.id, seq: ++tab.agentSeq })
             }
             if (tab.enabled) await setEnabled(tab, false)
+            tab.agentControlledInRun = true
+            tab.agentResumePending = false
             tab.agentActivity = {
               ...(tab.agentActivity ?? { active: true }),
               active: true,
@@ -6521,44 +6587,7 @@ export function registerBrowserRuntime(options: {
             if (visible === tab) syncPersistentOverlays(tab)
           }
           const trackedOps = new Map<string, { tab: Tab; opId: string }>([[tab.state.id, { tab, opId }]])
-          const restoreTabVisual = (target: Tab) => {
-            if (!hasVisualAgentOp(target) && !target.userTakeover) {
-              if (target.agentHandoff) {
-                clearAgentOverlay(target, true)
-                if (visible === target) syncPersistentOverlays(target)
-              } else if (target.agentOwnerRunning && target.agentActivity?.active) {
-                target.agentActivity = {
-                  ...(target.agentActivity ?? { active: true }),
-                  active: true,
-                  phase: 'thinking',
-                  gesture: undefined,
-                }
-                emitAgentActivity(target)
-                if (target.agentGraceTimer) clearTimeout(target.agentGraceTimer)
-                target.agentGraceTimer = setTimeout(() => {
-                  target.agentGraceTimer = undefined
-                  if (!hasVisualAgentOp(target) && !target.userTakeover) clearAgentOverlay(target, false)
-                }, 8000)
-              } else {
-                clearAgentOverlay(target, false)
-              }
-            } else if (!target.userTakeover) {
-              const remainingVisual = [...target.agentOps.values()].filter((entry) => entry.visual)
-              if (remainingVisual.length > 0) {
-                const latest = remainingVisual[remainingVisual.length - 1]
-                target.agentActivity = {
-                  ...(target.agentActivity ?? { active: true }),
-                  active: true,
-                  phase: 'active',
-                  operation: latest.operation,
-                  label: resolveActivityLabel(latest.operation, latest.intent),
-                  gesture: undefined,
-                }
-                emitAgentActivity(target)
-                if (visible === target) syncPersistentOverlays(target)
-              }
-            }
-          }
+          const restoreTabVisual = settleTabAfterVisualOp
           try {
             if (operation === 'batch') {
               const steps = input[1] as BrowserBatchStep[]
@@ -6668,16 +6697,14 @@ export function registerBrowserRuntime(options: {
                         }
                       }
                       touchAgentKeepAlive(nextTab, Math.max(30_000, deadline - Date.now()))
-                      if (nextTab.agentGraceTimer) {
-                        clearTimeout(nextTab.agentGraceTimer)
-                        nextTab.agentGraceTimer = undefined
-                      }
                       if (nextTab.agentHandoff) {
                         nextTab.agentHandoff = undefined
                         emit({ type: 'agent-handoff-clear', owner, tabId: nextTab.state.id, seq: ++nextTab.agentSeq })
                       }
                       if (nextTab.enabled) await setEnabled(nextTab, false)
                       clearPasswordOverlays(nextTab)
+                      nextTab.agentControlledInRun = true
+                      nextTab.agentResumePending = false
                       nextTab.agentActivity = {
                         ...(nextTab.agentActivity ?? { active: true }),
                         active: true,

@@ -39,7 +39,9 @@ const browser: BrowserPlatform = {
   cleanupAgentTabs: (owner, keepTabIds) => browserCall('cleanupAgentTabs', owner, keepTabIds),
   openLink: (url, owner) => browserCall('openLink', url, owner),
   stopAgent: (owner, tabId) => browserCall('stopAgent', owner, tabId),
-  resolveHandOff: (owner, tabId, handoffId) => browserCall('resolveHandOff', owner, tabId, handoffId),
+  resolveHandOff: (owner, tabId, handoffId, resumeControl) =>
+    browserCall('resolveHandOff', owner, tabId, handoffId, resumeControl),
+  agentMeta: (owner, meta) => browserCall('agentMeta', owner, meta),
   agentState: (owner, tabId) => browserCall('agentState', owner, tabId),
   passwordStatus: () => browserCall('passwordStatus'),
   passwordList: (profileId) => browserCall('passwordList', profileId),

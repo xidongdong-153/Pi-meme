@@ -347,7 +347,8 @@ export interface BrowserPlatform {
   cleanupAgentTabs?: (owner: string, keepTabIds?: string[]) => Promise<BrowserCleanupResult>
   openLink: (url: string, owner: string) => Promise<void>
   stopAgent?: (owner: string, tabId: string) => Promise<void>
-  resolveHandOff?: (owner: string, tabId: string, handoffId?: string) => Promise<void>
+  resolveHandOff?: (owner: string, tabId: string, handoffId?: string, resumeControl?: boolean) => Promise<void>
+  agentMeta?: (owner: string, meta: { taskTitle?: string; running?: boolean; reducedMotion?: boolean }) => Promise<void>
   agentState?: (
     owner: string,
     tabId: string,

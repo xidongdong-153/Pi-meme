@@ -997,7 +997,8 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
     }
   }
 
-  const captionLabel = agent?.label || '正在浏览网页'
+  const isThinking = agent?.phase === 'thinking'
+  const captionLabel = agent?.label?.trim() || (isThinking ? '等待 Agent 下一步…' : '正在浏览网页')
   const showRect =
     active &&
     target?.rect &&
@@ -1124,13 +1125,13 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
                 isLight ? 'text-blue-600' : 'text-blue-400',
               )}
             >
-              Agent 正在控制
+              {isThinking ? '等待下一步…' : 'Agent 正在控制'}
             </span>
           ) : (
             <div className="min-w-0 max-w-52 flex-1 leading-tight">
               <p className="truncate text-[12px] font-medium">{agent?.taskTitle?.trim() || '浏览器任务'}</p>
               <p className={cn('truncate text-[11px] font-medium', isLight ? 'text-blue-600' : 'text-blue-400')}>
-                {agent?.label?.trim() || 'Agent 正在控制'}
+                {agent?.label?.trim() || (isThinking ? '等待 Agent 下一步…' : 'Agent 正在控制')}
               </p>
             </div>
           )}

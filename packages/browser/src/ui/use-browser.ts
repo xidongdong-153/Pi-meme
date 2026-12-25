@@ -671,10 +671,10 @@ export function useBrowser({
     }
   }
   const resolveHandOff = useCallback(
-    async (tabId: string, handoffId?: string) => {
+    async (tabId: string, handoffId?: string, resumeControl?: boolean) => {
       if (!platform?.resolveHandOff) return
       try {
-        await platform.resolveHandOff(current.current.owner, tabId, handoffId)
+        await platform.resolveHandOff(current.current.owner, tabId, handoffId, resumeControl)
       } catch (cause) {
         setError(String(cause))
       }

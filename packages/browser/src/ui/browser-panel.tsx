@@ -249,7 +249,11 @@ export function BrowserPanel({
       .then((state) => {
         if (cancelled || !state) return
         setLocalAgentActive(Boolean(state.activity?.active))
-        setLocalAgentLabel(state.activity?.active ? state.activity.label || 'Agent 正在控制' : '')
+        setLocalAgentLabel(
+          state.activity?.active
+            ? state.activity.label || (state.activity.phase === 'thinking' ? '等待 Agent 下一步…' : 'Agent 正在控制')
+            : '',
+        )
       })
       .catch(() => {})
     return () => {
@@ -271,7 +275,9 @@ export function BrowserPanel({
       if (event.type === 'annotation-mode' && event.tabId === tab.id) setAnnotating(event.enabled)
       if (event.type === 'agent-activity' && event.owner === tab.owner && event.tabId === tab.id) {
         setLocalAgentActive(event.active)
-        setLocalAgentLabel(event.active ? event.label || 'Agent 正在控制' : '')
+        setLocalAgentLabel(
+          event.active ? event.label || (event.phase === 'thinking' ? '等待 Agent 下一步…' : 'Agent 正在控制') : '',
+        )
       }
       if (event.type === 'agent-handoff' && event.owner === tab.owner && event.tabId === tab.id) {
         setLocalAgentActive(false)
@@ -511,7 +517,8 @@ export function BrowserPanel({
         void platform.command(tab.id, { type: 'annotation-state' }).catch(() => {})
         void platform.command(tab.id, { type: 'view-mode', mode: currentViewMode.current }).catch(() => {})
         void platform.command(tab.id, { type: 'markers', annotations: currentAnnotations.current }).catch(() => {})
-        void platform.command(tab.id, { type: 'agent-meta', ...currentAgentMeta.current }).catch(() => {})
+        if (!platform.agentMeta)
+          void platform.command(tab.id, { type: 'agent-meta', ...currentAgentMeta.current }).catch(() => {})
         if (currentTab.current.keepAlive)
           void platform.command(tab.id, { type: 'keep-alive', enabled: true }).catch(() => {})
         if (editor) void platform.command(tab.id, { type: 'annotate', enabled: true })
@@ -535,6 +542,7 @@ export function BrowserPanel({
   }, [platform, tab.id, annotations])
 
   useEffect(() => {
+    if (platform.agentMeta) return
     void platform
       .command(tab.id, { type: 'agent-meta', owner: tab.owner, taskTitle, running: agentRunning, reducedMotion })
       .catch(() => {})
