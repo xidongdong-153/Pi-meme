@@ -8,6 +8,7 @@ import type { AgentPluginOption, ComposerProps } from './composer'
 import { editorCaret, setEditorCaret, setEditorSelection } from './rich-draft'
 import { skillMarker } from '@pi-meme/contracts/skills'
 import { completionQuery } from './completion-query'
+import type { ComposerBrowserTab } from './file-suggestions'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 
 export type CompletionItem =
@@ -26,6 +27,7 @@ export function useCommandCompletion({
   sessionStarted = true,
   projectPath,
   loadProjectFiles,
+  browserTabs,
   draft,
   onDraft,
   hint,
@@ -66,6 +68,7 @@ export function useCommandCompletion({
   onNameCommand?: () => void
   /** 为 false 时不列出压缩和命名。新会话还没有对话。 */
   sessionStarted?: boolean
+  browserTabs?: ComposerBrowserTab[]
   editing?: boolean
   mobile?: boolean
 }) {
@@ -91,19 +94,32 @@ export function useCommandCompletion({
 
   const query = completionQuery(draft, draftCaret, { swarmEnabled })
   const projectFiles = Boolean(projectPath && loadProjectFiles)
-  const fileCompletion = !mobile && suggestionsOpen && query?.kind === 'file' && projectFiles
+  const validBrowserTabs = React.useMemo(
+    () => (browserTabs ?? []).filter((tab) => /^https?:\/\//i.test(tab.url)),
+    [browserTabs],
+  )
+  const hasBrowserTabs = validBrowserTabs.length > 0
+  const fileCompletion = !mobile && suggestionsOpen && query?.kind === 'file' && (projectFiles || hasBrowserTabs)
   const fileQuery = query?.kind === 'file' ? query.query : undefined
+  const browserTabMatches = React.useMemo(() => {
+    if (!fileCompletion || !hasBrowserTabs) return []
+    const needle = (fileQuery ?? '').trim().toLowerCase()
+    if (!needle) return validBrowserTabs.slice(0, 6)
+    return validBrowserTabs
+      .filter((tab) => tab.title.toLowerCase().includes(needle) || tab.url.toLowerCase().includes(needle))
+      .slice(0, 6)
+  }, [fileCompletion, hasBrowserTabs, validBrowserTabs, fileQuery])
   const [fileResult, setFileResult] = React.useState<{
     path?: string
     query?: string
     entries: ProjectFile[]
     error?: string
   }>({ entries: [] })
-  const currentFiles = fileResult.path === projectPath && fileResult.query === fileQuery
-  const fileMatches = fileCompletion && currentFiles ? fileResult.entries : []
-  const fileError = currentFiles ? fileResult.error : undefined
+  const currentFiles = !projectFiles || (fileResult.path === projectPath && fileResult.query === fileQuery)
+  const fileMatches = fileCompletion && projectFiles && currentFiles ? fileResult.entries : []
+  const fileError = projectFiles && currentFiles ? fileResult.error : undefined
   React.useEffect(() => {
-    if (!fileCompletion || !projectPath || fileQuery === undefined || !loadProjectFiles) return
+    if (!fileCompletion || !projectFiles || !projectPath || fileQuery === undefined || !loadProjectFiles) return
     let cancelled = false
     const timer = setTimeout(() => {
       void loadProjectFiles(projectPath, fileQuery).then(
@@ -246,7 +262,8 @@ export function useCommandCompletion({
       ? []
       : [index],
   )
-  const matchCount = fileCompletion ? fileMatches.length : selectable.length
+  const fileTotalCount = browserTabMatches.length + fileMatches.length
+  const matchCount = fileCompletion ? fileTotalCount : selectable.length
   const activeIndex = fileCompletion
     ? Math.min(suggestionIndex, Math.max(0, matchCount - 1))
     : (selectable[Math.min(suggestionIndex, Math.max(0, matchCount - 1))] ?? -1)
@@ -378,6 +395,18 @@ export function useCommandCompletion({
     editor.current?.focus()
   }
 
+  function completeBrowserTab(tab: ComposerBrowserTab) {
+    if (query?.kind !== 'file') return
+    const safeTitle = (tab.title || tab.url)
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\[/g, '［')
+      .replace(/\]/g, '］')
+      .trim()
+      .slice(0, 120)
+    const insertion = `[网页：${safeTitle || tab.url}](${tab.url})（tabId: ${tab.id}） `
+    replaceFileQuery(insertion, false)
+  }
+
   function completeFile(file: ProjectFile, drill = false) {
     if (query?.kind !== 'file') return
     const path = file.path + (file.kind === 'directory' ? '/' : '')
@@ -413,9 +442,11 @@ export function useCommandCompletion({
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           if (matchCount)
             setSuggestionIndex((index) => (index + (event.key === 'ArrowDown' ? 1 : -1) + matchCount) % matchCount)
-        } else if (fileMatches[activeIndex]) {
-          const file = fileMatches[activeIndex]
-          completeFile(file, event.key === 'Tab' && file.kind === 'directory')
+        } else if (activeIndex >= 0 && activeIndex < browserTabMatches.length) {
+          completeBrowserTab(browserTabMatches[activeIndex]!)
+        } else {
+          const file = fileMatches[activeIndex - browserTabMatches.length]
+          if (file) completeFile(file, event.key === 'Tab' && file.kind === 'directory')
         }
         return
       }
@@ -466,11 +497,14 @@ export function useCommandCompletion({
           : (currentMcp?.error ?? (!currentMcp ? '正在读取 MCP 服务…' : undefined))
         : undefined,
     fileCompletion,
+    showFiles: projectFiles,
+    browserTabMatches,
     fileMatches,
     fileQuery,
     fileError,
-    filesLoading: fileCompletion && !currentFiles,
+    filesLoading: fileCompletion && projectFiles && !currentFiles,
     completeFile,
+    completeBrowserTab,
     replaceFileQuery,
     skillCompletion,
     commandQuery: query?.kind === 'command' ? query.query : undefined,

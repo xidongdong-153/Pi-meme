@@ -682,6 +682,7 @@ export function useChatSession(options: ChatSessionOptions) {
       submittedConfiguration: MessageConfiguration = { ...configurationRef.current },
       feedback = false,
       visualization?: VisualizationMessageContext,
+      requireIdle = false,
     ) => {
       const source = composerStore.getSnapshot()
       const sourceRevision = source.revision
@@ -945,6 +946,17 @@ export function useChatSession(options: ChatSessionOptions) {
         Boolean(outgoing.forSession(sessionKey)) ||
         queuesMessage(currentChat) ||
         (!currentChat.stopped && promptPending.current)
+      if (
+        requireIdle &&
+        (running ||
+          currentChat.running ||
+          currentChat.paused ||
+          currentChat.queuePaused ||
+          currentChat.compacting?.active ||
+          promptPending.current ||
+          undoPending.current !== null)
+      )
+        return false
       if (planAction && running) return false
       if (swarm && (running || sendingPrompt.current || !canStartSwarm(currentChat))) {
         onError('请等当前任务结束后再发起 Swarm')
@@ -1183,8 +1195,27 @@ export function useChatSession(options: ChatSessionOptions) {
   )
 
   const requestSubmit = useCallback(
-    async (plan?: PlanAction, text?: string, feedback = false, visualization?: VisualizationMessageContext) => {
+    async (
+      plan?: PlanAction,
+      text?: string,
+      feedback = false,
+      visualization?: VisualizationMessageContext,
+      requireIdle = false,
+    ) => {
       if (feedback && queueEdit.current) return false
+      if (requireIdle) {
+        const snapshot = chatStream.getSnapshot()
+        if (
+          snapshot.running ||
+          snapshot.paused ||
+          snapshot.queuePaused ||
+          snapshot.compacting?.active ||
+          promptPending.current ||
+          undoPending.current !== null ||
+          queueEdit.current !== null
+        )
+          return false
+      }
       if (preparingSubmission.current || undoPending.current || (plan && promptPending.current)) return false
       const original = composerStore.getSnapshot()
       const source: ComposerDraftState =
@@ -1285,6 +1316,7 @@ export function useChatSession(options: ChatSessionOptions) {
           submittedConfiguration,
           feedback,
           visualization,
+          requireIdle,
         )
       } finally {
         unsubscribe()
@@ -1683,6 +1715,7 @@ export function useChatSession(options: ChatSessionOptions) {
     submitComposer: requestSubmit,
     submitVisualization: (text: string, context: VisualizationMessageContext) =>
       requestSubmit(undefined, text, true, structuredClone(context)),
+    submitBrowserFeedback: (text: string) => requestSubmit(undefined, text, true, undefined, true),
     submitPlan: (plan: PlanAction, text?: string) => requestSubmit(plan, text),
     taskControl,
     canStartSwarm: options.swarmEnabled !== false && canStartSwarm(chat) && !editingQueue && !pendingTask && !undoing,

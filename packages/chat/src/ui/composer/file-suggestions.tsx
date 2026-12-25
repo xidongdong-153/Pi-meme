@@ -1,29 +1,43 @@
 import type { ProjectFile } from '@pi-meme/contracts/desktop'
-import { ChevronRight, File, Folder } from 'lucide-react'
+import { ChevronRight, File, Folder, Globe } from 'lucide-react'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { useSuggestionPlacement } from './use-suggestion-placement'
 
+export type ComposerBrowserTab = {
+  id: string
+  title: string
+  url: string
+  favicon?: string
+}
+
 export function FileSuggestions({
   matches,
+  browserTabs = [],
+  showFiles = true,
   query,
   loading,
   error,
   suggestionIndex,
   onComplete,
+  onCompleteBrowserTab,
   onDirectory,
 }: {
   matches: ProjectFile[]
+  browserTabs?: ComposerBrowserTab[]
+  showFiles?: boolean
   query: string
   loading: boolean
   error?: string
   suggestionIndex: number
   onComplete: (file: ProjectFile, drill?: boolean) => void
+  onCompleteBrowserTab?: (tab: ComposerBrowserTab) => void
   onDirectory: (value: string) => void
 }) {
   const { ref, placement, maxHeight } = useSuggestionPlacement()
   const slash = query.lastIndexOf('/')
   const directory = slash < 0 ? '' : query.slice(0, slash + 1)
   const segments = directory.split('/').filter(Boolean)
+  const tabCount = browserTabs.length
   return (
     <div
       ref={ref}
@@ -36,92 +50,145 @@ export function FileSuggestions({
       <div
         id="composer-suggestions"
         role="listbox"
-        aria-label="文件与文件夹"
+        aria-label={tabCount > 0 ? '网页标签与文件' : '文件与文件夹'}
         className="max-h-[min(22rem,50vh)] overflow-y-auto overscroll-contain"
       >
-        <div role="group" aria-label="文件与文件夹">
-          <div className="flex flex-wrap items-center gap-1 px-3 pb-1 pt-2 text-xs text-muted-foreground">
-            <span className="shrink-0">文件与文件夹</span>
-            {directory && (
-              <nav aria-label="文件目录" className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-                {['项目', ...segments].map((segment, index) => {
-                  const path = segments.slice(0, index).join('/') + (index ? '/' : '')
-                  return (
-                    <button
-                      key={index}
-                      type="button"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => onDirectory(/\s/u.test(path) ? `@"${path}` : `@${path}`)}
-                      className="min-w-0 max-w-full break-all text-left hover:text-foreground"
-                    >
-                      / {segment}
-                    </button>
-                  )
-                })}
-              </nav>
-            )}
-          </div>
+        {tabCount > 0 && onCompleteBrowserTab ? (
           <div
-            className="max-h-[min(16rem,50vh)] overflow-y-auto overscroll-contain"
-            style={maxHeight ? { maxHeight: Math.max(100, maxHeight - 40) } : undefined}
+            role="group"
+            aria-label="当前会话网页标签"
+            className={cn(showFiles && 'mb-1 border-b border-border/50 pb-1')}
           >
-            {matches.map((file, index) => {
-              const folder = file.kind === 'directory'
-              const name = file.path.slice(file.path.lastIndexOf('/') + 1)
-              const parent = file.path.slice(0, file.path.lastIndexOf('/') + 1)
+            <div className="px-3 pb-1 pt-1.5 text-xs text-muted-foreground">当前会话网页标签</div>
+            {browserTabs.map((tab, index) => {
+              let host = tab.url
+              try {
+                const parsed = new URL(tab.url)
+                host = `${parsed.host}${parsed.pathname === '/' ? '' : parsed.pathname}`
+              } catch {
+                // ignore
+              }
               return (
-                <div key={file.path} className={cn('flex rounded-lg', index === suggestionIndex && 'bg-secondary')}>
+                <div key={tab.id} className={cn('flex rounded-lg', index === suggestionIndex && 'bg-secondary')}>
                   <button
                     id={`composer-option-${index}`}
                     type="button"
                     tabIndex={-1}
                     role="option"
-                    aria-label={file.path}
+                    aria-label={`网页标签：${tab.title || tab.url}`}
                     aria-selected={index === suggestionIndex}
                     onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => onComplete(file)}
+                    onClick={() => onCompleteBrowserTab(tab)}
                     className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary/60"
                   >
                     <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
-                      {folder ? (
-                        <Folder className="size-4 text-muted-foreground" />
+                      {tab.favicon ? (
+                        <img src={tab.favicon} alt="" className="size-4 rounded-sm object-contain" />
                       ) : (
-                        <File className="size-4 text-muted-foreground" />
+                        <Globe className="size-4 text-muted-foreground" />
                       )}
                     </span>
-                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {name}
-                        {folder ? '/' : ''}
-                      </span>
-                      {!directory && parent && (
-                        <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">{parent}</span>
-                      )}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                      <span className="min-w-0 truncate">{tab.title || host}</span>
+                      <span className="min-w-0 truncate text-xs text-muted-foreground">{host}</span>
                     </span>
                   </button>
-                  {folder && (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      aria-label={`进入目录 ${file.path}`}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => onComplete(file, true)}
-                      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs text-muted-foreground hover:bg-secondary/60"
-                    >
-                      {index === suggestionIndex && <span>进入目录 Tab</span>}
-                      <ChevronRight className="size-3.5" />
-                    </button>
-                  )}
                 </div>
               )
             })}
-            {!matches.length && (
-              <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
-                {loading ? '正在查找文件…' : error || '没有匹配的文件'}
-              </div>
-            )}
           </div>
-        </div>
+        ) : null}
+        {showFiles ? (
+          <div role="group" aria-label="文件与文件夹">
+            <div className="flex flex-wrap items-center gap-1 px-3 pb-1 pt-2 text-xs text-muted-foreground">
+              <span className="shrink-0">文件与文件夹</span>
+              {directory && (
+                <nav aria-label="文件目录" className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+                  {['项目', ...segments].map((segment, index) => {
+                    const path = segments.slice(0, index).join('/') + (index ? '/' : '')
+                    return (
+                      <button
+                        key={index}
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => onDirectory(/\s/u.test(path) ? `@"${path}` : `@${path}`)}
+                        className="min-w-0 max-w-full break-all text-left hover:text-foreground"
+                      >
+                        / {segment}
+                      </button>
+                    )
+                  })}
+                </nav>
+              )}
+            </div>
+            <div
+              className="max-h-[min(16rem,50vh)] overflow-y-auto overscroll-contain"
+              style={maxHeight ? { maxHeight: Math.max(100, maxHeight - 40) } : undefined}
+            >
+              {matches.map((file, index) => {
+                const optionIndex = tabCount + index
+                const folder = file.kind === 'directory'
+                const name = file.path.slice(file.path.lastIndexOf('/') + 1)
+                const parent = file.path.slice(0, file.path.lastIndexOf('/') + 1)
+                return (
+                  <div
+                    key={file.path}
+                    className={cn('flex rounded-lg', optionIndex === suggestionIndex && 'bg-secondary')}
+                  >
+                    <button
+                      id={`composer-option-${optionIndex}`}
+                      type="button"
+                      tabIndex={-1}
+                      role="option"
+                      aria-label={file.path}
+                      aria-selected={optionIndex === suggestionIndex}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => onComplete(file)}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary/60"
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
+                        {folder ? (
+                          <Folder className="size-4 text-muted-foreground" />
+                        ) : (
+                          <File className="size-4 text-muted-foreground" />
+                        )}
+                      </span>
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {name}
+                          {folder ? '/' : ''}
+                        </span>
+                        {!directory && parent && (
+                          <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                            {parent}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    {folder && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-label={`进入目录 ${file.path}`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => onComplete(file, true)}
+                        className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs text-muted-foreground hover:bg-secondary/60"
+                      >
+                        {optionIndex === suggestionIndex && <span>进入目录 Tab</span>}
+                        <ChevronRight className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+              {!matches.length && (
+                <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+                  {loading ? '正在查找文件…' : error || '没有匹配的文件'}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   )

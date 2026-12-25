@@ -67,6 +67,7 @@ export function ComposerEditor({
   onRenameSession,
   projectPath,
   loadProjectFiles,
+  browserTabs,
   selectedSkills,
   onSkills,
   fileReferences = emptyFileReferences,
@@ -103,6 +104,7 @@ export function ComposerEditor({
   | 'mcp'
   | 'projectPath'
   | 'loadProjectFiles'
+  | 'browserTabs'
   | 'draft'
   | 'onDraft'
   | 'hint'
@@ -180,12 +182,15 @@ export function ComposerEditor({
     matches,
     commandCompletion,
     fileCompletion,
+    showFiles,
+    browserTabMatches,
     fileMatches,
     fileQuery,
     fileError,
     mcpStatus,
     filesLoading,
     completeFile,
+    completeBrowserTab,
     replaceFileQuery,
     skillCompletion,
     commandQuery,
@@ -214,6 +219,7 @@ export function ComposerEditor({
     sessionStarted,
     projectPath,
     loadProjectFiles,
+    browserTabs,
     draft,
     onDraft,
     hint,
@@ -539,14 +545,17 @@ export function ComposerEditor({
 
   return (
     <div className="composer-editor relative w-full">
-      {fileCompletion && (
+      {fileCompletion && (browserTabMatches.length > 0 || showFiles) && (
         <FileSuggestions
           matches={fileMatches}
+          browserTabs={browserTabMatches}
+          showFiles={showFiles}
           query={fileQuery ?? ''}
           loading={filesLoading}
           error={fileError}
           suggestionIndex={suggestionIndex}
           onComplete={completeFile}
+          onCompleteBrowserTab={completeBrowserTab}
           onDirectory={replaceFileQuery}
         />
       )}
@@ -584,7 +593,7 @@ export function ComposerEditor({
         aria-expanded={fileCompletion || commandCompletion}
         aria-controls={fileCompletion || commandCompletion ? 'composer-suggestions' : undefined}
         aria-activedescendant={
-          suggestionIndex >= 0 && (fileMatches.length || matches.length)
+          suggestionIndex >= 0 && (browserTabMatches.length || fileMatches.length || matches.length)
             ? `composer-option-${suggestionIndex}`
             : undefined
         }

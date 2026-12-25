@@ -15,6 +15,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 import type { ComposerAttachment } from './image-attachment'
 import { useComposerFiles } from './use-composer-files'
 import { ComposerEditor } from './composer-editor'
+import type { ComposerBrowserTab } from './file-suggestions'
 import type { ComposerDraftStore } from './composer-state'
 import { ComposerToolbar } from './composer-toolbar'
 import type { TaskControl } from './task-control'
@@ -68,6 +69,7 @@ export type ComposerProps = {
   uploadAttachment: ChatBridge['uploadAttachment']
   projectPath?: string
   loadProjectFiles?: ChatBridge['getProjectFiles']
+  browserTabs?: ComposerBrowserTab[]
   selectedSkills: PiSlashCommand[]
   onSkills: (skills: PiSlashCommand[]) => void
   fileReferences?: FileCodeReference[]
@@ -150,6 +152,7 @@ export function Composer({
   uploadAttachment,
   projectPath,
   loadProjectFiles,
+  browserTabs,
   selectedSkills,
   onSkills,
   fileReferences = [],
@@ -435,6 +438,7 @@ export function Composer({
             onRenameSession={onRenameSession}
             projectPath={projectPath}
             loadProjectFiles={loadProjectFiles}
+            browserTabs={browserTabs}
             selectedSkills={selectedSkills}
             onSkills={onSkills}
             fileReferences={fileReferences}
