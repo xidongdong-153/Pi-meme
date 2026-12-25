@@ -2,14 +2,21 @@ import { mkdir, open, readFile, readdir, rename, writeFile, rm } from 'node:fs/p
 import { constants } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type {
-  BrowserAnnotation,
-  BrowserDownload,
-  BrowserPermission,
-  BrowserSettings,
-  BrowserSnapshot,
-  BrowserWorkspace,
-  BrowserWorkspaceMetadata,
+import {
+  browserProfilePartition,
+  browserSupportedPermissions,
+  defaultBrowserProfileId,
+  defaultBrowserProfilePartition,
+  type BrowserAnnotation,
+  type BrowserBookmark,
+  type BrowserDownload,
+  type BrowserPermission,
+  type BrowserProfile,
+  type BrowserProfileBucket,
+  type BrowserSettings,
+  type BrowserSnapshot,
+  type BrowserWorkspace,
+  type BrowserWorkspaceMetadata,
 } from '@pi-meme/contracts/browser'
 import { validAnnotation } from '../shared/annotations'
 
@@ -24,15 +31,88 @@ const defaults: BrowserSettings = {
   downloadDirectory: '',
   askDownload: true,
 }
-function empty(): BrowserSnapshot {
+const profileIdPattern = /^[\w-]{1,64}$/
+const validColorPattern = /^[a-zA-Z0-9#(),.% -]{1,32}$/
+const allowedPermissionSet = new Set<string>(browserSupportedPermissions)
+
+type PersistedBrowserState = {
+  settings: BrowserSettings
+  profiles: BrowserProfile[]
+  activeProfileId: string
+  profileData: Record<string, BrowserProfileBucket>
+}
+
+function emptyBucket(): BrowserProfileBucket {
   return {
-    settings: { ...defaults },
     permissions: [],
     history: [],
     searchQueries: [],
     downloads: [],
+    bookmarks: [],
   }
 }
+
+function defaultProfile(createdAt = new Date().toISOString()): BrowserProfile {
+  return {
+    id: defaultBrowserProfileId,
+    name: '默认',
+    partition: defaultBrowserProfilePartition,
+    createdAt,
+  }
+}
+
+function empty(): PersistedBrowserState {
+  return {
+    settings: { ...defaults },
+    profiles: [defaultProfile()],
+    activeProfileId: defaultBrowserProfileId,
+    profileData: { [defaultBrowserProfileId]: emptyBucket() },
+  }
+}
+
+function normalizeBucket(value: unknown): BrowserProfileBucket {
+  const raw = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const downloads = Array.isArray(raw.downloads)
+    ? (raw.downloads as BrowserDownload[]).map((item) =>
+        item.state === 'progressing' ? { ...item, state: 'interrupted' as const } : item,
+      )
+    : []
+  return {
+    permissions: Array.isArray(raw.permissions) ? (raw.permissions as BrowserPermission[]) : [],
+    history: Array.isArray(raw.history) ? (raw.history as BrowserSnapshot['history']) : [],
+    searchQueries: Array.isArray(raw.searchQueries)
+      ? (raw.searchQueries as NonNullable<BrowserSnapshot['searchQueries']>)
+      : [],
+    downloads,
+    bookmarks: Array.isArray(raw.bookmarks) ? (raw.bookmarks as BrowserBookmark[]) : [],
+  }
+}
+
+function toSnapshot(state: PersistedBrowserState): BrowserSnapshot {
+  const activeId = state.profileData[state.activeProfileId] ? state.activeProfileId : defaultBrowserProfileId
+  const bucket = state.profileData[activeId] ?? emptyBucket()
+  return {
+    settings: state.settings,
+    profiles: state.profiles,
+    activeProfileId: activeId,
+    bookmarks: bucket.bookmarks,
+    permissions: bucket.permissions,
+    history: bucket.history,
+    searchQueries: bucket.searchQueries,
+    downloads: bucket.downloads,
+    profileData: state.profileData,
+  }
+}
+
+function restoreSettings(raw: unknown): BrowserSettings {
+  const savedSettings = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const restored: Record<string, unknown> = { ...defaults }
+  for (const key of Object.keys(defaults)) {
+    if (Object.hasOwn(savedSettings, key)) restored[key] = savedSettings[key]
+  }
+  return restored as BrowserSettings
+}
+
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 type SavedAnnotation = Omit<BrowserAnnotation, 'image'> & { asset?: string }
 type SavedWorkspace = Omit<BrowserWorkspace, 'annotations' | 'editor'> & {
@@ -41,40 +121,94 @@ type SavedWorkspace = Omit<BrowserWorkspace, 'annotations' | 'editor'> & {
 }
 
 export class BrowserStore {
-  private state = empty()
+  private state: PersistedBrowserState = empty()
   private pending: Promise<unknown> = Promise.resolve()
   constructor(private readonly directory: string) {}
   async initialize() {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
     try {
-      const saved = JSON.parse(await readFile(path.join(this.directory, 'state.json'), 'utf8')) as BrowserSnapshot
-      if (
-        !saved ||
-        !Array.isArray(saved.permissions) ||
-        !Array.isArray(saved.history) ||
-        !Array.isArray(saved.downloads)
-      )
-        throw new Error('浏览器存档结构无效')
-      const savedSettings =
-        saved.settings && typeof saved.settings === 'object' ? (saved.settings as Record<string, unknown>) : {}
-      const restoredSettings: Record<string, unknown> = { ...defaults }
-      for (const key of Object.keys(defaults)) {
-        if (Object.hasOwn(savedSettings, key)) restoredSettings[key] = savedSettings[key]
+      const saved = JSON.parse(await readFile(path.join(this.directory, 'state.json'), 'utf8')) as Record<
+        string,
+        unknown
+      >
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('浏览器存档结构无效')
+      const settings = restoreSettings(saved.settings)
+      if (saved.profileData && typeof saved.profileData === 'object' && !Array.isArray(saved.profileData)) {
+        const rawProfiles = Array.isArray(saved.profiles) ? (saved.profiles as BrowserProfile[]) : []
+        const seen = new Set<string>()
+        const profiles: BrowserProfile[] = []
+        for (const item of rawProfiles) {
+          if (
+            !item ||
+            typeof item.id !== 'string' ||
+            !profileIdPattern.test(item.id) ||
+            seen.has(item.id) ||
+            typeof item.name !== 'string'
+          )
+            continue
+          seen.add(item.id)
+          profiles.push({
+            id: item.id,
+            name: item.name.trim() || (item.id === defaultBrowserProfileId ? '默认' : item.id),
+            ...(typeof item.color === 'string' && item.color.trim() ? { color: item.color.trim() } : {}),
+            partition: browserProfilePartition(item.id),
+            createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+          })
+        }
+        if (!seen.has(defaultBrowserProfileId)) profiles.unshift(defaultProfile())
+        const rawData = saved.profileData as Record<string, unknown>
+        const profileData: Record<string, BrowserProfileBucket> = {}
+        for (const profile of profiles) {
+          profileData[profile.id] = normalizeBucket(rawData[profile.id])
+        }
+        const rawActive = typeof saved.activeProfileId === 'string' ? saved.activeProfileId : defaultBrowserProfileId
+        const activeProfileId = profileData[rawActive] ? rawActive : defaultBrowserProfileId
+        this.state = { settings, profiles, activeProfileId, profileData }
+        return
       }
+      if (!Array.isArray(saved.permissions) || !Array.isArray(saved.history) || !Array.isArray(saved.downloads))
+        throw new Error('浏览器存档结构无效')
       this.state = {
-        ...saved,
-        settings: restoredSettings as BrowserSettings,
-        searchQueries: Array.isArray(saved.searchQueries) ? saved.searchQueries : [],
-        downloads: saved.downloads.map((item) =>
-          item.state === 'progressing' ? { ...item, state: 'interrupted' } : item,
-        ),
+        settings,
+        profiles: [defaultProfile()],
+        activeProfileId: defaultBrowserProfileId,
+        profileData: {
+          [defaultBrowserProfileId]: normalizeBucket(saved),
+        },
       }
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     }
   }
-  snapshot() {
-    return structuredClone(this.state)
+  snapshot(): BrowserSnapshot {
+    return structuredClone(toSnapshot(this.state))
+  }
+  private hasProfile(id: string) {
+    return this.state.profiles.some((profile) => profile.id === id)
+  }
+  private resolveTabProfileId(profileId: unknown): string {
+    return typeof profileId === 'string' && this.hasProfile(profileId) ? profileId : defaultBrowserProfileId
+  }
+  private targetProfileId(state: PersistedBrowserState, profileId?: string): string {
+    if (profileId === undefined || profileId === null || profileId === '') return state.activeProfileId
+    if (typeof profileId !== 'string' || !profileIdPattern.test(profileId) || !state.profileData[profileId])
+      throw new Error('浏览器配置不存在')
+    return profileId
+  }
+  private bucketFor(state: PersistedBrowserState, profileId?: string): BrowserProfileBucket {
+    const id = this.targetProfileId(state, profileId)
+    state.profileData[id] ??= emptyBucket()
+    return state.profileData[id]
+  }
+  profileData(profileId?: string): BrowserProfileBucket & { profileId: string } {
+    const id =
+      typeof profileId === 'string' && this.state.profileData[profileId]
+        ? profileId
+        : this.state.profileData[this.state.activeProfileId]
+          ? this.state.activeProfileId
+          : defaultBrowserProfileId
+    const bucket = this.state.profileData[id] ?? emptyBucket()
+    return { profileId: id, ...structuredClone(bucket) }
   }
   private serialize<T>(action: () => Promise<T>) {
     const result = this.pending.then(action)
@@ -91,13 +225,129 @@ export class BrowserStore {
       await rm(temporary, { force: true })
     }
   }
-  private change(action: (state: BrowserSnapshot) => void) {
+  private change(action: (state: PersistedBrowserState) => void) {
     return this.serialize(async () => {
-      const next = this.snapshot()
+      const next = structuredClone(this.state)
       action(next)
       await this.write('state.json', next)
       this.state = next
       return this.snapshot()
+    })
+  }
+  profileCreate(value: unknown) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('浏览器配置参数无效')
+    const input = value as { name?: unknown; color?: unknown }
+    const name = typeof input.name === 'string' ? input.name.trim() : ''
+    if (!name || name.length > 40) throw new Error('配置名称须为 1 至 40 个字符')
+    const color =
+      input.color === undefined || input.color === ''
+        ? undefined
+        : typeof input.color === 'string' && validColorPattern.test(input.color.trim())
+          ? input.color.trim()
+          : undefined
+    if (input.color !== undefined && input.color !== '' && !color) throw new Error('配置颜色格式无效')
+    return this.change((state) => {
+      if (state.profiles.length >= 20) throw new Error('浏览器配置数量已达上限')
+      const id = randomUUID()
+      state.profiles.push({
+        id,
+        name,
+        ...(color ? { color } : {}),
+        partition: browserProfilePartition(id),
+        createdAt: new Date().toISOString(),
+      })
+      state.profileData[id] = emptyBucket()
+    })
+  }
+  profileUpdate(id: string, value: unknown) {
+    if (!profileIdPattern.test(id)) throw new Error('浏览器配置标识无效')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('浏览器配置参数无效')
+    const patch = value as { name?: unknown; color?: unknown }
+    return this.change((state) => {
+      const profile = state.profiles.find((item) => item.id === id)
+      if (!profile) throw new Error('浏览器配置不存在')
+      if (patch.name !== undefined) {
+        const name = typeof patch.name === 'string' ? patch.name.trim() : ''
+        if (!name || name.length > 40) throw new Error('配置名称须为 1 至 40 个字符')
+        profile.name = name
+      }
+      if (patch.color !== undefined) {
+        if (patch.color === '' || patch.color === null) delete profile.color
+        else if (typeof patch.color === 'string' && validColorPattern.test(patch.color.trim()))
+          profile.color = patch.color.trim()
+        else throw new Error('配置颜色格式无效')
+      }
+    })
+  }
+  profileSelect(id: string) {
+    if (!profileIdPattern.test(id)) throw new Error('浏览器配置标识无效')
+    return this.change((state) => {
+      if (!state.profiles.some((item) => item.id === id)) throw new Error('浏览器配置不存在')
+      state.activeProfileId = id
+      state.profileData[id] ??= emptyBucket()
+    })
+  }
+  profileDelete(id: string) {
+    if (!profileIdPattern.test(id)) throw new Error('浏览器配置标识无效')
+    if (id === defaultBrowserProfileId) throw new Error('默认配置无法删除')
+    return this.change((state) => {
+      const index = state.profiles.findIndex((item) => item.id === id)
+      if (index === -1) throw new Error('浏览器配置不存在')
+      state.profiles.splice(index, 1)
+      delete state.profileData[id]
+      if (state.activeProfileId === id) state.activeProfileId = defaultBrowserProfileId
+    })
+  }
+  bookmarkSave(value: unknown, profileId?: string) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('书签参数无效')
+    const input = value as {
+      id?: unknown
+      title?: unknown
+      url?: unknown
+      favicon?: unknown
+      folder?: unknown
+      pinned?: unknown
+    }
+    const rawUrl = typeof input.url === 'string' ? input.url.trim() : ''
+    let parsed: URL
+    try {
+      parsed = new URL(rawUrl)
+    } catch {
+      throw new Error('书签网址无效')
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password)
+      throw new Error('书签须使用不含账号信息的 HTTP 或 HTTPS 网址')
+    const title = (typeof input.title === 'string' ? input.title.trim() : '').slice(0, 300) || parsed.host
+    const favicon =
+      typeof input.favicon === 'string' &&
+      input.favicon.length <= 700_000 &&
+      /^https?:|^data:image\//.test(input.favicon)
+        ? input.favicon
+        : undefined
+    const folder =
+      typeof input.folder === 'string' && input.folder.trim() ? input.folder.trim().slice(0, 100) : undefined
+    const pinned = typeof input.pinned === 'boolean' ? input.pinned : undefined
+    const existingId = typeof input.id === 'string' && /^[\w-]{1,128}$/.test(input.id) ? input.id : undefined
+    return this.change((state) => {
+      const bucket = this.bucketFor(state, profileId)
+      const previous = existingId ? bucket.bookmarks.find((item) => item.id === existingId) : undefined
+      const bookmark: BrowserBookmark = {
+        id: previous?.id ?? existingId ?? randomUUID(),
+        title,
+        url: parsed.href,
+        ...(favicon !== undefined ? { favicon } : previous?.favicon ? { favicon: previous.favicon } : {}),
+        ...(folder !== undefined ? { folder } : {}),
+        ...(pinned !== undefined ? { pinned } : previous?.pinned ? { pinned: previous.pinned } : {}),
+        createdAt: previous?.createdAt ?? new Date().toISOString(),
+      }
+      bucket.bookmarks = [bookmark, ...bucket.bookmarks.filter((item) => item.id !== bookmark.id)].slice(0, 2000)
+    })
+  }
+  bookmarkRemove(id: string, profileId?: string) {
+    if (typeof id !== 'string' || !id) throw new Error('书签标识无效')
+    return this.change((state) => {
+      const bucket = this.bucketFor(state, profileId)
+      bucket.bookmarks = bucket.bookmarks.filter((item) => item.id !== id)
     })
   }
   settings(value: unknown) {
@@ -124,63 +374,59 @@ export class BrowserStore {
       Object.assign(state.settings, patch)
     })
   }
-  permission(value: unknown) {
+  permission(value: unknown, profileId?: string) {
     const item = value as BrowserPermission
     if (
       !item ||
       new URL(item.origin).origin !== item.origin ||
       !['http:', 'https:'].includes(new URL(item.origin).protocol) ||
-      ![
-        'media',
-        'geolocation',
-        'clipboard-read',
-        'notifications',
-        'display-capture',
-        'midi',
-        'pointerLock',
-        'fullscreen',
-      ].includes(item.permission) ||
+      !allowedPermissionSet.has(item.permission) ||
       !['ask', 'allow', 'deny'].includes(item.value)
     )
       throw new Error('网站权限无效')
     return this.change((state) => {
-      state.permissions = state.permissions.filter((p) => p.origin !== item.origin || p.permission !== item.permission)
-      if (item.value !== 'ask') state.permissions.push(item)
+      const bucket = this.bucketFor(state, profileId)
+      bucket.permissions = bucket.permissions.filter(
+        (p) => p.origin !== item.origin || p.permission !== item.permission,
+      )
+      if (item.value !== 'ask') bucket.permissions.push(item)
     })
   }
-  history(value?: unknown) {
+  history(value?: unknown, profileId?: string) {
     return this.change((state) => {
-      if (typeof value === 'string') state.history = state.history.filter((item) => item.id !== value)
+      const bucket = this.bucketFor(state, profileId)
+      if (typeof value === 'string') bucket.history = bucket.history.filter((item) => item.id !== value)
       else if (value && typeof value === 'object') {
         const item = value as NonNullable<BrowserSnapshot['history']>[number]
         if (!item.id || !/^https?:\/\//.test(item.url) || typeof item.title !== 'string')
           throw new Error('浏览记录无效')
-        const existing = state.history.find((previous) => previous.url === item.url)
+        const existing = bucket.history.find((previous) => previous.url === item.url)
         const sameVisit = existing && existing.visitedAt === item.visitedAt
         const nextItem = {
           ...item,
           favicon: item.favicon || existing?.favicon,
           visitCount: sameVisit ? (existing.visitCount ?? 1) : (existing?.visitCount ?? 0) + 1,
         }
-        state.history = [nextItem, ...state.history.filter((previous) => previous.url !== item.url)].slice(0, 2000)
+        bucket.history = [nextItem, ...bucket.history.filter((previous) => previous.url !== item.url)].slice(0, 2000)
       } else {
-        state.history = []
-        state.searchQueries = []
+        bucket.history = []
+        bucket.searchQueries = []
       }
     })
   }
-  searchQuery(value?: unknown) {
+  searchQuery(value?: unknown, profileId?: string) {
     return this.change((state) => {
-      const queries = state.searchQueries ?? []
-      if (value === undefined) {
-        state.searchQueries = []
+      const bucket = this.bucketFor(state, profileId)
+      const queries = bucket.searchQueries ?? []
+      if (value === undefined || value === null) {
+        bucket.searchQueries = []
         return
       }
-      if (typeof value === 'object' && value !== null && 'remove' in value) {
+      if (typeof value === 'object' && 'remove' in value) {
         const target = String((value as { remove?: unknown }).remove ?? '')
           .trim()
           .toLocaleLowerCase()
-        state.searchQueries = queries.filter((item) => item.query.toLocaleLowerCase() !== target)
+        bucket.searchQueries = queries.filter((item) => item.query.toLocaleLowerCase() !== target)
         return
       }
       if (typeof value === 'string') {
@@ -193,24 +439,26 @@ export class BrowserStore {
           usedAt: new Date().toISOString(),
           count: (existing?.count ?? 0) + 1,
         }
-        state.searchQueries = [next, ...queries.filter((item) => item.query.toLocaleLowerCase() !== lower)].slice(
+        bucket.searchQueries = [next, ...queries.filter((item) => item.query.toLocaleLowerCase() !== lower)].slice(
           0,
           200,
         )
       }
     })
   }
-  download(value: BrowserDownload | string) {
+  download(value: BrowserDownload | string, profileId?: string) {
     return this.change((state) => {
-      state.downloads =
+      const bucket = this.bucketFor(state, profileId)
+      bucket.downloads =
         typeof value === 'string'
-          ? state.downloads.filter((item) => item.id !== value)
-          : [value, ...state.downloads.filter((item) => item.id !== value.id)].slice(0, 500)
+          ? bucket.downloads.filter((item) => item.id !== value)
+          : [value, ...bucket.downloads.filter((item) => item.id !== value.id)].slice(0, 500)
     })
   }
-  clearDownloads() {
+  clearDownloads(profileId?: string) {
     return this.change((state) => {
-      state.downloads = state.downloads.filter((item) => item.state === 'progressing')
+      const bucket = this.bucketFor(state, profileId)
+      bucket.downloads = bucket.downloads.filter((item) => item.state === 'progressing')
     })
   }
   private workspaceFile(owner: string) {
@@ -269,7 +517,14 @@ export class BrowserStore {
     return {
       tabs: saved.tabs
         .filter((tab) => tab.owner === owner)
-        .map((tab) => ({ ...tab, loading: false, canGoBack: false, canGoForward: false })),
+        .map((tab) => ({
+          ...tab,
+          openedBy: tab.openedBy === 'agent' ? 'agent' : 'user',
+          profileId: this.resolveTabProfileId(tab.profileId),
+          loading: false,
+          canGoBack: false,
+          canGoForward: false,
+        })),
       annotations: saved.annotations.map(metadata),
       ...(saved.editor ? { editor: metadata(saved.editor) } : {}),
     }
@@ -287,7 +542,14 @@ export class BrowserStore {
     return {
       tabs: saved.tabs
         .filter((tab) => tab.owner === owner)
-        .map((tab) => ({ ...tab, loading: false, canGoBack: false, canGoForward: false })),
+        .map((tab) => ({
+          ...tab,
+          openedBy: tab.openedBy === 'agent' ? 'agent' : 'user',
+          profileId: this.resolveTabProfileId(tab.profileId),
+          loading: false,
+          canGoBack: false,
+          canGoForward: false,
+        })),
       annotations: await Promise.all(saved.annotations.map((item) => this.loadAnnotation(item))),
       ...(saved.editor ? { editor: await this.loadAnnotation(saved.editor) } : {}),
     }
@@ -308,7 +570,11 @@ export class BrowserStore {
           tab.owner !== owner ||
           !/^[a-zA-Z0-9-]{1,128}$/.test(tab.id) ||
           typeof tab.url !== 'string' ||
-          (tab.url !== 'about:blank' && !/^https?:\/\//.test(tab.url))
+          (tab.url !== 'about:blank' && !/^https?:\/\//.test(tab.url)) ||
+          (tab.openedBy !== undefined && tab.openedBy !== 'user' && tab.openedBy !== 'agent') ||
+          (tab.originTabId !== undefined &&
+            (typeof tab.originTabId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(tab.originTabId))) ||
+          (tab.profileId !== undefined && (typeof tab.profileId !== 'string' || !profileIdPattern.test(tab.profileId)))
         )
           throw new Error('网页标签目标无效')
       }

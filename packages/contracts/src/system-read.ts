@@ -58,6 +58,7 @@ export type SystemReadErrorDetails = {
   nativeCode?: string
   phase?: string
   reason?: string
+  tabId?: string
   delivery?: 'not_delivered' | 'delivered_unverified' | 'delivered_verified' | 'delivery_uncertain'
   retry?: 'safe' | 'unsafe'
   recovery?: string

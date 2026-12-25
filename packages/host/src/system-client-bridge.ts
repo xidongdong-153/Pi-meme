@@ -50,6 +50,7 @@ const allowed = new Set([
   'browser.open',
   'browser.navigate',
   'browser.close',
+  'browser.cleanup',
 ])
 function validIdentity(value: unknown): value is SystemClientIdentity {
   if (!value || typeof value !== 'object') return false
@@ -155,7 +156,18 @@ export class SystemClientBridge {
     if (reply.errorDetails !== undefined) {
       const details = readRecord(
         reply.errorDetails,
-        ['nativeCode', 'phase', 'reason', 'delivery', 'retry', 'recovery', 'elapsedMs', 'viewportChange', 'blocker'],
+        [
+          'nativeCode',
+          'phase',
+          'reason',
+          'tabId',
+          'delivery',
+          'retry',
+          'recovery',
+          'elapsedMs',
+          'viewportChange',
+          'blocker',
+        ],
         '客户端错误详情',
       )
       const { elapsedMs, viewportChange, blocker, ...text } = details

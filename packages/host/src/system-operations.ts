@@ -1,6 +1,7 @@
 import {
   browserAgentOperations,
   browserBatchUsage,
+  browserCleanupOperation,
   browserNavigateInputSchema,
   browserOpenInputSchema,
   browserPageGuidance,
@@ -635,7 +636,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     {
       name: 'browser.open',
       description: '在所属会话打开网页，返回文档进度。可用 waitFor 确认目标内容，再用 readAfter 读取',
-      parameters: '[url,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
+      parameters: '[url,{waitUntil?,timeoutMs?,waitFor?,readAfter?,profileId?}?]',
       write: true,
       inputSchema: browserOpenInputSchema,
       examples: ['["https://example.com"]', '["https://example.com",{"readAfter":{"format":"tree"}}]'],
@@ -650,7 +651,7 @@ export function createSystemOperations(context: SystemOperationContext) {
     },
     {
       name: 'browser.close',
-      description: '关闭所属会话的网页',
+      description: '关闭所属会话中由 Agent 打开的网页；用户手动打开的标签会被拒绝（permission-denied）',
       parameters: '[tabId]',
       write: true,
       inputSchema: {
@@ -660,6 +661,14 @@ export function createSystemOperations(context: SystemOperationContext) {
         maxItems: 1,
       },
       examples: ['["tab-1"]'],
+    },
+    {
+      name: browserCleanupOperation.name,
+      description: browserCleanupOperation.description,
+      parameters: browserCleanupOperation.parameters,
+      write: browserCleanupOperation.write,
+      inputSchema: browserCleanupOperation.inputSchema!,
+      examples: browserCleanupOperation.examples ?? ['[]'],
     },
   ]) {
     operations.set(spec.name, {
@@ -760,8 +769,98 @@ export function createSystemOperations(context: SystemOperationContext) {
   ]) {
     const existing = operations.get(definition.name)
     if (existing?.definition.write || definition.write) throw new Error(`读取目录包含写操作：${definition.name}`)
+    const profileIdProp = { type: 'string', minLength: 1, maxLength: 64, pattern: '^[a-zA-Z0-9_-]+$' }
+    const browserProfileOverrides: Record<string, { parameters: string; inputSchema: Record<string, unknown> }> = {
+      'browser.settings.get': {
+        parameters: '[{profileId?}?]',
+        inputSchema: {
+          type: 'array',
+          maxItems: 1,
+          items: { type: 'object', properties: { profileId: profileIdProp }, additionalProperties: false },
+        },
+      },
+      'browser.data.status': {
+        parameters: '[{profileId?}?]',
+        inputSchema: {
+          type: 'array',
+          maxItems: 1,
+          items: { type: 'object', properties: { profileId: profileIdProp }, additionalProperties: false },
+        },
+      },
+      'browser.downloads.get': {
+        parameters: '[downloadId,{profileId?}?]',
+        inputSchema: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 2,
+          prefixItems: [
+            { type: 'string', minLength: 1, maxLength: 128 },
+            { type: 'object', properties: { profileId: profileIdProp }, additionalProperties: false },
+          ],
+          items: false,
+        },
+      },
+      'browser.history.list': {
+        parameters: '[{query?,offset?,limit?,profileId?}?]',
+        inputSchema: {
+          type: 'array',
+          maxItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              offset: { type: 'integer', minimum: 0 },
+              limit: { type: 'integer', minimum: 1, maximum: 100 },
+              query: { type: 'string', maxLength: 500 },
+              cursor: { type: 'string', maxLength: 4096 },
+              revision: { type: 'string' },
+              profileId: profileIdProp,
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      'browser.downloads.list': {
+        parameters: '[{query?,offset?,limit?,profileId?}?]',
+        inputSchema: {
+          type: 'array',
+          maxItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              offset: { type: 'integer', minimum: 0 },
+              limit: { type: 'integer', minimum: 1, maximum: 100 },
+              query: { type: 'string', maxLength: 500 },
+              cursor: { type: 'string', maxLength: 4096 },
+              revision: { type: 'string' },
+              profileId: profileIdProp,
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+      'browser.permissions.list': {
+        parameters: '[{query?,offset?,limit?,profileId?}?]',
+        inputSchema: {
+          type: 'array',
+          maxItems: 1,
+          items: {
+            type: 'object',
+            properties: {
+              offset: { type: 'integer', minimum: 0 },
+              limit: { type: 'integer', minimum: 1, maximum: 100 },
+              query: { type: 'string', maxLength: 500 },
+              cursor: { type: 'string', maxLength: 4096 },
+              revision: { type: 'string' },
+              profileId: profileIdProp,
+            },
+            additionalProperties: false,
+          },
+        },
+      },
+    }
+    const override = browserProfileOverrides[definition.name]
     operations.set(definition.name, {
-      definition: { domain: definition.name.split('.')[0], ...definition },
+      definition: { domain: definition.name.split('.')[0], ...definition, ...(override ?? {}) },
       run: (args) =>
         definition.scope === 'client' ? context.client(definition.name, args) : context.read(definition.name, args),
     })

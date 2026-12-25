@@ -1,4 +1,12 @@
-import { browserInteractionFeature } from '@pi-meme/contracts/browser-agent'
+import {
+  browserBatchExtendedFeature,
+  browserDailyChromeFeature,
+  browserHandoffResumeFeature,
+  browserInteractionFeature,
+  browserOwnershipFeature,
+  browserProfilesFeature,
+  browserRunFeature,
+} from '@pi-meme/contracts/browser-agent'
 import { validateVisualizationState } from '@pi-meme/contracts/visualize'
 import type { ContextWindowApi, ContextWindowTarget } from '@pi-meme/contracts/context-window'
 import { readSessionOperation } from './session-read-operations'
@@ -1469,6 +1477,12 @@ export async function createAppControl(options: Options) {
       features: [
         'system-tools',
         browserInteractionFeature,
+        browserOwnershipFeature,
+        browserHandoffResumeFeature,
+        browserBatchExtendedFeature,
+        browserRunFeature,
+        browserProfilesFeature,
+        browserDailyChromeFeature,
         ...(options.visualizations ? (['visualize', 'visualize-runtime'] as const) : []),
         ...(options.imageGeneration ? ['image-generation' as const] : []),
         ...(options.models ? ['models' as const] : []),

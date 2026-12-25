@@ -1,7 +1,14 @@
-import type { BrowserRect, BrowserTab } from './browser'
+import type { BrowserRect, BrowserTab, BrowserTabAgentPhase, BrowserWorkspaceSummaryItem } from './browser'
 import type { SystemOperation } from './system-tools'
 
 export const browserInteractionFeature = 'browser-interaction'
+export const browserOwnershipFeature = 'browser-ownership'
+export const browserHandoffResumeFeature = 'browser-handoff-resume'
+export const browserBatchExtendedFeature = 'browser-batch-extended'
+export const browserRunFeature = 'browser-run'
+export const browserProfilesFeature = 'browser-profiles'
+export const browserDailyChromeFeature = 'browser-daily-chrome'
+export const browserWorkspaceSummaryMaxItems = 16
 export const browserWaitDefaultMs = 10_000
 export const browserWaitMaxMs = 45_000
 export const browserBatchMaxSteps = 20
@@ -86,6 +93,7 @@ export type BrowserReadAfterRequest = boolean | (BrowserReadOptions & { settle?:
 export type BrowserActionOptions = {
   waitFor?: BrowserWaitRequest
   readAfter?: BrowserReadAfterRequest
+  intent?: string
 }
 
 export type BrowserClickOptions = BrowserActionOptions & {
@@ -98,6 +106,9 @@ export type BrowserNavigationOptions = BrowserActionOptions & {
   waitUntil?: BrowserNavigationWaitUntil
   timeoutMs?: number
 }
+export type BrowserOpenOptions = BrowserNavigationOptions & {
+  profileId?: string
+}
 
 export type BrowserViewportOverride = { width: number; height: number; deviceScaleFactor?: number; mobile?: boolean }
 export type BrowserScreenshotOptions = {
@@ -105,11 +116,20 @@ export type BrowserScreenshotOptions = {
   target?: BrowserAgentSelectorTarget
   fullPage?: boolean
   fullElement?: boolean
+  intent?: string
 }
 
 type BrowserScrollAlignment = 'start' | 'center' | 'end' | 'nearest'
-export type BrowserScrollIntoViewOptions = { block?: BrowserScrollAlignment; inline?: BrowserScrollAlignment }
-export type BrowserCloseOverlayOptions = { timeoutMs?: number; readAfter?: BrowserReadAfterRequest }
+export type BrowserScrollIntoViewOptions = {
+  block?: BrowserScrollAlignment
+  inline?: BrowserScrollAlignment
+  intent?: string
+}
+export type BrowserCloseOverlayOptions = {
+  timeoutMs?: number
+  readAfter?: BrowserReadAfterRequest
+  intent?: string
+}
 
 export type BrowserSelectSingleOption = { value: string } | { label: string } | { index: number }
 export type BrowserSelectOption = BrowserSelectSingleOption | BrowserSelectSingleOption[]
@@ -308,6 +328,7 @@ export type BrowserAgentTabSummary = Omit<BrowserTab, 'favicon'> & {
   active: boolean
   visible?: boolean
   selected?: boolean
+  ownership?: BrowserTabAgentPhase
   documentProgress?: BrowserDocumentProgress
 }
 
@@ -350,6 +371,7 @@ export type BrowserActionReceipt = {
   hint?: string
   readAfter?: BrowserReadAfterResult
   snapshot?: BrowserAgentSnapshot
+  workspaceSummary?: BrowserWorkspaceSummaryItem[]
 }
 
 const overlayCloseMethods = ['control', 'escape', 'backdrop', 'trigger'] as const
@@ -380,19 +402,30 @@ export type BrowserPreparedUploadFile = {
   size: number
 }
 
+export type BrowserBatchAssertCondition =
+  | { kind: 'url'; url: string; match?: 'path' | 'exact' }
+  | {
+      kind: 'selector'
+      documentId?: number
+      target: BrowserAgentSelectorTarget
+      state: BrowserVisibilityState | 'attached' | 'detached'
+    }
+  | { kind: 'text'; documentId?: number; text: string; state: BrowserVisibilityState }
+
 export type BrowserBatchStep =
   | {
       op: 'click'
       target: BrowserAgentTarget
       options?: BrowserClickOptions
+      intent?: string
     }
-  | { op: 'dblclick'; target: BrowserAgentTarget }
-  | { op: 'hover'; target: BrowserAgentTarget }
-  | { op: 'drag'; from: BrowserAgentTarget; to: BrowserAgentTarget }
-  | { op: 'input'; target: BrowserAgentTarget; text: string; mode?: 'replace' | 'append' | 'type' }
-  | { op: 'paste'; target?: BrowserAgentTarget | null; text: string; html?: string }
-  | { op: 'press'; target?: BrowserAgentTarget | null; key: string }
-  | { op: 'select'; target: BrowserAgentTarget; selection: BrowserSelectOption }
+  | { op: 'dblclick'; target: BrowserAgentTarget; intent?: string }
+  | { op: 'hover'; target: BrowserAgentTarget; intent?: string }
+  | { op: 'drag'; from: BrowserAgentTarget; to: BrowserAgentTarget; intent?: string }
+  | { op: 'input'; target: BrowserAgentTarget; text: string; mode?: 'replace' | 'append' | 'type'; intent?: string }
+  | { op: 'paste'; target?: BrowserAgentTarget | null; text: string; html?: string; intent?: string }
+  | { op: 'press'; target?: BrowserAgentTarget | null; key: string; intent?: string }
+  | { op: 'select'; target: BrowserAgentTarget; selection: BrowserSelectOption; intent?: string }
   | {
       op: 'scroll'
       delta?: number
@@ -400,15 +433,24 @@ export type BrowserBatchStep =
       deltaY?: number
       target?: BrowserAgentTarget
       to?: 'top' | 'bottom'
+      intent?: string
     }
-  | { op: 'scrollIntoView'; target: BrowserAgentSelectorTarget; options?: BrowserScrollIntoViewOptions }
-  | { op: 'closeOverlay'; overlayId: string; options?: BrowserCloseOverlayOptions }
-  | ({ op: 'waitFor' } & BrowserWaitOptions)
-  | { op: 'dialog'; action: 'accept' | 'dismiss'; promptText?: string }
-  | { op: 'navigate'; url: string }
-  | { op: 'back' }
-  | { op: 'forward' }
-  | { op: 'reload' }
+  | {
+      op: 'scrollIntoView'
+      target: BrowserAgentSelectorTarget
+      options?: BrowserScrollIntoViewOptions
+      intent?: string
+    }
+  | { op: 'closeOverlay'; overlayId: string; options?: BrowserCloseOverlayOptions; intent?: string }
+  | ({ op: 'waitFor'; intent?: string } & BrowserWaitOptions)
+  | { op: 'assert'; condition: BrowserBatchAssertCondition; intent?: string }
+  | { op: 'extract'; spec: BrowserExtractInput; intent?: string }
+  | { op: 'switchToOpenedTab'; index?: number; intent?: string }
+  | { op: 'dialog'; action: 'accept' | 'dismiss'; promptText?: string; intent?: string }
+  | { op: 'navigate'; url: string; intent?: string }
+  | { op: 'back'; intent?: string }
+  | { op: 'forward'; intent?: string }
+  | { op: 'reload'; intent?: string }
 
 function string(maxLength: number, minLength = 0) {
   return { type: 'string', maxLength, minLength }
@@ -531,24 +573,32 @@ const element = record(
 )
 
 const state = { enum: ['visible', 'hidden', 'inViewport'] }
+const urlConditionShape = record({ kind: { enum: ['url'] }, url, match: { enum: ['path', 'exact'] } }, ['kind', 'url'])
+const selectorConditionShape = record(
+  {
+    kind: { enum: ['selector'] },
+    documentId,
+    target: selectorTarget,
+    state: { enum: [...state.enum, 'attached', 'detached'] },
+  },
+  ['kind', 'target', 'state'],
+)
+const textConditionShape = record({ kind: { enum: ['text'] }, documentId, text: nonblank(500), state }, [
+  'kind',
+  'text',
+  'state',
+])
+const assertConditionSchema = { oneOf: [urlConditionShape, selectorConditionShape, textConditionShape] }
 const conditionShapes = [
   record({ kind: { enum: ['ready'] } }),
-  record({ kind: { enum: ['url'] }, url, match: { enum: ['path', 'exact'] } }, ['kind', 'url']),
+  urlConditionShape,
   record({ kind: { enum: ['domStable'] }, quietMs: int(100, 5000) }, ['kind']),
   record({ kind: { enum: ['loadState'] }, state: { enum: ['domcontentloaded', 'load'] } }),
   record({ kind: { enum: ['networkIdle'] }, idleMs: int(100, 5000) }, ['kind']),
   record({ kind: { enum: ['download'] }, since: string(128, 1) }, ['kind']),
-  record(
-    {
-      kind: { enum: ['selector'] },
-      documentId,
-      target: selectorTarget,
-      state: { enum: [...state.enum, 'attached', 'detached'] },
-    },
-    ['kind', 'target', 'state'],
-  ),
+  selectorConditionShape,
   record({ kind: { enum: ['element'] }, documentId, role, name, state }, ['kind', 'role', 'name', 'state']),
-  record({ kind: { enum: ['text'] }, documentId, text: nonblank(500), state }, ['kind', 'text', 'state']),
+  textConditionShape,
 ]
 const condition = { oneOf: conditionShapes }
 const timeoutMs = int(1, browserWaitMaxMs)
@@ -567,9 +617,11 @@ export function browserWaitInputSchemaForArgs(args: readonly unknown[]): Record<
   return args.length === 3 ? legacyWaitInputSchema : directWaitInputSchema
 }
 
+const intent = string(60)
 const actionOptions = {
   waitFor: { oneOf: [directWaitSchema, waitOptionsSchema] },
   readAfter: readAfterSchema,
+  intent,
 }
 const actionOptionsSchema = optionalRecord(actionOptions)
 export const browserNavigationOptionsSchema = optionalRecord({
@@ -577,9 +629,15 @@ export const browserNavigationOptionsSchema = optionalRecord({
   timeoutMs: int(100, browserWaitMaxMs),
   ...actionOptions,
 })
+export const browserOpenOptionsSchema = optionalRecord({
+  waitUntil: { enum: ['domcontentloaded', 'load', 'commit', 'none'] },
+  timeoutMs: int(100, browserWaitMaxMs),
+  profileId: { ...string(64, 1), pattern: '^[a-zA-Z0-9_-]+$' },
+  ...actionOptions,
+})
 export const browserOpenInputSchema = {
   type: 'array',
-  prefixItems: [url, browserNavigationOptionsSchema],
+  prefixItems: [url, browserOpenOptionsSchema],
   minItems: 1,
   maxItems: 2,
 }
@@ -590,10 +648,10 @@ export const browserNavigateInputSchema = {
   maxItems: 3,
 }
 export const browserScreenshotInputSchema = tuple(
-  [tabId, optionalRecord({ documentId, target: selectorTarget, fullPage: bool, fullElement: bool })],
+  [tabId, optionalRecord({ documentId, target: selectorTarget, fullPage: bool, fullElement: bool, intent })],
   1,
 )
-export const browserScreenshotParameters = '[tabId,{documentId?,target?,fullPage?,fullElement?}?]'
+export const browserScreenshotParameters = '[tabId,{documentId?,target?,fullPage?,fullElement?,intent?}?]'
 
 const dialogSchema = record(
   {
@@ -731,6 +789,24 @@ const waitResult = record(
   ['tabId', 'documentId', 'url', 'status'],
 )
 
+const workspaceSummaryItemSchema = record(
+  {
+    tabId,
+    title: string(60),
+    url: string(160),
+    openedBy: { enum: ['user', 'agent'] },
+    ownership: { enum: ['idle', 'active', 'thinking', 'handoff', 'user-takeover'] },
+    active: bool,
+    originTabId: tabId,
+  },
+  ['tabId', 'title', 'url', 'openedBy', 'ownership', 'active'],
+)
+const workspaceSummarySchema = {
+  type: 'array',
+  items: workspaceSummaryItemSchema,
+  maxItems: browserWorkspaceSummaryMaxItems,
+}
+
 const receiptProperties = {
   tabId,
   documentId,
@@ -758,6 +834,7 @@ const receiptProperties = {
   hint: string(400),
   readAfter: readAfterResult,
   snapshot: snapshotSchema,
+  workspaceSummary: workspaceSummarySchema,
 }
 const receipt = record(receiptProperties, ['tabId', 'documentId', 'delivery'])
 
@@ -780,8 +857,8 @@ const scrollInputSchema = {
   ],
 }
 const scrollAlignment = { enum: ['start', 'center', 'end', 'nearest'] }
-const scrollIntoViewOptions = optionalRecord({ block: scrollAlignment, inline: scrollAlignment })
-const closeOverlayOptions = optionalRecord({ timeoutMs: int(100, 10_000), readAfter: readAfterSchema })
+const scrollIntoViewOptions = optionalRecord({ block: scrollAlignment, inline: scrollAlignment, intent })
+const closeOverlayOptions = optionalRecord({ timeoutMs: int(100, 10_000), readAfter: readAfterSchema, intent })
 
 const clickOptions = optionalRecord({
   button: { enum: ['left', 'middle', 'right'] },
@@ -799,24 +876,29 @@ const pageQuery = optionalRecord({
 
 const batchStepSchema = {
   oneOf: [
-    record({ op: { enum: ['click'] }, target: anyTarget, options: clickOptions }, ['op', 'target']),
-    record({ op: { enum: ['dblclick', 'hover'] }, target: anyTarget }),
-    record({ op: { enum: ['drag'] }, from: anyTarget, to: anyTarget }),
+    record({ op: { enum: ['click'] }, target: anyTarget, options: clickOptions, intent }, ['op', 'target']),
+    record({ op: { enum: ['dblclick', 'hover'] }, target: anyTarget, intent }, ['op', 'target']),
+    record({ op: { enum: ['drag'] }, from: anyTarget, to: anyTarget, intent }, ['op', 'from', 'to']),
     record(
       {
         op: { enum: ['input'] },
         target: anyTarget,
         text: string(100_000),
         mode: { enum: ['replace', 'append', 'type'] },
+        intent,
       },
       ['op', 'target', 'text'],
     ),
-    record({ op: { enum: ['paste'] }, target: nullableTarget, text: string(100_000), html: string(100_000) }, [
+    record({ op: { enum: ['paste'] }, target: nullableTarget, text: string(100_000), html: string(100_000), intent }, [
       'op',
       'text',
     ]),
-    record({ op: { enum: ['press'] }, target: nullableTarget, key: string(64, 1) }, ['op', 'key']),
-    record({ op: { enum: ['select'] }, target: anyTarget, selection: selectOptionSchema }),
+    record({ op: { enum: ['press'] }, target: nullableTarget, key: string(64, 1), intent }, ['op', 'key']),
+    record({ op: { enum: ['select'] }, target: anyTarget, selection: selectOptionSchema, intent }, [
+      'op',
+      'target',
+      'selection',
+    ]),
     record(
       {
         op: { enum: ['scroll'] },
@@ -825,21 +907,28 @@ const batchStepSchema = {
         deltaY: num(-10_000, 10_000),
         target: anyTarget,
         to: { enum: ['top', 'bottom'] },
+        intent,
       },
       ['op'],
     ),
-    record({ op: { enum: ['scrollIntoView'] }, target: selectorTarget, options: scrollIntoViewOptions }, [
+    record({ op: { enum: ['scrollIntoView'] }, target: selectorTarget, options: scrollIntoViewOptions, intent }, [
       'op',
       'target',
     ]),
-    record({ op: { enum: ['closeOverlay'] }, overlayId: elementId, options: closeOverlayOptions }, ['op', 'overlayId']),
-    record({ op: { enum: ['waitFor'] }, ...waitProperties }, ['op', 'condition']),
-    record({ op: { enum: ['dialog'] }, action: { enum: ['accept', 'dismiss'] }, promptText: string(2000) }, [
+    record({ op: { enum: ['closeOverlay'] }, overlayId: elementId, options: closeOverlayOptions, intent }, [
+      'op',
+      'overlayId',
+    ]),
+    record({ op: { enum: ['waitFor'] }, ...waitProperties, intent }, ['op', 'condition']),
+    record({ op: { enum: ['assert'] }, condition: assertConditionSchema, intent }, ['op', 'condition']),
+    record({ op: { enum: ['extract'] }, spec: extractInputSchema, intent }, ['op', 'spec']),
+    record({ op: { enum: ['switchToOpenedTab'] }, index: int(0, 64), intent }, ['op']),
+    record({ op: { enum: ['dialog'] }, action: { enum: ['accept', 'dismiss'] }, promptText: string(2000), intent }, [
       'op',
       'action',
     ]),
-    record({ op: { enum: ['navigate'] }, url }),
-    record({ op: { enum: ['back', 'forward', 'reload'] } }),
+    record({ op: { enum: ['navigate'] }, url, intent }, ['op', 'url']),
+    record({ op: { enum: ['back', 'forward', 'reload'] }, intent }, ['op']),
   ],
 }
 
@@ -1291,12 +1380,52 @@ export const browserAgentOperations: SystemOperation[] = [
   operation(
     'handOff',
     '遇到登录、验证码、2FA 或网站权限确认时显式请求人工接管，自动切出该网页标签并展示原因与操作提示',
-    '[tabId,{reason,actionHint?}]',
+    '[tabId,{reason,actionHint?,resumeHint?}]',
     true,
-    [tabId, record({ reason: string(500, 1), actionHint: string(500, 1) }, ['reason'])],
-    record({ handedOff: bool, tabId }),
+    [tabId, record({ reason: string(500, 1), actionHint: string(500, 1), resumeHint: string(500, 1) }, ['reason'])],
+    record(
+      {
+        handedOff: bool,
+        tabId,
+        handoffId: nonblank(128),
+        workspaceSummary: workspaceSummarySchema,
+      },
+      ['handedOff', 'tabId', 'handoffId'],
+    ),
   ),
 ]
+
+export const browserCleanupInputSchema = {
+  type: 'array',
+  prefixItems: [
+    optionalRecord({
+      keepTabIds: { type: 'array', items: tabId, maxItems: 64 },
+    }),
+  ],
+  minItems: 0,
+  maxItems: 1,
+}
+
+/** 单独导出以避免未升级客户端向旧 Host 上报未知操作；由 Host 能力 'browser-ownership' 协商启用。 */
+export const browserCleanupOperation: SystemOperation = {
+  name: 'browser.cleanup',
+  description: '关闭当前会话中由 Agent 打开且未保留的临时网页标签；永不关闭用户手动打开的标签。',
+  parameters: '[{keepTabIds?:string[]}?]',
+  write: true,
+  scope: 'client',
+  domain: 'browser',
+  group: 'page',
+  examples: ['[]', '[{"keepTabIds":["tab-1"]}]'],
+  inputSchema: browserCleanupInputSchema,
+  outputSchema: record(
+    {
+      closedTabIds: { type: 'array', items: tabId },
+      keptTabIds: { type: 'array', items: tabId },
+      workspaceSummary: workspaceSummarySchema,
+    },
+    ['closedTabIds', 'keptTabIds', 'workspaceSummary'],
+  ),
+}
 
 export const browserOperationsWithWait = new Set([
   'browser.waitFor',
@@ -1386,6 +1515,9 @@ export const browserBatchUsage = {
     '{op:"scrollIntoView",target,options?}',
     '{op:"closeOverlay",overlayId,options?}',
     browserWaitUsage.forms.batchStep,
+    '{op:"assert",condition:{kind:"url"|"selector"|"text",...}}',
+    '{op:"extract",spec:{itemCss,fields,root?,limit?,offset?}}',
+    '{op:"switchToOpenedTab",index?}',
     '{op:"navigate",url}',
     '{op:"back"|"forward"|"reload"}',
     '{op:"dialog",action:"accept"|"dismiss",promptText?}',
