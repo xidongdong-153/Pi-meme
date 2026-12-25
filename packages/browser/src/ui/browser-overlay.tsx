@@ -15,7 +15,10 @@ import {
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { cn } from '@pi-meme/ui/lib/utils'
 import {
+  ArrowDown,
+  ArrowUp,
   Camera,
+  CaseSensitive,
   Check,
   ChevronDown,
   ChevronUp,
@@ -108,10 +111,11 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
     }
     document.documentElement.style.colorScheme = state?.theme ?? 'dark'
     document.documentElement.dataset.appearance = state?.theme ?? 'dark'
+    document.documentElement.dataset.reducedMotion = state?.reducedMotion ? 'true' : 'false'
     if (state?.colors)
       for (const [key, value] of Object.entries(state.colors))
         document.documentElement.style.setProperty(`--color-${key}`, value)
-  }, [state?.theme, state?.colors])
+  }, [state?.theme, state?.colors, state?.reducedMotion])
 
   useEffect(() => {
     if (state?.kind !== 'toolbar') return
@@ -279,6 +283,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
   if (state.kind === 'handoff') return <HandoffOverlay platform={platform} state={state} />
   if (state.kind === 'password-prompt') return <PasswordPromptOverlay platform={platform} state={state} />
   if (state.kind === 'password-autofill') return <PasswordAutofillOverlay platform={platform} state={state} />
+  if (state.kind === 'find') return <FindOverlay platform={platform} state={state} />
 
   if (state.kind === 'toolbar') {
     const viewportWidth = state.viewportWidth ?? 900
@@ -1650,6 +1655,295 @@ function PasswordAutofillOverlay({
             {error}
           </p>
         ) : null}
+      </div>
+    </div>
+  )
+}
+
+function isImeComposingEvent(event: {
+  nativeEvent?: { isComposing?: boolean }
+  isComposing?: boolean
+  keyCode?: number
+}): boolean {
+  return Boolean(event.nativeEvent?.isComposing || event.isComposing || event.keyCode === 229)
+}
+
+function isMacBrowserPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent)
+}
+
+function FindOverlay({ platform, state }: { platform: BrowserOverlayPlatform; state: BrowserOverlayState }) {
+  const findState = state.find
+  const inputRef = useRef<HTMLInputElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const composingRef = useRef(false)
+  const pendingQueriesRef = useRef<string[]>([])
+  const lastFocusSeqRef = useRef(-1)
+  const requestedSizeRef = useRef({ width: 0, height: 0 })
+  const [query, setQuery] = useState(findState?.text ?? '')
+  const [matchCase, setMatchCase] = useState(Boolean(findState?.matchCase))
+  const isMac = isMacBrowserPlatform()
+  const reducedMotion = Boolean(state.reducedMotion)
+
+  const viewportWidth = state.viewportWidth ?? 900
+  // 与外层 pt-2 pr-3.5 pb-4 pl-3 的透明阴影留白保持一致，视觉贴齐右上角 top-2 right-3.5。
+  const paddingX = 26
+  const paddingY = 24
+  const maxCardWidth = Math.max(174, viewportWidth - paddingX)
+  const cardWidth = Math.min(424, maxCardWidth)
+  const compactCounter = cardWidth < 352
+  const ultraCompact = cardWidth < 260
+
+  // 避免异步 IPC 回显覆盖用户输入中的新文字；仅在无挂起回显或外部重置时同步。
+  useEffect(() => {
+    if (!findState) return
+    if (composingRef.current) return
+    const pending = pendingQueriesRef.current
+    const idx = pending.indexOf(findState.text)
+    if (idx !== -1) {
+      pendingQueriesRef.current = pending.slice(idx + 1)
+      return
+    }
+    if (pending.length === 0) {
+      setQuery(findState.text)
+      setMatchCase(Boolean(findState.matchCase))
+    }
+  }, [findState?.text, findState?.matchCase])
+
+  useEffect(() => {
+    if (!findState) return
+    if (findState.focusSeq === lastFocusSeqRef.current) return
+    lastFocusSeqRef.current = findState.focusSeq
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    })
+  }, [findState?.focusSeq])
+
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    if (!card || !findState?.open) return
+    const report = () => {
+      const rect = card.getBoundingClientRect()
+      if (rect.height <= 0) return
+      // 宽度由 state.viewportWidth 确定性推导，避免 WebContentsView 初始隐藏或窄视口时
+      // 读取到被压缩后的 rect.width 而形成缩小死锁。
+      const width = Math.min(1600, Math.max(200, Math.ceil(cardWidth + paddingX)))
+      const measuredHeight = Math.max(card.offsetHeight, Math.ceil(rect.height))
+      const height = Math.min(900, Math.max(66, measuredHeight + paddingY))
+      if (requestedSizeRef.current.width === width && requestedSizeRef.current.height === height) return
+      requestedSizeRef.current = { width, height }
+      void platform.action({ type: 'resize-toolbar', width, height }).catch(() => {})
+    }
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [platform, findState?.open, cardWidth, paddingX, paddingY])
+
+  const sendQuery = (nextText: string, nextMatchCase = matchCase) => {
+    pendingQueriesRef.current.push(nextText)
+    void platform.action({ type: 'find-query', text: nextText, matchCase: nextMatchCase }).catch(() => {})
+  }
+
+  const toggleMatchCase = () => {
+    const next = !matchCase
+    setMatchCase(next)
+    if (query) sendQuery(query, next)
+    else void platform.action({ type: 'find-query', text: '', matchCase: next }).catch(() => {})
+    inputRef.current?.focus()
+  }
+
+  const step = (forward: boolean) => {
+    if (!query) return
+    void platform.action({ type: 'find-step', forward }).catch(() => {})
+  }
+
+  const close = () => {
+    pendingQueriesRef.current = []
+    void platform.action({ type: 'find-close' }).catch(() => {})
+  }
+
+  const actionsRef = useRef({ toggleMatchCase, step, close })
+  actionsRef.current = { toggleMatchCase, step, close }
+
+  useEffect(() => {
+    if (!findState?.open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (composingRef.current || isImeComposingEvent(event)) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        actionsRef.current.close()
+        return
+      }
+      const mod = event.ctrlKey || event.metaKey
+      const lowerKey = event.key.toLowerCase()
+      if (mod && !event.shiftKey && !event.altKey && lowerKey === 'f') {
+        event.preventDefault()
+        event.stopPropagation()
+        inputRef.current?.focus()
+        inputRef.current?.select()
+        return
+      }
+      if ((mod && !event.altKey && lowerKey === 'g') || event.key === 'F3') {
+        event.preventDefault()
+        event.stopPropagation()
+        actionsRef.current.step(!event.shiftKey)
+        return
+      }
+      const isMatchCaseShortcut = isMac
+        ? event.altKey && event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyC'
+        : event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'KeyC'
+      if (isMatchCaseShortcut) {
+        event.preventDefault()
+        event.stopPropagation()
+        actionsRef.current.toggleMatchCase()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [findState?.open, isMac])
+
+  if (!findState || !findState.open) return null
+
+  const hasQuery = query.length > 0
+  const syncedQuery = findState.text === query && findState.matchCase === matchCase
+  const searching = hasQuery && (!syncedQuery || Boolean(findState.searching))
+  const matches = syncedQuery ? findState.matches : 0
+  const active = syncedQuery ? findState.active : 0
+  const hasMatches = matches > 0
+  const noResults = hasQuery && !searching && !hasMatches
+  const statusText = !hasQuery
+    ? ''
+    : searching
+      ? '查找中…'
+      : hasMatches
+        ? compactCounter
+          ? `${active}/${matches}`
+          : `第 ${active} 项，共 ${matches} 项`
+        : '无结果'
+
+  const actionBtnClass = cn('shrink-0 text-muted-foreground hover:text-foreground', ultraCompact ? 'size-5' : 'size-6')
+
+  return (
+    <div className="flex h-full w-full items-start justify-end bg-transparent pt-2 pr-3.5 pb-4 pl-3 text-popover-foreground">
+      <div
+        ref={cardRef}
+        data-browser-find-bar="true"
+        role="search"
+        aria-label="在页面中查找"
+        style={{ width: cardWidth, ...(reducedMotion ? { animation: 'none' } : {}) }}
+        className={cn(
+          'file-find-floating flex items-center overflow-hidden rounded-xl border border-border/80 bg-popover/95 py-1.5 text-popover-foreground shadow-lg backdrop-blur-sm',
+          ultraCompact ? 'gap-0.5 px-1.5' : 'gap-1 px-2',
+        )}
+      >
+        <div className="relative flex min-w-0 flex-1 items-center rounded-md border border-input bg-background/90 transition-colors focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/35">
+          <input
+            ref={inputRef}
+            type="text"
+            aria-label="在页面中查找"
+            placeholder="在页面中查找"
+            spellCheck={false}
+            autoComplete="off"
+            maxLength={1000}
+            value={query}
+            onCompositionStart={() => {
+              composingRef.current = true
+            }}
+            onCompositionEnd={(event) => {
+              composingRef.current = false
+              const committed = event.currentTarget.value
+              setQuery(committed)
+              sendQuery(committed, matchCase)
+            }}
+            onChange={(event) => {
+              const next = event.target.value
+              setQuery(next)
+              if (!composingRef.current) sendQuery(next, matchCase)
+            }}
+            onKeyDown={(event) => {
+              if (composingRef.current || isImeComposingEvent(event)) return
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                event.stopPropagation()
+                step(!event.shiftKey)
+              }
+            }}
+            className="h-[26px] min-w-0 flex-1 bg-transparent pr-7 pl-2 text-xs text-foreground placeholder:text-muted-foreground/75 focus:outline-none"
+          />
+          <button
+            type="button"
+            aria-label="区分大小写"
+            aria-pressed={matchCase}
+            title={isMac ? '区分大小写 (⌥⌘C)' : '区分大小写 (Alt+C)'}
+            onClick={toggleMatchCase}
+            className={cn(
+              'absolute right-0.5 inline-flex size-[22px] cursor-pointer items-center justify-center rounded border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              matchCase
+                ? 'border-primary/35 bg-primary/18 text-primary'
+                : 'text-muted-foreground hover:bg-secondary/80 hover:text-foreground',
+            )}
+          >
+            <CaseSensitive className="size-3.5" />
+          </button>
+        </div>
+
+        <span
+          role="status"
+          aria-live="polite"
+          className={cn(
+            'shrink-0 select-none whitespace-nowrap text-right text-[11px] tabular-nums',
+            ultraCompact
+              ? statusText
+                ? 'min-w-0 px-0.5'
+                : 'min-w-0 px-0'
+              : compactCounter
+                ? 'min-w-[2.5rem] px-1'
+                : 'min-w-[5.5rem] px-1',
+            noResults ? 'font-medium text-destructive' : 'text-muted-foreground',
+          )}
+        >
+          {statusText}
+        </span>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="上一个匹配项"
+          aria-keyshortcuts="Shift+Enter"
+          title="上一个匹配项 (⇧Enter)"
+          disabled={!hasQuery || !hasMatches}
+          onClick={() => step(false)}
+          className={actionBtnClass}
+        >
+          <ArrowUp className="size-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="下一个匹配项"
+          aria-keyshortcuts="Enter"
+          title="下一个匹配项 (Enter)"
+          disabled={!hasQuery || !hasMatches}
+          onClick={() => step(true)}
+          className={actionBtnClass}
+        >
+          <ArrowDown className="size-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="关闭查找"
+          aria-keyshortcuts="Escape"
+          title="关闭 (Esc)"
+          onClick={close}
+          className={actionBtnClass}
+        >
+          <X className="size-3.5" />
+        </Button>
       </div>
     </div>
   )

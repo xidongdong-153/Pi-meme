@@ -4,8 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
-  ChevronDown,
-  ChevronUp,
   Code2,
   Download,
   ExternalLink,
@@ -102,11 +100,9 @@ export function BrowserPanel({
   const reducedMotion = useReducedMotion()
   const viewport = useRef<HTMLDivElement>(null)
   const addressInput = useRef<HTMLInputElement>(null)
-  const findInput = useRef<HTMLInputElement>(null)
   const navGroupRef = useRef<HTMLDivElement>(null)
   const bookmarkRef = useRef<HTMLDivElement>(null)
-  const findText = useRef('')
-  const focusFindAfterMenu = useRef(false)
+  const skipMenuAutoFocus = useRef(false)
   const longPressTimer = useRef<number | undefined>(undefined)
   const longPressed = useRef(false)
   const currentTab = useRef(tab)
@@ -127,9 +123,6 @@ export function BrowserPanel({
   const [hoverUrl, setHoverUrl] = useState('')
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
-  const [finding, setFinding] = useState(false)
-  const [query, setQuery] = useState('')
-  const [findResult, setFindResult] = useState<{ active: number; matches: number } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [omniboxOpen, setOmniboxOpen] = useState(false)
   const [bookmarkOpen, setBookmarkOpen] = useState(false)
@@ -242,14 +235,9 @@ export function BrowserPanel({
   useEffect(() => setAddress(tab.url === 'about:blank' ? '' : tab.url), [tab.url])
 
   useEffect(() => {
-    findText.current = ''
-    setQuery('')
-    setFindResult(null)
-    setFinding(false)
     setHoverUrl('')
     setNavHistory(null)
-    void platform.command(tab.id, { type: 'find', text: '' }).catch(() => {})
-  }, [platform, tab.id, tab.documentId])
+  }, [tab.id, tab.documentId])
 
   useEffect(() => {
     if (agentState) return
@@ -268,13 +256,6 @@ export function BrowserPanel({
       cancelled = true
     }
   }, [platform, tab.owner, tab.id, agentState])
-
-  useEffect(() => {
-    if (finding && !menuOpen) {
-      findInput.current?.focus()
-      findInput.current?.select()
-    }
-  }, [finding, menuOpen])
 
   useEffect(() => {
     const element = viewport.current
@@ -298,28 +279,13 @@ export function BrowserPanel({
       }
       if (event.type === 'agent-handoff-clear' && event.owner === tab.owner && event.tabId === tab.id)
         setLocalAgentLabel('')
-      if (event.type === 'find-result' && event.tabId === tab.id && event.text === findText.current)
-        setFindResult({ active: event.active, matches: event.matches })
-      if (event.type === 'browser-shortcut' && event.tabId === tab.id) {
-        if (event.action === 'find') {
-          setFinding(true)
-          findInput.current?.focus()
-          findInput.current?.select()
-        } else if (event.action === 'address') {
-          addressInput.current?.focus()
-          addressInput.current?.select()
-        } else {
-          setFinding(false)
-          findText.current = ''
-          setQuery('')
-          setFindResult(null)
-          void platform.command(tab.id, { type: 'find', text: '' }).catch(() => {})
-          void platform.command(tab.id, { type: 'focus' }).catch(() => {})
-        }
+      if (event.type === 'browser-shortcut' && event.tabId === tab.id && event.action === 'address') {
+        addressInput.current?.focus()
+        addressInput.current?.select()
       }
     })
     return release
-  }, [platform, tab.id])
+  }, [platform, tab.id, tab.owner])
 
   useEffect(() => {
     if (!navHistory) return
@@ -593,22 +559,6 @@ export function BrowserPanel({
     }
   }
 
-  const closeFind = () => {
-    setFinding(false)
-    findText.current = ''
-    setQuery('')
-    setFindResult(null)
-    void command({ type: 'find', text: '' })
-    void command({ type: 'focus' })
-  }
-
-  const find = (text: string, next = false, forward = true) => {
-    findText.current = text
-    setQuery(text)
-    if (!next) setFindResult(null)
-    void command({ type: 'find', text, next, forward })
-  }
-
   return (
     <div
       className="flex min-h-0 flex-1 flex-col"
@@ -623,9 +573,7 @@ export function BrowserPanel({
         if ((event.metaKey || event.ctrlKey) && !event.shiftKey) {
           if (event.key.toLowerCase() === 'f') {
             event.preventDefault()
-            setFinding(true)
-            findInput.current?.focus()
-            findInput.current?.select()
+            void command({ type: 'find-open' })
           } else if (event.key.toLowerCase() === 'l') {
             event.preventDefault()
             addressInput.current?.focus()
@@ -911,19 +859,15 @@ export function BrowserPanel({
             side="bottom"
             className="w-64"
             onCloseAutoFocus={(event) => {
-              if (!focusFindAfterMenu.current) return
+              if (!skipMenuAutoFocus.current) return
               event.preventDefault()
-              focusFindAfterMenu.current = false
-              if (document.activeElement !== findInput.current) {
-                findInput.current?.focus()
-                findInput.current?.select()
-              }
+              skipMenuAutoFocus.current = false
             }}
           >
             <DropdownMenuItem
               onSelect={() => {
-                focusFindAfterMenu.current = true
-                setFinding(true)
+                skipMenuAutoFocus.current = true
+                void command({ type: 'find-open' })
               }}
             >
               <Search />
@@ -1029,73 +973,6 @@ export function BrowserPanel({
           </div>
         ) : null}
       </div>
-
-      {finding ? (
-        <div
-          role="search"
-          aria-label="页内查找"
-          className="flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background px-2 no-drag"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              event.stopPropagation()
-              closeFind()
-            }
-          }}
-        >
-          <Search className="size-3.5 shrink-0 text-muted-foreground" />
-          <input
-            ref={findInput}
-            aria-label="在页面中查找"
-            placeholder="在页面中查找"
-            value={query}
-            maxLength={1000}
-            className="h-8 min-w-0 flex-1 rounded-md bg-secondary/80 px-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            onChange={(event) => find(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                if (query) find(query, true, !event.shiftKey)
-              }
-            }}
-          />
-          <span
-            role="status"
-            className={`shrink-0 text-xs tabular-nums ${query && findResult?.matches === 0 ? 'text-destructive' : 'text-muted-foreground'}`}
-          >
-            {!query
-              ? ''
-              : !findResult
-                ? '查找中…'
-                : findResult.matches
-                  ? `${findResult.active}/${findResult.matches}`
-                  : '无匹配'}
-          </span>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="上一个匹配"
-            aria-keyshortcuts="Shift+Enter"
-            disabled={!query || !findResult?.matches}
-            onClick={() => find(query, true, false)}
-          >
-            <ChevronUp className="size-3.5" />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="下一个匹配"
-            aria-keyshortcuts="Enter"
-            disabled={!query || !findResult?.matches}
-            onClick={() => find(query, true)}
-          >
-            <ChevronDown className="size-3.5" />
-          </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="关闭查找" aria-keyshortcuts="Escape" onClick={closeFind}>
-            <X className="size-3.5" />
-          </Button>
-        </div>
-      ) : null}
 
       {saveError ? (
         <div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-destructive">

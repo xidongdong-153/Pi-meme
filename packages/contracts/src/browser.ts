@@ -274,7 +274,8 @@ export type BrowserCommand =
   | { type: 'go-to-index'; index: number }
   | { type: 'back' | 'forward' | 'reload' | 'stop' | 'external' | 'focus' }
   | { type: 'zoom'; value: number }
-  | { type: 'find'; text: string; forward?: boolean; next?: boolean }
+  | { type: 'find'; text: string; forward?: boolean; next?: boolean; matchCase?: boolean }
+  | { type: 'find-open' }
   | { type: 'annotate'; enabled: boolean; region?: boolean }
   | { type: 'view-mode'; mode: BrowserViewMode }
   | { type: 'markers'; annotations: BrowserAnnotation[] }
@@ -363,8 +364,17 @@ export interface BrowserPlatform {
   passwordRemoveIgnored?: (origin: string, profileId?: string) => Promise<void>
   onEvent: (listener: (event: BrowserEvent) => void) => () => void
 }
+export type BrowserFindState = {
+  open: boolean
+  text: string
+  active: number
+  matches: number
+  matchCase: boolean
+  focusSeq: number
+  searching?: boolean
+}
 export type BrowserOverlayState = {
-  kind: 'editor' | 'toolbar' | 'agent' | 'handoff' | 'password-prompt' | 'password-autofill'
+  kind: 'editor' | 'toolbar' | 'agent' | 'handoff' | 'password-prompt' | 'password-autofill' | 'find'
   tabId: string
   owner: string
   annotation?: BrowserAnnotation
@@ -390,6 +400,7 @@ export type BrowserOverlayState = {
   takeover?: BrowserTakeoverState
   passwordPrompt?: BrowserPasswordPromptState
   passwordAutofill?: BrowserPasswordAutofillState
+  find?: BrowserFindState
   error?: string
 }
 export type BrowserOverlayAction =
@@ -408,6 +419,9 @@ export type BrowserOverlayAction =
   | { type: 'password-prompt-never'; promptId?: string }
   | { type: 'password-autofill-select'; requestId: string; id: string }
   | { type: 'password-autofill-dismiss'; requestId?: string }
+  | { type: 'find-query'; text: string; matchCase?: boolean }
+  | { type: 'find-step'; forward: boolean }
+  | { type: 'find-close' }
   | { type: 'mode'; mode: BrowserAnnotationMode }
   | { type: 'comment'; text: string }
   | { type: 'include'; screenshot: BrowserSettings['screenshots'] }

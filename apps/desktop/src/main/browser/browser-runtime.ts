@@ -37,6 +37,7 @@ import {
   type BrowserCommand,
   type BrowserDownload,
   type BrowserEvent,
+  type BrowserFindState,
   type BrowserHandoffState,
   type BrowserOriginSummary,
   type BrowserOverlayAction,
@@ -690,7 +691,10 @@ type Tab = {
   toolbarHeight?: number
   toolbarMenuOpen: boolean
   screenshot: BrowserSnapshot['settings']['screenshots']
-  find?: { requestId: number; text: string }
+  find?: { requestId: number; text: string; matchCase?: boolean }
+  findState: BrowserFindState
+  findPendingFocus: boolean
+  findHeight?: number
   webContentsId: number
   consoleLogs: BrowserConsoleEntry[]
   consoleSeq: number
@@ -729,7 +733,7 @@ type Tab = {
 }
 type Overlay = {
   view: WebContentsView
-  kind: 'editor' | 'toolbar' | 'agent' | 'handoff' | 'password-prompt' | 'password-autofill'
+  kind: 'editor' | 'toolbar' | 'agent' | 'handoff' | 'password-prompt' | 'password-autofill' | 'find'
   tab: Tab
   ready?: boolean
 }
@@ -1035,7 +1039,7 @@ export function registerBrowserRuntime(options: {
           .capturePage()
           .then((image) => image.resize({ width: Math.min(1200, image.getSize().width) }).toDataURL())
           .catch(() => null)
-  const closeOverlays = (kind?: 'editor' | 'toolbar' | 'password-prompt' | 'password-autofill') => {
+  const closeOverlays = (kind?: 'editor' | 'toolbar' | 'password-prompt' | 'password-autofill' | 'find') => {
     for (const item of overlays)
       if (!kind || item.kind === kind) {
         overlays.delete(item)
@@ -1060,7 +1064,7 @@ export function registerBrowserRuntime(options: {
       tab.passwordPromptTimer = undefined
     }
   }
-  const closeTabOverlay = (tab: Tab, kind: 'password-prompt' | 'password-autofill') => {
+  const closeTabOverlay = (tab: Tab, kind: 'password-prompt' | 'password-autofill' | 'find') => {
     for (const item of overlays) {
       if (item.tab === tab && item.kind === kind) {
         overlays.delete(item)
@@ -1303,8 +1307,20 @@ export function registerBrowserRuntime(options: {
             candidates: item.tab.passwordAutofill.candidates,
           }
         : undefined,
+    find: item.kind === 'find' ? item.tab.findState : undefined,
     error: item.kind === 'editor' ? item.tab.editorError : undefined,
   })
+  const sendOverlayUpdate = (
+    tab: Tab,
+    kind: 'editor' | 'toolbar' | 'password-prompt' | 'password-autofill' | 'find',
+  ) => {
+    for (const item of overlays) {
+      if (item.tab === tab && item.kind === kind) {
+        const web = liveWeb(item.view)
+        if (web) web.send('browser:overlay-update', overlayState(item))
+      }
+    }
+  }
   const positionPersistentOverlay = (item: Overlay, tab: Tab) => {
     const bounds = tab.bounds
     if (!bounds) return
@@ -1646,6 +1662,18 @@ export function registerBrowserRuntime(options: {
             width: Math.round(width),
             height: Math.round(height),
           })
+        } else if (item.kind === 'find') {
+          // 浮层自身携带 pt-2 pr-3.5 pb-4 pl-3 透明阴影边距，视觉上与 FileFindBar 的 top-2 right-3.5 对齐。
+          // 宽度与 FindOverlay 保持一致由视口宽确定性推导（424 + 26 = 450），避免子视图反向收缩死锁。
+          const maxWidth = Math.max(200, bounds.width)
+          const width = Math.min(450, maxWidth)
+          const height = Math.min(Math.max(66, tab.findHeight ?? 66), Math.max(48, bounds.height))
+          item.view.setBounds({
+            x: bounds.x + Math.max(0, bounds.width - Math.round(width)),
+            y: bounds.y,
+            width: Math.round(width),
+            height: Math.round(height),
+          })
         } else if (item.kind === 'password-autofill') {
           const autofill = tab.passwordAutofill
           if (!autofill) continue
@@ -1702,7 +1730,10 @@ export function registerBrowserRuntime(options: {
       if (item.tab === tab) positionPersistentOverlay(item, tab)
     }
   }
-  const showOverlay = async (tab: Tab, kind: 'editor' | 'toolbar' | 'password-prompt' | 'password-autofill') => {
+  const showOverlay = async (
+    tab: Tab,
+    kind: 'editor' | 'toolbar' | 'password-prompt' | 'password-autofill' | 'find',
+  ) => {
     const window = options.getWindow()
     if (
       !window ||
@@ -1712,13 +1743,23 @@ export function registerBrowserRuntime(options: {
       ((kind === 'editor' || kind === 'toolbar') && !tab.enabled) ||
       (kind === 'editor' && !tab.editorVisible) ||
       (kind === 'password-prompt' && !tab.passwordPrompt) ||
-      (kind === 'password-autofill' && !tab.passwordAutofill)
+      (kind === 'password-autofill' && !tab.passwordAutofill) ||
+      (kind === 'find' && (!tab.findState.open || tab.state.error || tab.state.url === 'about:blank'))
     )
       return
     const found = [...overlays].find((item) => item.kind === kind && item.tab === tab)
     if (found) {
       positionOverlays(tab)
-      if (kind === 'editor') found.view.webContents.focus()
+      if (found.ready && !found.view.getVisible()) {
+        found.view.setVisible(true)
+        raiseOverlays(tab)
+      }
+      if (kind === 'editor') {
+        found.view.webContents.focus()
+      } else if (kind === 'find' && found.ready && tab.findPendingFocus) {
+        tab.findPendingFocus = false
+        found.view.webContents.focus()
+      }
       return
     }
     closeOverlays(kind)
@@ -1805,22 +1846,86 @@ export function registerBrowserRuntime(options: {
       await showOverlay(tab, 'toolbar')
       if (tab.editor && tab.editorVisible) await showOverlay(tab, 'editor')
       positionOverlays(tab)
-    } else closeOverlays()
+    } else {
+      closeOverlays('toolbar')
+      closeOverlays('editor')
+    }
   }
-  const findInTab = (tab: Tab, text: string, opts?: { next?: boolean; forward?: boolean }) => {
+  const findInTab = (tab: Tab, text: string, opts?: { next?: boolean; forward?: boolean; matchCase?: boolean }) => {
     const web = tab.view.webContents
     if (typeof text !== 'string' || text.length > 1000) throw new SystemReadError('invalid-input', '查找文字无效')
+    const matchCase = opts?.matchCase ?? false
     if (!text) {
       tab.find = undefined
       web.stopFindInPage('clearSelection')
       return undefined
     }
-    const next = opts?.next === true && tab.find?.text === text
+    const next = opts?.next === true && tab.find?.text === text && (tab.find?.matchCase ?? false) === matchCase
     if (!next) web.stopFindInPage('clearSelection')
-    // Electron 的 findNext 对应 Chromium 的 new_session。
-    const requestId = web.findInPage(text, { forward: opts?.forward !== false, findNext: !next })
-    tab.find = { requestId, text }
+    // Electron 的 findNext 为 true 表示开启新查找会话，false 表示继续上一个/下一个匹配。
+    const requestId = web.findInPage(text, { forward: opts?.forward !== false, findNext: !next, matchCase })
+    tab.find = { requestId, text, matchCase }
     return requestId
+  }
+  const openFindInTab = async (tab: Tab) => {
+    if (tab.state.error || tab.state.url === 'about:blank') return
+    tab.findState = {
+      ...tab.findState,
+      open: true,
+      focusSeq: tab.findState.focusSeq + 1,
+    }
+    tab.findPendingFocus = true
+    if (
+      tab.findState.text &&
+      (tab.find?.text !== tab.findState.text || (tab.find?.matchCase ?? false) !== tab.findState.matchCase)
+    ) {
+      tab.findState = { ...tab.findState, active: 0, matches: 0, searching: true }
+      findInTab(tab, tab.findState.text, { forward: true, next: false, matchCase: tab.findState.matchCase })
+    }
+    await showOverlay(tab, 'find')
+  }
+  const stepFindInTab = (tab: Tab, forward: boolean) => {
+    const text = tab.findState.text
+    if (!text) return
+    const isSameSession = tab.find?.text === text && (tab.find?.matchCase ?? false) === tab.findState.matchCase
+    if (!isSameSession) {
+      tab.findState = { ...tab.findState, active: 0, matches: 0, searching: true }
+      sendOverlayUpdate(tab, 'find')
+    }
+    findInTab(tab, text, { forward, next: isSameSession, matchCase: tab.findState.matchCase })
+  }
+  const closeFindInTab = (tab: Tab, restoreFocus: boolean) => {
+    tab.findPendingFocus = false
+    tab.findHeight = undefined
+    tab.findState = {
+      ...tab.findState,
+      open: false,
+      active: 0,
+      matches: 0,
+      searching: false,
+    }
+    tab.find = undefined
+    liveWeb(tab.view)?.stopFindInPage('clearSelection')
+    closeTabOverlay(tab, 'find')
+    if (restoreFocus && visible === tab) {
+      const web = liveWeb(tab.view)
+      if (web) web.focus()
+    }
+  }
+  const resetFindInTab = (tab: Tab) => {
+    tab.findPendingFocus = false
+    tab.findHeight = undefined
+    tab.find = undefined
+    tab.findState = {
+      ...tab.findState,
+      open: false,
+      text: '',
+      active: 0,
+      matches: 0,
+      searching: false,
+    }
+    liveWeb(tab.view)?.stopFindInPage('clearSelection')
+    closeTabOverlay(tab, 'find')
   }
   const command = async (tab: Tab, value: BrowserCommand) => {
     const web = tab.view.webContents
@@ -1913,6 +2018,9 @@ export function registerBrowserRuntime(options: {
       }
       case 'find':
         findInTab(tab, value.text, value)
+        break
+      case 'find-open':
+        await openFindInTab(tab)
         break
       case 'annotate':
         if (value.enabled && tab.agentActivity?.active) {
@@ -2101,6 +2209,8 @@ export function registerBrowserRuntime(options: {
       toolbarOffset: { x: 0, y: 0 },
       toolbarMenuOpen: false,
       screenshot: config.settings.screenshots,
+      findState: { open: false, text: '', active: 0, matches: 0, matchCase: false, focusSeq: 0 },
+      findPendingFocus: false,
       webContentsId: view.webContents.id,
       consoleLogs: [],
       consoleSeq: 0,
@@ -2149,10 +2259,12 @@ export function registerBrowserRuntime(options: {
       }
       if (!attachedWindow || attachedWindow.isDestroyed() || !attachedWindow.isFocused()) return
       if (lastFocusedSurface === 'overlay') {
-        const editorOverlay = [...overlays].find((item) => item.kind === 'editor')
-        const editorWeb = editorOverlay ? liveWeb(editorOverlay.view) : undefined
-        if (editorWeb) {
-          editorWeb.focus()
+        const focusOverlay = [...overlays].find(
+          (item) => (item.kind === 'editor' || item.kind === 'find') && item.view.getVisible(),
+        )
+        const overlayWeb = focusOverlay ? liveWeb(focusOverlay.view) : undefined
+        if (overlayWeb) {
+          overlayWeb.focus()
           return
         }
       }
@@ -2167,12 +2279,26 @@ export function registerBrowserRuntime(options: {
     })
     web.on('found-in-page', (_event, result) => {
       if (!tab.find || result.requestId !== tab.find.requestId || !result.finalUpdate) return
+      const active = Math.max(0, result.activeMatchOrdinal)
+      const matches = Math.max(0, result.matches)
+      if (
+        tab.findState.text === tab.find.text &&
+        (tab.findState.matchCase ?? false) === (tab.find.matchCase ?? false)
+      ) {
+        tab.findState = {
+          ...tab.findState,
+          active,
+          matches,
+          searching: false,
+        }
+        sendOverlayUpdate(tab, 'find')
+      }
       emit({
         type: 'find-result',
         tabId: id,
         text: tab.find.text,
-        active: result.activeMatchOrdinal,
-        matches: result.matches,
+        active,
+        matches,
       })
     })
     web.on('before-input-event', (event, input) => {
@@ -2188,14 +2314,22 @@ export function registerBrowserRuntime(options: {
       if (visible !== tab || input.type !== 'keyDown' || input.isComposing || input.alt) return
       const key = input.key.toLowerCase()
       const modifier = process.platform === 'darwin' ? input.meta : input.control
-      const action =
-        modifier && !input.shift && key === 'f'
-          ? 'find'
-          : modifier && !input.shift && key === 'l'
-            ? 'address'
-            : key === 'escape' && tab.find
-              ? 'close-find'
-              : undefined
+      if (modifier && !input.shift && key === 'f') {
+        event.preventDefault()
+        void openFindInTab(tab)
+        return
+      }
+      if (key === 'escape' && (tab.findState.open || tab.find)) {
+        event.preventDefault()
+        closeFindInTab(tab, true)
+        return
+      }
+      if (tab.findState.open && tab.findState.text && ((modifier && key === 'g') || input.key === 'F3')) {
+        event.preventDefault()
+        stepFindInTab(tab, !input.shift)
+        return
+      }
+      const action = modifier && !input.shift && key === 'l' ? 'address' : undefined
       if (!action) return
       event.preventDefault()
       window.webContents.focus()
@@ -2361,7 +2495,7 @@ export function registerBrowserRuntime(options: {
     }
     web.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
       if (isMainFrame && !inPlace) {
-        tab.find = undefined
+        resetFindInTab(tab)
         tab.domReady = false
         tab.navigation = { phase: 'opening', committed: false, startedAt: Date.now() }
         tab.cdp.resetNavigationState()
@@ -2500,7 +2634,7 @@ export function registerBrowserRuntime(options: {
         }
       }
       tab.state.documentId++
-      if (tab.find) findInTab(tab, '')
+      resetFindInTab(tab)
       tab.editorVisible = false
       tab.state.favicon = undefined
       lastHistoryVisit = undefined
@@ -2541,6 +2675,7 @@ export function registerBrowserRuntime(options: {
         clearAgentKeepAlive(tab)
         abortAllAgentOps(tab, true)
         clearPasswordOverlays(tab)
+        resetFindInTab(tab)
         web.setBackgroundThrottling(true)
         tab.state.error = `网页加载失败：${description}（${code}）`
         sync()
@@ -2556,6 +2691,7 @@ export function registerBrowserRuntime(options: {
       clearAgentKeepAlive(tab)
       abortAllAgentOps(tab, true)
       clearPasswordState(tab)
+      resetFindInTab(tab)
       web.setBackgroundThrottling(true)
       tab.state.documentId++
       tab.state.error = `网页进程已退出：${details.reason}`
@@ -3009,10 +3145,55 @@ export function registerBrowserRuntime(options: {
       if (item.kind === 'editor' && !tab.editorVisible) return
       if (item.kind === 'password-prompt' && !tab.passwordPrompt) return
       if (item.kind === 'password-autofill' && !tab.passwordAutofill) return
+      if (item.kind === 'find' && (!tab.findState.open || tab.state.error || tab.state.url === 'about:blank')) return
       positionOverlays(tab)
       item.view.setVisible(true)
       raiseOverlays(tab)
-      if (item.kind === 'editor') item.view.webContents.focus()
+      if (item.kind === 'editor') {
+        item.view.webContents.focus()
+      } else if (item.kind === 'find' && tab.findPendingFocus) {
+        tab.findPendingFocus = false
+        item.view.webContents.focus()
+      }
+      return
+    }
+    if (action.type === 'find-query') {
+      if (item.kind !== 'find') throw new Error('查找浮层已失效')
+      if (typeof action.text !== 'string' || action.text.length > 1000) throw new Error('查找文字无效')
+      const matchCase = typeof action.matchCase === 'boolean' ? action.matchCase : tab.findState.matchCase
+      if (!action.text) {
+        tab.findState = {
+          ...tab.findState,
+          text: '',
+          matchCase,
+          active: 0,
+          matches: 0,
+          searching: false,
+        }
+        findInTab(tab, '', { matchCase })
+        sendOverlayUpdate(tab, 'find')
+        return
+      }
+      tab.findState = {
+        ...tab.findState,
+        text: action.text,
+        matchCase,
+        active: 0,
+        matches: 0,
+        searching: true,
+      }
+      findInTab(tab, action.text, { forward: true, next: false, matchCase })
+      sendOverlayUpdate(tab, 'find')
+      return
+    }
+    if (action.type === 'find-step') {
+      if (item.kind !== 'find') throw new Error('查找浮层已失效')
+      stepFindInTab(tab, action.forward !== false)
+      return
+    }
+    if (action.type === 'find-close') {
+      if (item.kind !== 'find') throw new Error('查找浮层已失效')
+      closeFindInTab(tab, true)
       return
     }
     if (
@@ -3203,7 +3384,8 @@ export function registerBrowserRuntime(options: {
         (item.kind !== 'toolbar' &&
           item.kind !== 'handoff' &&
           item.kind !== 'password-prompt' &&
-          item.kind !== 'password-autofill') ||
+          item.kind !== 'password-autofill' &&
+          item.kind !== 'find') ||
         !Number.isFinite(action.width) ||
         !Number.isFinite(action.height) ||
         action.width < 120 ||
@@ -3214,6 +3396,14 @@ export function registerBrowserRuntime(options: {
         throw new Error('工具条尺寸无效')
       const width = Math.round(action.width)
       const height = Math.round(action.height)
+      if (item.kind === 'find') {
+        const nextHeight = Math.max(66, height)
+        if (tab.findHeight !== nextHeight) {
+          tab.findHeight = nextHeight
+          positionOverlays(tab)
+        }
+        return
+      }
       if (item.kind === 'password-prompt') {
         if (tab.passwordPromptWidth !== width || tab.passwordPromptHeight !== height) {
           tab.passwordPromptWidth = width
@@ -3594,6 +3784,10 @@ export function registerBrowserRuntime(options: {
     tab.agentHandoff = undefined
     abortAllAgentOps(tab, true)
     clearPasswordState(tab)
+    tab.findPendingFocus = false
+    tab.find = undefined
+    tab.findState = { ...tab.findState, open: false, active: 0, matches: 0, searching: false }
+    tab.findHeight = undefined
     clearAgentKeepAlive(tab)
     tab.cdp.dispose()
     tab.network.dispose()
@@ -6894,6 +7088,7 @@ export function registerBrowserRuntime(options: {
           await showOverlay(tab, 'toolbar')
           if (tab.editor && tab.editorVisible) await showOverlay(tab, 'editor')
         }
+        if (tab.findState.open) await showOverlay(tab, 'find')
         positionOverlays(tab)
         syncPersistentOverlays(tab)
         raiseOverlays(tab)
