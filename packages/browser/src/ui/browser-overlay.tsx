@@ -32,6 +32,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { AgentAmbientOverlay } from './agent-ambient-overlay'
 import { AgentCursorLayer } from './agent-cursor-layer'
 
 const propertyNames: Record<string, string> = {
@@ -999,36 +1000,6 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
       agent?.gesture === 'input' ||
       agent?.gesture === 'drag')
 
-  const glowEdgeStyle = isLight
-    ? {
-        boxShadow:
-          'inset 0 0 0 1.5px rgba(37, 99, 235, 0.48), inset 0 0 22px rgba(37, 99, 235, 0.20), inset 0 0 64px rgba(59, 130, 246, 0.12)',
-        background: [
-          'radial-gradient(ellipse 38% 34% at 0% 0%, rgba(59, 130, 246, 0.20), transparent 72%)',
-          'radial-gradient(ellipse 38% 34% at 100% 0%, rgba(59, 130, 246, 0.20), transparent 72%)',
-          'radial-gradient(ellipse 40% 36% at 0% 100%, rgba(37, 99, 235, 0.22), transparent 72%)',
-          'radial-gradient(ellipse 40% 36% at 100% 100%, rgba(37, 99, 235, 0.22), transparent 72%)',
-          'linear-gradient(to bottom, rgba(59, 130, 246, 0.16), transparent 56px)',
-          'linear-gradient(to top, rgba(37, 99, 235, 0.18), transparent 64px)',
-          'linear-gradient(to right, rgba(59, 130, 246, 0.15), transparent 52px)',
-          'linear-gradient(to left, rgba(59, 130, 246, 0.15), transparent 52px)',
-        ].join(','),
-      }
-    : {
-        boxShadow:
-          'inset 0 0 0 1.5px rgba(59, 130, 246, 0.72), inset 0 0 26px rgba(37, 99, 235, 0.42), inset 0 0 76px rgba(56, 189, 248, 0.18)',
-        background: [
-          'radial-gradient(ellipse 40% 36% at 0% 0%, rgba(59, 130, 246, 0.42), transparent 72%)',
-          'radial-gradient(ellipse 40% 36% at 100% 0%, rgba(59, 130, 246, 0.42), transparent 72%)',
-          'radial-gradient(ellipse 42% 38% at 0% 100%, rgba(37, 99, 235, 0.46), transparent 72%)',
-          'radial-gradient(ellipse 42% 38% at 100% 100%, rgba(37, 99, 235, 0.46), transparent 72%)',
-          'linear-gradient(to bottom, rgba(59, 130, 246, 0.34), transparent 64px)',
-          'linear-gradient(to top, rgba(37, 99, 235, 0.38), transparent 72px)',
-          'linear-gradient(to right, rgba(59, 130, 246, 0.30), transparent 58px)',
-          'linear-gradient(to left, rgba(59, 130, 246, 0.30), transparent 58px)',
-        ].join(','),
-      }
-
   const transitionStyle = reducedMotion ? 'none' : `opacity ${mountedVisible ? 240 : 180}ms ${agentCurve}`
 
   return (
@@ -1064,8 +1035,18 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
         event.stopPropagation()
       }}
     >
-      {/* 四周蓝色炫光边缘遮罩（多层渐变 + inset shadow，禁用全屏 filter blur） */}
-      <div className="pointer-events-none fixed inset-0" style={glowEdgeStyle} aria-hidden="true" />
+      {/* ego 风格环境辉光叠层：外框蓝光呼吸、底部暗角、边缘点阵微场、点阵涟漪与接管扫光 */}
+      <AgentAmbientOverlay
+        active={active}
+        tabKey={tabKey}
+        phase={agent?.phase}
+        seq={agent?.seq ?? 0}
+        gesture={agent?.gesture}
+        targetX={nextX}
+        targetY={nextY}
+        isLight={isLight}
+        reducedMotion={reducedMotion}
+      />
 
       {/* 目标元素弱高亮框 */}
       {showRect && target?.rect ? (
