@@ -32,6 +32,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { AgentCursorLayer } from './agent-cursor-layer'
 
 const propertyNames: Record<string, string> = {
   color: '文本颜色',
@@ -938,42 +939,14 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
     : Math.round(clampOverlayValue(vh * 0.74, 72, Math.max(72, vh - 108)))
 
   const target = agent?.target
-  const nextX = target ? clampOverlayValue(target.x, 6, Math.max(6, vw - 6)) : undefined
-  const nextY = target ? clampOverlayValue(target.y, 6, Math.max(6, vh - 6)) : undefined
+  const nextX = target ? clampOverlayValue(target.x, 6, Math.max(6, vw - 6)) : defaultX
+  const nextY = target ? clampOverlayValue(target.y, 6, Math.max(6, vh - 6)) : defaultY
+  const tabKey = `${state.owner}:${state.tabId}`
 
-  const [cursor, setCursor] = useState<{ x: number; y: number; duration: number }>({
-    x: nextX ?? defaultX,
-    y: nextY ?? defaultY,
-    duration: 0,
-  })
-  const [trail, setTrail] = useState<{ x: number; y: number; key: number } | null>(null)
-  const [ripple, setRipple] = useState<{ x: number; y: number; double: boolean; key: number } | null>(null)
   const [takeoverPulse, setTakeoverPulse] = useState(false)
   const [pending, setPending] = useState(false)
   const [mountedVisible, setMountedVisible] = useState(false)
-  const prevPos = useRef<{ x: number; y: number } | null>(null)
-  const lastSeq = useRef<number>(-1)
-  const lastTabKey = useRef(`${state.owner}:${state.tabId}`)
   const pulseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const trailTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const rippleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const captionRef = useRef<HTMLDivElement>(null)
-  const [captionSize, setCaptionSize] = useState({ width: 108, height: 28 })
-
-  useEffect(() => {
-    const tabKey = `${state.owner}:${state.tabId}`
-    if (lastTabKey.current === tabKey) return
-    lastTabKey.current = tabKey
-    prevPos.current = null
-    lastSeq.current = -1
-    clearTimeout(pulseTimer.current)
-    clearTimeout(trailTimer.current)
-    clearTimeout(rippleTimer.current)
-    setTrail(null)
-    setRipple(null)
-    setTakeoverPulse(false)
-    setCursor({ x: nextX ?? defaultX, y: nextY ?? defaultY, duration: 0 })
-  }, [state.owner, state.tabId, nextX, nextY, defaultX, defaultY])
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setMountedVisible(active))
@@ -983,8 +956,6 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
   useEffect(() => {
     return () => {
       clearTimeout(pulseTimer.current)
-      clearTimeout(trailTimer.current)
-      clearTimeout(rippleTimer.current)
     }
   }, [])
 
@@ -999,47 +970,6 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [platform, active])
-
-  useEffect(() => {
-    const targetX = nextX ?? prevPos.current?.x ?? defaultX
-    const targetY = nextY ?? prevPos.current?.y ?? defaultY
-    const prev = prevPos.current
-    const dist = prev ? Math.hypot(targetX - prev.x, targetY - prev.y) : 0
-    const isLongJump = !reducedMotion && prev !== null && dist > 420
-    const duration =
-      reducedMotion || !prev ? 0 : isLongJump ? 90 : Math.round(clampOverlayValue(90 + dist * 0.16, 90, 160))
-
-    if (isLongJump && prev) {
-      const key = Date.now()
-      setTrail({ x: prev.x, y: prev.y, key })
-      clearTimeout(trailTimer.current)
-      trailTimer.current = setTimeout(setTrail, 180, null)
-    }
-    prevPos.current = { x: targetX, y: targetY }
-    setCursor({ x: targetX, y: targetY, duration })
-
-    const seq = agent?.seq ?? 0
-    if (
-      !reducedMotion &&
-      active &&
-      seq !== lastSeq.current &&
-      (agent?.gesture === 'click' || agent?.gesture === 'dblclick' || agent?.gesture === 'input')
-    ) {
-      lastSeq.current = seq
-      setRipple({ x: targetX, y: targetY, double: agent.gesture === 'dblclick', key: seq })
-      clearTimeout(rippleTimer.current)
-      rippleTimer.current = setTimeout(setRipple, agent.gesture === 'dblclick' ? 520 : 380, null)
-    } else if (seq !== lastSeq.current) {
-      lastSeq.current = seq
-    }
-  }, [active, nextX, nextY, defaultX, defaultY, agent?.seq, agent?.gesture, reducedMotion])
-
-  useLayoutEffect(() => {
-    const el = captionRef.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    if (rect.width > 0 && rect.height > 0) setCaptionSize({ width: rect.width, height: rect.height })
-  }, [agent?.label, compact, isLight])
 
   const triggerTakeoverPulse = () => {
     setTakeoverPulse(true)
@@ -1068,16 +998,6 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
       agent?.gesture === 'hover' ||
       agent?.gesture === 'input' ||
       agent?.gesture === 'drag')
-
-  const preferRight = cursor.x + 16 + captionSize.width + 10 <= vw
-  const captionX = preferRight
-    ? cursor.x + 14
-    : clampOverlayValue(cursor.x - captionSize.width - 10, 10, Math.max(10, vw - captionSize.width - 10))
-  const bottomReserved = 82
-  const preferBelow = cursor.y + 18 + captionSize.height <= vh - bottomReserved
-  const captionY = preferBelow
-    ? cursor.y + 18
-    : clampOverlayValue(cursor.y - captionSize.height - 10, 10, Math.max(10, vh - bottomReserved - captionSize.height))
 
   const glowEdgeStyle = isLight
     ? {
@@ -1144,17 +1064,6 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
         event.stopPropagation()
       }}
     >
-      <style>{`
-        @keyframes pi-agent-ripple {
-          0% { transform: translate(-50%, -50%) scale(0.25); opacity: 0.72; }
-          100% { transform: translate(-50%, -50%) scale(1.9); opacity: 0; }
-        }
-        @keyframes pi-agent-trail {
-          0% { opacity: 0.55; transform: translate(-50%, -50%) scale(1); }
-          100% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
-        }
-      `}</style>
-
       {/* 四周蓝色炫光边缘遮罩（多层渐变 + inset shadow，禁用全屏 filter blur） */}
       <div className="pointer-events-none fixed inset-0" style={glowEdgeStyle} aria-hidden="true" />
 
@@ -1175,108 +1084,22 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
         />
       ) : null}
 
-      {/* 长距离直达残影 */}
-      {trail && !reducedMotion ? (
-        <div
-          key={trail.key}
-          aria-hidden="true"
-          className="pointer-events-none fixed size-4 rounded-full"
-          style={{
-            left: trail.x,
-            top: trail.y,
-            background: isLight
-              ? 'radial-gradient(circle, rgba(37, 99, 235, 0.45), transparent 72%)'
-              : 'radial-gradient(circle, rgba(96, 165, 250, 0.55), transparent 72%)',
-            animation: `pi-agent-trail 180ms ${agentCurve} forwards`,
-          }}
-        />
-      ) : null}
-
-      {/* 点击波纹 */}
-      {ripple && !reducedMotion ? (
-        <>
-          <div
-            key={`${ripple.key}-1`}
-            aria-hidden="true"
-            className="pointer-events-none fixed size-7 rounded-full"
-            style={{
-              left: ripple.x,
-              top: ripple.y,
-              border: isLight ? '2px solid rgba(37, 99, 235, 0.65)' : '2px solid rgba(96, 165, 250, 0.85)',
-              animation: `pi-agent-ripple 360ms ${agentCurve} forwards`,
-            }}
-          />
-          {ripple.double ? (
-            <div
-              key={`${ripple.key}-2`}
-              aria-hidden="true"
-              className="pointer-events-none fixed size-7 rounded-full"
-              style={{
-                left: ripple.x,
-                top: ripple.y,
-                border: isLight ? '2px solid rgba(37, 99, 235, 0.55)' : '2px solid rgba(96, 165, 250, 0.72)',
-                animation: `pi-agent-ripple 360ms ${agentCurve} 110ms forwards`,
-              }}
-            />
-          ) : null}
-        </>
-      ) : null}
-
-      {/* Agent 操作光标与柔和点阵光晕 */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0"
-        style={{
-          transform: `translate3d(${cursor.x}px, ${cursor.y}px, 0)`,
-          transition: reducedMotion ? 'none' : `transform ${cursor.duration}ms ${agentCurve}`,
-          willChange: 'transform',
-        }}
-      >
-        <div
-          className="absolute -left-3.5 -top-3.5 size-7 rounded-full"
-          style={{
-            background: isLight
-              ? 'radial-gradient(circle, rgba(37, 99, 235, 0.30) 0%, rgba(59, 130, 246, 0.10) 48%, transparent 72%)'
-              : 'radial-gradient(circle, rgba(147, 197, 253, 0.38) 0%, rgba(59, 130, 246, 0.14) 50%, transparent 72%)',
-          }}
-        />
-        <svg
-          width="20"
-          height="22"
-          viewBox="0 0 20 22"
-          fill="none"
-          style={{ filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35))' }}
-        >
-          <path
-            d="M2.2 1.8L17.4 10.6L10.3 12.1L7.3 18.8L2.2 1.8Z"
-            fill={isLight ? '#0f172a' : '#11151d'}
-            stroke="#f8fafc"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
-
-      {/* 光标右下跟随动作胶囊（浅色主题磨砂浅底，暗色主题深底高对比） */}
-      <div
-        ref={captionRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 max-w-52 truncate rounded-full px-2.5 py-1 text-[12px] font-medium leading-4 tracking-[0.01em]"
-        style={{
-          transform: `translate3d(${captionX}px, ${captionY}px, 0)`,
-          transition: reducedMotion ? 'none' : `transform ${cursor.duration}ms ${agentCurve}`,
-          willChange: 'transform',
-          background: isLight ? 'rgba(255, 255, 255, 0.80)' : 'rgba(20, 24, 32, 0.90)',
-          color: isLight ? '#0f172a' : '#f1f5f9',
-          border: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(255, 255, 255, 0.14)',
-          boxShadow: isLight ? '0 4px 14px rgba(15, 23, 42, 0.12)' : '0 6px 18px rgba(0, 0, 0, 0.42)',
-          ...(isLight
-            ? { backdropFilter: 'blur(12px) saturate(1.4)', WebkitBackdropFilter: 'blur(12px) saturate(1.4)' }
-            : {}),
-        }}
-      >
-        {captionLabel}
-      </div>
+      {/* Cua 风格灵动光标、尾迹、光晕、点击按压波纹与跟随动作胶囊 */}
+      <AgentCursorLayer
+        active={active}
+        tabKey={tabKey}
+        targetX={nextX}
+        targetY={nextY}
+        targetRect={target?.rect}
+        from={target?.from}
+        gesture={agent?.gesture}
+        seq={agent?.seq ?? 0}
+        label={captionLabel}
+        isLight={isLight}
+        reducedMotion={reducedMotion}
+        viewportWidth={vw}
+        viewportHeight={vh}
+      />
 
       {/* 底部中央悬浮控制条（参考图 1/2，不占任何布局高度） */}
       <div className="pointer-events-none fixed inset-x-0 bottom-3.5 flex justify-center px-3">
