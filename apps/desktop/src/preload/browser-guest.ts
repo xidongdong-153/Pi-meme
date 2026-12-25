@@ -15,6 +15,226 @@ ipcRenderer.on('browser:agent-page', async ({ ports }, code: unknown) => {
   }
 })
 
+// M4 密码捕获与显式自动填充：严格限定在主帧隔离世界运行，绝不上报 origin，仅通过主进程下发的一次性通道填充。
+if (window === window.top) {
+  const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  const otpAutocompletePattern = /\bone-time-code\b/i
+  const otpHintPattern =
+    /\b(?:otp|2fa|totp|mfa|verification[\s_-]*code|one[\s_-]*time[\s_-]*(?:password|code))\b|验证码|动态口令/i
+  const usernameHintPattern =
+    /\b(?:user(?:name)?|e-?mail|login|account|phone|mobile|identifier)\b|账号|用户名|邮箱|手机/i
+  const usernameInputTypes = new Set(['text', 'email', 'tel', 'search', ''])
+
+  let lastAutofillAnchor: HTMLInputElement | undefined
+  let suppressCaptureUntil = 0
+  let suppressFocusQueryUntil = 0
+
+  const isVisibleInput = (input: HTMLInputElement): boolean => {
+    if (input.disabled || input.readOnly) return false
+    const box = input.getBoundingClientRect()
+    return box.width >= 20 && box.height >= 12
+  }
+
+  const isOtpInput = (input: HTMLInputElement): boolean => {
+    const autocomplete = input.getAttribute('autocomplete') ?? ''
+    if (otpAutocompletePattern.test(autocomplete)) return true
+    const hints = `${input.name} ${input.id} ${input.getAttribute('aria-label') ?? ''} ${input.placeholder}`
+    return otpHintPattern.test(hints)
+  }
+
+  const isEligiblePasswordInput = (input: HTMLInputElement): boolean =>
+    input.type === 'password' && !isOtpInput(input) && !input.disabled && !input.readOnly
+
+  const isEligibleUsernameInput = (input: HTMLInputElement): boolean => {
+    if (input.type === 'password' || !usernameInputTypes.has(input.type)) return false
+    if (input.disabled || input.readOnly || isOtpInput(input)) return false
+    return true
+  }
+
+  const scopeForInput = (input: HTMLInputElement): ParentNode => input.form ?? document
+
+  const findPasswordInputs = (scope: ParentNode): HTMLInputElement[] =>
+    [...scope.querySelectorAll('input[type="password"]')].filter(
+      (node): node is HTMLInputElement => node instanceof HTMLInputElement && isEligiblePasswordInput(node),
+    )
+
+  const findUsernameInput = (scope: ParentNode, passwordInput: HTMLInputElement): HTMLInputElement | undefined => {
+    const allInputs = [...scope.querySelectorAll('input')].filter(
+      (node): node is HTMLInputElement => node instanceof HTMLInputElement && isEligibleUsernameInput(node),
+    )
+    const before = allInputs.filter(
+      (candidate) =>
+        isVisibleInput(candidate) &&
+        Boolean(candidate.compareDocumentPosition(passwordInput) & Node.DOCUMENT_POSITION_FOLLOWING),
+    )
+    const pool = before.length ? before : allInputs.filter(isVisibleInput)
+    if (!pool.length) return undefined
+
+    const byAutocomplete = [...pool]
+      .reverse()
+      .find((candidate) => /\b(?:username|email)\b/i.test(candidate.getAttribute('autocomplete') ?? ''))
+    if (byAutocomplete) return byAutocomplete
+
+    const byEmailType = [...pool].reverse().find((candidate) => candidate.type === 'email')
+    if (byEmailType) return byEmailType
+
+    const byHint = [...pool].reverse().find((candidate) => {
+      const hints = `${candidate.name} ${candidate.id} ${candidate.getAttribute('aria-label') ?? ''} ${candidate.placeholder}`
+      return usernameHintPattern.test(hints)
+    })
+    if (byHint) return byHint
+
+    return before.length ? before[before.length - 1] : undefined
+  }
+
+  const pickPasswordInput = (scope: ParentNode, preferred?: HTMLInputElement): HTMLInputElement | undefined => {
+    if (preferred && preferred.isConnected && isEligiblePasswordInput(preferred) && preferred.value) {
+      return preferred
+    }
+    const candidates = findPasswordInputs(scope).filter((input) => Boolean(input.value))
+    if (!candidates.length) return undefined
+    const newPassword = [...candidates]
+      .reverse()
+      .find((input) => /\bnew-password\b/i.test(input.getAttribute('autocomplete') ?? ''))
+    if (newPassword) return newPassword
+    const currentPassword = candidates.find((input) =>
+      /\bcurrent-password\b/i.test(input.getAttribute('autocomplete') ?? ''),
+    )
+    return currentPassword ?? candidates[candidates.length - 1]
+  }
+
+  const captureFromScope = (scope: ParentNode, submitted: boolean, preferred?: HTMLInputElement) => {
+    if (Date.now() < suppressCaptureUntil) return
+    const passwordInput = pickPasswordInput(scope, preferred)
+    if (!passwordInput || !passwordInput.value) return
+    const usernameInput = findUsernameInput(passwordInput.form ?? scope, passwordInput)
+    const username = usernameInput?.value.trim() ?? ''
+    ipcRenderer.send('browser:password-capture', {
+      username,
+      password: passwordInput.value,
+      submitted,
+    })
+  }
+
+  const rectOf = (el: Element): BrowserRect => {
+    const box = el.getBoundingClientRect()
+    return { x: box.x, y: box.y, width: box.width, height: box.height }
+  }
+
+  const isLoginFocusTarget = (target: EventTarget | null): target is HTMLInputElement => {
+    if (!(target instanceof HTMLInputElement)) return false
+    if (!isVisibleInput(target) || isOtpInput(target)) return false
+    if (target.type === 'password') return true
+    if (!isEligibleUsernameInput(target)) return false
+    const scope = scopeForInput(target)
+    return findPasswordInputs(scope).some(isVisibleInput)
+  }
+
+  const setControlledValue = (input: HTMLInputElement, value: string) => {
+    if (nativeValueSetter) nativeValueSetter.call(input, value)
+    else input.value = value
+    if (input.value !== value) input.value = value
+    const inputEvent =
+      typeof InputEvent === 'function'
+        ? new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: value })
+        : new Event('input', { bubbles: true })
+    input.dispatchEvent(inputEvent)
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+
+  document.addEventListener(
+    'submit',
+    (event) => {
+      if (event.target instanceof HTMLFormElement) {
+        captureFromScope(event.target, true)
+      }
+    },
+    true,
+  )
+
+  document.addEventListener(
+    'change',
+    (event) => {
+      if (event.target instanceof HTMLInputElement && isEligiblePasswordInput(event.target)) {
+        captureFromScope(scopeForInput(event.target), false, event.target)
+      }
+    },
+    true,
+  )
+
+  document.addEventListener(
+    'blur',
+    (event) => {
+      if (event.target instanceof HTMLInputElement && isEligiblePasswordInput(event.target)) {
+        captureFromScope(scopeForInput(event.target), false, event.target)
+      }
+    },
+    true,
+  )
+
+  document.addEventListener(
+    'focusin',
+    (event) => {
+      if (!event.isTrusted) return
+      if (isLoginFocusTarget(event.target)) {
+        lastAutofillAnchor = event.target
+        if (Date.now() < suppressFocusQueryUntil) return
+        ipcRenderer.send('browser:password-focus', { rect: rectOf(event.target) })
+      } else {
+        ipcRenderer.send('browser:password-blur')
+      }
+    },
+    true,
+  )
+
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape') {
+        ipcRenderer.send('browser:password-blur')
+      }
+    },
+    true,
+  )
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      ipcRenderer.send('browser:password-blur')
+    },
+    { passive: true, capture: true },
+  )
+
+  ipcRenderer.on('browser:password-fill', (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') return
+    const { username, password } = payload as { username?: unknown; password?: unknown }
+    if (typeof username !== 'string' || typeof password !== 'string' || !password) return
+
+    const anchor = lastAutofillAnchor && lastAutofillAnchor.isConnected ? lastAutofillAnchor : undefined
+    const scope = anchor ? scopeForInput(anchor) : document
+    const passwordInput =
+      anchor && isEligiblePasswordInput(anchor)
+        ? anchor
+        : (findPasswordInputs(scope).find(isVisibleInput) ?? findPasswordInputs(document).find(isVisibleInput))
+    if (!passwordInput) return
+    const usernameInput =
+      anchor && isEligibleUsernameInput(anchor) ? anchor : findUsernameInput(passwordInput.form ?? scope, passwordInput)
+
+    suppressCaptureUntil = Date.now() + 400
+    suppressFocusQueryUntil = Date.now() + 500
+    if (usernameInput && username && !usernameInput.disabled && !usernameInput.readOnly) {
+      setControlledValue(usernameInput, username)
+    }
+    if (!passwordInput.disabled && !passwordInput.readOnly) {
+      setControlledValue(passwordInput, password)
+    }
+    const focusTarget = anchor && !anchor.disabled && !anchor.readOnly ? anchor : passwordInput
+    if (!focusTarget.disabled && !focusTarget.readOnly) {
+      focusTarget.focus({ preventScroll: true })
+    }
+  })
+}
+
 type PickerAnnotation = BrowserAnnotation & { markerNumber?: number }
 type PickerState = {
   enabled?: boolean

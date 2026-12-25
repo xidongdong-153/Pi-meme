@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import {
   app,
   BrowserWindow,
+  Menu,
   WebContentsView,
+  clipboard,
   dialog,
   ipcMain,
   nativeImage,
@@ -14,30 +16,47 @@ import {
   type DownloadItem,
   type FoundInPageResult,
   type IpcMainInvokeEvent,
+  type MenuItemConstructorOptions,
+  type Session,
   type WebContents,
 } from 'electron'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type {
-  BrowserAgentActivity,
-  BrowserAgentGesture,
-  BrowserAgentTargetVisual,
-  BrowserAnnotation,
-  BrowserAnnotationMode,
-  BrowserCommand,
-  BrowserDownload,
-  BrowserEvent,
-  BrowserOverlayAction,
-  BrowserOverlayAnnotationItem,
-  BrowserOverlayState,
-  BrowserPermission,
-  BrowserRect,
-  BrowserSnapshot,
-  BrowserSuggestion,
-  BrowserTab,
-  BrowserViewMode,
-  BrowserWorkspace,
-  BrowserWorkspaceMetadata,
+import { createBrowserVault, normalizeVaultOrigin } from './browser-vault'
+import {
+  browserSupportedPermissions,
+  defaultBrowserProfileId,
+  defaultBrowserProfilePartition,
+  type BrowserAgentActivity,
+  type BrowserAgentGesture,
+  type BrowserAgentTargetVisual,
+  type BrowserAnnotation,
+  type BrowserAnnotationMode,
+  type BrowserCleanupResult,
+  type BrowserClearOriginPart,
+  type BrowserCommand,
+  type BrowserDownload,
+  type BrowserEvent,
+  type BrowserHandoffState,
+  type BrowserOriginSummary,
+  type BrowserOverlayAction,
+  type BrowserOverlayAnnotationItem,
+  type BrowserOverlayState,
+  type BrowserPasswordAutofillState,
+  type BrowserPasswordPromptState,
+  type BrowserPermission,
+  type BrowserProfile,
+  type BrowserProfileBucket,
+  type BrowserRect,
+  type BrowserSnapshot,
+  type BrowserSuggestion,
+  type BrowserTab,
+  type BrowserTabAgentPhase,
+  type BrowserTakeoverState,
+  type BrowserViewMode,
+  type BrowserWorkspace,
+  type BrowserWorkspaceMetadata,
+  type BrowserWorkspaceSummaryItem,
 } from '@pi-meme/contracts/browser'
 import type { ThemeColors } from '@pi-meme/contracts/settings'
 import { browserUrl, isLikelyUrlInput, isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
@@ -51,6 +70,7 @@ import {
 import {
   browserAgentOperations,
   browserBatchMaxSteps,
+  browserCleanupInputSchema,
   browserExtractAttributes,
   browserNavigateInputSchema,
   browserOpenInputSchema,
@@ -61,11 +81,13 @@ import {
   browserWaitDefaultMs,
   browserWaitInputSchemaForArgs,
   browserWaitMaxMs,
+  browserWorkspaceSummaryMaxItems,
   normalizeBrowserWaitOptions,
   normalizeBrowserWaitRequest,
   type BrowserActionEffect,
   type BrowserActionOptions,
   type BrowserActionReceipt,
+  type BrowserAgentElement,
   type BrowserAgentPointTarget,
   type BrowserAgentSelectorTarget,
   type BrowserAgentSnapshot,
@@ -81,6 +103,7 @@ import {
   type BrowserExtractFieldSpec,
   type BrowserExtractInput,
   type BrowserNavigationOptions,
+  type BrowserOpenOptions,
   type BrowserOverlayCloseMethod,
   type BrowserPreparedUploadFile,
   type BrowserReadAfterResult,
@@ -106,16 +129,288 @@ import {
   type ViewportMeasurement,
 } from '@pi-meme/contracts/system-read'
 import { runBrowserAgentPage, type BrowserUiState } from './browser-agent-page'
-import { BrowserCdpController, type CdpSend } from './browser-debugger'
+import {
+  BrowserCdpController,
+  type BrowserConsoleEntry,
+  type BrowserNetworkEntry,
+  type CdpSend,
+} from './browser-debugger'
 
 const agentDefinitions = new Map(browserAgentOperations.map((operation) => [operation.name, operation]))
 const readAfterQuietMs = 220
 const readAfterSettleMs = 950
 const clickNavigationObservationMs = 450
 const routeNavigationObservationMs = 6000
+const maxNativeBufferEntries = 500
+const nonBlockingResourceTypes = new Set(['websocket', 'eventsource', 'ping', 'media'])
+const staleInflightMs = 15_000
+
+function sanitizeObservedUrl(rawUrl: string): string {
+  return rawUrl.startsWith('data:') ? 'data:...' : systemMetadataUrl(rawUrl)
+}
+
+function normalizeConsoleLevel(raw: unknown): BrowserConsoleEntry['level'] {
+  if (raw === 'warning' || raw === 2) return 'warn'
+  if (raw === 'error' || raw === 3) return 'error'
+  if (raw === 'info' || raw === 1) return 'info'
+  if (raw === 'debug' || raw === 'verbose' || raw === 0) return 'debug'
+  return 'log'
+}
+
+class NativeNetworkTracker {
+  private logs: BrowserNetworkEntry[] = []
+  private routeDataRequests: Array<{ id: string; origin: string; startedAt: number }> = []
+  private inflight = new Map<
+    string,
+    {
+      url: string
+      method: string
+      resourceType: string
+      blocking: boolean
+      startedAt: number
+      status?: number
+      hasRscQuery?: boolean
+    }
+  >()
+  private lastNetworkQuietAt = Date.now()
+
+  recordBeforeRequest(id: string, rawUrl: string, method: string, resourceType: string) {
+    const safeUrl = sanitizeObservedUrl(rawUrl)
+    if (!id || !safeUrl) return
+    const type = String(resourceType || 'other').slice(0, 64)
+    const hasRscQuery = URL.parse(rawUrl)?.searchParams.has('_rsc') === true
+    this.inflight.set(id, {
+      url: safeUrl,
+      method: String(method || 'GET').slice(0, 16),
+      resourceType: type,
+      blocking: !nonBlockingResourceTypes.has(type.toLowerCase()),
+      startedAt: Date.now(),
+      hasRscQuery,
+    })
+  }
+
+  recordBeforeSendHeaders(
+    id: string,
+    rawUrl: string,
+    resourceType: string,
+    requestHeaders?: Record<string, string | string[]>,
+  ) {
+    if (!id) return
+    const type = String(resourceType || this.inflight.get(id)?.resourceType || 'other')
+    if (!/^(?:fetch|xhr|other)$/i.test(type)) return
+    const target = URL.parse(rawUrl)
+    if (!target) return
+    let hasRscHeader = false
+    let hasAcceptComponent = false
+    let hasRouterStateTree = false
+    let isPrefetch = false
+    if (requestHeaders && typeof requestHeaders === 'object') {
+      for (const [name, rawValue] of Object.entries(requestHeaders)) {
+        const lower = name.toLowerCase()
+        const value = Array.isArray(rawValue) ? rawValue.join(',') : String(rawValue ?? '')
+        const lowerVal = value.toLowerCase()
+        if (lower === 'rsc' && value.trim() === '1') hasRscHeader = true
+        else if (lower === 'accept' && lowerVal.includes('text/x-component')) hasAcceptComponent = true
+        else if (lower === 'next-router-state-tree') hasRouterStateTree = true
+        else if (
+          lower === 'next-router-prefetch' ||
+          lower === 'next-router-segment-prefetch' ||
+          ((lower === 'purpose' || lower === 'sec-purpose') && lowerVal.includes('prefetch'))
+        ) {
+          isPrefetch = true
+        }
+      }
+    }
+    const existing = this.inflight.get(id)
+    const isRoute = hasRscHeader || hasAcceptComponent || hasRouterStateTree || existing?.hasRscQuery === true
+    if (isRoute && !isPrefetch) {
+      const startedAt = existing?.startedAt ?? Date.now()
+      if (!this.routeDataRequests.some((req) => req.id === id)) {
+        this.routeDataRequests.push({ id, origin: target.origin, startedAt })
+        if (this.routeDataRequests.length > 24) this.routeDataRequests.shift()
+      }
+    }
+  }
+
+  recordHeadersReceived(id: string, statusCode?: number) {
+    const entry = this.inflight.get(id)
+    if (entry && typeof statusCode === 'number') entry.status = statusCode
+  }
+
+  recordCompleted(id: string, rawUrl: string, method: string, resourceType: string, statusCode?: number) {
+    const entry = this.inflight.get(id)
+    this.inflight.delete(id)
+    this.updateQuiet()
+    const safeUrl = entry?.url ?? sanitizeObservedUrl(rawUrl)
+    if (!id || !safeUrl) return
+    const status = typeof statusCode === 'number' ? statusCode : (entry?.status ?? 200)
+    this.push({
+      id,
+      url: safeUrl,
+      method: entry?.method ?? String(method || 'GET').slice(0, 16),
+      resourceType: entry?.resourceType ?? String(resourceType || 'other').slice(0, 64),
+      status,
+      failed: status >= 400,
+      durationMs: entry ? Math.max(0, Date.now() - entry.startedAt) : 0,
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  recordError(id: string, rawUrl: string, method: string, resourceType: string, errorText?: string) {
+    const entry = this.inflight.get(id)
+    this.inflight.delete(id)
+    this.updateQuiet()
+    const safeUrl = entry?.url ?? sanitizeObservedUrl(rawUrl)
+    if (!id || !safeUrl) return
+    const canceled = errorText === 'net::ERR_ABORTED'
+    this.push({
+      id,
+      url: safeUrl,
+      method: entry?.method ?? String(method || 'GET').slice(0, 16),
+      resourceType: entry?.resourceType ?? String(resourceType || 'other').slice(0, 64),
+      status: entry?.status,
+      failed: !canceled || (entry?.status ?? 0) >= 400,
+      ...(canceled ? { canceled: true } : {}),
+      errorText: String(errorText || (canceled ? 'canceled' : 'failed')).slice(0, 256),
+      durationMs: entry ? Math.max(0, Date.now() - entry.startedAt) : 0,
+      timestamp: new Date().toISOString(),
+    })
+  }
+
+  private updateQuiet() {
+    if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
+  }
+
+  private push(entry: BrowserNetworkEntry) {
+    this.logs.push(entry)
+    if (this.logs.length > maxNativeBufferEntries) this.logs.shift()
+  }
+
+  getLogs(): BrowserNetworkEntry[] {
+    return [...this.logs]
+  }
+
+  isIdle(idleMs: number): boolean {
+    const now = Date.now()
+    for (const [id, item] of this.inflight) {
+      if (now - item.startedAt > staleInflightMs) this.inflight.delete(id)
+    }
+    const hasBlocking = [...this.inflight.values()].some((item) => item.blocking)
+    return !hasBlocking && now - this.lastNetworkQuietAt >= idleMs
+  }
+
+  hasPendingDataRequests(): boolean {
+    const cutoff = Date.now() - staleInflightMs
+    return [...this.inflight.values()].some(
+      (entry) => entry.startedAt >= cutoff && /^(?:fetch|xhr)$/i.test(entry.resourceType),
+    )
+  }
+
+  hasRouteDataRequestSince(since: number, sourceUrl: string, pendingOnly = false): boolean {
+    const origin = URL.parse(sourceUrl)?.origin
+    return this.routeDataRequests.some(
+      (request) =>
+        request.startedAt >= since &&
+        request.origin === origin &&
+        (!pendingOnly || this.inflight.get(request.id)?.startedAt === request.startedAt),
+    )
+  }
+
+  resetNavigationState() {
+    this.inflight.clear()
+    this.routeDataRequests = []
+    this.lastNetworkQuietAt = Date.now()
+  }
+
+  dispose() {
+    this.logs = []
+    this.resetNavigationState()
+  }
+}
+
+const allowedOriginStorageParts: readonly BrowserClearOriginPart[] = [
+  'cookies',
+  'localstorage',
+  'indexdb',
+  'cachestorage',
+  'serviceworkers',
+  'filesystem',
+]
+
+function normalizeIntent(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  return trimmed.slice(0, 60)
+}
+
+function safeHttpOrigin(raw: string): string | undefined {
+  try {
+    const parsed = new URL(raw)
+    if (!['http:', 'https:'].includes(parsed.protocol)) return undefined
+    return parsed.origin
+  } catch {
+    return undefined
+  }
+}
+
+function extractIntentFromOperation(operation: string, input: unknown[]): string | undefined {
+  const fromObject = (candidate: unknown) =>
+    candidate && typeof candidate === 'object' && 'intent' in candidate
+      ? normalizeIntent((candidate as { intent?: unknown }).intent)
+      : undefined
+  switch (operation) {
+    case 'open':
+    case 'back':
+    case 'forward':
+    case 'reload':
+    case 'screenshot':
+      return fromObject(input[1])
+    case 'navigate':
+      return fromObject(input[2])
+    case 'click':
+    case 'dblclick':
+    case 'hover':
+    case 'scrollIntoView':
+    case 'closeOverlay':
+      return fromObject(input[3])
+    case 'input':
+    case 'paste':
+    case 'press':
+    case 'select':
+      return fromObject(input[4])
+    default:
+      return undefined
+  }
+}
+
+function extractIntentFromBatchStep(step: BrowserBatchStep): string | undefined {
+  const direct = normalizeIntent((step as { intent?: unknown }).intent)
+  if (direct) return direct
+  if ('options' in step && step.options && typeof step.options === 'object' && 'intent' in step.options) {
+    return normalizeIntent((step.options as { intent?: unknown }).intent)
+  }
+  return undefined
+}
 
 function agentTabMetadata(tab: BrowserTab): Omit<BrowserTab, 'favicon'> {
-  const { id, owner, title, documentId, zoom, loading, canGoBack, canGoForward, error, keepAlive } = tab
+  const {
+    id,
+    owner,
+    title,
+    documentId,
+    zoom,
+    loading,
+    canGoBack,
+    canGoForward,
+    error,
+    keepAlive,
+    openedBy,
+    originTabId,
+    profileId,
+    audible,
+    muted,
+  } = tab
   return {
     id,
     owner,
@@ -127,6 +422,11 @@ function agentTabMetadata(tab: BrowserTab): Omit<BrowserTab, 'favicon'> {
     canGoForward,
     error,
     ...(keepAlive ? { keepAlive: true } : {}),
+    openedBy: openedBy === 'agent' ? 'agent' : 'user',
+    ...(originTabId ? { originTabId } : {}),
+    ...(profileId ? { profileId } : {}),
+    ...(audible !== undefined ? { audible } : {}),
+    ...(muted !== undefined ? { muted } : {}),
     url: systemMetadataUrl(tab.url),
   }
 }
@@ -359,6 +659,7 @@ type Rpc = <T>(method: string, args?: unknown[]) => Promise<T>
 type ActiveAgentOp = {
   id: string
   operation: string
+  intent?: string
   controller: AbortController
   isWrite: boolean
   visual: boolean
@@ -390,6 +691,10 @@ type Tab = {
   toolbarMenuOpen: boolean
   screenshot: BrowserSnapshot['settings']['screenshots']
   find?: { requestId: number; text: string }
+  webContentsId: number
+  consoleLogs: BrowserConsoleEntry[]
+  consoleSeq: number
+  network: NativeNetworkTracker
   cdp: BrowserCdpController
   domReady: boolean
   navigation: { phase: BrowserDocumentProgress['phase']; committed: boolean; startedAt: number; finishedAt?: number }
@@ -400,7 +705,8 @@ type Tab = {
   agentGraceTimer?: ReturnType<typeof setTimeout>
   agentTaskTitle?: string
   agentOwnerRunning: boolean
-  agentHandoff?: { reason: string; actionHint?: string }
+  agentHandoff?: BrowserHandoffState
+  userTakeover?: BrowserTakeoverState
   agentHandoffWidth?: number
   agentHandoffHeight?: number
   reducedMotion: boolean
@@ -410,8 +716,46 @@ type Tab = {
   agentKeepAliveTimer?: ReturnType<typeof setTimeout>
   uploadTempDirs: string[]
   popupCollector?: Array<{ tabId: string; url: string }>
+  stagedPassword?: StagedPassword
+  passwordPromptTimer?: ReturnType<typeof setTimeout>
+  passwordPrompt?: ActivePasswordPrompt
+  passwordPromptWidth?: number
+  passwordPromptHeight?: number
+  passwordAutofill?: ActivePasswordAutofill
+  passwordAutofillWidth?: number
+  passwordAutofillHeight?: number
+  credentialTainted: boolean
+  credentialTaintedDocumentId?: number
 }
-type Overlay = { view: WebContentsView; kind: 'editor' | 'toolbar' | 'agent' | 'handoff'; tab: Tab; ready?: boolean }
+type Overlay = {
+  view: WebContentsView
+  kind: 'editor' | 'toolbar' | 'agent' | 'handoff' | 'password-prompt' | 'password-autofill'
+  tab: Tab
+  ready?: boolean
+}
+
+const passwordCaptureTtlMs = 2 * 60 * 1000
+const passwordSubmitSettleMs = 1_200
+const maxPasswordUsernameLength = 512
+const maxPasswordLength = 4096
+
+type StagedPassword = {
+  origin: string
+  username: string
+  password: string
+  submitted: boolean
+  url: string
+  documentId: number
+  expiresAt: number
+}
+type ActivePasswordPrompt = BrowserPasswordPromptState & {
+  password: string
+  expiresAt: number
+}
+type ActivePasswordAutofill = BrowserPasswordAutofillState & {
+  documentId: number
+  expiresAt: number
+}
 
 type BrowserReadAfter = { readAfter?: BrowserReadAfterResult; snapshot?: BrowserAgentSnapshot }
 type BrowserBatchResult = {
@@ -496,21 +840,120 @@ export function registerBrowserRuntime(options: {
   rpc: Rpc
 }) {
   const tabs = new Map<string, Tab>()
+  const tabsByWebContentsId = new Map<number, Tab>()
   const visitedWorkspaces = new Set<string>()
   const overlays = new Set<Overlay>()
   const persistentOverlays = new Map<'agent' | 'handoff', Overlay>()
   const ownerAgentMeta = new Map<string, { taskTitle?: string; running: boolean; reducedMotion?: boolean }>()
+  const lastUserTabByOwner = new Map<string, string>()
   let agentHideTimer: ReturnType<typeof setTimeout> | undefined
-  const activeDownloads = new Map<string, DownloadItem>()
-  const guestSession = session.fromPartition('persist:pi-meme-browser-v1')
+  const activeDownloads = new Map<string, { item: DownloadItem; profileId: string }>()
+  const profileSessions = new Map<string, Session>()
+  const popupsByProfile = new Map<string, Set<BrowserWindow>>()
+  const profileDeleteHooks = new Set<(profileId: string, partition: string) => void | Promise<void>>()
+  const vault = createBrowserVault()
+  profileDeleteHooks.add(async (profileId) => {
+    await vault.deleteProfile(profileId)
+  })
+  app.once('before-quit', () => {
+    vault.clearMemoryCache()
+  })
   let lastPanelViewport = { width: 1024, height: 768 }
   let snapshot: BrowserSnapshot | undefined
   let attachedWindow: BrowserWindow | undefined
   let visible: Tab | undefined
   let lastFocusedSurface: 'window' | 'overlay' | string = 'window'
-  let permissionPending = false
   let overlayBusy = false
   let submitBusy = false
+  const allowedPermissionSet = new Set<string>(browserSupportedPermissions)
+  const permissionLabels: Record<string, string> = {
+    media: '使用摄像头或麦克风',
+    geolocation: '获取位置',
+    'clipboard-read': '读取剪贴板',
+    notifications: '发送通知',
+    fullscreen: '进入全屏',
+  }
+  type PermissionQueueItem = {
+    key: string
+    origin: string
+    permission: string
+    profileId: string
+    resolve: (decision: 'allow' | 'deny' | 'once') => void
+    timer: ReturnType<typeof setTimeout>
+    cancelled: boolean
+  }
+  const permissionQueue: PermissionQueueItem[] = []
+  const permissionQueuedByKey = new Map<string, number>()
+  const maxPermissionQueuePerKey = 5
+  const maxPermissionQueueTotal = 16
+  const permissionPromptTimeoutMs = 30_000
+  let permissionDialogBusy = false
+  let getProfileSessionRef: ((profileId?: string) => Session) | undefined
+  const fallbackDefaultProfile = (): BrowserProfile => ({
+    id: defaultBrowserProfileId,
+    name: '默认',
+    partition: defaultBrowserProfilePartition,
+    createdAt: new Date(0).toISOString(),
+  })
+  const findProfile = (profileId: string): BrowserProfile | undefined => {
+    const profiles = snapshot?.profiles
+    if (profiles?.length) return profiles.find((item) => item.id === profileId)
+    return profileId === defaultBrowserProfileId ? fallbackDefaultProfile() : undefined
+  }
+  const resolveActiveProfileId = (): string => {
+    const active = snapshot?.activeProfileId
+    if (active && findProfile(active)) return active
+    return defaultBrowserProfileId
+  }
+  const resolveProfileId = (requested?: string): string => {
+    if (typeof requested === 'string' && requested) {
+      if (findProfile(requested)) return requested
+      return defaultBrowserProfileId
+    }
+    return resolveActiveProfileId()
+  }
+  const getProfileInfo = (requested?: string): BrowserProfile => {
+    const id = resolveProfileId(requested)
+    return findProfile(id) ?? fallbackDefaultProfile()
+  }
+  const getProfileBucket = (config: BrowserSnapshot, profileId: string): BrowserProfileBucket => {
+    if (config.profileData && Object.hasOwn(config.profileData, profileId)) return config.profileData[profileId]
+    if (profileId === (config.activeProfileId || defaultBrowserProfileId)) {
+      return {
+        permissions: config.permissions,
+        history: config.history,
+        searchQueries: config.searchQueries ?? [],
+        downloads: config.downloads,
+        bookmarks: config.bookmarks ?? [],
+      }
+    }
+    if (config.profileData && Object.hasOwn(config.profileData, defaultBrowserProfileId))
+      return config.profileData[defaultBrowserProfileId]
+    return { permissions: [], history: [], searchQueries: [], downloads: [], bookmarks: [] }
+  }
+  const findDownloadEntry = (config: BrowserSnapshot, id: string): BrowserDownload | undefined => {
+    const active = config.downloads.find((value) => value.id === id)
+    if (active) return active
+    if (!config.profileData) return undefined
+    for (const bucket of Object.values(config.profileData)) {
+      const match = bucket.downloads.find((value) => value.id === id)
+      if (match) return match
+    }
+    return undefined
+  }
+  const cancelQueuedPermissionsForProfile = (profileId: string) => {
+    for (let index = permissionQueue.length - 1; index >= 0; index--) {
+      const item = permissionQueue[index]
+      if (item.profileId !== profileId) continue
+      permissionQueue.splice(index, 1)
+      clearTimeout(item.timer)
+      item.cancelled = true
+      const remaining = (permissionQueuedByKey.get(item.key) ?? 1) - 1
+      if (remaining <= 0) permissionQueuedByKey.delete(item.key)
+      else permissionQueuedByKey.set(item.key, remaining)
+      item.resolve('deny')
+    }
+  }
   const refresh = async () => {
     snapshot = await options.rpc<BrowserSnapshot>('browser:snapshot')
     return snapshot
@@ -592,7 +1035,7 @@ export function registerBrowserRuntime(options: {
           .capturePage()
           .then((image) => image.resize({ width: Math.min(1200, image.getSize().width) }).toDataURL())
           .catch(() => null)
-  const closeOverlays = (kind?: 'editor' | 'toolbar') => {
+  const closeOverlays = (kind?: 'editor' | 'toolbar' | 'password-prompt' | 'password-autofill') => {
     for (const item of overlays)
       if (!kind || item.kind === kind) {
         overlays.delete(item)
@@ -600,6 +1043,55 @@ export function registerBrowserRuntime(options: {
         if (attachedWindow && !attachedWindow.isDestroyed()) attachedWindow.contentView.removeChildView(item.view)
         liveWeb(item.view)?.close()
       }
+  }
+  const hasActiveAgentForOwner = (owner: string): boolean => {
+    if (ownerAgentMeta.get(owner)?.running) return true
+    for (const item of tabs.values()) {
+      if (item.state.owner !== owner) continue
+      if (item.agentOwnerRunning || item.agentOps.size > 0 || item.agentActivity?.active) return true
+    }
+    return false
+  }
+  const isPasswordAccessBlocked = (tab: Tab): boolean =>
+    Boolean(tab.agentActivity?.active || tab.agentOps.size > 0 || hasActiveAgentForOwner(tab.state.owner))
+  const clearPasswordPromptTimer = (tab: Tab) => {
+    if (tab.passwordPromptTimer) {
+      clearTimeout(tab.passwordPromptTimer)
+      tab.passwordPromptTimer = undefined
+    }
+  }
+  const closeTabOverlay = (tab: Tab, kind: 'password-prompt' | 'password-autofill') => {
+    for (const item of overlays) {
+      if (item.tab === tab && item.kind === kind) {
+        overlays.delete(item)
+        if (attachedWindow && !attachedWindow.isDestroyed()) attachedWindow.contentView.removeChildView(item.view)
+        liveWeb(item.view)?.close()
+      }
+    }
+  }
+  const clearPasswordAutofill = (tab: Tab) => {
+    tab.passwordAutofill = undefined
+    tab.passwordAutofillWidth = undefined
+    tab.passwordAutofillHeight = undefined
+    closeTabOverlay(tab, 'password-autofill')
+  }
+  const clearPasswordPrompt = (tab: Tab, clearStaged = false) => {
+    clearPasswordPromptTimer(tab)
+    tab.passwordPrompt = undefined
+    tab.passwordPromptWidth = undefined
+    tab.passwordPromptHeight = undefined
+    if (clearStaged) tab.stagedPassword = undefined
+    closeTabOverlay(tab, 'password-prompt')
+  }
+  const clearPasswordOverlays = (tab: Tab) => {
+    clearPasswordAutofill(tab)
+    clearPasswordPrompt(tab, false)
+  }
+  const clearPasswordState = (tab: Tab) => {
+    clearPasswordAutofill(tab)
+    clearPasswordPrompt(tab, true)
+    tab.credentialTainted = false
+    tab.credentialTaintedDocumentId = undefined
   }
   const destroyPersistentOverlays = () => {
     if (agentHideTimer) {
@@ -646,6 +1138,78 @@ export function registerBrowserRuntime(options: {
   const hasVisualAgentOp = (tab: Tab) => {
     for (const op of tab.agentOps.values()) if (op.visual) return true
     return false
+  }
+  const currentOwnership = (tab: Tab): BrowserTabAgentPhase => {
+    if (tab.agentHandoff) return 'handoff'
+    if (tab.userTakeover) return 'user-takeover'
+    if (tab.agentActivity?.active) return tab.agentActivity.phase === 'thinking' ? 'thinking' : 'active'
+    return 'idle'
+  }
+  const recordLastUserTab = (tab: Tab) => {
+    if (tab.state.error || tab.state.url === 'about:blank') return
+    lastUserTabByOwner.set(tab.state.owner, tab.state.id)
+  }
+  const resolveUserPage = (owner: string, fallback: Tab): Tab => {
+    const trackedId = lastUserTabByOwner.get(owner)
+    if (trackedId) {
+      const tracked = tabs.get(trackedId)
+      if (
+        tracked &&
+        tracked.state.owner === owner &&
+        liveWeb(tracked.view) &&
+        !tracked.state.error &&
+        tracked.state.url !== 'about:blank'
+      ) {
+        return tracked
+      }
+    }
+    if (
+      visible &&
+      visible.state.owner === owner &&
+      liveWeb(visible.view) &&
+      !visible.state.error &&
+      visible.state.url !== 'about:blank'
+    ) {
+      return visible
+    }
+    return fallback
+  }
+  const buildWorkspaceSummary = (
+    owner: string,
+    workspaceTabs?: BrowserTab[],
+    priorityTabIds: readonly string[] = [],
+  ): BrowserWorkspaceSummaryItem[] => {
+    const prioritySet = new Set(priorityTabIds)
+    const merged = new Map<string, BrowserTab>()
+    for (const item of workspaceTabs ?? []) {
+      if (item.owner === owner) merged.set(item.id, item)
+    }
+    for (const live of tabs.values()) {
+      if (live.state.owner === owner) merged.set(live.state.id, live.state)
+    }
+    const entries = [...merged.values()].map((state) => {
+      const live = tabs.get(state.id)
+      const ownership = live ? currentOwnership(live) : 'idle'
+      const active = Boolean(live && live === visible)
+      const openedBy: 'user' | 'agent' = state.openedBy === 'agent' ? 'agent' : 'user'
+      const item: BrowserWorkspaceSummaryItem = {
+        tabId: state.id,
+        title: (state.title || '新网页').slice(0, 60),
+        url: systemMetadataUrl(state.url).slice(0, 160),
+        openedBy,
+        ownership,
+        active,
+        ...(state.originTabId ? { originTabId: state.originTabId } : {}),
+      }
+      const rank =
+        (active ? 0 : 10) +
+        (prioritySet.has(state.id) ? 0 : 5) +
+        (ownership !== 'idle' ? 0 : 3) +
+        (openedBy === 'agent' ? 0 : 1)
+      return { item, rank }
+    })
+    entries.sort((a, b) => a.rank - b.rank)
+    return entries.slice(0, browserWorkspaceSummaryMaxItems).map((entry) => entry.item)
   }
   const emitAgentActivity = (tab: Tab) => {
     const activity = tab.agentActivity
@@ -720,6 +1284,25 @@ export function registerBrowserRuntime(options: {
     reducedMotion: item.tab.reducedMotion,
     agent: item.kind === 'agent' ? item.tab.agentActivity : undefined,
     handoff: item.kind === 'handoff' ? item.tab.agentHandoff : undefined,
+    takeover: item.kind === 'handoff' ? item.tab.userTakeover : undefined,
+    passwordPrompt:
+      item.kind === 'password-prompt' && item.tab.passwordPrompt
+        ? {
+            promptId: item.tab.passwordPrompt.promptId,
+            origin: item.tab.passwordPrompt.origin,
+            username: item.tab.passwordPrompt.username,
+            mode: item.tab.passwordPrompt.mode,
+          }
+        : undefined,
+    passwordAutofill:
+      item.kind === 'password-autofill' && item.tab.passwordAutofill
+        ? {
+            requestId: item.tab.passwordAutofill.requestId,
+            origin: item.tab.passwordAutofill.origin,
+            rect: item.tab.passwordAutofill.rect,
+            candidates: item.tab.passwordAutofill.candidates,
+          }
+        : undefined,
     error: item.kind === 'editor' ? item.tab.editorError : undefined,
   })
   const positionPersistentOverlay = (item: Overlay, tab: Tab) => {
@@ -787,7 +1370,7 @@ export function registerBrowserRuntime(options: {
       hidePersistentOverlays()
       return
     }
-    if (tab.agentHandoff) {
+    if (tab.agentHandoff || tab.userTakeover) {
       hidePersistentOverlays('agent')
       const handoffOverlay = ensurePersistentOverlay(tab, 'handoff')
       if (handoffOverlay?.ready) {
@@ -846,6 +1429,65 @@ export function registerBrowserRuntime(options: {
     for (const op of ops) op.controller.abort()
     clearAgentOverlay(tab, instant)
   }
+  const clearPendingControl = (tab: Tab, handoffId?: string) => {
+    let cleared = false
+    if (tab.agentHandoff && (!handoffId || !tab.agentHandoff.handoffId || tab.agentHandoff.handoffId === handoffId)) {
+      tab.agentHandoff = undefined
+      cleared = true
+    }
+    if (tab.userTakeover && (!handoffId || tab.userTakeover.handoffId === handoffId)) {
+      tab.userTakeover = undefined
+      cleared = true
+    }
+    if (cleared || !handoffId) {
+      emit({
+        type: 'agent-handoff-clear',
+        owner: tab.state.owner,
+        tabId: tab.state.id,
+        ...(handoffId ? { handoffId } : {}),
+        seq: ++tab.agentSeq,
+      })
+      syncPersistentOverlays(tab, { instantHide: true })
+    }
+  }
+  const enterUserTakeover = (tab: Tab) => {
+    abortAllAgentOps(tab, true)
+    const handoffId = tab.userTakeover?.handoffId ?? randomUUID()
+    tab.userTakeover = { handoffId, startedAt: Date.now() }
+    tab.agentHandoffWidth = undefined
+    tab.agentHandoffHeight = undefined
+    emit({
+      type: 'agent-takeover',
+      owner: tab.state.owner,
+      tabId: tab.state.id,
+      handoffId,
+      seq: ++tab.agentSeq,
+    })
+    if (visible === tab) syncPersistentOverlays(tab)
+    return handoffId
+  }
+  const emitHandoffResume = (tab: Tab, source: 'handoff' | 'takeover') => {
+    const handoffId =
+      source === 'handoff'
+        ? (tab.agentHandoff?.handoffId ?? randomUUID())
+        : (tab.userTakeover?.handoffId ?? randomUUID())
+    if (source === 'handoff' && tab.agentHandoff && !tab.agentHandoff.handoffId) {
+      tab.agentHandoff = { ...tab.agentHandoff, handoffId }
+    }
+    const userPage = resolveUserPage(tab.state.owner, tab)
+    emit({
+      type: 'agent-handoff-resume',
+      owner: tab.state.owner,
+      handoffId,
+      tabId: tab.state.id,
+      activeTabId: userPage.state.id,
+      url: userPage.state.url,
+      title: userPage.state.title,
+      ...(source === 'handoff' && tab.agentHandoff?.resumeHint ? { resumeHint: tab.agentHandoff.resumeHint } : {}),
+      source,
+      seq: ++tab.agentSeq,
+    })
+  }
   const isVisualAgentOperation = (operation: string) =>
     new Set([
       'open',
@@ -857,6 +1499,8 @@ export function registerBrowserRuntime(options: {
       'query',
       'extract',
       'waitFor',
+      'assert',
+      'switchToOpenedTab',
       'find',
       'screenshot',
       'click',
@@ -891,6 +1535,8 @@ export function registerBrowserRuntime(options: {
         query: '正在查找网页元素',
         extract: '正在提取网页内容',
         waitFor: '正在等待页面就绪',
+        assert: '正在断言页面状态',
+        switchToOpenedTab: '正在切换新开标签',
         screenshot: '正在截取网页画面',
         activate: '正在切换网页标签',
         keepAlive: '正在更新后台常驻状态',
@@ -917,14 +1563,18 @@ export function registerBrowserRuntime(options: {
       }) as Record<string, string>
     )[operation] ?? `正在执行 ${operation}`
 
+  const resolveActivityLabel = (operation: string, intent?: string) =>
+    normalizeIntent(intent) ?? operationLabel(operation)
+
   const pushAgentTarget = (
     tab: Tab,
     operation: string,
     rawTarget?: { x: number; y: number; rect?: BrowserRect; from?: { x: number; y: number } },
     gesture?: BrowserAgentGesture,
     viewport?: BrowserViewportTransform,
+    intentOverride?: string,
   ) => {
-    if (!tab.agentActivity?.active) return
+    if (!tab.agentActivity?.active || tab.userTakeover) return
     const web = liveWeb(tab.view)
     const zoom = web && !web.isDestroyed() ? web.getZoomFactor() : 1
     let target: BrowserAgentTargetVisual | undefined
@@ -950,12 +1600,15 @@ export function registerBrowserRuntime(options: {
         ...(from ? { from: { x: Math.round(from.x), y: Math.round(from.y) } } : {}),
       }
     }
+    const activeIntent =
+      normalizeIntent(intentOverride) ??
+      [...tab.agentOps.values()].reverse().find((op) => op.visual && op.intent)?.intent
     tab.agentActivity = {
       ...tab.agentActivity,
       active: true,
       phase: 'active',
       operation,
-      label: operationLabel(operation),
+      label: resolveActivityLabel(operation, activeIntent),
       ...(target ? { target } : {}),
       gesture,
       seq: ++tab.agentSeq,
@@ -980,6 +1633,43 @@ export function registerBrowserRuntime(options: {
           const y = Math.max(8, Math.min(bounds.height - height - 8, bottomAnchor - height))
           item.view.setBounds({
             x: bounds.x + Math.round(x),
+            y: bounds.y + Math.round(y),
+            width: Math.round(width),
+            height: Math.round(height),
+          })
+        } else if (item.kind === 'password-prompt') {
+          const width = Math.min(Math.max(260, tab.passwordPromptWidth ?? 340), Math.max(200, bounds.width - 16))
+          const height = Math.min(Math.max(88, tab.passwordPromptHeight ?? 124), Math.max(88, bounds.height - 16))
+          item.view.setBounds({
+            x: bounds.x + Math.max(8, bounds.width - Math.round(width) - 12),
+            y: bounds.y + 10,
+            width: Math.round(width),
+            height: Math.round(height),
+          })
+        } else if (item.kind === 'password-autofill') {
+          const autofill = tab.passwordAutofill
+          if (!autofill) continue
+          const zoom = liveWeb(tab.view)?.getZoomFactor() ?? 1
+          const box = layoutRectInView(autofill.rect, zoom)
+          const width = Math.min(
+            Math.max(220, tab.passwordAutofillWidth ?? Math.max(240, box.width)),
+            Math.max(200, bounds.width - 16),
+          )
+          const fallbackHeight = Math.min(260, 44 + autofill.candidates.length * 46)
+          const height = Math.min(
+            Math.max(56, tab.passwordAutofillHeight ?? fallbackHeight),
+            Math.max(56, bounds.height - 16),
+          )
+          const below = box.y + box.height + 6
+          const above = box.y - height - 6
+          const y =
+            below + height <= bounds.height - 8
+              ? below
+              : above >= 8
+                ? above
+                : Math.max(8, Math.min(bounds.height - height - 8, below))
+          item.view.setBounds({
+            x: bounds.x + Math.round(Math.max(8, Math.min(box.x, bounds.width - width - 8))),
             y: bounds.y + Math.round(y),
             width: Math.round(width),
             height: Math.round(height),
@@ -1012,15 +1702,17 @@ export function registerBrowserRuntime(options: {
       if (item.tab === tab) positionPersistentOverlay(item, tab)
     }
   }
-  const showOverlay = async (tab: Tab, kind: 'editor' | 'toolbar') => {
+  const showOverlay = async (tab: Tab, kind: 'editor' | 'toolbar' | 'password-prompt' | 'password-autofill') => {
     const window = options.getWindow()
     if (
       !window ||
       visible !== tab ||
       !tab.view.getVisible() ||
       !tab.bounds ||
-      !tab.enabled ||
-      (kind === 'editor' && !tab.editorVisible)
+      ((kind === 'editor' || kind === 'toolbar') && !tab.enabled) ||
+      (kind === 'editor' && !tab.editorVisible) ||
+      (kind === 'password-prompt' && !tab.passwordPrompt) ||
+      (kind === 'password-autofill' && !tab.passwordAutofill)
     )
       return
     const found = [...overlays].find((item) => item.kind === kind && item.tab === tab)
@@ -1138,7 +1830,7 @@ export function registerBrowserRuntime(options: {
         const trimmed = value.url.trim()
         if (trimmed && !isLikelyUrlInput(trimmed)) {
           void options
-            .rpc('browser:search-query', [trimmed])
+            .rpc('browser:search-query', [trimmed, tab.state.profileId])
             .then(changed)
             .catch(() => {})
         }
@@ -1197,6 +1889,28 @@ export function registerBrowserRuntime(options: {
         tab.state.zoom = value.value
         publish(tab)
         break
+      case 'mute': {
+        const muted = Boolean(value.muted)
+        web.setAudioMuted(muted)
+        tab.state = { ...tab.state, muted, audible: web.isCurrentlyAudible() }
+        publish(tab)
+        break
+      }
+      case 'devtools': {
+        if (
+          typeof value.x === 'number' &&
+          typeof value.y === 'number' &&
+          Number.isFinite(value.x) &&
+          Number.isFinite(value.y)
+        ) {
+          web.inspectElement(Math.round(value.x), Math.round(value.y))
+        } else if (web.isDevToolsOpened()) {
+          web.closeDevTools()
+        } else {
+          web.openDevTools({ mode: 'detach' })
+        }
+        break
+      }
       case 'find':
         findInTab(tab, value.text, value)
         break
@@ -1218,6 +1932,11 @@ export function registerBrowserRuntime(options: {
         if (value.taskTitle !== undefined) tab.agentTaskTitle = value.taskTitle
         if (typeof value.reducedMotion === 'boolean') tab.reducedMotion = value.reducedMotion
         if (typeof value.running === 'boolean') tab.agentOwnerRunning = value.running
+        if (value.running === true) {
+          for (const ownedTab of tabs.values()) {
+            if (ownedTab.state.owner === value.owner) clearPasswordOverlays(ownedTab)
+          }
+        }
         if (!tab.agentOwnerRunning && !hasVisualAgentOp(tab) && tab.agentActivity?.phase === 'thinking') {
           clearAgentOverlay(tab, false)
           break
@@ -1294,7 +2013,7 @@ export function registerBrowserRuntime(options: {
     owner: string,
     id: string,
     url = 'about:blank',
-    tabOptions?: { deferLoad?: boolean },
+    tabOptions?: { deferLoad?: boolean; openedBy?: 'user' | 'agent'; originTabId?: string; profileId?: string },
   ): Promise<BrowserTab> => {
     if (!owner || owner.length > 2048 || !/^[a-zA-Z0-9-]{1,128}$/.test(id)) throw new Error('网页标签参数无效')
     const existing = tabs.get(id)
@@ -1318,20 +2037,30 @@ export function registerBrowserRuntime(options: {
         destroyPersistentOverlays()
         for (const tab of tabs.values()) {
           abortAllAgentOps(tab, true)
+          clearPasswordState(tab)
           clearAgentKeepAlive(tab)
           tab.cdp.dispose()
+          tab.network.dispose()
+          tab.consoleLogs = []
+          tabsByWebContentsId.delete(tab.webContentsId)
           for (const dir of tab.uploadTempDirs) void rm(dir, { recursive: true, force: true }).catch(() => {})
           liveWeb(tab.view)?.close()
         }
         tabs.clear()
+        tabsByWebContentsId.clear()
         ownerAgentMeta.clear()
+        lastUserTabByOwner.clear()
+        popupsByProfile.clear()
         visible = undefined
         lastFocusedSurface = 'window'
       })
     }
+    const config = snapshot ?? (await refresh())
+    const profile = getProfileInfo(tabOptions?.profileId)
+    getProfileSessionRef?.(profile.id)
     const view = new WebContentsView({
       webPreferences: {
-        partition: 'persist:pi-meme-browser-v1',
+        partition: profile.partition,
         preload: path.join(__dirname, 'browser-guest.js'),
         sandbox: true,
         contextIsolation: true,
@@ -1342,7 +2071,6 @@ export function registerBrowserRuntime(options: {
     view.setBackgroundColor('#ffffff')
     const initialViewport = { ...lastPanelViewport }
     view.setBounds({ x: 0, y: 0, width: initialViewport.width, height: initialViewport.height })
-    const config = snapshot ?? (await refresh())
     const initialMeta = ownerAgentMeta.get(owner)
     const tab: Tab = {
       view,
@@ -1355,6 +2083,11 @@ export function registerBrowserRuntime(options: {
         loading: false,
         canGoBack: false,
         canGoForward: false,
+        openedBy: tabOptions?.openedBy === 'agent' ? 'agent' : 'user',
+        ...(tabOptions?.originTabId ? { originTabId: tabOptions.originTabId } : {}),
+        profileId: profile.id,
+        audible: false,
+        muted: false,
       },
       enabled: false,
       mode: 'element',
@@ -1368,6 +2101,10 @@ export function registerBrowserRuntime(options: {
       toolbarOffset: { x: 0, y: 0 },
       toolbarMenuOpen: false,
       screenshot: config.settings.screenshots,
+      webContentsId: view.webContents.id,
+      consoleLogs: [],
+      consoleSeq: 0,
+      network: new NativeNetworkTracker(),
       cdp: new BrowserCdpController(view),
       domReady: false,
       navigation: { phase: 'opening', committed: false, startedAt: Date.now() },
@@ -1381,13 +2118,33 @@ export function registerBrowserRuntime(options: {
       lastViewport: initialViewport,
       agentKeepAliveUntil: 0,
       uploadTempDirs: [],
+      credentialTainted: false,
     }
     tabs.set(id, tab)
+    tabsByWebContentsId.set(tab.webContentsId, tab)
     view.setVisible(false)
     const web = view.webContents
+    web.on('console-message', (details) => {
+      const level = normalizeConsoleLevel(details.level)
+      const message = String(details.message ?? '').slice(0, 2000)
+      const rawSource = typeof details.sourceId === 'string' ? details.sourceId : ''
+      const sourceId = rawSource ? systemMetadataUrl(rawSource) || rawSource.slice(0, 512) : undefined
+      const line = typeof details.lineNumber === 'number' && details.lineNumber > 0 ? details.lineNumber : undefined
+      tab.consoleLogs.push({
+        id: `c-${++tab.consoleSeq}`,
+        level,
+        text: message,
+        message,
+        ...(sourceId ? { sourceId } : {}),
+        ...(line !== undefined ? { line } : {}),
+        timestamp: new Date().toISOString(),
+      })
+      if (tab.consoleLogs.length > maxNativeBufferEntries) tab.consoleLogs.shift()
+    })
     web.on('focus', () => {
       if (visible === tab) {
         lastFocusedSurface = tab.state.id
+        recordLastUserTab(tab)
         return
       }
       if (!attachedWindow || attachedWindow.isDestroyed() || !attachedWindow.isFocused()) return
@@ -1419,10 +2176,10 @@ export function registerBrowserRuntime(options: {
       })
     })
     web.on('before-input-event', (event, input) => {
-      if (tab.agentActivity?.active && !tab.agentHandoff && tab.cdpInputDepth === 0) {
+      if (tab.agentActivity?.active && !tab.agentHandoff && !tab.userTakeover && tab.cdpInputDepth === 0) {
         if (input.type === 'keyDown' && !input.isComposing && input.key.toLowerCase() === 'escape') {
           event.preventDefault()
-          abortAllAgentOps(tab, true)
+          enterUserTakeover(tab)
           return
         }
         event.preventDefault()
@@ -1444,6 +2201,102 @@ export function registerBrowserRuntime(options: {
       window.webContents.focus()
       emit({ type: 'browser-shortcut', tabId: id, action })
     })
+    const syncAudio = (overrideAudible?: boolean) => {
+      if (web.isDestroyed()) return
+      const audible = typeof overrideAudible === 'boolean' ? overrideAudible : web.isCurrentlyAudible()
+      const muted = web.isAudioMuted()
+      if (tab.state.audible === audible && tab.state.muted === muted) return
+      tab.state = { ...tab.state, audible, muted }
+      publish(tab)
+    }
+    web.on('media-started-playing', () => syncAudio())
+    web.on('media-paused', () => syncAudio())
+    web.on('audio-state-changed', (details) => syncAudio(details.audible))
+    web.on('context-menu', (_event, params) => {
+      if (tab.agentActivity?.active && !tab.agentHandoff && !tab.userTakeover) return
+      const template: MenuItemConstructorOptions[] = []
+      const selectedText = params.selectionText.trim()
+      if (selectedText) {
+        const searchEngine = (snapshot ?? config).settings.search
+        template.push(
+          {
+            label: '引用选中文本到聊天',
+            click: () => {
+              emit({
+                type: 'quote-to-chat',
+                owner: tab.state.owner,
+                tabId: tab.state.id,
+                text: selectedText.slice(0, 8000),
+                title: tab.state.title,
+                url: tab.state.url,
+              })
+            },
+          },
+          { label: '复制', click: () => web.copy() },
+          {
+            label: '使用当前搜索引擎搜索',
+            click: () => {
+              const targetUrl = browserUrl(selectedText, searchEngine)
+              void makeTab(tab.state.owner, randomUUID(), targetUrl, {
+                openedBy: 'user',
+                originTabId: tab.state.id,
+                profileId: tab.state.profileId,
+              })
+                .then((created) => {
+                  emit({ type: 'open', tab: created })
+                })
+                .catch(console.error)
+            },
+          },
+          { type: 'separator' },
+        )
+      }
+      const linkUrl = safeHttpOrigin(params.linkURL) ? params.linkURL : ''
+      if (linkUrl) {
+        template.push(
+          {
+            label: '在新标签页打开',
+            click: () => {
+              void makeTab(tab.state.owner, randomUUID(), linkUrl, {
+                openedBy: 'user',
+                originTabId: tab.state.id,
+                profileId: tab.state.profileId,
+              })
+                .then((created) => {
+                  emit({ type: 'open', tab: created })
+                })
+                .catch(console.error)
+            },
+          },
+          { label: '复制链接地址', click: () => clipboard.writeText(linkUrl) },
+          { label: '在系统默认浏览器打开', click: () => void shell.openExternal(linkUrl).catch(() => {}) },
+          { type: 'separator' },
+        )
+      }
+      if (params.mediaType === 'image' && params.srcURL) {
+        template.push(
+          { label: '复制图片', click: () => web.copyImageAt(params.x, params.y) },
+          { label: '保存图片', click: () => web.downloadURL(params.srcURL) },
+          { type: 'separator' },
+        )
+      }
+      template.push(
+        {
+          label: '后退',
+          enabled: web.navigationHistory.canGoBack(),
+          click: () => web.navigationHistory.goBack(),
+        },
+        {
+          label: '前进',
+          enabled: web.navigationHistory.canGoForward(),
+          click: () => web.navigationHistory.goForward(),
+        },
+        { label: '重新加载', click: () => web.reload() },
+        { type: 'separator' },
+        { label: '检查元素', click: () => web.inspectElement(params.x, params.y) },
+      )
+      Menu.buildFromTemplate(template).popup({ window })
+    })
     const sync = () => {
       if (web.isDestroyed()) return
       tab.state = {
@@ -1454,6 +2307,8 @@ export function registerBrowserRuntime(options: {
         loading: web.isLoading(),
         canGoBack: web.navigationHistory.canGoBack(),
         canGoForward: web.navigationHistory.canGoForward(),
+        audible: web.isCurrentlyAudible(),
+        muted: web.isAudioMuted(),
       }
       publish(tab)
     }
@@ -1478,6 +2333,7 @@ export function registerBrowserRuntime(options: {
               visitedAt: lastHistoryVisit.visitedAt,
               favicon: tab.state.favicon,
             },
+            tab.state.profileId,
           ])
           .then(changed)
           .catch(console.error)
@@ -1494,6 +2350,7 @@ export function registerBrowserRuntime(options: {
             visitedAt,
             favicon: tab.state.favicon,
           },
+          tab.state.profileId,
         ])
         .then(changed)
         .catch(console.error)
@@ -1508,6 +2365,7 @@ export function registerBrowserRuntime(options: {
         tab.domReady = false
         tab.navigation = { phase: 'opening', committed: false, startedAt: Date.now() }
         tab.cdp.resetNavigationState()
+        tab.network.resetNavigationState()
         tab.state.documentId++
         tab.state.error = undefined
         tab.state.favicon = undefined
@@ -1536,7 +2394,11 @@ export function registerBrowserRuntime(options: {
         }
         return
       }
-      void guestSession
+      void (
+        getProfileSessionRef
+          ? getProfileSessionRef(tab.state.profileId)
+          : session.fromPartition(getProfileInfo(tab.state.profileId).partition)
+      )
         .fetch(candidate)
         .then(async (response) => {
           const mimeType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
@@ -1550,11 +2412,75 @@ export function registerBrowserRuntime(options: {
         .catch(() => {})
     })
     let committedRoute = navigationKey(tab.state.url)
+    const maybeShowPasswordPrompt = async (targetTab: Tab, trigger: 'navigate' | 'submit') => {
+      const staged = targetTab.stagedPassword
+      if (!staged) return
+      if (Date.now() >= staged.expiresAt) {
+        targetTab.stagedPassword = undefined
+        return
+      }
+      if (isPasswordAccessBlocked(targetTab) || !vault.isAvailable()) return
+      const targetWeb = liveWeb(targetTab.view)
+      if (!targetWeb) return
+      const currentOrigin = normalizeVaultOrigin(targetWeb.mainFrame.url)
+      if (!currentOrigin || currentOrigin !== staged.origin) {
+        clearPasswordPrompt(targetTab, true)
+        return
+      }
+      if (
+        trigger === 'navigate' &&
+        targetWeb.mainFrame.url === staged.url &&
+        targetTab.state.documentId === staged.documentId
+      ) {
+        return
+      }
+      const profileId = targetTab.state.profileId ?? defaultBrowserProfileId
+      const mode = await vault
+        .checkPromptCandidate(profileId, staged.origin, staged.username, staged.password)
+        .catch(() => null)
+      if (!mode) {
+        if (trigger === 'submit') targetTab.stagedPassword = undefined
+        return
+      }
+      if (
+        targetTab.stagedPassword !== staged ||
+        Date.now() >= staged.expiresAt ||
+        isPasswordAccessBlocked(targetTab) ||
+        visible !== targetTab
+      ) {
+        return
+      }
+      const recheckWeb = liveWeb(targetTab.view)
+      if (!recheckWeb || normalizeVaultOrigin(recheckWeb.mainFrame.url) !== staged.origin) return
+      clearPasswordPromptTimer(targetTab)
+      targetTab.passwordPrompt = {
+        promptId: randomUUID(),
+        origin: staged.origin,
+        username: staged.username,
+        mode,
+        password: staged.password,
+        expiresAt: staged.expiresAt,
+      }
+      targetTab.stagedPassword = undefined
+      await showOverlay(targetTab, 'password-prompt').catch(() => {})
+    }
     web.on('did-navigate', (_event, targetUrl) => {
       committedRoute = navigationKey(targetUrl)
       tab.navigation.committed = true
       if (tab.navigation.phase === 'opening') setNavigationPhase('committed')
+      tab.credentialTainted = false
+      tab.credentialTaintedDocumentId = undefined
+      clearPasswordAutofill(tab)
+      const currentOrigin = normalizeVaultOrigin(targetUrl)
+      if (tab.stagedPassword && currentOrigin !== tab.stagedPassword.origin) {
+        clearPasswordPrompt(tab, true)
+      } else if (tab.passwordPrompt && currentOrigin !== tab.passwordPrompt.origin) {
+        clearPasswordPrompt(tab, true)
+      } else if (tab.stagedPassword) {
+        void maybeShowPasswordPrompt(tab, 'navigate')
+      }
       sync()
+      if (!tab.agentOps.size) recordLastUserTab(tab)
     })
     web.on('did-navigate-in-page', (_event, targetUrl, isMainFrame) => {
       if (!isMainFrame) return
@@ -1578,8 +2504,11 @@ export function registerBrowserRuntime(options: {
       tab.editorVisible = false
       tab.state.favicon = undefined
       lastHistoryVisit = undefined
+      clearPasswordAutofill(tab)
+      if (tab.stagedPassword) void maybeShowPasswordPrompt(tab, 'navigate')
       if (visible === tab) closeOverlays('editor')
       sync()
+      if (!tab.agentOps.size) recordLastUserTab(tab)
       picker(tab, { enabled: tab.enabled, documentId: tab.state.documentId, annotations: [], reset: true })
     })
     web.on('dom-ready', () => {
@@ -1603,6 +2532,7 @@ export function registerBrowserRuntime(options: {
       setNavigationPhase('complete', true)
       sync()
       recordHistory(false)
+      if (tab.stagedPassword) void maybeShowPasswordPrompt(tab, 'navigate')
       if (visible !== tab) syncTabHosting(tab)
     })
     web.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
@@ -1610,6 +2540,7 @@ export function registerBrowserRuntime(options: {
         setNavigationPhase('failed', true)
         clearAgentKeepAlive(tab)
         abortAllAgentOps(tab, true)
+        clearPasswordOverlays(tab)
         web.setBackgroundThrottling(true)
         tab.state.error = `网页加载失败：${description}（${code}）`
         sync()
@@ -1624,6 +2555,7 @@ export function registerBrowserRuntime(options: {
       setNavigationPhase('failed', true)
       clearAgentKeepAlive(tab)
       abortAllAgentOps(tab, true)
+      clearPasswordState(tab)
       web.setBackgroundThrottling(true)
       tab.state.documentId++
       tab.state.error = `网页进程已退出：${details.reason}`
@@ -1656,7 +2588,7 @@ export function registerBrowserRuntime(options: {
             width: 600,
             height: 720,
             webPreferences: {
-              partition: 'persist:pi-meme-browser-v1',
+              partition: getProfileInfo(tab.state.profileId).partition,
               sandbox: true,
               contextIsolation: true,
               nodeIntegration: false,
@@ -1669,7 +2601,11 @@ export function registerBrowserRuntime(options: {
       if (tab.popupCollector) {
         tab.popupCollector.push({ tabId: newId, url: systemMetadataUrl(details.url) })
       }
-      void makeTab(tab.state.owner, newId, details.url)
+      void makeTab(tab.state.owner, newId, details.url, {
+        openedBy: fromAgent ? 'agent' : 'user',
+        originTabId: tab.state.id,
+        profileId: tab.state.profileId,
+      })
         .then((value) => {
           emit({ type: fromAgent ? 'tab' : 'open', tab: value })
         })
@@ -1677,6 +2613,17 @@ export function registerBrowserRuntime(options: {
       return { action: 'deny' }
     })
     web.on('did-create-window', (popup) => {
+      const popupProfileId = tab.state.profileId ?? defaultBrowserProfileId
+      let popups = popupsByProfile.get(popupProfileId)
+      if (!popups) {
+        popups = new Set()
+        popupsByProfile.set(popupProfileId, popups)
+      }
+      popups.add(popup)
+      popup.once('closed', () => {
+        popups?.delete(popup)
+        if (popups && popups.size === 0) popupsByProfile.delete(popupProfileId)
+      })
       popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       popup.webContents.on('will-navigate', (event, target) => {
         try {
@@ -1694,6 +2641,13 @@ export function registerBrowserRuntime(options: {
     return tab && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === tab.state.url
       ? tab
       : undefined
+  }
+  const trustedPasswordGuest = (event: Electron.IpcMainEvent): { tab: Tab; origin: string } | undefined => {
+    const tab = tabFor(event.sender)
+    if (!tab || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return undefined
+    const origin = normalizeVaultOrigin(event.senderFrame.url)
+    if (!origin) return undefined
+    return { tab, origin }
   }
   const clearEditorState = (tab: Tab) => {
     tab.editor = undefined
@@ -1897,6 +2851,116 @@ export function registerBrowserRuntime(options: {
     const tab = guestHandler(event)
     if (tab) void setEnabled(tab, false)
   })
+  ipcMain.on('browser:password-capture', (event, rawPayload: unknown) => {
+    const context = trustedPasswordGuest(event)
+    if (!context) return
+    const { tab, origin } = context
+    if (isPasswordAccessBlocked(tab) || !vault.isAvailable()) return
+    if (!rawPayload || typeof rawPayload !== 'object') return
+    const { username, password, submitted } = rawPayload as {
+      username?: unknown
+      password?: unknown
+      submitted?: unknown
+    }
+    if (typeof username !== 'string' || typeof password !== 'string' || !password) return
+    if (username.length > maxPasswordUsernameLength || password.length > maxPasswordLength) return
+    const frameUrl = event.senderFrame?.url ?? ''
+    const staged: StagedPassword = {
+      origin,
+      username: username.trim(),
+      password,
+      submitted: Boolean(submitted),
+      url: frameUrl,
+      documentId: tab.state.documentId,
+      expiresAt: Date.now() + passwordCaptureTtlMs,
+    }
+    tab.stagedPassword = staged
+    clearPasswordPromptTimer(tab)
+    if (staged.submitted) {
+      tab.passwordPromptTimer = setTimeout(() => {
+        tab.passwordPromptTimer = undefined
+        if (tab.stagedPassword !== staged || Date.now() >= staged.expiresAt) return
+        if (isPasswordAccessBlocked(tab) || visible !== tab || !vault.isAvailable()) return
+        const targetWeb = liveWeb(tab.view)
+        if (!targetWeb || normalizeVaultOrigin(targetWeb.mainFrame.url) !== staged.origin) return
+        const profileId = tab.state.profileId ?? defaultBrowserProfileId
+        void vault
+          .checkPromptCandidate(profileId, staged.origin, staged.username, staged.password)
+          .then((mode) => {
+            if (!mode || tab.stagedPassword !== staged || isPasswordAccessBlocked(tab) || visible !== tab) return
+            const recheckWeb = liveWeb(tab.view)
+            if (!recheckWeb || normalizeVaultOrigin(recheckWeb.mainFrame.url) !== staged.origin) return
+            tab.passwordPrompt = {
+              promptId: randomUUID(),
+              origin: staged.origin,
+              username: staged.username,
+              mode,
+              password: staged.password,
+              expiresAt: staged.expiresAt,
+            }
+            tab.stagedPassword = undefined
+            return showOverlay(tab, 'password-prompt')
+          })
+          .catch(() => {})
+      }, passwordSubmitSettleMs)
+    }
+  })
+  ipcMain.on('browser:password-focus', (event, rawPayload: unknown) => {
+    const context = trustedPasswordGuest(event)
+    if (!context) return
+    const { tab, origin } = context
+    if (visible !== tab || isPasswordAccessBlocked(tab) || !vault.isAvailable()) {
+      clearPasswordAutofill(tab)
+      return
+    }
+    if (!rawPayload || typeof rawPayload !== 'object') return
+    const rect = (rawPayload as { rect?: unknown }).rect as BrowserRect | undefined
+    if (
+      !rect ||
+      typeof rect !== 'object' ||
+      ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    )
+      return
+    const docId = tab.state.documentId
+    const profileId = tab.state.profileId ?? defaultBrowserProfileId
+    const snapshotRect: BrowserRect = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+    void vault
+      .matchCandidates(profileId, origin)
+      .then((candidates) => {
+        if (!candidates.length) {
+          clearPasswordAutofill(tab)
+          return
+        }
+        if (visible !== tab || isPasswordAccessBlocked(tab) || tab.state.documentId !== docId) {
+          clearPasswordAutofill(tab)
+          return
+        }
+        const web = liveWeb(tab.view)
+        if (!web || normalizeVaultOrigin(web.mainFrame.url) !== origin) {
+          clearPasswordAutofill(tab)
+          return
+        }
+        tab.passwordAutofill = {
+          requestId: randomUUID(),
+          origin,
+          rect: snapshotRect,
+          candidates,
+          documentId: docId,
+          expiresAt: Date.now() + passwordCaptureTtlMs,
+        }
+        return showOverlay(tab, 'password-autofill')
+      })
+      .catch(() => {
+        clearPasswordAutofill(tab)
+      })
+  })
+  ipcMain.on('browser:password-blur', (event) => {
+    const context = trustedPasswordGuest(event)
+    if (!context) return
+    clearPasswordAutofill(context.tab)
+  })
   const trusted = (event: IpcMainInvokeEvent) => {
     const window = options.getWindow()
     if (
@@ -1920,11 +2984,16 @@ export function registerBrowserRuntime(options: {
     if (action.type === 'ready' && isPersistent) {
       item.ready = true
       if (visible === item.tab && item.tab.bounds && !item.tab.state.error && item.tab.state.url !== 'about:blank') {
-        if (item.kind === 'agent' && item.tab.agentActivity?.active && !item.tab.agentHandoff) {
+        if (
+          item.kind === 'agent' &&
+          item.tab.agentActivity?.active &&
+          !item.tab.agentHandoff &&
+          !item.tab.userTakeover
+        ) {
           positionPersistentOverlay(item, item.tab)
           item.view.setVisible(true)
           raiseOverlays(item.tab)
-        } else if (item.kind === 'handoff' && item.tab.agentHandoff) {
+        } else if (item.kind === 'handoff' && (item.tab.agentHandoff || item.tab.userTakeover)) {
           positionPersistentOverlay(item, item.tab)
           item.view.setVisible(true)
           raiseOverlays(item.tab)
@@ -1936,31 +3005,152 @@ export function registerBrowserRuntime(options: {
     const tab = item.tab
     if (action.type === 'ready') {
       item.ready = true
-      if (item.kind === 'toolbar' ? !tab.enabled : !tab.editorVisible) return
+      if (item.kind === 'toolbar' && !tab.enabled) return
+      if (item.kind === 'editor' && !tab.editorVisible) return
+      if (item.kind === 'password-prompt' && !tab.passwordPrompt) return
+      if (item.kind === 'password-autofill' && !tab.passwordAutofill) return
       positionOverlays(tab)
       item.view.setVisible(true)
       raiseOverlays(tab)
       if (item.kind === 'editor') item.view.webContents.focus()
       return
     }
+    if (
+      action.type === 'password-prompt-save' ||
+      action.type === 'password-prompt-never' ||
+      action.type === 'password-prompt-dismiss'
+    ) {
+      if (item.kind !== 'password-prompt') throw new Error('密码保存提示浮层已失效')
+      const prompt = tab.passwordPrompt
+      if (!prompt || (action.promptId !== undefined && action.promptId !== prompt.promptId)) {
+        clearPasswordPrompt(tab, true)
+        return
+      }
+      if (action.type === 'password-prompt-dismiss') {
+        clearPasswordPrompt(tab, true)
+        return
+      }
+      if (isPasswordAccessBlocked(tab)) {
+        clearPasswordPrompt(tab, true)
+        throw new Error('Agent 控制期间禁止操作密码库')
+      }
+      if (Date.now() >= prompt.expiresAt) {
+        clearPasswordPrompt(tab, true)
+        throw new Error('密码保存提示已过期，请重新提交表单')
+      }
+      const profileId = tab.state.profileId ?? defaultBrowserProfileId
+      if (action.type === 'password-prompt-save') {
+        await vault.save(profileId, prompt.origin, prompt.username, prompt.password)
+      } else {
+        await vault.addIgnored(profileId, prompt.origin)
+      }
+      clearPasswordPrompt(tab, true)
+      return
+    }
+    if (action.type === 'password-autofill-dismiss') {
+      if (item.kind !== 'password-autofill') throw new Error('密码填充浮层已失效')
+      if (action.requestId === undefined || action.requestId === tab.passwordAutofill?.requestId) {
+        clearPasswordAutofill(tab)
+      }
+      return
+    }
+    if (action.type === 'password-autofill-select') {
+      if (item.kind !== 'password-autofill') throw new Error('密码填充浮层已失效')
+      const autofill = tab.passwordAutofill
+      if (
+        !autofill ||
+        typeof action.requestId !== 'string' ||
+        action.requestId !== autofill.requestId ||
+        typeof action.id !== 'string' ||
+        !autofill.candidates.some((candidate) => candidate.id === action.id)
+      ) {
+        clearPasswordAutofill(tab)
+        throw new Error('密码填充请求已失效')
+      }
+      if (isPasswordAccessBlocked(tab)) {
+        clearPasswordAutofill(tab)
+        throw new Error('Agent 控制期间禁止自动填充密码')
+      }
+      if (Date.now() >= autofill.expiresAt) {
+        clearPasswordAutofill(tab)
+        throw new Error('密码填充卡片已过期，请重新聚焦输入框')
+      }
+      const web = liveWeb(tab.view)
+      if (!web || tab.state.documentId !== autofill.documentId) {
+        clearPasswordAutofill(tab)
+        throw new Error('网页已跳转，请重新聚焦输入框')
+      }
+      const mainFrameOrigin = normalizeVaultOrigin(web.mainFrame.url)
+      if (!mainFrameOrigin || mainFrameOrigin !== autofill.origin) {
+        clearPasswordAutofill(tab)
+        throw new Error('网页来源已变化，已拒绝填充密码')
+      }
+      const profileId = tab.state.profileId ?? defaultBrowserProfileId
+      const credentials = await vault.consumeForAutofill(profileId, mainFrameOrigin, action.id)
+      if (!credentials) {
+        clearPasswordAutofill(tab)
+        throw new Error('密码条目不存在或来源不匹配')
+      }
+      const recheckWeb = liveWeb(tab.view)
+      if (
+        visible !== tab ||
+        isPasswordAccessBlocked(tab) ||
+        !recheckWeb ||
+        tab.state.documentId !== autofill.documentId ||
+        normalizeVaultOrigin(recheckWeb.mainFrame.url) !== mainFrameOrigin
+      ) {
+        console.warn('[browser-vault] autofill cancelled after consume', {
+          visibleMatch: visible === tab,
+          agentBlocked: isPasswordAccessBlocked(tab),
+          webAlive: Boolean(recheckWeb),
+          documentMatch: tab.state.documentId === autofill.documentId,
+          originMatch: Boolean(recheckWeb && normalizeVaultOrigin(recheckWeb.mainFrame.url) === mainFrameOrigin),
+        })
+        clearPasswordAutofill(tab)
+        throw new Error('网页状态已变化，已取消自动填充')
+      }
+      // 先对当前文档打上凭据污点锁，再向主帧隔离世界发送一次性明文凭据，最后关闭浮层并归还网页焦点。
+      tab.credentialTainted = true
+      tab.credentialTaintedDocumentId = tab.state.documentId
+      recheckWeb.mainFrame.send('browser:password-fill', credentials)
+      clearPasswordAutofill(tab)
+      if (visible === tab && !recheckWeb.isDestroyed()) recheckWeb.focus()
+      return
+    }
     if (action.type === 'agent-takeover') {
       if (item.kind !== 'agent') throw new Error('控制浮层已失效')
-      abortAllAgentOps(tab, true)
+      enterUserTakeover(tab)
       return
     }
     if (action.type === 'agent-abort-task') {
       if (item.kind !== 'agent') throw new Error('控制浮层已失效')
       const owner = tab.state.owner
       const tabId = tab.state.id
+      tab.userTakeover = undefined
+      tab.agentHandoff = undefined
       abortAllAgentOps(tab, true)
       emit({ type: 'agent-abort-task', owner, tabId })
       return
     }
     if (action.type === 'agent-handoff-resolve') {
       if (item.kind !== 'handoff') throw new Error('接管浮层已失效')
-      tab.agentHandoff = undefined
-      emit({ type: 'agent-handoff-clear', owner: tab.state.owner, tabId: tab.state.id })
-      syncPersistentOverlays(tab, { instantHide: true })
+      if (tab.agentHandoff) emitHandoffResume(tab, 'handoff')
+      else if (tab.userTakeover) emitHandoffResume(tab, 'takeover')
+      return
+    }
+    if (action.type === 'agent-takeover-resume') {
+      if (item.kind !== 'handoff') throw new Error('接管浮层已失效')
+      if (tab.userTakeover) emitHandoffResume(tab, 'takeover')
+      return
+    }
+    if (action.type === 'agent-takeover-keep') {
+      if (item.kind !== 'handoff') throw new Error('接管浮层已失效')
+      clearPendingControl(tab, tab.userTakeover?.handoffId)
+      return
+    }
+    if (action.type === 'agent-handoff-dismiss') {
+      if (item.kind !== 'handoff') throw new Error('接管浮层已失效')
+      clearPendingControl(tab, tab.agentHandoff?.handoffId)
       return
     }
     if (action.type === 'mode') {
@@ -2010,7 +3200,10 @@ export function registerBrowserRuntime(options: {
     }
     if (action.type === 'resize-toolbar') {
       if (
-        (item.kind !== 'toolbar' && item.kind !== 'handoff') ||
+        (item.kind !== 'toolbar' &&
+          item.kind !== 'handoff' &&
+          item.kind !== 'password-prompt' &&
+          item.kind !== 'password-autofill') ||
         !Number.isFinite(action.width) ||
         !Number.isFinite(action.height) ||
         action.width < 120 ||
@@ -2021,6 +3214,22 @@ export function registerBrowserRuntime(options: {
         throw new Error('工具条尺寸无效')
       const width = Math.round(action.width)
       const height = Math.round(action.height)
+      if (item.kind === 'password-prompt') {
+        if (tab.passwordPromptWidth !== width || tab.passwordPromptHeight !== height) {
+          tab.passwordPromptWidth = width
+          tab.passwordPromptHeight = height
+          positionOverlays(tab)
+        }
+        return
+      }
+      if (item.kind === 'password-autofill') {
+        if (tab.passwordAutofillWidth !== width || tab.passwordAutofillHeight !== height) {
+          tab.passwordAutofillWidth = width
+          tab.passwordAutofillHeight = height
+          positionOverlays(tab)
+        }
+        return
+      }
       if (item.kind === 'handoff') {
         if (tab.agentHandoffWidth !== width || tab.agentHandoffHeight !== height) {
           tab.agentHandoffWidth = width
@@ -2138,133 +3347,320 @@ export function registerBrowserRuntime(options: {
       await saveEditor(tab)
     }
   })
-  guestSession.setPermissionCheckHandler((web, permission, origin) => {
-    if (!web || (!tabFor(web) && !BrowserWindow.fromWebContents(web)?.getParentWindow())) return false
-    return (
-      snapshot?.permissions.find((item) => item.origin === origin && item.permission === permission)?.value === 'allow'
-    )
-  })
-  guestSession.setPermissionRequestHandler((web, permission, callback, details) => {
-    void (async () => {
-      const config = snapshot ?? (await refresh())
-      let origin: string
+  const drainPermissionQueue = () => {
+    if (permissionDialogBusy) return
+    const next = permissionQueue.shift()
+    if (!next) return
+    const remaining = (permissionQueuedByKey.get(next.key) ?? 1) - 1
+    if (remaining <= 0) permissionQueuedByKey.delete(next.key)
+    else permissionQueuedByKey.set(next.key, remaining)
+    if (next.cancelled) {
+      drainPermissionQueue()
+      return
+    }
+    const targetWindow = options.getWindow()
+    if (!targetWindow || targetWindow.isDestroyed()) {
+      clearTimeout(next.timer)
+      next.resolve('deny')
+      drainPermissionQueue()
+      return
+    }
+    clearTimeout(next.timer)
+    permissionDialogBusy = true
+    void dialog
+      .showMessageBox(targetWindow, {
+        type: 'question',
+        title: '网站权限',
+        message: `${next.origin} 请求${permissionLabels[next.permission] ?? next.permission}`,
+        buttons: ['拒绝', '仅本次允许', '始终允许', '始终拒绝'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      .then(async (result) => {
+        if (result.response >= 2) {
+          snapshot = await options
+            .rpc<BrowserSnapshot>('browser:permission', [
+              {
+                origin: next.origin,
+                permission: next.permission,
+                value: result.response === 2 ? 'allow' : 'deny',
+              } satisfies BrowserPermission,
+              next.profileId,
+            ])
+            .catch(() => snapshot)
+          changed()
+        }
+        next.resolve(result.response === 1 ? 'once' : result.response === 2 ? 'allow' : 'deny')
+      })
+      .catch(() => next.resolve('deny'))
+      .finally(() => {
+        permissionDialogBusy = false
+        drainPermissionQueue()
+      })
+  }
+  const enqueuePermissionPrompt = (profileId: string, origin: string, permission: string) =>
+    new Promise<'allow' | 'deny' | 'once'>((resolve) => {
+      const key = `${profileId}\0${origin}`
+      const perKeyCount = permissionQueuedByKey.get(key) ?? 0
+      if (perKeyCount >= maxPermissionQueuePerKey || permissionQueue.length >= maxPermissionQueueTotal) {
+        resolve('deny')
+        return
+      }
+      const item: PermissionQueueItem = {
+        key,
+        origin,
+        permission,
+        profileId,
+        resolve,
+        cancelled: false,
+        timer: setTimeout(() => {
+          item.cancelled = true
+          const idx = permissionQueue.indexOf(item)
+          if (idx !== -1) permissionQueue.splice(idx, 1)
+          const remaining = (permissionQueuedByKey.get(key) ?? 1) - 1
+          if (remaining <= 0) permissionQueuedByKey.delete(key)
+          else permissionQueuedByKey.set(key, remaining)
+          resolve('deny')
+        }, permissionPromptTimeoutMs),
+      }
+      permissionQueuedByKey.set(key, perKeyCount + 1)
+      permissionQueue.push(item)
+      drainPermissionQueue()
+    })
+  const attachSessionHandlers = (sess: Session, profileId: string) => {
+    sess.webRequest.onBeforeRequest((details, callback) => {
       try {
-        origin = new URL(details.requestingUrl || web.getURL()).origin
-      } catch {
-        callback(false)
-        return
+        const tab =
+          typeof details.webContentsId === 'number' ? tabsByWebContentsId.get(details.webContentsId) : undefined
+        if (tab) tab.network.recordBeforeRequest(String(details.id), details.url, details.method, details.resourceType)
+      } finally {
+        callback({})
       }
-      const value =
-        config.permissions.find((item) => item.origin === origin && item.permission === permission)?.value ?? 'ask'
-      if (value === 'deny') {
-        callback(false)
-        return
+    })
+    sess.webRequest.onBeforeSendHeaders((details, callback) => {
+      try {
+        const tab =
+          typeof details.webContentsId === 'number' ? tabsByWebContentsId.get(details.webContentsId) : undefined
+        if (tab)
+          tab.network.recordBeforeSendHeaders(
+            String(details.id),
+            details.url,
+            details.resourceType,
+            details.requestHeaders,
+          )
+      } finally {
+        callback({})
       }
-      const allowed = ['media', 'geolocation', 'clipboard-read', 'notifications', 'fullscreen']
-      if (!allowed.includes(permission) || permissionPending) {
-        callback(false)
-        return
+    })
+    sess.webRequest.onHeadersReceived((details, callback) => {
+      try {
+        const tab =
+          typeof details.webContentsId === 'number' ? tabsByWebContentsId.get(details.webContentsId) : undefined
+        if (tab) tab.network.recordHeadersReceived(String(details.id), details.statusCode)
+      } finally {
+        callback({})
       }
-      let grant = value === 'allow'
-      if (!grant) {
-        const window = options.getWindow()
-        if (!window) {
+    })
+    sess.webRequest.onCompleted((details) => {
+      const tab = typeof details.webContentsId === 'number' ? tabsByWebContentsId.get(details.webContentsId) : undefined
+      if (tab)
+        tab.network.recordCompleted(
+          String(details.id),
+          details.url,
+          details.method,
+          details.resourceType,
+          details.statusCode,
+        )
+    })
+    sess.webRequest.onErrorOccurred((details) => {
+      const tab = typeof details.webContentsId === 'number' ? tabsByWebContentsId.get(details.webContentsId) : undefined
+      if (tab)
+        tab.network.recordError(String(details.id), details.url, details.method, details.resourceType, details.error)
+    })
+    sess.setPermissionCheckHandler((web, permission, origin) => {
+      if (!web || (!tabFor(web) && !BrowserWindow.fromWebContents(web)?.getParentWindow())) return false
+      if (!snapshot) return false
+      const bucket = getProfileBucket(snapshot, profileId)
+      return (
+        bucket.permissions.find((item) => item.origin === origin && item.permission === permission)?.value === 'allow'
+      )
+    })
+    sess.setPermissionRequestHandler((web, permission, callback, details) => {
+      void (async () => {
+        const config = snapshot ?? (await refresh())
+        let origin: string
+        try {
+          origin = new URL(details.requestingUrl || web.getURL()).origin
+        } catch {
           callback(false)
           return
         }
-        permissionPending = true
-        try {
-          const result = await dialog.showMessageBox(window, {
-            type: 'question',
-            title: '网站权限',
-            message: `${origin} 请求${({ media: '使用摄像头或麦克风', geolocation: '获取位置', 'clipboard-read': '读取剪贴板', notifications: '发送通知', fullscreen: '进入全屏' } as Record<string, string>)[permission]}`,
-            buttons: ['拒绝', '仅本次允许', '始终允许', '始终拒绝'],
-            defaultId: 0,
-            cancelId: 0,
-          })
-          grant = result.response === 1 || result.response === 2
-          if (result.response >= 2)
-            snapshot = await options.rpc('browser:permission', [
-              { origin, permission, value: result.response === 2 ? 'allow' : 'deny' } satisfies BrowserPermission,
-            ])
-          changed()
-        } finally {
-          permissionPending = false
+        const bucket = getProfileBucket(config, profileId)
+        const value =
+          bucket.permissions.find((item) => item.origin === origin && item.permission === permission)?.value ?? 'ask'
+        if (value === 'deny' || !allowedPermissionSet.has(permission)) {
+          callback(false)
+          return
         }
-      }
-      if (grant && permission === 'media' && process.platform === 'darwin') {
-        const types = (details as { mediaTypes?: string[] }).mediaTypes ?? []
-        for (const type of types)
-          if (type === 'audio' || type === 'video')
-            grant = (await systemPreferences.askForMediaAccess(type === 'audio' ? 'microphone' : 'camera')) && grant
-      }
-      callback(grant)
-    })().catch(() => callback(false))
-  })
-  guestSession.on('will-download', (_event, item, web) => {
-    const tab = tabFor(web)
-    if (!tab) {
-      item.cancel()
-      return
-    }
-    const id = randomUUID()
-    activeDownloads.set(id, item)
-    const record: BrowserDownload = {
-      id,
-      url: item.getURL(),
-      name: item.getFilename(),
-      path: '',
-      received: 0,
-      total: item.getTotalBytes(),
-      state: 'progressing',
-      createdAt: new Date().toISOString(),
-    }
-    let lastWrite = 0
-    const save = () =>
-      options
-        .rpc('browser:download', [{ ...record }])
-        .then(changed)
-        .catch(console.error)
-    item.on('updated', (_event, state) => {
-      record.received = item.getReceivedBytes()
-      record.total = item.getTotalBytes()
-      record.path = item.getSavePath()
-      if (state === 'interrupted') record.state = 'interrupted'
-      if (Date.now() - lastWrite > 700) {
-        lastWrite = Date.now()
-        void save()
-      }
+        let grant = value === 'allow'
+        if (!grant) {
+          const decision = await enqueuePermissionPrompt(profileId, origin, permission)
+          grant = decision === 'allow' || decision === 'once'
+        }
+        if (grant && permission === 'media' && process.platform === 'darwin') {
+          const types = (details as { mediaTypes?: string[] }).mediaTypes ?? []
+          for (const type of types)
+            if (type === 'audio' || type === 'video')
+              grant = (await systemPreferences.askForMediaAccess(type === 'audio' ? 'microphone' : 'camera')) && grant
+        }
+        callback(grant)
+      })().catch(() => callback(false))
     })
-    item.once('done', (_event, state) => {
-      activeDownloads.delete(id)
-      record.state = state
-      record.path = item.getSavePath()
-      record.received = item.getReceivedBytes()
+    sess.on('will-download', (_event, item, web) => {
+      const tab = tabFor(web)
+      if (!tab) {
+        item.cancel()
+        return
+      }
+      const downloadProfileId = tab.state.profileId ?? profileId
+      const id = randomUUID()
+      activeDownloads.set(id, { item, profileId: downloadProfileId })
+      const record: BrowserDownload = {
+        id,
+        url: item.getURL(),
+        name: item.getFilename(),
+        path: '',
+        received: 0,
+        total: item.getTotalBytes(),
+        state: 'progressing',
+        createdAt: new Date().toISOString(),
+      }
+      let lastWrite = 0
+      const save = () =>
+        options
+          .rpc('browser:download', [{ ...record }, downloadProfileId])
+          .then(changed)
+          .catch(console.error)
+      item.on('updated', (_event, state) => {
+        record.received = item.getReceivedBytes()
+        record.total = item.getTotalBytes()
+        record.path = item.getSavePath()
+        if (state === 'interrupted') record.state = 'interrupted'
+        if (Date.now() - lastWrite > 700) {
+          lastWrite = Date.now()
+          void save()
+        }
+      })
+      item.once('done', (_event, state) => {
+        activeDownloads.delete(id)
+        record.state = state
+        record.path = item.getSavePath()
+        record.received = item.getReceivedBytes()
+        void save()
+      })
+      const config = snapshot?.settings
+      if (config?.askDownload)
+        item.setSaveDialogOptions({
+          defaultPath: path.join(
+            config.downloadDirectory || app.getPath('downloads'),
+            path.basename(item.getFilename()),
+          ),
+        })
+      else {
+        const directory = config?.downloadDirectory || app.getPath('downloads')
+        const name = path.basename(item.getFilename())
+        const extension = path.extname(name)
+        const stem = name.slice(0, name.length - extension.length)
+        let destination = path.join(directory, name)
+        for (let index = 1; existsSync(destination); index++)
+          destination = path.join(directory, `${stem} (${index})${extension}`)
+        item.setSavePath(destination)
+      }
       void save()
     })
-    const config = snapshot?.settings
-    if (config?.askDownload)
-      item.setSaveDialogOptions({
-        defaultPath: path.join(config.downloadDirectory || app.getPath('downloads'), path.basename(item.getFilename())),
-      })
-    else {
-      const directory = config?.downloadDirectory || app.getPath('downloads')
-      const name = path.basename(item.getFilename())
-      const extension = path.extname(name)
-      const stem = name.slice(0, name.length - extension.length)
-      let destination = path.join(directory, name)
-      for (let index = 1; existsSync(destination); index++)
-        destination = path.join(directory, `${stem} (${index})${extension}`)
-      item.setSavePath(destination)
-    }
-    void save()
-  })
+  }
+  const getProfileSession = (requestedProfileId?: string): Session => {
+    const profile = getProfileInfo(requestedProfileId)
+    const cached = profileSessions.get(profile.id)
+    if (cached) return cached
+    const sess = session.fromPartition(profile.partition)
+    attachSessionHandlers(sess, profile.id)
+    profileSessions.set(profile.id, sess)
+    return sess
+  }
+  getProfileSessionRef = getProfileSession
   const cleanupTab = (tab: Tab) => {
+    tab.userTakeover = undefined
+    tab.agentHandoff = undefined
     abortAllAgentOps(tab, true)
+    clearPasswordState(tab)
     clearAgentKeepAlive(tab)
     tab.cdp.dispose()
+    tab.network.dispose()
+    tab.consoleLogs = []
+    tabsByWebContentsId.delete(tab.webContentsId)
     for (const dir of tab.uploadTempDirs) void rm(dir, { recursive: true, force: true }).catch(() => {})
     tab.uploadTempDirs = []
+    if (lastUserTabByOwner.get(tab.state.owner) === tab.state.id) lastUserTabByOwner.delete(tab.state.owner)
+  }
+  const cleanupAgentTabsForOwner = async (
+    owner: string,
+    keepTabIds: readonly string[] = [],
+    cleanupOptions?: { respectUserControl?: boolean; assertBeforeSave?: () => void },
+  ): Promise<BrowserCleanupResult> => {
+    const keep = new Set(keepTabIds)
+    const workspace = await options.rpc<BrowserWorkspace>('browser:workspace', [owner])
+    cleanupOptions?.assertBeforeSave?.()
+    const closedTabIds: string[] = []
+    const keptTabIds: string[] = []
+    const nextTabs: BrowserTab[] = []
+    const targetsToClose = new Set<string>()
+    for (const item of workspace.tabs) {
+      const live = tabs.get(item.id)
+      const openedBy = (live?.state.openedBy ?? item.openedBy) === 'agent' ? 'agent' : 'user'
+      const protectedByUser = Boolean(cleanupOptions?.respectUserControl && (live?.userTakeover || live?.agentHandoff))
+      if (openedBy === 'agent' && !keep.has(item.id) && !protectedByUser) {
+        closedTabIds.push(item.id)
+        targetsToClose.add(item.id)
+      } else {
+        keptTabIds.push(item.id)
+        nextTabs.push(item)
+      }
+    }
+    for (const [id, live] of tabs) {
+      if (live.state.owner !== owner || targetsToClose.has(id) || keptTabIds.includes(id)) continue
+      const protectedByUser = Boolean(cleanupOptions?.respectUserControl && (live.userTakeover || live.agentHandoff))
+      if (live.state.openedBy === 'agent' && !keep.has(id) && !protectedByUser) {
+        closedTabIds.push(id)
+        targetsToClose.add(id)
+      } else {
+        keptTabIds.push(id)
+      }
+    }
+    if (closedTabIds.length > 0) {
+      await options.rpc('browser:save-workspace', [owner, { ...workspace, tabs: nextTabs }])
+      for (const id of closedTabIds) {
+        const live = tabs.get(id)
+        if (live && live.state.owner === owner) {
+          if (visible === live) {
+            visible = undefined
+            closeOverlays()
+            hidePersistentOverlays()
+          }
+          attachedWindow?.contentView.removeChildView(live.view)
+          cleanupTab(live)
+          liveWeb(live.view)?.close()
+          tabs.delete(id)
+          if (lastUserTabByOwner.get(owner) === id) lastUserTabByOwner.delete(owner)
+        }
+        emit({ type: 'tab-closed', owner, id })
+      }
+    }
+    return {
+      closedTabIds,
+      keptTabIds,
+      workspaceSummary: buildWorkspaceSummary(owner, nextTabs),
+    }
   }
 
   const isPointTarget = (value: unknown): value is { x: number; y: number } =>
@@ -2421,7 +3817,7 @@ export function registerBrowserRuntime(options: {
             !inPage &&
             Date.now() - startedAt >= opts.unchangedMs &&
             (opts.routeRequestSince === undefined ||
-              !tab.cdp.hasRouteDataRequestSince(opts.routeRequestSince, opts.prevUrl))
+              !tab.network.hasRouteDataRequestSince(opts.routeRequestSince, opts.prevUrl))
           )
             finish()
         }
@@ -2709,8 +4105,7 @@ export function registerBrowserRuntime(options: {
     } else if (condition.kind === 'loadState') {
       matched = Boolean(url) && (condition.state === 'load' ? tab.navigation.phase === 'complete' : tab.domReady)
     } else if (condition.kind === 'networkIdle') {
-      await tab.cdp.ensureObserving(deadline)
-      matched = committed && !web.isLoadingMainFrame() && tab.cdp.isNetworkIdle(condition.idleMs ?? 500)
+      matched = committed && !web.isLoadingMainFrame() && tab.network.isIdle(condition.idleMs ?? 500)
     } else if (condition.kind === 'download') {
       const profile = await refresh()
       matched = profile.downloads.some(
@@ -2814,7 +4209,9 @@ export function registerBrowserRuntime(options: {
   }
 
   const withDataRequestSignal = (tab: Tab, content: BrowserContentObservation): BrowserContentObservation =>
-    tab.cdp.hasPendingDataRequests() ? { ...content, signals: [...content.signals, 'pending-data-request'] } : content
+    tab.network.hasPendingDataRequests()
+      ? { ...content, signals: [...content.signals, 'pending-data-request'] }
+      : content
 
   const observedContent = async (tab: Tab, deadline: number): Promise<BrowserContentObservation> => {
     const unknown: BrowserContentObservation = { state: 'unknown', signals: [] }
@@ -2876,6 +4273,41 @@ export function registerBrowserRuntime(options: {
         const viewport = await runBrowserAgentPage(web, curDocId, curUrl, opDeadline, { type: 'viewport' })
         assertReadDocument()
         syncTabLiveState(tab)
+        if (readOpts.format === 'tree') {
+          const formatAxTree = (frameId: string, items: BrowserAgentElement[]) => {
+            const header = `iframe [frame=${frameId}, cross-origin]`
+            const lines = items.map((el) => {
+              const attrs: string[] = [`id=${el.id}`]
+              if (el.disabled) attrs.push('disabled')
+              if (el.readOnly) attrs.push('readOnly')
+              if (el.checked !== undefined) attrs.push(`checked=${String(el.checked)}`)
+              if (el.inViewport === false) attrs.push('offscreen')
+              attrs.push(`frame=${frameId}`)
+              const label = el.name
+                ? ` ${JSON.stringify(el.name.length > 120 ? `${el.name.slice(0, 119)}…` : el.name)}`
+                : ''
+              return `  ${el.role ?? el.tag}${label} [${attrs.join(', ')}]`
+            })
+            return [header, ...lines].join('\n')
+          }
+          const joined = formatAxTree(readOpts.frameId, elements)
+          return {
+            tab: agentTabMetadata(tab.state),
+            documentId: curDocId,
+            title: tab.state.title.slice(0, 512),
+            contentState: 'unknown',
+            contentSignals: [],
+            documentProgress: documentProgress(tab),
+            coverage: { source: 'accessibility-tree' },
+            tree: joined.slice(0, browserSnapshotLimits.text),
+            truncated: { text: joined.length > browserSnapshotLimits.text, elements: elements.length >= 150 },
+            viewport,
+            hasMoreBelow:
+              viewport.scrollY + (viewport.visibleRect?.height ?? viewport.height) < viewport.scrollHeight - 4,
+            totalElements: elements.length,
+            ...(pendingDialog ? { pendingDialog } : {}),
+          } satisfies BrowserAgentSnapshot
+        }
         return {
           tab: agentTabMetadata(tab.state),
           documentId: curDocId,
@@ -3004,7 +4436,8 @@ export function registerBrowserRuntime(options: {
     if (pinnedDocumentId !== undefined && pinnedDocumentId !== tab.state.documentId)
       return snapshotUnavailable('document-changed')
     try {
-      const opts = typeof requested === 'object' ? requested : {}
+      const opts: BrowserReadOptions & { settle?: boolean } =
+        typeof requested === 'object' ? requested : { format: 'tree', scope: 'viewport', settle: true }
       let settle: 'settled' | 'timed-out' | 'skipped' = 'skipped'
       if (opts.settle !== false) {
         const stable = await waitInTab(
@@ -3043,8 +4476,6 @@ export function registerBrowserRuntime(options: {
     signal: AbortSignal,
   ) => {
     const options = actionWaitOptions(opts)
-    if (opts.readAfter && tab.domReady && !tab.cdp.getPendingDialog())
-      await tab.cdp.ensureObserving(Math.min(deadline, Date.now() + 500)).catch(() => {})
     const wait = options ? await waitInTab(tab, owner, options, deadline, signal) : undefined
     let read = await readAfterOperation(
       tab,
@@ -3121,7 +4552,7 @@ export function registerBrowserRuntime(options: {
           tab.state.error = undefined
           if (trimmed && !isLikelyUrlInput(trimmed))
             void options
-              .rpc('browser:search-query', [trimmed])
+              .rpc('browser:search-query', [trimmed, tab.state.profileId])
               .then(changed)
               .catch(() => {})
           void web.loadURL(browserUrl(targetUrl, search)).catch(() => {})
@@ -3162,15 +4593,37 @@ export function registerBrowserRuntime(options: {
       return { tabId, documentId: tab.state.documentId, viewport }
     }
     if (operation === 'handOff') {
-      const payload = input[1] as { reason: string; actionHint?: string }
-      tab.agentHandoff = payload
+      const payload = input[1] as { reason: string; actionHint?: string; resumeHint?: string }
+      const handoffId = randomUUID()
+      tab.userTakeover = undefined
+      tab.agentHandoff = {
+        handoffId,
+        reason: payload.reason,
+        ...(payload.actionHint ? { actionHint: payload.actionHint } : {}),
+        ...(payload.resumeHint ? { resumeHint: payload.resumeHint } : {}),
+        source: 'handoff',
+      }
       tab.agentHandoffWidth = undefined
       tab.agentHandoffHeight = undefined
       clearAgentOverlay(tab, true)
       emit({ type: 'open', tab: { ...tab.state } })
-      emit({ type: 'agent-handoff', owner, tabId, reason: payload.reason, actionHint: payload.actionHint })
+      emit({
+        type: 'agent-handoff',
+        owner,
+        tabId,
+        handoffId,
+        reason: payload.reason,
+        ...(payload.actionHint ? { actionHint: payload.actionHint } : {}),
+        ...(payload.resumeHint ? { resumeHint: payload.resumeHint } : {}),
+        seq: ++tab.agentSeq,
+      })
       if (visible === tab) syncPersistentOverlays(tab)
-      return { handedOff: true, tabId }
+      return {
+        handedOff: true,
+        tabId,
+        handoffId,
+        workspaceSummary: buildWorkspaceSummary(owner, undefined, [tabId]),
+      }
     }
 
     if (tab.state.error && operation !== 'read')
@@ -3185,20 +4638,18 @@ export function registerBrowserRuntime(options: {
     }
 
     if (operation === 'console.list') {
-      await tab.cdp.ensureObserving(pageDeadline)
       const query = readRecord(input[1], ['level', 'cursor', 'offset', 'limit'])
       const level = query.level as string | undefined
-      const items = tab.cdp.getConsoleLogs().filter((entry) => !level || entry.level === level)
+      const items = tab.consoleLogs.filter((entry) => !level || entry.level === level)
       const { cursor, offset, limit } = query
       return clientReadList(items, { cursor, offset, limit }, `console.list:${tabId}`)
     }
 
     if (operation === 'network.list') {
-      await tab.cdp.ensureObserving(pageDeadline)
       const query = readRecord(input[1], ['failedOnly', 'resourceType', 'cursor', 'offset', 'limit'])
       const failedOnly = query.failedOnly === true
       const resourceType = typeof query.resourceType === 'string' ? query.resourceType.toLowerCase() : undefined
-      const items = tab.cdp.getNetworkLogs().filter((entry) => {
+      const items = tab.network.getLogs().filter((entry) => {
         if (failedOnly && !entry.failed) return false
         if (resourceType && entry.resourceType.toLowerCase() !== resourceType) return false
         return true
@@ -3664,7 +5115,7 @@ export function registerBrowserRuntime(options: {
           Date.now() < routeDeadline &&
           !collector.length &&
           !tab.cdp.getPendingDialog() &&
-          tab.cdp.hasRouteDataRequestSince(routeRequestSince, url)
+          tab.network.hasRouteDataRequestSince(routeRequestSince, url)
         ) {
           await observeNavigation(0)
           if (!sameDocument()) read = await captureAfterAction()
@@ -3685,7 +5136,7 @@ export function registerBrowserRuntime(options: {
           !navigated &&
           !tab.state.error &&
           ((!tab.navigation.committed && afterDocument !== documentId) ||
-            (routeRequestSince !== undefined && tab.cdp.hasRouteDataRequestSince(routeRequestSince, url, true)))
+            (routeRequestSince !== undefined && tab.network.hasRouteDataRequestSince(routeRequestSince, url, true)))
         const dialog = tab.cdp.getPendingDialog()
         const ui = finalUi?.documentId === afterDocument && !dialog ? finalUi.state : undefined
         if (read.snapshot && read.snapshot.documentId !== afterDocument) read = snapshotUnavailable('document-changed')
@@ -3725,7 +5176,16 @@ export function registerBrowserRuntime(options: {
           ...(navigationPending ? { navigationPending } : {}),
           ...(wait ? { wait } : {}),
           ...(afterDocument !== documentId ? { previousDocumentId: documentId } : {}),
-          ...(collector.length ? { openedTabs: collector } : {}),
+          ...(collector.length
+            ? {
+                openedTabs: collector,
+                workspaceSummary: buildWorkspaceSummary(
+                  owner,
+                  undefined,
+                  collector.map((item) => item.tabId),
+                ),
+              }
+            : {}),
           ...(dialog ? { dialog } : {}),
           ...(extra.scroll ? { scroll: extra.scroll } : {}),
           ...(beforeViewport && afterViewport && !samePixelGeometry(beforeViewport, afterViewport)
@@ -3999,8 +5459,29 @@ export function registerBrowserRuntime(options: {
 
     if (operation === 'scrollIntoView') {
       const target = input[2] as BrowserAgentSelectorTarget
-      if (getCrossOriginId(target))
-        throw new SystemReadError('not-supported', 'scrollIntoView 支持主文档和同源子帧中的目标')
+      const axId = getCrossOriginId(target)
+      if (axId) {
+        await advanceBackgroundRendering(tab, pageDeadline)
+        assertSignal()
+        assertDocument(documentId)
+        const { changed, ...result } = await tab.cdp.scrollBackendNodeIntoView(pageDeadline, axId)
+        assertSignal()
+        assertDocument(documentId)
+        if (result.rect) {
+          pushAgentTarget(
+            tab,
+            'scrollIntoView',
+            { x: result.rect.x + result.rect.width / 2, y: result.rect.y + result.rect.height / 2, rect: result.rect },
+            'move',
+          )
+        }
+        return {
+          tabId,
+          documentId,
+          delivery: changed ? 'delivered_verified' : 'not_needed',
+          ...result,
+        } satisfies BrowserActionReceipt
+      }
       await advanceBackgroundRendering(tab, pageDeadline)
       assertSignal()
       assertDocument(documentId)
@@ -4069,6 +5550,16 @@ export function registerBrowserRuntime(options: {
     }
 
     if (operation === 'evaluate' || operation === 'fetch') {
+      if (tab.credentialTainted) {
+        throw new SystemReadError(
+          'permission-denied',
+          '当前文档已执行过密码自动填充，导航离开前禁止执行页面脚本或页内请求',
+          {
+            reason: 'credential-tainted-document',
+            tabId,
+          },
+        )
+      }
       if (operation === 'evaluate') {
         const expression = input[2] as string
         const value = await tab.cdp.evaluateInMainWorld(pageDeadline, expression, input[3])
@@ -4148,29 +5639,246 @@ export function registerBrowserRuntime(options: {
         const [owner, tabId] = args as [string, string]
         const tab = tabs.get(tabId)
         if (tab && tab.state.owner === owner) {
-          abortAllAgentOps(tab, true)
+          enterUserTakeover(tab)
         }
         return
       }
       case 'resolveHandOff': {
-        const [owner, tabId] = args as [string, string]
+        const [owner, tabId, handoffId] = args as [string, string, string | undefined]
         const tab = tabs.get(tabId)
         if (tab && tab.state.owner === owner) {
-          tab.agentHandoff = undefined
-          emit({ type: 'agent-handoff-clear', owner, tabId })
-          syncPersistentOverlays(tab, { instantHide: true })
+          clearPendingControl(tab, typeof handoffId === 'string' ? handoffId : undefined)
         }
         return
       }
+      case 'cleanupAgentTabs': {
+        const [owner, keepTabIds] = args as [string, string[] | undefined]
+        if (typeof owner !== 'string' || !owner) throw new Error('浏览器清理目标无效')
+        if (keepTabIds !== undefined && (!Array.isArray(keepTabIds) || keepTabIds.some((id) => typeof id !== 'string')))
+          throw new Error('保留标签列表无效')
+        return cleanupAgentTabsForOwner(owner, keepTabIds ?? [])
+      }
+      case 'listOrigins': {
+        const config = await refresh()
+        const targetProfileId = resolveProfileId(typeof args[0] === 'string' ? args[0] : undefined)
+        const targetSession = getProfileSession(targetProfileId)
+        const bucket = getProfileBucket(config, targetProfileId)
+        const cookies = await targetSession.cookies.get({})
+        const map = new Map<string, BrowserOriginSummary>()
+        const ensure = (origin: string) => {
+          let entry = map.get(origin)
+          if (!entry) {
+            entry = {
+              origin,
+              hasCookies: false,
+              cookieCount: 0,
+              hasHistory: false,
+              hasPermissions: false,
+              activeTabCount: 0,
+              hasWildcardParentCookie: false,
+            }
+            map.set(origin, entry)
+          }
+          return entry
+        }
+        for (const item of bucket.history) {
+          const origin = safeHttpOrigin(item.url)
+          if (origin) ensure(origin).hasHistory = true
+        }
+        for (const item of bucket.permissions) {
+          const origin = safeHttpOrigin(item.origin)
+          if (origin) ensure(origin).hasPermissions = true
+        }
+        for (const tab of tabs.values()) {
+          if ((tab.state.profileId ?? defaultBrowserProfileId) !== targetProfileId) continue
+          const origin = safeHttpOrigin(tab.state.url)
+          if (origin) ensure(origin).activeTabCount++
+        }
+        const originsByHost = new Map<string, { http: string[]; https: string[] }>()
+        for (const origin of map.keys()) {
+          try {
+            const parsed = new URL(origin)
+            const host = parsed.hostname.toLowerCase()
+            let bucketHosts = originsByHost.get(host)
+            if (!bucketHosts) {
+              bucketHosts = { http: [], https: [] }
+              originsByHost.set(host, bucketHosts)
+            }
+            if (parsed.protocol === 'https:') bucketHosts.https.push(origin)
+            else if (parsed.protocol === 'http:') bucketHosts.http.push(origin)
+          } catch {
+            // ignore malformed origin
+          }
+        }
+        const wildcardDomains = new Set<string>()
+        for (const cookie of cookies) {
+          const rawDomain = (cookie.domain ?? '').toLowerCase()
+          if (!rawDomain) continue
+          const isWildcard = rawDomain.startsWith('.')
+          const base = isWildcard ? rawDomain.slice(1) : rawDomain
+          if (!base) continue
+          if (isWildcard) wildcardDomains.add(base)
+          const bucketHosts = originsByHost.get(base)
+          const targets = cookie.secure
+            ? bucketHosts?.https.length
+              ? bucketHosts.https
+              : [safeHttpOrigin(`https://${base}`)].filter((v): v is string => Boolean(v))
+            : bucketHosts?.http.length
+              ? bucketHosts.http
+              : bucketHosts?.https.length
+                ? bucketHosts.https
+                : [safeHttpOrigin(`http://${base}`)].filter((v): v is string => Boolean(v))
+          for (const origin of targets) {
+            const entry = ensure(origin)
+            entry.cookieCount++
+            entry.hasCookies = true
+          }
+        }
+        for (const entry of map.values()) {
+          try {
+            const hostname = new URL(entry.origin).hostname.toLowerCase()
+            for (const domain of wildcardDomains) {
+              if (hostname.endsWith(`.${domain}`)) {
+                entry.hasWildcardParentCookie = true
+                break
+              }
+            }
+          } catch {
+            // ignore malformed origin
+          }
+        }
+        return [...map.values()].sort((a, b) => a.origin.localeCompare(b.origin))
+      }
+      case 'clearOrigin': {
+        const rawOrigin = String(args[0] ?? '')
+        const parsed = new URL(rawOrigin)
+        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== rawOrigin) {
+          throw new Error('站点来源无效')
+        }
+        const requestedParts = args[1] as BrowserClearOriginPart[] | undefined
+        if (
+          requestedParts !== undefined &&
+          (!Array.isArray(requestedParts) || requestedParts.some((part) => !allowedOriginStorageParts.includes(part)))
+        ) {
+          throw new Error('站点清理选项无效')
+        }
+        const targetProfileId = resolveProfileId(typeof args[2] === 'string' ? args[2] : undefined)
+        const targetSession = getProfileSession(targetProfileId)
+        const storages = requestedParts?.length ? [...new Set(requestedParts)] : [...allowedOriginStorageParts]
+        const nonCookieStorages = storages.filter((part) => part !== 'cookies')
+        if (nonCookieStorages.length > 0) {
+          await targetSession.clearStorageData({ origin: parsed.origin, storages: nonCookieStorages })
+        }
+        if (storages.includes('cookies')) {
+          const targetHost = parsed.hostname.toLowerCase()
+          const cookies = await targetSession.cookies.get({ domain: targetHost })
+          for (const cookie of cookies) {
+            const rawDomain = (cookie.domain ?? '').toLowerCase()
+            const base = rawDomain.startsWith('.') ? rawDomain.slice(1) : rawDomain
+            if (base !== targetHost) continue
+            const scheme = cookie.secure ? 'https' : 'http'
+            const host = parsed.port ? `${base}:${parsed.port}` : base
+            const cookiePath = cookie.path?.startsWith('/') ? cookie.path : '/'
+            await targetSession.cookies.remove(`${scheme}://${host}${cookiePath}`, cookie.name).catch(() => {})
+          }
+        }
+        changed()
+        return
+      }
+      case 'profileCreate':
+        snapshot = await options.rpc('browser:profile-create', args)
+        changed()
+        return snapshot
+      case 'profileUpdate':
+        snapshot = await options.rpc('browser:profile-update', args)
+        changed()
+        return snapshot
+      case 'profileSelect':
+        snapshot = await options.rpc('browser:profile-select', args)
+        changed()
+        return snapshot
+      case 'profileDelete': {
+        const profileId = String(args[0] ?? '')
+        if (!profileId || profileId === defaultBrowserProfileId) throw new Error('默认配置无法删除')
+        const config = await refresh()
+        const targetProfile = config.profiles.find((item) => item.id === profileId)
+        if (!targetProfile) throw new Error('浏览器配置不存在')
+        cancelQueuedPermissionsForProfile(profileId)
+        for (const [downloadId, entry] of [...activeDownloads.entries()]) {
+          if (entry.profileId === profileId) {
+            entry.item.cancel()
+            activeDownloads.delete(downloadId)
+          }
+        }
+        const popups = popupsByProfile.get(profileId)
+        if (popups) {
+          for (const popup of [...popups]) {
+            if (!popup.isDestroyed()) popup.close()
+          }
+          popupsByProfile.delete(profileId)
+        }
+        for (const [tabId, tab] of [...tabs.entries()]) {
+          if ((tab.state.profileId ?? defaultBrowserProfileId) !== profileId) continue
+          if (visible === tab) {
+            visible = undefined
+            closeOverlays()
+            hidePersistentOverlays()
+          }
+          attachedWindow?.contentView.removeChildView(tab.view)
+          cleanupTab(tab)
+          liveWeb(tab.view)?.close()
+          tabs.delete(tabId)
+          emit({ type: 'tab-closed', owner: tab.state.owner, id: tabId })
+        }
+        const targetSession = profileSessions.get(profileId) ?? session.fromPartition(targetProfile.partition)
+        await targetSession.clearStorageData().catch(() => {})
+        await targetSession.clearCache().catch(() => {})
+        profileSessions.delete(profileId)
+        for (const hook of profileDeleteHooks) {
+          try {
+            await hook(profileId, targetProfile.partition)
+          } catch (cause) {
+            console.error(String(cause))
+          }
+        }
+        snapshot = await options.rpc('browser:profile-delete', [profileId])
+        changed()
+        return snapshot
+      }
+      case 'bookmarkSave':
+        snapshot = await options.rpc('browser:bookmark-save', args)
+        changed()
+        return snapshot
+      case 'bookmarkRemove':
+        snapshot = await options.rpc('browser:bookmark-remove', args)
+        changed()
+        return snapshot
+      case 'profileData':
+        return options.rpc('browser:profile-data', [typeof args[0] === 'string' ? args[0] : undefined])
       case 'agentState': {
         const [owner, tabId] = args as [string, string]
         const tab = tabs.get(tabId)
-        if (!tab || tab.state.owner !== owner) return { activity: null, handoff: null }
+        if (!tab || tab.state.owner !== owner) return { activity: null, handoff: null, takeover: null, seq: 0 }
         return {
           activity: tab.agentActivity ?? null,
           handoff: tab.agentHandoff ?? null,
+          takeover: tab.userTakeover ?? null,
+          seq: tab.agentSeq,
         }
       }
+      case 'passwordStatus':
+        return { available: vault.isAvailable() }
+      case 'passwordList':
+        return vault.list(resolveProfileId(typeof args[0] === 'string' ? args[0] : undefined))
+      case 'passwordReveal':
+        return vault.reveal(resolveProfileId(typeof args[1] === 'string' ? args[1] : undefined), String(args[0] ?? ''))
+      case 'passwordDelete':
+        return vault.delete(resolveProfileId(typeof args[1] === 'string' ? args[1] : undefined), String(args[0] ?? ''))
+      case 'passwordRemoveIgnored':
+        return vault.removeIgnored(
+          resolveProfileId(typeof args[1] === 'string' ? args[1] : undefined),
+          String(args[0] ?? ''),
+        )
       case 'agent': {
         const [owner, operation, input, requestedDeadline] = args
         if (typeof owner !== 'string' || typeof operation !== 'string' || !Array.isArray(input))
@@ -4180,7 +5888,7 @@ export function registerBrowserRuntime(options: {
         const structured =
           Boolean(definition) ||
           browserClientReadNames.includes(name) ||
-          ['screenshot', 'open', 'navigate', 'close', 'list'].includes(operation)
+          ['screenshot', 'open', 'navigate', 'close', 'cleanup', 'list'].includes(operation)
         try {
           if (
             requestedDeadline !== undefined &&
@@ -4206,7 +5914,7 @@ export function registerBrowserRuntime(options: {
           if (operation === 'open') {
             validateReadArguments(browserOpenInputSchema, input, {
               operation: 'browser.open',
-              parameters: '[url,{waitUntil?,timeoutMs?,waitFor?,readAfter?}?]',
+              parameters: '[url,{waitUntil?,timeoutMs?,waitFor?,readAfter?,profileId?}?]',
               examples: ['["https://example.com"]', '["https://example.com",{"readAfter":{"format":"tree"}}]'],
             })
           }
@@ -4228,22 +5936,34 @@ export function registerBrowserRuntime(options: {
             ].includes(operation)
           ) {
             const profile = await refresh()
-            const scope = { kind: 'client-browser-profile', shared: true }
+            const rawOpts = (operation === 'downloads.get' ? input[1] : input[0]) as Record<string, unknown> | undefined
+            const requestedProfileId =
+              rawOpts && typeof rawOpts === 'object' && typeof rawOpts.profileId === 'string'
+                ? rawOpts.profileId
+                : undefined
+            const targetProfileId = resolveProfileId(requestedProfileId)
+            const bucket = getProfileBucket(profile, targetProfileId)
+            const scope = { kind: 'client-browser-profile', shared: true, profileId: targetProfileId }
             if (operation === 'settings.get') {
               const { downloadDirectory, ...settings } = profile.settings
               return { scope, settings, hasDownloadDirectory: Boolean(downloadDirectory) }
             }
-            if (operation === 'data.status')
+            if (operation === 'data.status') {
+              const activeDownloadCount = [...activeDownloads.values()].filter(
+                (entry) => entry.profileId === targetProfileId,
+              ).length
               return {
                 scope,
-                historyCount: profile.history.length,
-                downloadCount: profile.downloads.length,
-                permissionCount: profile.permissions.length,
-                activeDownloads: activeDownloads.size,
-                cacheBytes: await guestSession.getCacheSize(),
+                historyCount: bucket.history.length,
+                downloadCount: bucket.downloads.length,
+                permissionCount: bucket.permissions.length,
+                bookmarkCount: bucket.bookmarks.length,
+                activeDownloads: activeDownloadCount,
+                cacheBytes: await getProfileSession(targetProfileId).getCacheSize(),
                 websiteStorage: 'not-inspected',
                 cookies: 'not-inspected',
               }
+            }
             const download = (item: BrowserSnapshot['downloads'][number]) => ({
               id: item.id,
               url: systemMetadataUrl(item.url),
@@ -4255,14 +5975,18 @@ export function registerBrowserRuntime(options: {
             })
             if (operation === 'downloads.get') {
               if (typeof input[0] !== 'string') throw new SystemReadError('invalid-input', '下载标识无效')
-              const item = profile.downloads.find((item) => item.id === input[0])
+              const item = bucket.downloads.find((item) => item.id === input[0])
               if (!item) throw new SystemReadError('not-found', '下载记录不存在')
               return { scope, download: download(item) }
             }
-            const query = clientReadPage(input[0]).query.toLowerCase()
+            const pageInput =
+              rawOpts && typeof rawOpts === 'object'
+                ? Object.fromEntries(Object.entries(rawOpts).filter(([key]) => key !== 'profileId'))
+                : input[0]
+            const query = clientReadPage(pageInput).query.toLowerCase()
             const items =
               operation === 'history.list'
-                ? profile.history.map(({ id, url, title, visitedAt, visitCount }) => ({
+                ? bucket.history.map(({ id, url, title, visitedAt, visitCount }) => ({
                     id,
                     url: systemMetadataUrl(url),
                     title,
@@ -4270,20 +5994,20 @@ export function registerBrowserRuntime(options: {
                     visitCount,
                   }))
                 : operation === 'downloads.list'
-                  ? profile.downloads.map(download)
-                  : profile.permissions.map((item) => ({ ...item, origin: systemMetadataUrl(item.origin) }))
+                  ? bucket.downloads.map(download)
+                  : bucket.permissions.map((item) => ({ ...item, origin: systemMetadataUrl(item.origin) }))
             return {
               scope,
               ...clientReadList(
                 items.filter((item) => JSON.stringify(item).toLowerCase().includes(query)),
-                input[0],
-                operation,
+                pageInput,
+                `${operation}:${targetProfileId}`,
               ),
             }
           }
           if (operation === 'downloads.saveToWorkspace') {
             if (typeof input[0] !== 'string') throw new SystemReadError('invalid-input', '下载标识无效')
-            const item = (await refresh()).downloads.find((value) => value.id === input[0])
+            const item = findDownloadEntry(await refresh(), input[0])
             if (!item) throw new SystemReadError('not-found', '下载记录不存在')
             if (item.state !== 'completed' || !path.isAbsolute(item.path))
               throw new SystemReadError('not-loaded', '文件尚未下载完成')
@@ -4310,6 +6034,18 @@ export function registerBrowserRuntime(options: {
             if (typeof input[0] !== 'string') throw new SystemReadError('invalid-input', '批注标识无效')
             return await options.rpc('browser:annotation-image', [owner, input[0]])
           }
+          if (operation === 'cleanup') {
+            validateReadArguments(browserCleanupInputSchema, input, {
+              operation: 'browser.cleanup',
+              parameters: '[{keepTabIds?:string[]}?]',
+              examples: ['[]', '[{"keepTabIds":["tab-1"]}]'],
+            })
+            const opts = (input[0] as { keepTabIds?: string[] } | undefined) ?? {}
+            return await cleanupAgentTabsForOwner(owner, opts.keepTabIds ?? [], {
+              respectUserControl: true,
+              assertBeforeSave: assertDeadline,
+            })
+          }
           if (['list', 'workspace', 'annotations.list', 'annotations.get'].includes(operation)) {
             const workspace = await options.rpc<BrowserWorkspaceMetadata>('browser:peek-workspace', [owner])
             const tabMetadata = (item: BrowserTab): BrowserAgentTabSummary => {
@@ -4317,16 +6053,18 @@ export function registerBrowserRuntime(options: {
               return live?.state.owner === owner
                 ? {
                     ...agentTabMetadata(live.state),
+                    ownership: currentOwnership(live),
                     active: live === visible,
                     visible: live === visible && live.view.getVisible(),
                     documentProgress: documentProgress(live),
                   }
-                : { ...agentTabMetadata(item), active: false, visible: false }
+                : { ...agentTabMetadata(item), ownership: 'idle', active: false, visible: false }
             }
             if (operation === 'list') return workspace.tabs.map(tabMetadata)
             if (operation === 'workspace')
               return {
                 tabs: workspace.tabs.map(tabMetadata),
+                workspaceSummary: buildWorkspaceSummary(owner, workspace.tabs),
                 annotationCount: workspace.annotations.length,
                 editor: workspace.editor
                   ? {
@@ -4366,18 +6104,35 @@ export function registerBrowserRuntime(options: {
             return { id: item.id, format: 'application/json', ...readText(JSON.stringify(record), query) }
           }
           if (operation === 'open') {
-            const navOpts = (input[1] as BrowserNavigationOptions | undefined) ?? {}
+            const navOpts = (input[1] as BrowserOpenOptions | undefined) ?? {}
             actionWaitOptions(navOpts)
+            const openIntent = extractIntentFromOperation('open', input)
+            const config = await refresh()
+            if (navOpts.profileId !== undefined && !config.profiles.some((item) => item.id === navOpts.profileId)) {
+              throw new SystemReadError('not-found', '指定的浏览器配置不存在')
+            }
             const workspace = await options.rpc<BrowserWorkspace>('browser:workspace', [owner])
             assertDeadline()
-            const created = await makeTab(owner, randomUUID(), input[0] as string, { deferLoad: true })
-            await options.rpc('browser:save-workspace', [owner, { ...workspace, tabs: [...workspace.tabs, created] }])
+            const created = await makeTab(owner, randomUUID(), input[0] as string, {
+              deferLoad: true,
+              openedBy: 'agent',
+              ...(navOpts.profileId ? { profileId: navOpts.profileId } : {}),
+            })
+            const nextTabs = [...workspace.tabs, created]
+            await options.rpc('browser:save-workspace', [owner, { ...workspace, tabs: nextTabs }])
             const opened = tabs.get(created.id)
             if (opened) {
               touchAgentKeepAlive(opened, navOpts.waitFor ? Math.max(30_000, deadline - Date.now()) : undefined)
               const controller = new AbortController()
               const opId = randomUUID()
-              opened.agentOps.set(opId, { id: opId, operation: 'open', controller, isWrite: true, visual: true })
+              opened.agentOps.set(opId, {
+                id: opId,
+                operation: 'open',
+                intent: openIntent,
+                controller,
+                isWrite: true,
+                visual: true,
+              })
               if (opened.agentGraceTimer) {
                 clearTimeout(opened.agentGraceTimer)
                 opened.agentGraceTimer = undefined
@@ -4386,7 +6141,7 @@ export function registerBrowserRuntime(options: {
                 active: true,
                 phase: 'active',
                 operation: 'open',
-                label: operationLabel('open'),
+                label: resolveActivityLabel('open', openIntent),
                 seq: ++opened.agentSeq,
                 taskTitle: opened.agentTaskTitle,
               }
@@ -4409,10 +6164,14 @@ export function registerBrowserRuntime(options: {
                   signal: controller.signal,
                 })
                 emit({ type: 'tab', tab: { ...opened.state } })
-                return await finishNavigation(opened, owner, navOpts, deadline, controller.signal)
+                const finished = await finishNavigation(opened, owner, navOpts, deadline, controller.signal)
+                return {
+                  ...finished,
+                  workspaceSummary: buildWorkspaceSummary(owner, nextTabs, [opened.state.id]),
+                }
               } finally {
                 opened.agentOps.delete(opId)
-                if (!hasVisualAgentOp(opened) && opened.agentActivity?.active) {
+                if (!hasVisualAgentOp(opened) && opened.agentActivity?.active && !opened.userTakeover) {
                   if (opened.agentOwnerRunning && !opened.agentHandoff) {
                     opened.agentActivity = {
                       ...opened.agentActivity,
@@ -4423,7 +6182,7 @@ export function registerBrowserRuntime(options: {
                     emitAgentActivity(opened)
                     opened.agentGraceTimer = setTimeout(() => {
                       opened.agentGraceTimer = undefined
-                      if (!hasVisualAgentOp(opened)) clearAgentOverlay(opened, false)
+                      if (!hasVisualAgentOp(opened) && !opened.userTakeover) clearAgentOverlay(opened, false)
                     }, 8000)
                   } else {
                     clearAgentOverlay(opened, false)
@@ -4432,20 +6191,38 @@ export function registerBrowserRuntime(options: {
               }
             }
             emit({ type: 'tab', tab: created })
-            return agentTabMetadata(created)
+            return {
+              ...agentTabMetadata(created),
+              workspaceSummary: buildWorkspaceSummary(owner, nextTabs, [created.id]),
+            }
           }
           if (typeof input[0] !== 'string') throw new SystemReadError('invalid-input', '网页标签标识无效')
           const tab = tabs.get(input[0])
           const web = tab ? liveWeb(tab.view) : undefined
           if (!tab || tab.state.owner !== owner || !web)
             throw new SystemReadError('not-found', '网页未加载、已关闭或不属于此会话')
+          const isWrite = operation === 'navigate' || operation === 'close' || Boolean(definition?.write)
+          if (isWrite && tab.userTakeover) {
+            throw new SystemReadError('cancelled', '用户已接管当前网页，请等待用户交还后再继续操作', {
+              reason: 'user-takeover',
+              tabId: tab.state.id,
+              delivery: 'not_delivered',
+              retry: 'unsafe',
+            })
+          }
           if (operation === 'close') {
+            if (tab.state.openedBy !== 'agent') {
+              throw new SystemReadError('permission-denied', '不能关闭用户手动打开的网页标签', {
+                reason: 'user-tab-protected',
+                tabId: tab.state.id,
+                delivery: 'not_delivered',
+                retry: 'unsafe',
+              })
+            }
             const workspace = await options.rpc<BrowserWorkspace>('browser:workspace', [owner])
             assertDeadline()
-            await options.rpc('browser:save-workspace', [
-              owner,
-              { ...workspace, tabs: workspace.tabs.filter((item) => item.id !== tab.state.id) },
-            ])
+            const nextTabs = workspace.tabs.filter((item) => item.id !== tab.state.id)
+            await options.rpc('browser:save-workspace', [owner, { ...workspace, tabs: nextTabs }])
             if (visible === tab) {
               visible = undefined
               closeOverlays()
@@ -4456,15 +6233,17 @@ export function registerBrowserRuntime(options: {
             web.close()
             tabs.delete(tab.state.id)
             emit({ type: 'tab-closed', owner, id: tab.state.id })
-            return { closed: true }
+            return { closed: true, workspaceSummary: buildWorkspaceSummary(owner, nextTabs) }
           }
           if (operation === 'screenshot') {
             validateReadArguments(browserScreenshotInputSchema, input, { parameters: browserScreenshotParameters })
+            const shotIntent = extractIntentFromOperation('screenshot', input)
             const shotOpId = randomUUID()
             const shotController = new AbortController()
             tab.agentOps.set(shotOpId, {
               id: shotOpId,
               operation: 'screenshot',
+              intent: shotIntent,
               controller: shotController,
               isWrite: false,
               visual: true,
@@ -4473,19 +6252,21 @@ export function registerBrowserRuntime(options: {
               clearTimeout(tab.agentGraceTimer)
               tab.agentGraceTimer = undefined
             }
-            if (tab.enabled) await setEnabled(tab, false)
-            tab.agentActivity = {
-              ...(tab.agentActivity ?? { active: true }),
-              active: true,
-              phase: 'active',
-              operation: 'screenshot',
-              label: operationLabel('screenshot'),
-              gesture: undefined,
-              seq: ++tab.agentSeq,
-              taskTitle: tab.agentTaskTitle,
+            if (!tab.userTakeover) {
+              if (tab.enabled) await setEnabled(tab, false)
+              tab.agentActivity = {
+                ...(tab.agentActivity ?? { active: true }),
+                active: true,
+                phase: 'active',
+                operation: 'screenshot',
+                label: resolveActivityLabel('screenshot', shotIntent),
+                gesture: undefined,
+                seq: ++tab.agentSeq,
+                taskTitle: tab.agentTaskTitle,
+              }
+              emitAgentActivity(tab)
+              if (visible === tab) syncPersistentOverlays(tab)
             }
-            emitAgentActivity(tab)
-            if (visible === tab) syncPersistentOverlays(tab)
             try {
               return await captureAgentScreenshot(
                 tab,
@@ -4495,7 +6276,7 @@ export function registerBrowserRuntime(options: {
               )
             } finally {
               tab.agentOps.delete(shotOpId)
-              if (!hasVisualAgentOp(tab) && tab.agentActivity?.active) {
+              if (!hasVisualAgentOp(tab) && tab.agentActivity?.active && !tab.userTakeover) {
                 if (tab.agentOwnerRunning && !tab.agentHandoff) {
                   tab.agentActivity = {
                     ...tab.agentActivity,
@@ -4506,7 +6287,7 @@ export function registerBrowserRuntime(options: {
                   emitAgentActivity(tab)
                   tab.agentGraceTimer = setTimeout(() => {
                     tab.agentGraceTimer = undefined
-                    if (!hasVisualAgentOp(tab)) clearAgentOverlay(tab, false)
+                    if (!hasVisualAgentOp(tab) && !tab.userTakeover) clearAgentOverlay(tab, false)
                   }, 8000)
                 } else {
                   clearAgentOverlay(tab, false)
@@ -4516,19 +6297,20 @@ export function registerBrowserRuntime(options: {
           }
 
           touchAgentKeepAlive(tab, operation === 'batch' ? Math.max(30_000, deadline - Date.now()) : undefined)
-          const isWrite = operation === 'navigate' || Boolean(definition?.write)
+          const opIntent = extractIntentFromOperation(operation, input)
           const isVisual = isVisualAgentOperation(operation)
           const opId = randomUUID()
           const controller = new AbortController()
-          tab.agentOps.set(opId, { id: opId, operation, controller, isWrite, visual: isVisual })
-          if (isVisual) {
+          tab.agentOps.set(opId, { id: opId, operation, intent: opIntent, controller, isWrite, visual: isVisual })
+          clearPasswordOverlays(tab)
+          if (isVisual && !tab.userTakeover) {
             if (tab.agentGraceTimer) {
               clearTimeout(tab.agentGraceTimer)
               tab.agentGraceTimer = undefined
             }
             if (tab.agentHandoff) {
               tab.agentHandoff = undefined
-              emit({ type: 'agent-handoff-clear', owner, tabId: tab.state.id })
+              emit({ type: 'agent-handoff-clear', owner, tabId: tab.state.id, seq: ++tab.agentSeq })
             }
             if (tab.enabled) await setEnabled(tab, false)
             tab.agentActivity = {
@@ -4536,13 +6318,52 @@ export function registerBrowserRuntime(options: {
               active: true,
               phase: 'active',
               operation,
-              label: operationLabel(operation),
+              label: resolveActivityLabel(operation, opIntent),
               gesture: undefined,
               seq: ++tab.agentSeq,
               taskTitle: tab.agentTaskTitle,
             }
             emitAgentActivity(tab)
             if (visible === tab) syncPersistentOverlays(tab)
+          }
+          const trackedOps = new Map<string, { tab: Tab; opId: string }>([[tab.state.id, { tab, opId }]])
+          const restoreTabVisual = (target: Tab) => {
+            if (!hasVisualAgentOp(target) && !target.userTakeover) {
+              if (target.agentHandoff) {
+                clearAgentOverlay(target, true)
+                if (visible === target) syncPersistentOverlays(target)
+              } else if (target.agentOwnerRunning && target.agentActivity?.active) {
+                target.agentActivity = {
+                  ...(target.agentActivity ?? { active: true }),
+                  active: true,
+                  phase: 'thinking',
+                  gesture: undefined,
+                }
+                emitAgentActivity(target)
+                if (target.agentGraceTimer) clearTimeout(target.agentGraceTimer)
+                target.agentGraceTimer = setTimeout(() => {
+                  target.agentGraceTimer = undefined
+                  if (!hasVisualAgentOp(target) && !target.userTakeover) clearAgentOverlay(target, false)
+                }, 8000)
+              } else {
+                clearAgentOverlay(target, false)
+              }
+            } else if (!target.userTakeover) {
+              const remainingVisual = [...target.agentOps.values()].filter((entry) => entry.visual)
+              if (remainingVisual.length > 0) {
+                const latest = remainingVisual[remainingVisual.length - 1]
+                target.agentActivity = {
+                  ...(target.agentActivity ?? { active: true }),
+                  active: true,
+                  phase: 'active',
+                  operation: latest.operation,
+                  label: resolveActivityLabel(latest.operation, latest.intent),
+                  gesture: undefined,
+                }
+                emitAgentActivity(target)
+                if (visible === target) syncPersistentOverlays(target)
+              }
+            }
           }
           try {
             if (operation === 'batch') {
@@ -4552,60 +6373,191 @@ export function registerBrowserRuntime(options: {
               const stopOnError = opts.stopOnError !== false
               const results: BrowserBatchResult[] = []
               let stoppedReason: string | undefined
-              let expectedDoc = tab.state.documentId
+              let activeTab = tab
+              let expectedDoc = activeTab.state.documentId
+              let lastOpenedTabs: Array<{ tabId: string; url: string }> = []
               for (const step of steps) {
-                if (step.op === 'waitFor') validateWaitCondition(step.condition)
+                if (step.op === 'waitFor' || step.op === 'assert') validateWaitCondition(step.condition)
                 if (step.op === 'click') actionWaitOptions(step.options)
               }
 
               for (let index = 0; index < Math.min(steps.length, browserBatchMaxSteps); index++) {
-                if (controller.signal.aborted) {
+                if (controller.signal.aborted || activeTab.userTakeover) {
                   stoppedReason = 'user-aborted'
                   break
                 }
                 const step = steps[index]
-                const currentDoc = tab.state.documentId
+                const currentDoc = activeTab.state.documentId
                 if (Date.now() >= deadline) {
                   stoppedReason = 'deadline-exceeded'
                   break
                 }
                 if (
                   currentDoc !== expectedDoc &&
-                  !['waitFor', 'navigate', 'back', 'forward', 'reload', 'dialog'].includes(step.op)
+                  ![
+                    'waitFor',
+                    'assert',
+                    'switchToOpenedTab',
+                    'navigate',
+                    'back',
+                    'forward',
+                    'reload',
+                    'dialog',
+                  ].includes(step.op)
                 ) {
                   stoppedReason = 'document-changed'
                   break
                 }
-                if (tab.cdp.getPendingDialog() && step.op !== 'dialog') {
+                if (activeTab.cdp.getPendingDialog() && step.op !== 'dialog' && step.op !== 'switchToOpenedTab') {
                   stoppedReason = 'pending-dialog'
                   break
                 }
                 try {
                   let stepResult: unknown
-                  if (isVisualAgentOperation(step.op)) {
-                    pushAgentTarget(tab, step.op, undefined, undefined)
-                  }
-                  if (step.op === 'navigate' || step.op === 'back' || step.op === 'forward' || step.op === 'reload') {
-                    stepResult = await executeTabOperation(
-                      tab,
-                      owner,
+                  if (isVisualAgentOperation(step.op) && step.op !== 'switchToOpenedTab') {
+                    pushAgentTarget(
+                      activeTab,
                       step.op,
-                      step.op === 'navigate' ? [tab.state.id, step.url] : [tab.state.id],
+                      undefined,
+                      undefined,
+                      undefined,
+                      extractIntentFromBatchStep(step),
+                    )
+                  }
+                  if (step.op === 'switchToOpenedTab') {
+                    if (!lastOpenedTabs.length) {
+                      throw new SystemReadError('not-found', '前序步骤尚未打开新标签页')
+                    }
+                    const targetIndex = step.index ?? 0
+                    const entry = lastOpenedTabs[targetIndex]
+                    if (!entry) {
+                      throw new SystemReadError('not-found', `找不到索引为 ${targetIndex} 的新开标签页`)
+                    }
+                    const nextTab = tabs.get(entry.tabId)
+                    if (!nextTab || nextTab.state.owner !== owner || !liveWeb(nextTab.view)) {
+                      throw new SystemReadError('not-found', '新开标签页已关闭或不属于此会话')
+                    }
+                    if (nextTab.userTakeover) {
+                      throw new SystemReadError('cancelled', '用户已接管目标网页标签', {
+                        reason: 'user-takeover',
+                        tabId: nextTab.state.id,
+                        delivery: 'not_delivered',
+                        retry: 'unsafe',
+                      })
+                    }
+                    const previousTab = activeTab
+                    if (nextTab !== previousTab) {
+                      // Downgrade visual marker on previous tab while retaining its op entry linked to the shared AbortController.
+                      const prevTracked = trackedOps.get(previousTab.state.id)
+                      const prevOp = prevTracked ? previousTab.agentOps.get(prevTracked.opId) : undefined
+                      if (prevOp) prevOp.visual = false
+                      restoreTabVisual(previousTab)
+
+                      let nextTracked = trackedOps.get(nextTab.state.id)
+                      if (!nextTracked) {
+                        const nextOpId = randomUUID()
+                        nextTracked = { tab: nextTab, opId: nextOpId }
+                        trackedOps.set(nextTab.state.id, nextTracked)
+                        nextTab.agentOps.set(nextOpId, {
+                          id: nextOpId,
+                          operation: 'batch',
+                          intent: extractIntentFromBatchStep(step) ?? opIntent,
+                          controller,
+                          isWrite: true,
+                          visual: true,
+                        })
+                      } else {
+                        const existingOp = nextTab.agentOps.get(nextTracked.opId)
+                        if (existingOp) {
+                          existingOp.visual = true
+                          existingOp.intent = extractIntentFromBatchStep(step) ?? opIntent
+                        }
+                      }
+                      touchAgentKeepAlive(nextTab, Math.max(30_000, deadline - Date.now()))
+                      if (nextTab.agentGraceTimer) {
+                        clearTimeout(nextTab.agentGraceTimer)
+                        nextTab.agentGraceTimer = undefined
+                      }
+                      if (nextTab.agentHandoff) {
+                        nextTab.agentHandoff = undefined
+                        emit({ type: 'agent-handoff-clear', owner, tabId: nextTab.state.id, seq: ++nextTab.agentSeq })
+                      }
+                      if (nextTab.enabled) await setEnabled(nextTab, false)
+                      clearPasswordOverlays(nextTab)
+                      nextTab.agentActivity = {
+                        ...(nextTab.agentActivity ?? { active: true }),
+                        active: true,
+                        phase: 'active',
+                        operation: 'batch',
+                        label: resolveActivityLabel('switchToOpenedTab', extractIntentFromBatchStep(step) ?? opIntent),
+                        gesture: undefined,
+                        seq: ++nextTab.agentSeq,
+                        taskTitle: nextTab.agentTaskTitle,
+                      }
+                      emitAgentActivity(nextTab)
+                      if (visible === nextTab) syncPersistentOverlays(nextTab)
+                      activeTab = nextTab
+                    }
+                    expectedDoc = activeTab.state.documentId
+                    stepResult = {
+                      switched: true,
+                      tabId: activeTab.state.id,
+                      previousTabId: previousTab.state.id,
+                      documentId: activeTab.state.documentId,
+                      url: systemMetadataUrl(activeTab.state.url),
+                    }
+                  } else if (step.op === 'assert') {
+                    const observation = await observeWait(activeTab, step.condition, deadline, Date.now(), false)
+                    if (!observation.matched) {
+                      const { matched: _matched, ...rest } = observation
+                      results.push({
+                        index,
+                        op: step.op,
+                        ok: false,
+                        result: { ...rest, status: 'failed' },
+                        error: '断言未通过',
+                      })
+                      stoppedReason = 'assertion-failed'
+                      break
+                    }
+                    const { matched: _matched, ...rest } = observation
+                    expectedDoc = observation.documentId
+                    stepResult = { ...rest, status: 'matched' }
+                  } else if (step.op === 'extract') {
+                    stepResult = await executeTabOperation(
+                      activeTab,
+                      owner,
+                      'extract',
+                      [activeTab.state.id, step.spec],
                       deadline,
                       controller.signal,
                     )
-                    expectedDoc = tab.state.documentId
+                  } else if (
+                    step.op === 'navigate' ||
+                    step.op === 'back' ||
+                    step.op === 'forward' ||
+                    step.op === 'reload'
+                  ) {
+                    stepResult = await executeTabOperation(
+                      activeTab,
+                      owner,
+                      step.op,
+                      step.op === 'navigate' ? [activeTab.state.id, step.url] : [activeTab.state.id],
+                      deadline,
+                      controller.signal,
+                    )
+                    expectedDoc = activeTab.state.documentId
                   } else if (step.op === 'dialog') {
                     stepResult = await executeTabOperation(
-                      tab,
+                      activeTab,
                       owner,
                       'dialog',
-                      [tab.state.id, step.action, step.promptText],
+                      [activeTab.state.id, step.action, step.promptText],
                       deadline,
                       controller.signal,
                     )
                   } else if (step.op === 'waitFor') {
-                    const wait = await waitInTab(tab, owner, step, deadline, controller.signal)
+                    const wait = await waitInTab(activeTab, owner, step, deadline, controller.signal)
                     if (wait.status !== 'matched') {
                       results.push({
                         index,
@@ -4625,32 +6577,36 @@ export function registerBrowserRuntime(options: {
                   } else {
                     const stepArgs: Record<string, unknown[]> = {
                       click: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'click' }>).target,
                         (step as Extract<BrowserBatchStep, { op: 'click' }>).options,
                       ],
                       dblclick: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'dblclick' }>).target,
                       ],
-                      hover: [tab.state.id, currentDoc, (step as Extract<BrowserBatchStep, { op: 'hover' }>).target],
+                      hover: [
+                        activeTab.state.id,
+                        currentDoc,
+                        (step as Extract<BrowserBatchStep, { op: 'hover' }>).target,
+                      ],
                       drag: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'drag' }>).from,
                         (step as Extract<BrowserBatchStep, { op: 'drag' }>).to,
                       ],
                       input: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'input' }>).target,
                         (step as Extract<BrowserBatchStep, { op: 'input' }>).text,
                         { mode: (step as Extract<BrowserBatchStep, { op: 'input' }>).mode },
                       ],
                       paste: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'paste' }>).target ?? null,
                         {
@@ -4659,19 +6615,19 @@ export function registerBrowserRuntime(options: {
                         },
                       ],
                       press: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'press' }>).target ?? null,
                         (step as Extract<BrowserBatchStep, { op: 'press' }>).key,
                       ],
                       select: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'select' }>).target,
                         (step as Extract<BrowserBatchStep, { op: 'select' }>).selection,
                       ],
                       scroll: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'scroll' }>).delta !== undefined
                           ? (step as Extract<BrowserBatchStep, { op: 'scroll' }>).delta
@@ -4683,20 +6639,20 @@ export function registerBrowserRuntime(options: {
                             },
                       ],
                       scrollIntoView: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'scrollIntoView' }>).target,
                         (step as Extract<BrowserBatchStep, { op: 'scrollIntoView' }>).options,
                       ],
                       closeOverlay: [
-                        tab.state.id,
+                        activeTab.state.id,
                         currentDoc,
                         (step as Extract<BrowserBatchStep, { op: 'closeOverlay' }>).overlayId,
                         (step as Extract<BrowserBatchStep, { op: 'closeOverlay' }>).options,
                       ],
                     }
                     stepResult = await executeTabOperation(
-                      tab,
+                      activeTab,
                       owner,
                       step.op,
                       stepArgs[step.op],
@@ -4704,6 +6660,8 @@ export function registerBrowserRuntime(options: {
                       controller.signal,
                     )
                   }
+                  const opened = (stepResult as BrowserActionReceipt | undefined)?.openedTabs
+                  if (opened?.length) lastOpenedTabs = [...opened]
                   if (step.op === 'closeOverlay' && (stepResult as BrowserCloseOverlayResult).status === 'still-open') {
                     results.push({ index, op: step.op, ok: false, result: stepResult, error: '网页弹层仍处于打开状态' })
                     if (stopOnError) {
@@ -4738,7 +6696,11 @@ export function registerBrowserRuntime(options: {
                     error: message,
                     ...(cause instanceof SystemReadError ? { errorCode: cause.code, errorDetails: cause.details } : {}),
                   })
-                  if (controller.signal.aborted || (cause instanceof SystemReadError && cause.code === 'cancelled')) {
+                  if (
+                    controller.signal.aborted ||
+                    activeTab.userTakeover ||
+                    (cause instanceof SystemReadError && cause.code === 'cancelled')
+                  ) {
                     stoppedReason = 'user-aborted'
                     break
                   }
@@ -4750,14 +6712,14 @@ export function registerBrowserRuntime(options: {
               }
 
               const read = await readAfterOperation(
-                tab,
+                activeTab,
                 owner,
                 opts.readAfter,
                 Math.min(deadline, Date.now() + 15_000),
                 controller.signal,
               )
               return {
-                tabId: tab.state.id,
+                tabId: activeTab.state.id,
                 completedSteps: results.length,
                 totalSteps: steps.length,
                 results,
@@ -4767,40 +6729,9 @@ export function registerBrowserRuntime(options: {
             }
             return await executeTabOperation(tab, owner, operation, input, deadline, controller.signal)
           } finally {
-            tab.agentOps.delete(opId)
-            if (isVisual) {
-              const remainingVisual = [...tab.agentOps.values()].filter((entry) => entry.visual)
-              if (remainingVisual.length > 0) {
-                const latest = remainingVisual[remainingVisual.length - 1]
-                tab.agentActivity = {
-                  ...(tab.agentActivity ?? { active: true }),
-                  active: true,
-                  phase: 'active',
-                  operation: latest.operation,
-                  label: operationLabel(latest.operation),
-                  gesture: undefined,
-                }
-                emitAgentActivity(tab)
-                if (visible === tab) syncPersistentOverlays(tab)
-              } else if (tab.agentHandoff) {
-                clearAgentOverlay(tab, true)
-                if (visible === tab) syncPersistentOverlays(tab)
-              } else if (tab.agentOwnerRunning && tab.agentActivity?.active) {
-                tab.agentActivity = {
-                  ...(tab.agentActivity ?? { active: true }),
-                  active: true,
-                  phase: 'thinking',
-                  gesture: undefined,
-                }
-                emitAgentActivity(tab)
-                if (tab.agentGraceTimer) clearTimeout(tab.agentGraceTimer)
-                tab.agentGraceTimer = setTimeout(() => {
-                  tab.agentGraceTimer = undefined
-                  if (!hasVisualAgentOp(tab)) clearAgentOverlay(tab, false)
-                }, 8000)
-              } else {
-                clearAgentOverlay(tab, false)
-              }
+            for (const entry of trackedOps.values()) {
+              entry.tab.agentOps.delete(entry.opId)
+              if (isVisual) restoreTabVisual(entry.tab)
             }
           }
         } catch (cause) {
@@ -4845,11 +6776,21 @@ export function registerBrowserRuntime(options: {
           ownerAgentMeta.set(to, meta)
           ownerAgentMeta.delete(from)
         }
+        const trackedUserTab = lastUserTabByOwner.get(from)
+        if (trackedUserTab) {
+          lastUserTabByOwner.set(to, trackedUserTab)
+          lastUserTabByOwner.delete(from)
+        }
         for (const tab of tabs.values()) if (tab.state.owner === from) tab.state.owner = to
         return
       }
       case 'create':
-        return makeTab(String(args[0]), String(args[1]), args[2] === undefined ? undefined : String(args[2]))
+        return makeTab(
+          String(args[0]),
+          String(args[1]),
+          args[2] === undefined ? undefined : String(args[2]),
+          typeof args[3] === 'string' && args[3] ? { profileId: args[3] } : undefined,
+        )
       case 'close': {
         const tab = tabs.get(String(args[0]))
         if (tab) {
@@ -4896,6 +6837,7 @@ export function registerBrowserRuntime(options: {
           closeOverlays()
           visible = tab
         }
+        if (!tab.agentOps.size) recordLastUserTab(tab)
         if (previousVisible) syncTabHosting(previousVisible)
         // Convert the host panel's CSS pixels to Electron DIPs, rounding each edge once.
         const rect = layoutRectInView(bounds, event.sender.getZoomFactor())
@@ -5002,10 +6944,11 @@ export function registerBrowserRuntime(options: {
           bing: `https://api.bing.com/osjson.aspx?query=${encodeURIComponent(query)}`,
           duckduckgo: `https://duckduckgo.com/ac/?q=${encodeURIComponent(query)}&type=list`,
         }[config.settings.search]
+        const targetProfileId = resolveProfileId(typeof args[1] === 'string' ? args[1] : undefined)
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 2000)
         try {
-          const response = await guestSession.fetch(endpoint, {
+          const response = await getProfileSession(targetProfileId).fetch(endpoint, {
             signal: controller.signal,
             headers: { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' },
           })
@@ -5039,14 +6982,24 @@ export function registerBrowserRuntime(options: {
         const id = String(args[0])
         const action = args[1]
         if (action === 'cancel') {
-          activeDownloads.get(id)?.cancel()
+          activeDownloads.get(id)?.item.cancel()
           return
         }
-        const item = (await refresh()).downloads.find((value) => value.id === id)
+        const config = await refresh()
+        const item = findDownloadEntry(config, id)
         if (!item) throw new Error('下载记录不存在')
         if (action === 'remove') {
           if (activeDownloads.has(id)) throw new Error('请先取消下载')
-          await options.rpc('browser:download', [id])
+          let downloadProfileId = config.activeProfileId
+          if (config.profileData) {
+            for (const [profileKey, bucket] of Object.entries(config.profileData)) {
+              if (bucket.downloads.some((value) => value.id === id)) {
+                downloadProfileId = profileKey
+                break
+              }
+            }
+          }
+          await options.rpc('browser:download', [id, downloadProfileId])
           changed()
           return
         }
@@ -5068,10 +7021,12 @@ export function registerBrowserRuntime(options: {
         const parts = args[0] as string[]
         if (!Array.isArray(parts) || parts.some((part) => !['history', 'storage', 'cache', 'downloads'].includes(part)))
           throw new Error('清理选项无效')
-        if (parts.includes('storage')) await guestSession.clearStorageData()
-        if (parts.includes('cache')) await guestSession.clearCache()
-        if (parts.includes('history')) await options.rpc('browser:history')
-        if (parts.includes('downloads')) await options.rpc('browser:clear-downloads')
+        const targetProfileId = resolveProfileId(typeof args[1] === 'string' ? args[1] : undefined)
+        const targetSession = getProfileSession(targetProfileId)
+        if (parts.includes('storage')) await targetSession.clearStorageData()
+        if (parts.includes('cache')) await targetSession.clearCache()
+        if (parts.includes('history')) await options.rpc('browser:history', [null, targetProfileId])
+        if (parts.includes('downloads')) await options.rpc('browser:clear-downloads', [targetProfileId])
         await refresh()
         changed()
         return
@@ -5093,4 +7048,12 @@ export function registerBrowserRuntime(options: {
     }
   })
   void refresh().catch(console.error)
+  return {
+    onProfileDelete: (hook: (profileId: string, partition: string) => void | Promise<void>) => {
+      profileDeleteHooks.add(hook)
+      return () => {
+        profileDeleteHooks.delete(hook)
+      }
+    },
+  }
 }

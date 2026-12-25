@@ -13,6 +13,9 @@ export type BrowserConsoleEntry = {
   id: string
   level: 'log' | 'info' | 'warn' | 'error' | 'debug'
   text: string
+  message: string
+  sourceId?: string
+  line?: number
   timestamp: string
 }
 
@@ -68,10 +71,7 @@ function intersectRects(first: BrowserRect, second: BrowserRect): BrowserRect {
   return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) }
 }
 
-const maxBufferEntries = 200
 const idleDetachMs = 60_000
-const nonBlockingResourceTypes = new Set(['websocket', 'eventsource', 'ping', 'media'])
-const staleInflightMs = 15_000
 
 const namedKeyMap: Record<string, { key: string; code: string; keyCode: number; text?: string }> = {
   enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
@@ -205,15 +205,6 @@ export class BrowserCdpController {
   private queue: Promise<unknown> = Promise.resolve()
   private idleTimer?: ReturnType<typeof setTimeout>
   private pendingDialog?: BrowserDialogInfo
-  private consoleLogs: BrowserConsoleEntry[] = []
-  private networkLogs: BrowserNetworkEntry[] = []
-  private routeDataRequests: Array<{ id: string; origin: string; startedAt: number }> = []
-  private inflight = new Map<
-    string,
-    { url: string; method: string; resourceType: string; blocking: boolean; startedAt: number; status?: number }
-  >()
-  private lastNetworkQuietAt = Date.now()
-  private logSeq = 0
   private crossOriginRefs = new Map<string, CrossOriginElementRef>()
   private frameTargets = new Map<string, FrameTarget>()
   private frameAutoAttach = new Set<string | undefined>()
@@ -256,129 +247,6 @@ export class BrowserCdpController {
     }
     if (method === 'Page.javascriptDialogClosed') {
       this.pendingDialog = undefined
-      return
-    }
-    if (method === 'Runtime.consoleAPICalled') {
-      const rawType = String(params.type ?? 'log')
-      const level: BrowserConsoleEntry['level'] =
-        rawType === 'warning'
-          ? 'warn'
-          : ((['log', 'info', 'warn', 'error', 'debug'].includes(rawType)
-              ? rawType
-              : 'log') as BrowserConsoleEntry['level'])
-      const args = Array.isArray(params.args) ? (params.args as Array<Record<string, unknown>>) : []
-      const text = args
-        .map((arg) => {
-          if (arg.value !== undefined) return typeof arg.value === 'string' ? arg.value : JSON.stringify(arg.value)
-          if (typeof arg.description === 'string') return arg.description
-          return String(arg.type ?? '')
-        })
-        .join(' ')
-        .slice(0, 2000)
-      this.pushConsole({
-        id: `c-${++this.logSeq}`,
-        level,
-        text,
-        timestamp: new Date().toISOString(),
-      })
-      return
-    }
-    if (method === 'Runtime.exceptionThrown') {
-      const details = params.exceptionDetails as Record<string, unknown> | undefined
-      const exception = details?.exception as Record<string, unknown> | undefined
-      const text = String(exception?.description ?? details?.text ?? 'Uncaught exception').slice(0, 2000)
-      this.pushConsole({
-        id: `c-${++this.logSeq}`,
-        level: 'error',
-        text,
-        timestamp: new Date().toISOString(),
-      })
-      return
-    }
-    if (method === 'Network.requestWillBeSent') {
-      const requestId = String(params.requestId ?? '')
-      const request = params.request as Record<string, unknown> | undefined
-      const rawUrl = String(request?.url ?? '')
-      const safeUrl = rawUrl.startsWith('data:') ? 'data:...' : systemMetadataUrl(rawUrl)
-      if (!requestId || !safeUrl) return
-      const resourceType = String(params.type ?? 'Other').slice(0, 64)
-      const startedAt = Date.now()
-      this.inflight.set(requestId, {
-        url: safeUrl,
-        method: String(request?.method ?? 'GET').slice(0, 16),
-        resourceType,
-        blocking: !nonBlockingResourceTypes.has(resourceType.toLowerCase()),
-        startedAt,
-      })
-      if (/^(?:fetch|xhr)$/i.test(resourceType)) {
-        const target = URL.parse(rawUrl)
-        const headers = request?.headers
-        const values = new Map(
-          Object.entries(headers && typeof headers === 'object' ? headers : {}).map(([name, value]) => [
-            name.toLowerCase(),
-            value,
-          ]),
-        )
-        const header = (name: string) => String(values.get(name) ?? '').toLowerCase()
-        // React Server Component navigations fetch the destination before the URL is committed.
-        const route =
-          header('rsc') === '1' || header('accept').includes('text/x-component') || target?.searchParams.has('_rsc')
-        const prefetch =
-          values.has('next-router-prefetch') ||
-          values.has('next-router-segment-prefetch') ||
-          header('purpose').includes('prefetch') ||
-          header('sec-purpose').includes('prefetch')
-        if (target && route && !prefetch) {
-          this.routeDataRequests.push({ id: requestId, origin: target.origin, startedAt })
-          if (this.routeDataRequests.length > 24) this.routeDataRequests.shift()
-        }
-      }
-      return
-    }
-    if (method === 'Network.responseReceived') {
-      const requestId = String(params.requestId ?? '')
-      const entry = this.inflight.get(requestId)
-      const response = params.response as Record<string, unknown> | undefined
-      if (entry && typeof response?.status === 'number') entry.status = response.status
-      return
-    }
-    if (method === 'Network.loadingFinished') {
-      const requestId = String(params.requestId ?? '')
-      const entry = this.inflight.get(requestId)
-      if (!entry) return
-      this.inflight.delete(requestId)
-      if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
-      this.pushNetwork({
-        id: requestId,
-        url: entry.url,
-        method: entry.method,
-        resourceType: entry.resourceType,
-        status: entry.status ?? 200,
-        failed: (entry.status ?? 200) >= 400,
-        durationMs: Math.max(0, Date.now() - entry.startedAt),
-        timestamp: new Date().toISOString(),
-      })
-      return
-    }
-    if (method === 'Network.loadingFailed') {
-      const requestId = String(params.requestId ?? '')
-      const entry = this.inflight.get(requestId)
-      if (!entry) return
-      this.inflight.delete(requestId)
-      if (![...this.inflight.values()].some((item) => item.blocking)) this.lastNetworkQuietAt = Date.now()
-      const canceled = params.canceled === true || params.errorText === 'net::ERR_ABORTED'
-      this.pushNetwork({
-        id: requestId,
-        url: entry.url,
-        method: entry.method,
-        resourceType: entry.resourceType,
-        status: entry.status,
-        failed: !canceled || (entry.status ?? 0) >= 400,
-        ...(canceled ? { canceled: true } : {}),
-        errorText: String(params.errorText ?? (canceled ? 'canceled' : 'failed')).slice(0, 256),
-        durationMs: Math.max(0, Date.now() - entry.startedAt),
-        timestamp: new Date().toISOString(),
-      })
     }
   }
 
@@ -402,8 +270,6 @@ export class BrowserCdpController {
     this.fileChooserEnabled = false
     this.frameTargets.clear()
     this.frameAutoAttach.clear()
-    this.inflight.clear()
-    this.lastNetworkQuietAt = Date.now()
     if (!this.ownDetach) {
       this.pendingDialog = undefined
       this.viewportOverridden = false
@@ -415,64 +281,13 @@ export class BrowserCdpController {
     view.webContents.once('destroyed', () => this.dispose())
   }
 
-  private pushConsole(entry: BrowserConsoleEntry) {
-    this.consoleLogs.push(entry)
-    if (this.consoleLogs.length > maxBufferEntries) this.consoleLogs.shift()
-  }
-
-  private pushNetwork(entry: BrowserNetworkEntry) {
-    this.networkLogs.push(entry)
-    if (this.networkLogs.length > maxBufferEntries) this.networkLogs.shift()
-  }
-
   getPendingDialog(): BrowserDialogInfo | undefined {
     return this.pendingDialog ? { ...this.pendingDialog } : undefined
-  }
-
-  getConsoleLogs(): BrowserConsoleEntry[] {
-    return [...this.consoleLogs]
-  }
-
-  getNetworkLogs(): BrowserNetworkEntry[] {
-    return [...this.networkLogs]
-  }
-
-  isNetworkIdle(idleMs: number): boolean {
-    if (!this.attached) return false
-    const now = Date.now()
-    for (const [id, item] of this.inflight) {
-      if (now - item.startedAt > staleInflightMs) this.inflight.delete(id)
-    }
-    const hasBlocking = [...this.inflight.values()].some((item) => item.blocking)
-    return !hasBlocking && now - this.lastNetworkQuietAt >= idleMs
-  }
-
-  hasPendingDataRequests(): boolean {
-    const cutoff = Date.now() - staleInflightMs
-    return (
-      this.attached &&
-      [...this.inflight.values()].some(
-        (entry) => entry.startedAt >= cutoff && /^(?:fetch|xhr)$/i.test(entry.resourceType),
-      )
-    )
-  }
-
-  hasRouteDataRequestSince(since: number, sourceUrl: string, pendingOnly = false): boolean {
-    const origin = URL.parse(sourceUrl)?.origin
-    return this.routeDataRequests.some(
-      (request) =>
-        request.startedAt >= since &&
-        request.origin === origin &&
-        (!pendingOnly || this.inflight.get(request.id)?.startedAt === request.startedAt),
-    )
   }
 
   resetNavigationState() {
     this.crossOriginRefs.clear()
     this.pendingDialog = undefined
-    this.inflight.clear()
-    this.routeDataRequests = []
-    this.lastNetworkQuietAt = Date.now()
   }
 
   private viewportOverridden = false
@@ -513,8 +328,6 @@ export class BrowserCdpController {
   dispose() {
     this.detach()
     this.viewportOverridden = false
-    this.consoleLogs = []
-    this.networkLogs = []
     this.resetNavigationState()
   }
 
@@ -539,11 +352,7 @@ export class BrowserCdpController {
     web.debugger.on('detach', this.onDetach)
     if (!this.domainsEnabled) {
       this.domainsEnabled = true
-      await Promise.all([
-        web.debugger.sendCommand('Page.enable'),
-        web.debugger.sendCommand('Runtime.enable'),
-        web.debugger.sendCommand('Network.enable'),
-      ]).catch(() => {
+      await web.debugger.sendCommand('Page.enable').catch(() => {
         this.domainsEnabled = false
       })
     }
@@ -583,10 +392,6 @@ export class BrowserCdpController {
     })
     this.queue = task.catch(() => {})
     return task
-  }
-
-  async ensureObserving(deadline: number) {
-    await this.withSession(deadline, async () => undefined)
   }
 
   async captureCompositorFrame(
@@ -1134,6 +939,61 @@ export class BrowserCdpController {
 
   async focusBackendNode(deadline: number, backendDOMNodeId: number, sessionId?: string) {
     await this.withSession(deadline, (send) => this.focusBackendNodeWithSend(send, backendDOMNodeId, sessionId))
+  }
+
+  async scrollBackendNodeIntoView(
+    deadline: number,
+    id: string,
+  ): Promise<{
+    rect?: BrowserRect
+    inViewport?: boolean
+    changed?: boolean
+  }> {
+    const ref = this.crossOriginRefs.get(id)
+    if (!ref) throw new SystemReadError('stale-cursor', '子帧控件已失效，请重新读取')
+    return this.withSession(deadline, async (send) => {
+      const { frames } = await this.collectFrames(send)
+      const route = frames.get(ref.frameId)
+      if (!route || route.frame.loaderId !== ref.loaderId)
+        throw new SystemReadError('stale-cursor', '子帧控件已失效，请重新读取')
+      await send('DOM.enable', undefined, route.sessionId)
+      const beforeGeom = await this.frameGeometry(send, route, frames).catch(() => undefined)
+      const beforeBox = beforeGeom
+        ? await this.readFrameElementBox(send, route, ref.backendDOMNodeId, beforeGeom).catch(() => undefined)
+        : undefined
+      await send('DOM.scrollIntoViewIfNeeded', { backendNodeId: ref.backendDOMNodeId }, route.sessionId)
+      const afterGeom = await this.frameGeometry(send, route, frames).catch(() => undefined)
+      const afterBox = afterGeom
+        ? await this.readFrameElementBox(send, route, ref.backendDOMNodeId, afterGeom).catch(() => undefined)
+        : undefined
+      const { cssVisualViewport: viewport } = (await send('Page.getLayoutMetrics')) as {
+        cssVisualViewport?: { offsetX: number; offsetY: number; clientWidth: number; clientHeight: number }
+      }
+      const viewportRect = viewport && {
+        x: viewport.offsetX,
+        y: viewport.offsetY,
+        width: viewport.clientWidth,
+        height: viewport.clientHeight,
+      }
+      const shown =
+        afterBox && viewportRect ? intersectRects(afterBox.visibleRect, viewportRect) : afterBox?.visibleRect
+      const roundRect = (r: BrowserRect): BrowserRect => ({
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      })
+      const changed =
+        !beforeBox ||
+        !afterBox ||
+        Math.abs(beforeBox.rect.x - afterBox.rect.x) > 1 ||
+        Math.abs(beforeBox.rect.y - afterBox.rect.y) > 1
+      return {
+        ...(afterBox ? { rect: roundRect(afterBox.rect) } : {}),
+        ...(shown ? { inViewport: shown.width > 0 && shown.height > 0 } : {}),
+        changed,
+      }
+    })
   }
 
   async evaluateInMainWorld(deadline: number, expression: string, arg?: unknown) {
