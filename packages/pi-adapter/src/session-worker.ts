@@ -1,5 +1,7 @@
+import { createBrowserRunTool } from './browser-run'
 import { createSystemTools } from './system-tools'
 import type { WorkerAdmission } from './worker-session'
+import type { BrowserClientCapability } from '@pi-meme/contracts/browser-agent'
 import { SystemReadError } from '@pi-meme/contracts/system-read'
 import { projectBranchVisualizations } from '@pi-meme/contracts/visualize'
 import type { VisualizationRequest, VisualizationDocument } from '@pi-meme/contracts/visualize'
@@ -102,6 +104,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
     return deleted
   }
   let taskProgressEnabled = data.settings.taskProgressEnabled !== false
+  let browserCapability: BrowserClientCapability = 'none'
   let session: SdkSession
   function send(value: Omit<WorkerReply, 'connection' | 'active'>): void {
     return port.postMessage({
@@ -136,6 +139,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
         signal,
       )) as WorkerAdmission | undefined
       taskProgressEnabled = admission?.taskProgressEnabled ?? data.settings.taskProgressEnabled !== false
+      browserCapability = admission?.browserCapability ?? 'none'
       return admission
     },
     onGoalGate: (tool) => hostRequest('goal', { goalRequest: { method: 'gate', tool }, goalRun: session.getGoalRun() }),
@@ -218,6 +222,12 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
         () => session.getTaskMode(),
         () => session.getAccessMode(),
       ),
+      createBrowserRunTool({
+        request: (systemRequest, signal) => hostRequest('system', { systemRequest }, signal),
+        capability: () => browserCapability,
+        taskMode: () => session.getTaskMode(),
+        accessMode: () => session.getAccessMode(),
+      }),
     ]
     for (const create of Object.values(builtins)) {
       extensions.push(
@@ -427,6 +437,15 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
         }
         const method = Reflect.get(session, request.method) as unknown
         if (typeof method !== 'function' || request.method.startsWith('_')) throw new Error('Worker 操作无效')
+        if (
+          request.method === 'start' ||
+          request.method === 'newSession' ||
+          request.method === 'switchSession' ||
+          request.method === 'openSession' ||
+          request.method === 'fork'
+        ) {
+          browserCapability = 'none'
+        }
         stream.flush()
         const result: unknown = await Reflect.apply(method, session, request.args)
         stream.flush()

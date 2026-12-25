@@ -18,7 +18,7 @@ function moduleDirectory() {
   return path.dirname(fileURLToPath(import.meta.url))
 }
 
-function findPiPackageRoot() {
+export function findPiPackageRoot() {
   const start = moduleDirectory()
   let current = start
   const maxDepth = 15

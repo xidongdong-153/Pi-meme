@@ -34,9 +34,9 @@ function systemToolResult(write: boolean, value: unknown, image?: SystemImage): 
     })
   }
   if (text) content.push({ type: 'text', text })
-  if (write) return { content, details: {} }
 
-  // 程序化读取仅暴露与模型相同的有界投影，不透传图片原始对象的其他字段。
+  // 程序化读写仅暴露与模型相同的有界投影，不透传图片原始对象的其他字段；
+  // 失败分支（isError: true）不会经过本函数，绝不附带 structuredContent，避免 codemode 静默吞错。
   let structuredContent: AgentToolResult['structuredContent'] = text ? JSON.parse(text) : undefined
   if (image) structuredContent = structuredContent === undefined ? image : { ...image, meta: structuredContent }
   return { content, details: {}, structuredContent }
@@ -57,7 +57,7 @@ export function createSystemTools(
           description: write
             ? '普通任务完全权限下，按 system_read 的 capabilities 目录中 write:true 的操作修改 Host 或发起客户端。关键写入需回读，遇权限拒绝、用户停止或结果不确定时勿盲目重放。'
             : systemReadDescription,
-          outputSchema: write ? undefined : systemToolResultSchema,
+          outputSchema: systemToolResultSchema,
           parameters: {
             type: 'object',
             properties: {
