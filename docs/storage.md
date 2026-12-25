@@ -85,7 +85,7 @@ Host 启动时另有[临时文件清理](../packages/host/src/storage/cleanup-te
 
 ### 内置浏览器数据
 
-内置浏览器（`@pi-meme/browser`）的设置、权限、历史（含访问频次与站点图标）、曾搜词、下载记录与按聊天分片的工作区及批注截图存于 `runtime/state/modules/%40pi-meme%2Fbrowser/`，随 Host 数据目录迁移一并保留。Chromium 登录态、Cookie、网站存储与缓存位于 Electron `userData` 下的 `persist:pi-meme-browser-v1` 分区，仍属于当前 Desktop。见[内置浏览器](browser.md#实现与存储)。
+内置浏览器（`@pi-meme/browser`）的全局配置列表（`profiles`）、`activeProfileId`、设置、按 `profileId` 分桶的 `profileData`（权限、历史含访问频次与站点图标、曾搜词、下载记录与书签；旧版扁平 `state.json` 读取时自动无损迁入 `default`）与按聊天分片的工作区及批注截图存于 `runtime/state/modules/%40pi-meme%2Fbrowser/`，随 Host 数据目录迁移一并保留。Chromium 登录态、Cookie、网站存储与缓存位于 Electron `userData` 下的多配置分区（默认 `persist:pi-meme-browser-v1`，自定义配置 `persist:pi-meme-browser-profile-<id>`）；Desktop 自维护加密密码库独立存放于 Electron `userData/browser-vault/<profileId>.enc`（目录 `0o700`、文件 `0o600`，由 `electron.safeStorage` 加密，不进入 Host 数据目录，随自定义配置删除一并移除），均属于当前 Desktop。见[内置浏览器](browser.md#实现与存储)。
 
 ### SSH 连接资料与摘要
 
