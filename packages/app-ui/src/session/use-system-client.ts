@@ -3,6 +3,7 @@ import type { DesktopBridge } from '@pi-meme/contracts/desktop'
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import {
   browserAgentOperations,
+  browserCleanupOperation,
   browserWaitDefaultMs,
   normalizeBrowserWaitOptions,
   type BrowserAgentTabSummary,
@@ -30,6 +31,7 @@ const browserWrites = new Set([
   'browser.open',
   'browser.navigate',
   'browser.close',
+  browserCleanupOperation.name,
   ...browserAgentOperations.filter(({ write }) => write).map(({ name }) => name),
 ])
 
@@ -94,6 +96,7 @@ export function useSystemClient(
   readSnapshot?: (request: SystemClientRequest) => Promise<unknown>,
   readAppearance?: AppearanceController['getSystemSnapshot'],
   handleVisualization?: (request: SystemClientRequest, context: SystemClientExecutionContext) => Promise<unknown>,
+  browserOwnershipSupported = false,
 ) {
   const environment = { browser, hostId, appearanceBridge, readSnapshot, readAppearance, handleVisualization }
   const latest = useRef(environment)
@@ -132,7 +135,7 @@ export function useSystemClient(
     return () => window.removeEventListener('pi-meme:sessions-deleted', remove)
   }, [browser, hostId])
   useEffect(() => {
-    const browserWritesByTab = new Map<string, Promise<unknown>>()
+    const browserWritesByOwner = new Map<string, Promise<unknown>>()
     const registration = bridge.registerSystemClient?.(async (request, context) => {
       const { browser, hostId, appearanceBridge, readSnapshot, handleVisualization } = latest.current
       if (!hostId || request.session.hostId !== hostId) throw new Error('客户端请求的 Host 身份不匹配')
@@ -172,16 +175,15 @@ export function useSystemClient(
           await context.confirmPending()
           return callBrowser(agent, owner, request)
         }
-        if (request.operation === 'browser.open' || request.operation === 'browser.downloads.saveToWorkspace')
-          return write()
-        const key = JSON.stringify([owner, request.args[0]])
-        const previous = browserWritesByTab.get(key)
+        if (request.operation === 'browser.downloads.saveToWorkspace') return write()
+        const key = owner
+        const previous = browserWritesByOwner.get(key)
         const pending = previous ? previous.then(write, write) : write()
-        browserWritesByTab.set(key, pending)
+        browserWritesByOwner.set(key, pending)
         try {
           return await pending
         } finally {
-          if (browserWritesByTab.get(key) === pending) browserWritesByTab.delete(key)
+          if (browserWritesByOwner.get(key) === pending) browserWritesByOwner.delete(key)
         }
       }
       if (
@@ -293,9 +295,18 @@ export function useSystemClient(
             'browser.open',
             'browser.navigate',
             'browser.close',
+            ...(browserOwnershipSupported ? [browserCleanupOperation.name] : []),
           ]
         : []),
     ]
     client.current?.updateOperations(operations)
-  }, [bridge, hasBrowser, hasBrowserInteraction, hasRead, hasVisualization, supportsProjectApps])
+  }, [
+    bridge,
+    hasBrowser,
+    hasBrowserInteraction,
+    browserOwnershipSupported,
+    hasRead,
+    hasVisualization,
+    supportsProjectApps,
+  ])
 }

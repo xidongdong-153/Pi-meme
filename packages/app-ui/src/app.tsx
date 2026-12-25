@@ -28,7 +28,13 @@ import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import { BrowserFavicon } from '@pi-meme/browser/ui/browser-omnibox'
 import { BrowserPanel } from '@pi-meme/browser/ui/browser-panel'
 import { BrowserSettings } from '@pi-meme/browser/ui/browser-settings'
-import { useBrowser } from '@pi-meme/browser/ui/use-browser'
+import {
+  useBrowser,
+  type BrowserHandoffClearEvent,
+  type BrowserHandoffResumeEvent,
+} from '@pi-meme/browser/ui/use-browser'
+import { effectiveAgentAccess } from '@pi-meme/contracts/agent-access'
+import { browserOwnershipFeature } from '@pi-meme/contracts/browser-agent'
 import { annotationAttachment } from '@pi-meme/chat/ui/composer/image-attachment'
 import { parseAnnotations } from '@pi-meme/contracts/browser-annotations'
 import { useSchedules } from '@pi-meme/schedules/ui/use-schedules'
@@ -139,6 +145,7 @@ import {
   FileDiff,
   Folder,
   Globe,
+  Hand,
   Lightbulb,
   LoaderCircle,
   Paperclip,
@@ -684,9 +691,12 @@ function AppContent({
     return () => chat.setReadVisible(false)
   }, [chatVisible, active, chatPaneVisible, mobileWeb, settingsOpen, chat.setReadVisible])
   const [mcpLocation, setMcpLocation] = useState<McpSettingsLocation>()
-  const [browserSettingsTarget, setBrowserSettingsTarget] = useState<'general' | 'history' | 'downloads' | 'clear'>(
-    'general',
-  )
+  const [browserSettingsTarget, setBrowserSettingsTarget] = useState<
+    'general' | 'history' | 'downloads' | 'bookmarks' | 'clear'
+  >('general')
+  const [composerBrowserTabs, setComposerBrowserTabs] = useState<
+    Array<{ id: string; title: string; url: string; favicon?: string }>
+  >([])
   useEffect(() => {
     if (!settingsOpen || navigation.settings.section !== 'browser') setBrowserSettingsTarget('general')
   }, [settingsOpen, navigation.settings.section])
@@ -698,7 +708,7 @@ function AppContent({
   const confirmationReturnFocus = useRef<HTMLElement | null>(null)
   function openSettings(
     section: SettingsSection = 'general',
-    browserTarget?: 'general' | 'history' | 'downloads' | 'clear',
+    browserTarget?: 'general' | 'history' | 'downloads' | 'bookmarks' | 'clear',
   ) {
     if (!settingsOpen) {
       const focused = document.activeElement
@@ -1701,6 +1711,7 @@ function AppContent({
     uploadAttachment: bridge.uploadAttachment,
     projectPath: chat.connection.cwd,
     loadProjectFiles: chat.inputDisabled ? undefined : bridge.getProjectFiles,
+    browserTabs: browserPlatform && !chat.inputDisabled ? composerBrowserTabs : undefined,
     access: (
       <AgentAccessSelector
         key={chat.connection.sessionKey}
@@ -2156,6 +2167,105 @@ function AppContent({
         ]
       : []),
   ]
+  const [pendingHandoffResumes, setPendingHandoffResumes] = useState<
+    Array<BrowserHandoffResumeEvent & { reason: string }>
+  >([])
+  const consumedHandoffIds = useRef(new Set<string>())
+  const inFlightHandoffIds = useRef(new Set<string>())
+  const browserResolveHandOffRef = useRef<(tabId: string, handoffId?: string) => Promise<void>>(async () => {})
+  const handoffRuntimeRef = useRef({
+    browserOwner: '',
+    ready: false,
+    remoteOffline: false,
+    hasSession: false,
+    busy: false,
+    editingQueue: false,
+    hasInteraction: false,
+    effectiveAccess: 'read-only' as ReturnType<typeof effectiveAgentAccess>,
+    submitBrowserFeedback: async (_text: string) => false,
+  })
+  const formatHandoffResumeMessage = (event: BrowserHandoffResumeEvent) => {
+    const pageLabel = event.title
+      ? `${event.title} (${event.url}, tabId: ${event.activeTabId})`
+      : `${event.url} (tabId: ${event.activeTabId})`
+    const prefix = event.source === 'takeover' ? '我已完成手动接管并交还控制权' : '我已完成网页人工操作'
+    const hint = event.resumeHint ? ` 提示：${event.resumeHint}` : ''
+    return `${prefix}，当前页面：${pageLabel}，请重新读取页面状态后继续。${hint}`
+  }
+  const checkHandoffResumeGate = (event: BrowserHandoffResumeEvent): 'consumed' | string | null => {
+    if (consumedHandoffIds.current.has(event.handoffId)) return 'consumed'
+    const runtime = handoffRuntimeRef.current
+    if (event.owner !== runtime.browserOwner) return '当前不在该网页所属会话'
+    if (!runtime.ready || runtime.remoteOffline || !runtime.hasSession) return '服务未连接或会话未就绪'
+    if (runtime.busy) return '当前会话正在运行或同步中'
+    if (runtime.editingQueue) return '正在编辑排队消息'
+    if (runtime.hasInteraction) return '有待处理的交互问答'
+    if (runtime.effectiveAccess !== 'full-access') return '当前会话不是完全权限模式'
+    return null
+  }
+  const executeHandoffResume = useCallback(async (event: BrowserHandoffResumeEvent) => {
+    if (inFlightHandoffIds.current.has(event.handoffId)) return
+    const gate = checkHandoffResumeGate(event)
+    if (gate === 'consumed') return
+    if (gate) {
+      setPendingHandoffResumes((items) =>
+        items.some((item) => item.handoffId === event.handoffId)
+          ? items.map((item) => (item.handoffId === event.handoffId ? { ...event, reason: gate } : item))
+          : [...items, { ...event, reason: gate }],
+      )
+      return
+    }
+    inFlightHandoffIds.current.add(event.handoffId)
+    try {
+      const sent = await handoffRuntimeRef.current.submitBrowserFeedback(formatHandoffResumeMessage(event))
+      if (sent) {
+        consumedHandoffIds.current.add(event.handoffId)
+        setPendingHandoffResumes((items) => items.filter((item) => item.handoffId !== event.handoffId))
+        await browserResolveHandOffRef.current(event.tabId, event.handoffId)
+      } else {
+        setPendingHandoffResumes((items) =>
+          items.some((item) => item.handoffId === event.handoffId)
+            ? items.map((item) =>
+                item.handoffId === event.handoffId ? { ...event, reason: '发送被前置守卫或会话状态拦截' } : item,
+              )
+            : [...items, { ...event, reason: '发送被前置守卫或会话状态拦截' }],
+        )
+      }
+    } catch (cause) {
+      setPendingHandoffResumes((items) =>
+        items.some((item) => item.handoffId === event.handoffId)
+          ? items.map((item) =>
+              item.handoffId === event.handoffId ? { ...event, reason: `续接发送失败：${String(cause)}` } : item,
+            )
+          : [...items, { ...event, reason: `续接发送失败：${String(cause)}` }],
+      )
+    } finally {
+      inFlightHandoffIds.current.delete(event.handoffId)
+    }
+  }, [])
+  const dismissHandoffResume = useCallback((event: BrowserHandoffResumeEvent) => {
+    consumedHandoffIds.current.add(event.handoffId)
+    setPendingHandoffResumes((items) => items.filter((item) => item.handoffId !== event.handoffId))
+    void browserResolveHandOffRef.current(event.tabId, event.handoffId)
+  }, [])
+  const clearHandoffResume = useCallback((event: BrowserHandoffClearEvent) => {
+    if (event.handoffId) {
+      consumedHandoffIds.current.add(event.handoffId)
+      setPendingHandoffResumes((items) => items.filter((item) => item.handoffId !== event.handoffId))
+      return
+    }
+    setPendingHandoffResumes((items) => {
+      const removed = items.filter((item) => item.owner === event.owner && item.tabId === event.tabId)
+      if (!removed.length) return items
+      for (const item of removed) consumedHandoffIds.current.add(item.handoffId)
+      return items.filter((item) => !(item.owner === event.owner && item.tabId === event.tabId))
+    })
+  }, [])
+  const activeBrowserOwnerForBanner = JSON.stringify([
+    hostId ?? hostAddress ?? '',
+    appSession?.sessionId ?? chat.workspaceUiKey,
+  ])
+  const visibleHandoffResumes = pendingHandoffResumes.filter((item) => item.owner === activeBrowserOwnerForBanner)
   const conversation = (
     <WorkspaceContent
       mobile={mobileWeb}
@@ -2254,6 +2364,39 @@ function AppContent({
         onOpenSource={(path) => void chat.openForkSource(path)}
         onDismiss={chat.dismissForkNotice}
       />
+      {visibleHandoffResumes.length > 0 ? (
+        <div
+          role="region"
+          aria-label="待发送的网页续接提示"
+          className="absolute top-14 left-1/2 z-40 flex w-[min(92%,36rem)] -translate-x-1/2 flex-col gap-2"
+        >
+          {visibleHandoffResumes.map((item) => (
+            <div
+              key={item.handoffId}
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-warning/40 bg-card px-3.5 py-2.5 text-xs shadow-xl"
+            >
+              <Hand aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="truncate font-medium text-foreground">网页操作待续接：{item.title || item.url}</p>
+                <p className="truncate text-[11px] text-muted-foreground">{item.reason}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => dismissHandoffResume(item)}
+                >
+                  忽略
+                </Button>
+                <Button size="xs" className="h-7 px-2.5 text-xs" onClick={() => void executeHandoffResume(item)}>
+                  发送续接
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </WorkspaceContent>
   )
   const sources = useMemo(
@@ -2396,7 +2539,66 @@ function AppContent({
           .catch((cause) => chat.setError(String(cause)))
       }
     },
+    onHandoffResume: (event) => {
+      void executeHandoffResume(event)
+    },
+    onHandoffClear: (event) => {
+      clearHandoffResume(event)
+    },
+    onQuoteToChat: (event) => {
+      if (event.owner !== browserCurrentOwner.current) return
+      const quoted = event.text.trim()
+      if (!quoted) return
+      const quoteLines = quoted
+        .split(/\r?\n/)
+        .map((line) => `> ${line}`)
+        .join('\n')
+      const source = event.title && event.title !== '新网页' ? `${event.title}（${event.url}）` : event.url
+      const block = `${quoteLines}\n> — 来源：${source}\n\n`
+      const currentDraft = chat.composerStore.getSnapshot().draft
+      const separator = currentDraft && !currentDraft.endsWith('\n') ? '\n\n' : ''
+      chat.composerStore.patch({ draft: `${currentDraft}${separator}${block}` })
+      navigation.home()
+      setComposerFocusRequest((value) => value + 1)
+    },
   })
+  useEffect(() => {
+    if (!browserPlatform) {
+      setComposerBrowserTabs((prev) => (prev.length ? [] : prev))
+      return
+    }
+    setComposerBrowserTabs(
+      browser.tabs.map((tab) => ({ id: tab.id, title: tab.title, url: tab.url, favicon: tab.favicon })),
+    )
+  }, [browserPlatform, browser.tabs])
+  browserResolveHandOffRef.current = browser.resolveHandOff
+  handoffRuntimeRef.current = {
+    browserOwner,
+    ready,
+    remoteOffline,
+    hasSession: Boolean(appSession),
+    busy: Boolean(
+      chat.chat.running ||
+      chat.chat.paused ||
+      chat.chat.queuePaused ||
+      chat.chat.compacting?.active ||
+      chat.busy ||
+      chat.navigationBusy ||
+      chat.synchronizing,
+    ),
+    editingQueue: Boolean(chat.editingQueue),
+    hasInteraction: Boolean(interaction),
+    effectiveAccess: chat.connection.accessMode
+      ? effectiveAgentAccess(chat.connection.accessMode, chat.chat.activeMode ?? chat.mode)
+      : 'read-only',
+    submitBrowserFeedback: chat.submitBrowserFeedback,
+  }
+  const agentBrowserTabCount = browser.tabs.filter((tab) => tab.openedBy === 'agent').length
+  const cleanupAgentBrowserTabs = browserPlatform?.cleanupAgentTabs
+    ? () => {
+        void browser.cleanupAgentTabs()
+      }
+    : undefined
   browserUnstored.current = browser.hasUnstored
   useEffect(() => {
     if (!browser.ready) return
@@ -2517,6 +2719,9 @@ function AppContent({
             viewMode={workspaceView.unified ? 'unified' : 'split'}
             taskTitle={title}
             agentRunning={chat.chat.running}
+            agentState={browser.agentStates[tab.id]}
+            onCleanupAgentTabs={cleanupAgentBrowserTabs}
+            agentTabCount={agentBrowserTabCount}
             onSettings={(section = 'general') => openSettings('browser', section)}
           />
         ) : null,
@@ -2709,17 +2914,21 @@ function AppContent({
     ...pluginPanels,
   ]
   const [visualizationClientSupport, setVisualizationClientSupport] = useState<{ host: HostApi; hostId: string }>()
+  const [browserOwnershipSupport, setBrowserOwnershipSupport] = useState<{ host: HostApi; hostId: string }>()
   useEffect(() => {
     let active = true
     setVisualizationClientSupport(undefined)
-    if (ready && hostId && host.visualizations) {
+    setBrowserOwnershipSupport(undefined)
+    if (ready && hostId) {
       void host.capabilities().then(
         (capabilities) => {
-          if (active && capabilities.hostId === hostId && capabilities.features.includes('visualize-runtime'))
+          if (!active || capabilities.hostId !== hostId) return
+          if (host.visualizations && capabilities.features.includes('visualize-runtime'))
             setVisualizationClientSupport({ host, hostId })
+          if (capabilities.features.includes(browserOwnershipFeature)) setBrowserOwnershipSupport({ host, hostId })
         },
         () => {
-          // 能力尚未确认时只注册已有客户端操作，保留旧 Host 的预览入口。
+          // 能力尚未确认时只注册已有客户端操作，保留旧 Host 兼容性。
         },
       )
     }
@@ -2764,6 +2973,7 @@ function AppContent({
     ready && visualizationClientSupport?.host === host && visualizationClientSupport.hostId === hostId
       ? handleVisualization
       : undefined,
+    ready && browserOwnershipSupport?.host === host && browserOwnershipSupport.hostId === hostId,
   )
   async function invokeSystemSkill(name: string, prompt?: string) {
     if (creatingSkillSession.current) return false
@@ -2929,7 +3139,7 @@ function AppContent({
       return (
         <BrowserSettings
           platform={browserPlatform}
-          onOpen={(url) => void browser.create(url)}
+          onOpen={(url, profileId) => void browser.create(url, profileId)}
           initialSection={browserSettingsTarget === 'clear' ? 'general' : browserSettingsTarget}
           openClear={browserSettingsTarget === 'clear'}
         />
@@ -3854,9 +4064,15 @@ function AppContent({
             onDataRetry={retryPanelData}
             onToolsVisibilityChange={setToolsVisible}
             onSystemSnapshot={receiveSystemPanelSnapshot}
-            onOpenWebPage={browserPlatform && browser.ready ? (url: string) => void browser.create(url) : undefined}
+            onOpenWebPage={
+              browserPlatform && browser.ready
+                ? (url: string, profileId?: string) => void browser.create(url, profileId)
+                : undefined
+            }
             browserPlatform={browserPlatform}
             browserTabs={browser.tabs}
+            browserAgentStates={browser.agentStates}
+            onCleanupAgentTabs={cleanupAgentBrowserTabs}
             onBrowserSettings={(section = 'general') => openSettings('browser', section)}
             browserPanelIds={browser.tabs.map((tab) => `builtin:browser:${tab.id}`)}
             onClosePanel={(id) => {

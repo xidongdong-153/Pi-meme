@@ -2075,6 +2075,7 @@ export function useAppSession(
     dispatchPreparedComposer: chat.dispatchPreparedComposer,
     submitPlan: chat.submitPlan,
     submitVisualization: chat.submitVisualization,
+    submitBrowserFeedback: chat.submitBrowserFeedback,
     failedDrafts: chat.failedDrafts,
     restoreFailedDraft: chat.restoreFailedDraft,
     setError,

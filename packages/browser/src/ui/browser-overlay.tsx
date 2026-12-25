@@ -23,10 +23,12 @@ import {
   EyeOff,
   GripVertical,
   Hand,
+  KeyRound,
   LoaderCircle,
   MessageSquare,
   MoreHorizontal,
   MousePointer2,
+  ShieldCheck,
   SlidersHorizontal,
   SquareDashed,
   Trash2,
@@ -275,6 +277,8 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
 
   if (state.kind === 'agent') return <AgentOverlay platform={platform} state={state} />
   if (state.kind === 'handoff') return <HandoffOverlay platform={platform} state={state} />
+  if (state.kind === 'password-prompt') return <PasswordPromptOverlay platform={platform} state={state} />
+  if (state.kind === 'password-autofill') return <PasswordAutofillOverlay platform={platform} state={state} />
 
   if (state.kind === 'toolbar') {
     const viewportWidth = state.viewportWidth ?? 900
@@ -1121,7 +1125,7 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
             <div className="min-w-0 max-w-52 flex-1 leading-tight">
               <p className="truncate text-[12px] font-medium">{agent?.taskTitle?.trim() || '浏览器任务'}</p>
               <p className={cn('truncate text-[11px] font-medium', isLight ? 'text-blue-600' : 'text-blue-400')}>
-                Agent 正在控制
+                {agent?.label?.trim() || 'Agent 正在控制'}
               </p>
             </div>
           )}
@@ -1172,8 +1176,10 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
   const containerRef = useRef<HTMLDivElement>(null)
   const requestedSize = useRef({ width: 0, height: 0 })
   const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
   const isLight = state.theme === 'light'
   const handoff = state.handoff
+  const takeover = !handoff ? state.takeover : undefined
 
   useLayoutEffect(() => {
     const container = containerRef.current
@@ -1190,54 +1196,460 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
     const observer = new ResizeObserver(report)
     observer.observe(container)
     return () => observer.disconnect()
-  }, [platform, handoff?.reason, handoff?.actionHint, state.viewportWidth])
+  }, [platform, handoff?.reason, handoff?.actionHint, takeover?.handoffId, error, state.viewportWidth])
 
-  if (!handoff) return null
+  if (!handoff && !takeover) return null
+
+  const runAction = (
+    type: 'agent-handoff-resolve' | 'agent-handoff-dismiss' | 'agent-takeover-resume' | 'agent-takeover-keep',
+  ) => {
+    if (pending) return
+    setPending(true)
+    setError('')
+    void platform
+      .action({ type })
+      .catch((cause) => setError(String(cause)))
+      .finally(() => setPending(false))
+  }
 
   return (
     <div className="flex h-full w-full items-end justify-center bg-transparent p-1.5">
       <div
         ref={containerRef}
         role="region"
-        aria-label="等待人工接管网页"
-        className="flex max-w-full items-center gap-3 rounded-2xl px-3.5 py-2"
+        aria-label={handoff ? '等待人工接管网页' : '已由你接管网页'}
+        className="flex max-w-full flex-col gap-1 rounded-2xl px-3.5 py-2"
         style={{
-          background: isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(17, 20, 26, 0.95)',
+          background: isLight ? 'rgba(255, 255, 255, 0.9)' : 'rgba(17, 20, 26, 0.95)',
           color: isLight ? '#0f172a' : '#f1f5f9',
-          border: isLight ? '1px solid rgba(37, 99, 235, 0.28)' : '1px solid rgba(96, 165, 250, 0.35)',
+          border: handoff
+            ? isLight
+              ? '1px solid rgba(217, 119, 6, 0.35)'
+              : '1px solid rgba(251, 191, 36, 0.4)'
+            : isLight
+              ? '1px solid rgba(15, 23, 42, 0.14)'
+              : '1px solid rgba(255, 255, 255, 0.16)',
           boxShadow: isLight ? '0 10px 30px rgba(15, 23, 42, 0.16)' : '0 12px 32px rgba(0, 0, 0, 0.52)',
           ...(isLight
             ? { backdropFilter: 'blur(12px) saturate(1.4)', WebkitBackdropFilter: 'blur(12px) saturate(1.4)' }
             : {}),
         }}
       >
-        <Hand className={cn('size-4 shrink-0', isLight ? 'text-blue-600' : 'text-blue-400')} aria-hidden="true" />
-        <div className="min-w-0 max-w-72 flex-1 space-y-0.5 leading-snug">
-          <p className="truncate text-xs font-medium">{handoff.reason}</p>
-          {handoff.actionHint ? (
-            <p className={cn('line-clamp-2 text-[11px]', isLight ? 'text-slate-600' : 'text-slate-400')}>
-              {handoff.actionHint}
-            </p>
-          ) : null}
+        <div className="flex items-center gap-3">
+          <Hand
+            className={cn(
+              'size-4 shrink-0',
+              handoff ? (isLight ? 'text-amber-600' : 'text-amber-400') : isLight ? 'text-slate-600' : 'text-slate-300',
+            )}
+            aria-hidden="true"
+          />
+          {handoff ? (
+            <>
+              <div className="min-w-0 max-w-72 flex-1 space-y-0.5 leading-snug">
+                <p className="truncate text-xs font-medium">{handoff.reason}</p>
+                {handoff.actionHint ? (
+                  <p className={cn('line-clamp-2 text-[11px]', isLight ? 'text-slate-600' : 'text-slate-400')}>
+                    {handoff.actionHint}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => runAction('agent-handoff-dismiss')}
+                  className={cn(
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60',
+                    isLight
+                      ? 'bg-slate-900/6 text-slate-800 hover:bg-slate-900/12'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/16',
+                  )}
+                >
+                  仅我接管
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => runAction('agent-handoff-resolve')}
+                  className={cn(
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-60',
+                    isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
+                  )}
+                >
+                  已完成，继续
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="min-w-0 flex-1 truncate text-xs font-medium">已由你接管 · 完成后可交还 Agent</p>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => runAction('agent-takeover-keep')}
+                  className={cn(
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60',
+                    isLight
+                      ? 'bg-slate-900/6 text-slate-800 hover:bg-slate-900/12'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/16',
+                  )}
+                >
+                  保持我控制
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => runAction('agent-takeover-resume')}
+                  className={cn(
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-60',
+                    isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
+                  )}
+                >
+                  交还 Agent 继续
+                </button>
+              </div>
+            </>
+          )}
         </div>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            if (pending) return
-            setPending(true)
-            void platform
-              .action({ type: 'agent-handoff-resolve' })
-              .catch(() => {})
-              .finally(() => setPending(false))
-          }}
+        {error ? (
+          <p role="alert" className={cn('truncate text-[11px]', isLight ? 'text-red-600' : 'text-red-400')}>
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function PasswordPromptOverlay({ platform, state }: { platform: BrowserOverlayPlatform; state: BrowserOverlayState }) {
+  const prompt = state.passwordPrompt
+  const cardRef = useRef<HTMLDivElement>(null)
+  const requestedSize = useRef({ width: 0, height: 0 })
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const isLight = state.theme === 'light'
+
+  useEffect(() => {
+    setError('')
+    setPending(false)
+  }, [prompt?.promptId])
+
+  useEffect(() => {
+    if (!prompt) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        void platform.action({ type: 'password-prompt-dismiss', promptId: prompt.promptId }).catch(() => {})
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [platform, prompt])
+
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    if (!card || !prompt) return
+    const report = () => {
+      const rect = card.getBoundingClientRect()
+      const width = Math.min(1600, Math.max(260, Math.ceil(Math.max(card.scrollWidth, rect.width) + 12)))
+      const height = Math.min(900, Math.max(88, Math.ceil(Math.max(card.scrollHeight, rect.height) + 12)))
+      if (requestedSize.current.width === width && requestedSize.current.height === height) return
+      requestedSize.current = { width, height }
+      void platform.action({ type: 'resize-toolbar', width, height }).catch(() => {})
+    }
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [platform, prompt?.promptId, prompt?.origin, prompt?.username, prompt?.mode, error])
+
+  if (!prompt) return null
+
+  const isUpdate = prompt.mode === 'update'
+  const runAction = (type: 'password-prompt-save' | 'password-prompt-dismiss' | 'password-prompt-never') => {
+    if (pending) return
+    setPending(true)
+    setError('')
+    void platform
+      .action({ type, promptId: prompt.promptId })
+      .catch((cause) => setError(String(cause)))
+      .finally(() => setPending(false))
+  }
+
+  return (
+    <div className="flex h-full w-full items-start justify-end bg-transparent p-1.5 text-foreground">
+      <div
+        ref={cardRef}
+        role="dialog"
+        aria-label={isUpdate ? '更新此站点密码？' : '保存此站点密码？'}
+        className="flex w-[328px] flex-col gap-2.5 rounded-2xl p-3"
+        style={{
+          background: isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(17, 20, 26, 0.97)',
+          color: isLight ? '#0f172a' : '#f1f5f9',
+          border: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(255, 255, 255, 0.14)',
+          boxShadow: isLight ? '0 10px 30px rgba(15, 23, 42, 0.16)' : '0 12px 32px rgba(0, 0, 0, 0.52)',
+        }}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center rounded-lg',
+                isLight ? 'bg-blue-500/12 text-blue-600' : 'bg-blue-500/18 text-blue-400',
+              )}
+              aria-hidden="true"
+            >
+              <KeyRound className="size-3.5" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold">{isUpdate ? '更新此站点密码？' : '保存此站点密码？'}</p>
+              <p className={cn('truncate text-[11px]', isLight ? 'text-slate-600' : 'text-slate-400')}>
+                {prompt.origin}
+              </p>
+            </div>
+          </div>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="size-6 shrink-0 rounded-md text-muted-foreground hover:text-foreground"
+            aria-label="本次不保存"
+            disabled={pending}
+            onClick={() => runAction('password-prompt-dismiss')}
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
+
+        <div
           className={cn(
-            'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-60',
-            isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
+            'space-y-1 rounded-xl px-2.5 py-2 text-xs',
+            isLight ? 'bg-slate-900/5 text-slate-800' : 'bg-white/6 text-slate-200',
           )}
         >
-          已完成，继续
-        </button>
+          <div className="flex items-center justify-between gap-2">
+            <span className={cn('shrink-0 text-[11px]', isLight ? 'text-slate-500' : 'text-slate-400')}>账号</span>
+            <span className="truncate font-mono text-[11px]">{prompt.username || '未检测到用户名'}</span>
+          </div>
+          <div
+            className={cn(
+              'flex items-center gap-1.5 text-[11px] leading-snug',
+              isLight ? 'text-slate-600' : 'text-slate-400',
+            )}
+          >
+            <ShieldCheck className="size-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+            <span>将使用系统安全存储加密保存在当前浏览器配置中</span>
+          </div>
+        </div>
+
+        {error ? (
+          <p role="alert" className={cn('break-words text-[11px]', isLight ? 'text-red-600' : 'text-red-400')}>
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => runAction('password-prompt-never')}
+            className={cn(
+              'shrink-0 cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-60',
+              isLight
+                ? 'text-slate-600 hover:bg-slate-900/6 hover:text-slate-900'
+                : 'text-slate-400 hover:bg-white/8 hover:text-slate-100',
+            )}
+          >
+            永不保存
+          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => runAction('password-prompt-dismiss')}
+              className={cn(
+                'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-60',
+                isLight
+                  ? 'bg-slate-900/6 text-slate-800 hover:bg-slate-900/12'
+                  : 'bg-white/10 text-slate-200 hover:bg-white/16',
+              )}
+            >
+              本次不保存
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => runAction('password-prompt-save')}
+              className={cn(
+                'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium text-white transition-colors disabled:opacity-60',
+                isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
+              )}
+            >
+              {isUpdate ? '更新' : '保存'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PasswordAutofillOverlay({
+  platform,
+  state,
+}: {
+  platform: BrowserOverlayPlatform
+  state: BrowserOverlayState
+}) {
+  const autofill = state.passwordAutofill
+  const cardRef = useRef<HTMLDivElement>(null)
+  const requestedSize = useRef({ width: 0, height: 0 })
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const isLight = state.theme === 'light'
+
+  useEffect(() => {
+    setError('')
+    setPending(false)
+  }, [autofill?.requestId])
+
+  useEffect(() => {
+    if (!autofill) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        void platform.action({ type: 'password-autofill-dismiss', requestId: autofill.requestId }).catch(() => {})
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [platform, autofill])
+
+  const cardWidth = autofill ? Math.max(228, Math.min(340, Math.round(autofill.rect.width || 260))) : 260
+
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    if (!card || !autofill) return
+    const report = () => {
+      const rect = card.getBoundingClientRect()
+      const width = Math.min(1600, Math.max(220, Math.ceil(Math.max(card.scrollWidth, rect.width) + 8)))
+      const height = Math.min(900, Math.max(56, Math.ceil(Math.max(card.scrollHeight, rect.height) + 8)))
+      if (requestedSize.current.width === width && requestedSize.current.height === height) return
+      requestedSize.current = { width, height }
+      void platform.action({ type: 'resize-toolbar', width, height }).catch(() => {})
+    }
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [platform, autofill?.requestId, autofill?.candidates.length, cardWidth, error])
+
+  if (!autofill) return null
+
+  const selectCandidate = (id: string) => {
+    if (pending) return
+    setPending(true)
+    setError('')
+    void platform
+      .action({ type: 'password-autofill-select', requestId: autofill.requestId, id })
+      .catch((cause) => setError(String(cause)))
+      .finally(() => setPending(false))
+  }
+
+  const dismiss = () => {
+    void platform.action({ type: 'password-autofill-dismiss', requestId: autofill.requestId }).catch(() => {})
+  }
+
+  return (
+    <div className="flex h-full w-full items-start justify-start bg-transparent p-1 text-foreground">
+      <div
+        ref={cardRef}
+        role="region"
+        aria-label="自动填充已保存的密码"
+        style={{
+          width: cardWidth,
+          background: isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(17, 20, 26, 0.97)',
+          color: isLight ? '#0f172a' : '#f1f5f9',
+          border: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(255, 255, 255, 0.14)',
+          boxShadow: isLight ? '0 10px 28px rgba(15, 23, 42, 0.16)' : '0 12px 30px rgba(0, 0, 0, 0.52)',
+        }}
+        className="overflow-hidden rounded-xl"
+      >
+        <div
+          className={cn(
+            'flex items-center justify-between gap-2 border-b px-2.5 py-1.5',
+            isLight ? 'border-slate-900/10' : 'border-white/10',
+          )}
+        >
+          <span
+            className={cn(
+              'flex min-w-0 items-center gap-1.5 text-[11px]',
+              isLight ? 'text-slate-600' : 'text-slate-400',
+            )}
+          >
+            <KeyRound className="size-3 shrink-0" aria-hidden="true" />
+            <span className="truncate font-medium">选择账号填充</span>
+          </span>
+          <button
+            type="button"
+            aria-label="关闭填充建议"
+            onClick={dismiss}
+            className={cn(
+              'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors',
+              isLight
+                ? 'text-slate-500 hover:bg-slate-900/8 hover:text-slate-900'
+                : 'text-slate-400 hover:bg-white/10 hover:text-slate-100',
+            )}
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+
+        <div className="max-h-52 overflow-y-auto p-1">
+          {autofill.candidates.length ? (
+            autofill.candidates.map((candidate) => (
+              <button
+                key={candidate.id}
+                type="button"
+                disabled={pending}
+                onClick={() => selectCandidate(candidate.id)}
+                className={cn(
+                  'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-60',
+                  isLight
+                    ? 'hover:bg-slate-900/6 focus-visible:bg-slate-900/8'
+                    : 'hover:bg-white/8 focus-visible:bg-white/10',
+                )}
+              >
+                <KeyRound
+                  className={cn('size-3.5 shrink-0', isLight ? 'text-blue-600' : 'text-blue-400')}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium">{candidate.username || '未设置用户名'}</p>
+                  <p className={cn('truncate text-[11px]', isLight ? 'text-slate-500' : 'text-slate-400')}>
+                    {candidate.origin}
+                  </p>
+                </div>
+              </button>
+            ))
+          ) : (
+            <p className={cn('px-2 py-2 text-center text-[11px]', isLight ? 'text-slate-500' : 'text-slate-400')}>
+              暂无可填充账号
+            </p>
+          )}
+        </div>
+
+        {error ? (
+          <p
+            role="alert"
+            className={cn(
+              'border-t px-2.5 py-1.5 text-[11px]',
+              isLight ? 'border-slate-900/10 text-red-600' : 'border-white/10 text-red-400',
+            )}
+          >
+            {error}
+          </p>
+        ) : null}
       </div>
     </div>
   )

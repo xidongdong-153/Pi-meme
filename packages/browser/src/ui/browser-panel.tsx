@@ -6,6 +6,7 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Code2,
   Download,
   ExternalLink,
   MoreHorizontal,
@@ -17,6 +18,10 @@ import {
   Search,
   Settings,
   SquareDashed,
+  Star,
+  Trash2,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
@@ -29,14 +34,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pi-meme/ui/components/ui/dropdown-menu'
-import type {
-  BrowserAnnotation,
-  BrowserCommand,
-  BrowserNavigationEntry,
-  BrowserPlatform,
-  BrowserSnapshot,
-  BrowserTab,
-  BrowserViewMode,
+import { Switch } from '@pi-meme/ui/components/ui/switch'
+import {
+  defaultBrowserProfileId,
+  type BrowserAnnotation,
+  type BrowserCommand,
+  type BrowserNavigationEntry,
+  type BrowserPlatform,
+  type BrowserProfileBucket,
+  type BrowserSnapshot,
+  type BrowserTab,
+  type BrowserTabAgentState,
+  type BrowserViewMode,
 } from '@pi-meme/contracts/browser'
 import type { ThemeColors } from '@pi-meme/contracts/settings'
 import { useReducedMotion } from '@pi-meme/ui/lib/use-reduced-motion'
@@ -67,6 +76,9 @@ export function BrowserPanel({
   viewMode = 'split',
   taskTitle,
   agentRunning = false,
+  agentState,
+  onCleanupAgentTabs,
+  agentTabCount = 0,
   onSettings,
   saveError,
   onRetrySave,
@@ -80,7 +92,10 @@ export function BrowserPanel({
   viewMode?: BrowserViewMode
   taskTitle?: string
   agentRunning?: boolean
-  onSettings: (section?: 'general' | 'history' | 'downloads' | 'clear') => void
+  agentState?: BrowserTabAgentState
+  onCleanupAgentTabs?: () => void
+  agentTabCount?: number
+  onSettings: (section?: 'general' | 'history' | 'downloads' | 'bookmarks' | 'clear') => void
   saveError?: string
   onRetrySave?: () => void
 }) {
@@ -89,6 +104,7 @@ export function BrowserPanel({
   const addressInput = useRef<HTMLInputElement>(null)
   const findInput = useRef<HTMLInputElement>(null)
   const navGroupRef = useRef<HTMLDivElement>(null)
+  const bookmarkRef = useRef<HTMLDivElement>(null)
   const findText = useRef('')
   const focusFindAfterMenu = useRef(false)
   const longPressTimer = useRef<number | undefined>(undefined)
@@ -103,6 +119,10 @@ export function BrowserPanel({
   currentAgentMeta.current = { owner: tab.owner, taskTitle, running: agentRunning, reducedMotion }
 
   const [snapshot, setSnapshot] = useState<BrowserSnapshot>()
+  const [profileBucketState, setProfileBucketState] = useState<{
+    profileId: string
+    bucket: BrowserProfileBucket
+  }>()
   const [address, setAddress] = useState(tab.url === 'about:blank' ? '' : tab.url)
   const [hoverUrl, setHoverUrl] = useState('')
   const [error, setError] = useState('')
@@ -112,6 +132,10 @@ export function BrowserPanel({
   const [findResult, setFindResult] = useState<{ active: number; matches: number } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [omniboxOpen, setOmniboxOpen] = useState(false)
+  const [bookmarkOpen, setBookmarkOpen] = useState(false)
+  const [bookmarkTitle, setBookmarkTitle] = useState('')
+  const [bookmarkPinned, setBookmarkPinned] = useState(false)
+  const [bookmarkSaving, setBookmarkSaving] = useState(false)
   const [navHistory, setNavHistory] = useState<{
     direction: 'back' | 'forward'
     entries: BrowserNavigationEntry[]
@@ -125,11 +149,37 @@ export function BrowserPanel({
   const menuRequest = useRef(0)
   const menuPreviewReady = useRef(false)
   const [annotating, setAnnotating] = useState(false)
-  const [agentActive, setAgentActive] = useState(false)
-  const [agentLabel, setAgentLabel] = useState('')
+  const [localAgentActive, setLocalAgentActive] = useState(false)
+  const [localAgentLabel, setLocalAgentLabel] = useState('')
+  const agentActive = agentState ? agentState.phase === 'active' || agentState.phase === 'thinking' : localAgentActive
+  const agentLabel = agentState
+    ? agentState.phase === 'idle'
+      ? ''
+      : agentState.label || agentState.reason || 'Agent 正在控制'
+    : localAgentLabel
 
-  const recent = snapshot?.history.slice(0, 6) ?? []
-  const activeDownloads = snapshot?.downloads.filter((item) => item.state === 'progressing').length ?? 0
+  const tabProfileId = tab.profileId ?? defaultBrowserProfileId
+  const tabProfile = snapshot?.profiles.find((item) => item.id === tabProfileId)
+  const showProfileBadge =
+    Boolean(tabProfile) && ((snapshot?.profiles.length ?? 0) > 1 || tabProfileId !== defaultBrowserProfileId)
+  const resolvedBucket: BrowserProfileBucket =
+    profileBucketState?.profileId === tabProfileId
+      ? profileBucketState.bucket
+      : snapshot?.profileData?.[tabProfileId]
+        ? snapshot.profileData[tabProfileId]
+        : snapshot && snapshot.activeProfileId === tabProfileId
+          ? {
+              permissions: snapshot.permissions,
+              history: snapshot.history,
+              searchQueries: snapshot.searchQueries ?? [],
+              downloads: snapshot.downloads,
+              bookmarks: snapshot.bookmarks,
+            }
+          : { permissions: [], history: [], searchQueries: [], downloads: [], bookmarks: [] }
+  const existingBookmark = resolvedBucket.bookmarks.find((item) => item.url === tab.url)
+  const canBookmark = Boolean(platform.bookmarkSave) && !tab.error && /^https?:\/\//.test(tab.url)
+  const recent = resolvedBucket.history.slice(0, 6)
+  const activeDownloads = resolvedBucket.downloads.filter((item) => item.state === 'progressing').length
 
   useEffect(() => {
     if (!menuOpen) {
@@ -147,6 +197,14 @@ export function BrowserPanel({
           if (!cancelled) setSnapshot(value)
         })
         .catch(() => {})
+      if (platform.profileData) {
+        void platform
+          .profileData(tabProfileId)
+          .then((bucket) => {
+            if (!cancelled) setProfileBucketState({ profileId: bucket.profileId, bucket })
+          })
+          .catch(() => {})
+      }
     }
     refresh()
     const release = platform.onEvent((event) => {
@@ -156,7 +214,30 @@ export function BrowserPanel({
       cancelled = true
       release()
     }
-  }, [platform])
+  }, [platform, tabProfileId])
+
+  useEffect(() => {
+    if (!bookmarkOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (bookmarkRef.current?.contains(event.target as Node | null)) return
+      setBookmarkOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setBookmarkOpen(false)
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [bookmarkOpen])
+
+  useEffect(() => setBookmarkOpen(false), [tab.id, tab.url])
 
   useEffect(() => setAddress(tab.url === 'about:blank' ? '' : tab.url), [tab.url])
 
@@ -171,21 +252,22 @@ export function BrowserPanel({
   }, [platform, tab.id, tab.documentId])
 
   useEffect(() => {
+    if (agentState) return
     let cancelled = false
-    setAgentActive(false)
-    setAgentLabel('')
+    setLocalAgentActive(false)
+    setLocalAgentLabel('')
     void platform
       .agentState?.(tab.owner, tab.id)
       .then((state) => {
         if (cancelled || !state) return
-        setAgentActive(Boolean(state.activity?.active))
-        setAgentLabel(state.activity?.active ? state.activity.label || 'Agent 正在控制' : '')
+        setLocalAgentActive(Boolean(state.activity?.active))
+        setLocalAgentLabel(state.activity?.active ? state.activity.label || 'Agent 正在控制' : '')
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [platform, tab.owner, tab.id])
+  }, [platform, tab.owner, tab.id, agentState])
 
   useEffect(() => {
     if (finding && !menuOpen) {
@@ -207,14 +289,15 @@ export function BrowserPanel({
       if (event.type === 'target-url' && event.tabId === tab.id) setHoverUrl(event.url)
       if (event.type === 'annotation-mode' && event.tabId === tab.id) setAnnotating(event.enabled)
       if (event.type === 'agent-activity' && event.owner === tab.owner && event.tabId === tab.id) {
-        setAgentActive(event.active)
-        setAgentLabel(event.active ? event.label || 'Agent 正在控制' : '')
+        setLocalAgentActive(event.active)
+        setLocalAgentLabel(event.active ? event.label || 'Agent 正在控制' : '')
       }
       if (event.type === 'agent-handoff' && event.owner === tab.owner && event.tabId === tab.id) {
-        setAgentActive(false)
-        setAgentLabel(event.reason)
+        setLocalAgentActive(false)
+        setLocalAgentLabel(event.reason)
       }
-      if (event.type === 'agent-handoff-clear' && event.owner === tab.owner && event.tabId === tab.id) setAgentLabel('')
+      if (event.type === 'agent-handoff-clear' && event.owner === tab.owner && event.tabId === tab.id)
+        setLocalAgentLabel('')
       if (event.type === 'find-result' && event.tabId === tab.id && event.text === findText.current)
         setFindResult({ active: event.active, matches: event.matches })
       if (event.type === 'browser-shortcut' && event.tabId === tab.id) {
@@ -350,6 +433,68 @@ export function BrowserPanel({
     window.clearTimeout(longPressTimer.current)
   }
 
+  const openBookmarkPopover = async () => {
+    if (bookmarkOpen) {
+      setBookmarkOpen(false)
+      return
+    }
+    const imageRequest = ++previewRequest.current
+    void platform
+      .preview(tab.id)
+      .then((image) => updatePreview(image, imageRequest))
+      .catch(() => {})
+    setBookmarkTitle(existingBookmark?.title ?? (tab.title && tab.title !== '新网页' ? tab.title : tab.url))
+    setBookmarkPinned(Boolean(existingBookmark?.pinned))
+    setBookmarkOpen(true)
+  }
+
+  const saveCurrentBookmark = async () => {
+    if (!platform.bookmarkSave) return
+    setBookmarkSaving(true)
+    setError('')
+    try {
+      const next = await platform.bookmarkSave(
+        {
+          id: existingBookmark?.id,
+          title: bookmarkTitle.trim() || tab.title || tab.url,
+          url: tab.url,
+          favicon: tab.favicon,
+          pinned: bookmarkPinned,
+        },
+        tabProfileId,
+      )
+      setSnapshot(next)
+      if (platform.profileData) {
+        const bucket = await platform.profileData(tabProfileId)
+        setProfileBucketState({ profileId: bucket.profileId, bucket })
+      }
+      setBookmarkOpen(false)
+    } catch (cause) {
+      setError(String(cause))
+    } finally {
+      setBookmarkSaving(false)
+    }
+  }
+
+  const removeCurrentBookmark = async () => {
+    if (!platform.bookmarkRemove || !existingBookmark) return
+    setBookmarkSaving(true)
+    setError('')
+    try {
+      const next = await platform.bookmarkRemove(existingBookmark.id, tabProfileId)
+      setSnapshot(next)
+      if (platform.profileData) {
+        const bucket = await platform.profileData(tabProfileId)
+        setProfileBucketState({ profileId: bucket.profileId, bucket })
+      }
+      setBookmarkOpen(false)
+    } catch (cause) {
+      setError(String(cause))
+    } finally {
+      setBookmarkSaving(false)
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
     let frame = 0
@@ -380,7 +525,7 @@ export function BrowserPanel({
       if (last !== next) {
         last = next
         // 不截图的显隐更新不能使正在生成的缩放预览失效。
-        const freezePreview = menuPreviewReady.current || omniboxOpen || Boolean(navHistory)
+        const freezePreview = menuPreviewReady.current || omniboxOpen || bookmarkOpen || Boolean(navHistory)
         const request = !bounds && !freezePreview ? ++previewRequest.current : previewRequest.current
         void platform
           .present(tab.id, bounds, theme, colors, !freezePreview)
@@ -393,7 +538,7 @@ export function BrowserPanel({
       }
     }
     void platform
-      .create(tab.owner, tab.id, tab.url)
+      .create(tab.owner, tab.id, tab.url, currentTab.current.profileId)
       .then(() => {
         if (cancelled) return
         frame = requestAnimationFrame(measure)
@@ -413,7 +558,7 @@ export function BrowserPanel({
       cancelAnimationFrame(frame)
       void platform.present(tab.id, null).catch(() => {})
     }
-  }, [platform, tab.id, tab.owner, omniboxOpen, navHistory, updatePreview])
+  }, [platform, tab.id, tab.owner, omniboxOpen, bookmarkOpen, navHistory, updatePreview])
 
   useEffect(() => {
     void platform.command(tab.id, { type: 'view-mode', mode: viewMode }).catch(() => {})
@@ -599,9 +744,25 @@ export function BrowserPanel({
           {narrow ? null : '批注'}
         </Button>
 
+        {showProfileBadge && tabProfile ? (
+          <span
+            aria-label={`当前标签配置：${tabProfile.name}`}
+            title={`此标签所属配置：${tabProfile.name}（只读）`}
+            className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border/60 bg-secondary/50 px-2 text-[11px] text-muted-foreground"
+          >
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full"
+              style={{ backgroundColor: tabProfile.color || '#64748b' }}
+            />
+            {narrow ? null : <span className="max-w-16 truncate">{tabProfile.name}</span>}
+          </span>
+        ) : null}
+
         <BrowserOmnibox
           variant="toolbar"
           platform={platform}
+          profileId={tabProfileId}
           value={address}
           onChange={setAddress}
           currentUrl={tab.url}
@@ -611,18 +772,113 @@ export function BrowserPanel({
           onResetZoom={() => void changeZoom(1)}
           searchEngine={snapshot?.settings.search}
           searchSuggestionsEnabled={snapshot?.settings.searchSuggestions !== false}
-          history={snapshot?.history}
-          searchQueries={snapshot?.searchQueries}
+          bookmarks={resolvedBucket.bookmarks}
+          history={resolvedBucket.history}
+          searchQueries={resolvedBucket.searchQueries}
           openTabs={openTabs}
           currentTabId={tab.id}
           placeholder="搜索或输入网址"
           inputRef={addressInput}
           onSubmitUrl={(input) => void command({ type: 'navigate', url: input })}
           onSwitchTab={onSwitchTab}
-          onRemoveSearchQuery={(q) => void platform.searchQuery({ remove: q })}
+          onRemoveSearchQuery={(q) => void platform.searchQuery({ remove: q }, tabProfileId)}
           onEscapeToPage={() => void command({ type: 'focus' })}
           onDropdownOpenChange={handleOmniboxOpenChange}
         />
+
+        {canBookmark ? (
+          <div ref={bookmarkRef} className="relative shrink-0">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={existingBookmark ? '编辑或取消收藏书签' : '收藏到书签'}
+              aria-expanded={bookmarkOpen}
+              aria-pressed={Boolean(existingBookmark)}
+              onClick={() => void openBookmarkPopover()}
+              className="shrink-0 rounded-full bg-secondary/80"
+            >
+              <Star
+                className={
+                  existingBookmark ? 'size-3.5 fill-amber-400 text-amber-400' : 'size-3.5 text-muted-foreground'
+                }
+              />
+            </Button>
+            {bookmarkOpen ? (
+              <form
+                role="dialog"
+                aria-label={existingBookmark ? '编辑书签' : '收藏网页'}
+                data-browser-popover="open"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void saveCurrentBookmark()
+                }}
+                className="absolute right-0 top-10 z-50 w-72 space-y-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium">{existingBookmark ? '编辑书签' : '添加到书签'}</span>
+                  {tabProfile ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 rounded-full"
+                        style={{ backgroundColor: tabProfile.color || '#64748b' }}
+                      />
+                      {tabProfile.name}
+                    </span>
+                  ) : null}
+                </div>
+                <input
+                  autoFocus
+                  aria-label="书签名称"
+                  placeholder="书签名称"
+                  value={bookmarkTitle}
+                  onChange={(event) => setBookmarkTitle(event.target.value)}
+                  className="h-8 w-full rounded-lg border border-border bg-secondary/50 px-2.5 text-xs text-foreground outline-none focus-visible:border-ring"
+                />
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span>固定到新标签页</span>
+                  <Switch
+                    checked={bookmarkPinned}
+                    disabled={bookmarkSaving}
+                    onChange={setBookmarkPinned}
+                    label="固定到新标签页"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  {existingBookmark && platform.bookmarkRemove ? (
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                      disabled={bookmarkSaving}
+                      onClick={() => void removeCurrentBookmark()}
+                      className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                    >
+                      取消收藏
+                    </Button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                      disabled={bookmarkSaving}
+                      onClick={() => setBookmarkOpen(false)}
+                      className="h-7 px-2.5 text-xs"
+                    >
+                      取消
+                    </Button>
+                    <Button size="sm" type="submit" disabled={bookmarkSaving} className="h-7 px-2.5 text-xs">
+                      {existingBookmark ? '保存' : '收藏'}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
 
         {activeDownloads > 0 ? (
           <Button
@@ -731,10 +987,27 @@ export function BrowserPanel({
               {tab.keepAlive ? <PinOff /> : <Pin />}
               {tab.keepAlive ? '取消后台常驻' : '后台常驻运行'}
             </DropdownMenuItem>
+            {tab.audible || tab.muted ? (
+              <DropdownMenuItem onSelect={() => void command({ type: 'mute', muted: !tab.muted })}>
+                {tab.muted ? <Volume2 /> : <VolumeX />}
+                {tab.muted ? '取消静音' : '静音此标签'}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onSelect={() => menuCommand({ type: 'devtools' })}>
+              <Code2 />
+              打开 DevTools
+            </DropdownMenuItem>
+            {onCleanupAgentTabs ? (
+              <DropdownMenuItem disabled={agentTabCount === 0} onSelect={onCleanupAgentTabs}>
+                <Trash2 />
+                {agentTabCount > 0 ? `清理 Agent 临时标签（${agentTabCount}）` : '无可清理的 Agent 标签'}
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem onSelect={() => void command({ type: 'external' })}>
               <ExternalLink />
               在系统浏览器打开
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onSettings('bookmarks')}>书签</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onSettings('downloads')}>下载记录</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onSettings('history')}>历史记录</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onSettings('clear')}>清理浏览数据</DropdownMenuItem>

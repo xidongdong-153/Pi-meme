@@ -9,6 +9,11 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  Bot,
+  Check,
+  ChevronDown,
+  Code2,
+  Copy,
   Download,
   Grid2X2,
   History,
@@ -20,10 +25,15 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Pin,
+  PinOff,
   Plus,
   Search,
   Settings,
   Sparkles,
+  Star,
+  Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
@@ -31,6 +41,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@pi-meme/ui/components/ui/context-menu'
 import {
@@ -43,7 +54,13 @@ import {
 import { useReorderableTabs } from '@pi-meme/ui/lib/use-reorderable-tabs'
 import { BrowserFavicon, BrowserOmnibox } from '@pi-meme/browser/ui/browser-omnibox'
 import { formatBrowserSite, isLocalBrowserUrl } from '@pi-meme/browser/shared/navigation'
-import type { BrowserPlatform, BrowserSnapshot, BrowserTab } from '@pi-meme/contracts/browser'
+import {
+  defaultBrowserProfileId,
+  type BrowserPlatform,
+  type BrowserSnapshot,
+  type BrowserTab,
+  type BrowserTabAgentState,
+} from '@pi-meme/contracts/browser'
 import type { UiContributionProps, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
 import { PageHeader, PageHeaderNavigation, PageHeaderSidebar } from './page-header'
 import type { SidebarLayout } from './use-sidebar-layout'
@@ -77,6 +94,7 @@ import type { WorkspaceView } from './use-workspace-view'
 
 const emptyBrowserPanels: string[] = []
 const emptyBrowserTabs: BrowserTab[] = []
+const emptyBrowserAgentStates: Record<string, BrowserTabAgentState> = {}
 const tabIconClassName =
   'flex size-3.5 shrink-0 items-center justify-center [&_img]:size-3.5 [&_img]:object-contain [&_svg]:size-3.5'
 
@@ -85,6 +103,8 @@ export function WorkspacePanels({
   onOpenWebPage,
   browserPlatform,
   browserTabs = emptyBrowserTabs,
+  browserAgentStates = emptyBrowserAgentStates,
+  onCleanupAgentTabs,
   onBrowserSettings,
   onClosePanel,
   browserPanelIds = emptyBrowserPanels,
@@ -136,10 +156,12 @@ export function WorkspacePanels({
   onClosePanelRequestHandled,
   children,
 }: {
-  onOpenWebPage?: (url: string) => void
+  onOpenWebPage?: (url: string, profileId?: string) => void
   browserPlatform?: BrowserPlatform
   browserTabs?: BrowserTab[]
-  onBrowserSettings?: (section?: 'general' | 'history' | 'downloads' | 'clear') => void
+  browserAgentStates?: Record<string, BrowserTabAgentState>
+  onCleanupAgentTabs?: () => void
+  onBrowserSettings?: (section?: 'general' | 'history' | 'downloads' | 'bookmarks' | 'clear') => void
   onClosePanel?: (id: string) => void | boolean | Promise<void | boolean>
   browserPanelIds?: string[]
   chatAnnotationCount?: number
@@ -823,6 +845,15 @@ export function WorkspacePanels({
     }
     return [...browserSnapshot.history].sort((a, b) => score(b) - score(a)).slice(0, 6)
   }, [webHeroEnabled, browserSnapshot?.history])
+  const bookmarkSites = useMemo(() => {
+    if (!webHeroEnabled || !browserSnapshot?.bookmarks?.length) return []
+    const pinned = browserSnapshot.bookmarks.filter((item) => item.pinned)
+    const others = browserSnapshot.bookmarks.filter((item) => !item.pinned)
+    return [...pinned, ...others].slice(0, 12)
+  }, [webHeroEnabled, browserSnapshot?.bookmarks])
+  const browserProfiles = browserSnapshot?.profiles ?? []
+  const activeProfileId = browserSnapshot?.activeProfileId ?? defaultBrowserProfileId
+  const activeProfile = browserProfiles.find((item) => item.id === activeProfileId)
   const toolErrors = [
     ...new Set([
       ...Object.values(errors),
@@ -837,6 +868,7 @@ export function WorkspacePanels({
     '--workspace-right-width': isSubpage ? '0px' : `${rightPane.presented}px`,
   } as CSSProperties
 
+  const agentTabCount = browserTabs.filter((item) => item.openedBy === 'agent').length
   const renderTabs = (menu?: ReactNode) => (
     <div className={unified ? 'flex min-w-0 flex-1 items-center gap-1' : 'contents'}>
       <div
@@ -920,6 +952,19 @@ export function WorkspacePanels({
           const browserTab = id.startsWith('builtin:browser:')
           const browserId = browserTab ? id.slice(16) : undefined
           const browserTabItem = browserId ? browserTabs.find((item) => item.id === browserId) : undefined
+          const browserTabProfile =
+            browserTabItem?.profileId && browserTabItem.profileId !== defaultBrowserProfileId
+              ? browserProfiles.find((profile) => profile.id === browserTabItem.profileId)
+              : undefined
+          const agentState = browserId ? browserAgentStates[browserId] : undefined
+          const agentPhase = agentState?.phase ?? 'idle'
+          const agentOpened = browserTabItem?.openedBy === 'agent'
+          const agentBorderClass =
+            agentPhase === 'active' || agentPhase === 'thinking'
+              ? 'border-primary/45'
+              : agentPhase === 'handoff'
+                ? 'border-warning/50'
+                : ''
           const closing = isClosingTab(id)
           const icon = panel?.icon ?? (isSideChat ? <MessageSquarePlus /> : <Grid2X2 />)
           const itemProps = reorder.getItemProps(id)
@@ -937,7 +982,7 @@ export function WorkspacePanels({
                   closeTab(id)
                 }
               }}
-              className={`group flex min-w-0 shrink-0 items-center ${browserTab ? 'rounded-xl border border-transparent' : 'rounded-md'} ${active === id && (!unified || showTool) ? (browserTab ? 'border-border/60 bg-secondary/80 text-foreground shadow-xs' : 'bg-background/80 text-foreground shadow-xs') : 'text-muted-foreground hover:bg-background/40'}`}
+              className={`group flex min-w-0 shrink-0 items-center ${browserTab ? 'rounded-xl border border-transparent' : 'rounded-md'} ${active === id && (!unified || showTool) ? (browserTab ? `${agentBorderClass || 'border-border/60'} bg-secondary/80 text-foreground shadow-xs` : 'bg-background/80 text-foreground shadow-xs') : `${agentBorderClass} text-muted-foreground hover:bg-background/40`}`}
             >
               <button
                 ref={(el) => {
@@ -972,10 +1017,48 @@ export function WorkspacePanels({
                 <span aria-hidden="true" className={tabIconClassName}>
                   {icon}
                 </span>
+                {browserTabProfile ? (
+                  <span
+                    role="img"
+                    aria-label={`配置：${browserTabProfile.name}`}
+                    title={`配置：${browserTabProfile.name}`}
+                    className="size-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: browserTabProfile.color || '#64748b' }}
+                  />
+                ) : null}
                 <span className={`${directory ? 'max-w-48' : 'max-w-28'} min-w-0 truncate`}>{title}</span>
                 {browserTabItem?.keepAlive ? (
                   <Pin aria-label="后台常驻运行中" className="size-2.5 shrink-0 text-primary" />
                 ) : null}
+                {browserTab &&
+                  (agentPhase === 'active' || agentPhase === 'thinking' ? (
+                    <span
+                      role="img"
+                      aria-label="Agent 正在操作此网页"
+                      title={agentState?.label || 'Agent 正在操作此网页'}
+                      className="size-1.5 shrink-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                    />
+                  ) : agentPhase === 'handoff' ? (
+                    <span
+                      aria-label="等待人工操作后继续"
+                      title={agentState?.reason || agentState?.label || '等待人工操作后继续'}
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10px] font-medium text-warning"
+                    >
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+                      待接管
+                    </span>
+                  ) : agentPhase === 'user-takeover' ? (
+                    <span
+                      role="img"
+                      aria-label="已由你接管，可交还 Agent"
+                      title="已由你接管，可交还 Agent"
+                      className="size-1.5 shrink-0 rounded-full bg-muted-foreground/80"
+                    />
+                  ) : agentOpened ? (
+                    <span title="Agent 打开的标签" className="inline-flex shrink-0 items-center">
+                      <Bot aria-label="Agent 打开的标签" className="size-2.5 text-muted-foreground/80" />
+                    </span>
+                  ) : null)}
                 {id === 'builtin:swarm' && swarmStatus?.active && (
                   <span
                     className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground tabular-nums"
@@ -990,6 +1073,26 @@ export function WorkspacePanels({
                   </span>
                 )}
               </button>
+              {browserTab && browserId && browserPlatform && (browserTabItem?.audible || browserTabItem?.muted) ? (
+                <button
+                  type="button"
+                  data-tab-no-drag="true"
+                  aria-label={browserTabItem.muted ? `取消静音：${title}` : `静音：${title}`}
+                  title={browserTabItem.muted ? '取消静音' : '静音此标签'}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void browserPlatform.command(browserId, { type: 'mute', muted: !browserTabItem.muted })
+                  }}
+                  className="inline-flex items-center rounded p-1 text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {browserTabItem.muted ? (
+                    <VolumeX className="size-3 text-muted-foreground" />
+                  ) : (
+                    <Volume2 className="size-3 text-primary" />
+                  )}
+                </button>
+              ) : null}
               <button
                 type="button"
                 data-tab-no-drag="true"
@@ -1006,6 +1109,66 @@ export function WorkspacePanels({
               </button>
             </div>
           )
+          if (browserTab) {
+            return (
+              <ContextMenu key={id}>
+                <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
+                <ContextMenuContent className="max-w-72">
+                  <p className="truncate px-2.5 py-1.5 text-xs text-muted-foreground">
+                    {browserTabItem?.title || browserTabItem?.url || title}
+                  </p>
+                  {browserId && browserPlatform ? (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        onSelect={() =>
+                          void browserPlatform.command(browserId, {
+                            type: 'mute',
+                            muted: !browserTabItem?.muted,
+                          })
+                        }
+                      >
+                        {browserTabItem?.muted ? <Volume2 /> : <VolumeX />}
+                        {browserTabItem?.muted ? '取消静音' : '静音此标签'}
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        onSelect={() =>
+                          void browserPlatform.command(browserId, {
+                            type: 'keep-alive',
+                            enabled: !browserTabItem?.keepAlive,
+                          })
+                        }
+                      >
+                        {browserTabItem?.keepAlive ? <PinOff /> : <Pin />}
+                        {browserTabItem?.keepAlive ? '取消后台常驻' : '后台常驻运行'}
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        disabled={!browserTabItem?.url || browserTabItem.url === 'about:blank'}
+                        onSelect={() => {
+                          if (browserTabItem?.url) void navigator.clipboard.writeText(browserTabItem.url)
+                        }}
+                      >
+                        <Copy />
+                        复制链接
+                      </ContextMenuItem>
+                      <ContextMenuItem onSelect={() => void browserPlatform.command(browserId, { type: 'devtools' })}>
+                        <Code2 />
+                        打开 DevTools
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                    </>
+                  ) : null}
+                  {onCleanupAgentTabs ? (
+                    <ContextMenuItem disabled={agentTabCount === 0} onSelect={onCleanupAgentTabs}>
+                      <Trash2 />
+                      {agentTabCount > 0 ? `清理 Agent 临时标签（${agentTabCount}）` : '无可清理的 Agent 标签'}
+                    </ContextMenuItem>
+                  ) : null}
+                  <ContextMenuItem onSelect={() => closeTab(id)}>关闭标签页</ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            )
+          }
           if (!directory) return tabChip
           return (
             <ContextMenu key={id}>
@@ -1231,17 +1394,89 @@ export function WorkspacePanels({
                   openRequests={state.openRequests}
                 />
                 {!selected && active !== sideChatTabId ? (
-                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 @min-[40rem]:px-8 @min-[40rem]:pt-[14vh]">
+                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 @min-[40rem]:px-8 @min-[40rem]:pt-[12vh]">
                     <div className="mx-auto w-full max-w-2xl space-y-6">
+                      {webHeroEnabled && browserPlatform?.profileSelect && browserProfiles.length > 0 ? (
+                        <div className="flex items-center justify-end">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label="切换默认浏览器配置"
+                                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/60 bg-secondary/50 px-2.5 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="size-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: activeProfile?.color || '#64748b' }}
+                                />
+                                <span className="max-w-32 truncate">{activeProfile?.name || '默认配置'}</span>
+                                <ChevronDown className="size-3 text-muted-foreground" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" side="bottom" className="w-56">
+                              <p className="px-2.5 py-1 text-[11px] text-muted-foreground">
+                                全局默认配置（新标签使用）
+                              </p>
+                              {browserProfiles.map((profile) => {
+                                const selected = profile.id === activeProfileId
+                                return (
+                                  <DropdownMenuItem
+                                    key={profile.id}
+                                    onSelect={() => {
+                                      if (!selected) void browserPlatform.profileSelect?.(profile.id)
+                                    }}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className="size-2 shrink-0 rounded-full"
+                                      style={{ backgroundColor: profile.color || '#64748b' }}
+                                    />
+                                    <span className="min-w-0 flex-1 truncate">{profile.name}</span>
+                                    {selected ? <Check className="size-3.5 text-primary" /> : null}
+                                  </DropdownMenuItem>
+                                )
+                              })}
+                              <DropdownMenuSeparator />
+                              <p className="px-2.5 py-1 text-[11px] text-muted-foreground">以指定配置新建标签</p>
+                              {browserProfiles.map((profile) => (
+                                <DropdownMenuItem
+                                  key={`new:${profile.id}`}
+                                  onSelect={() => onOpenWebPage?.('about:blank', profile.id)}
+                                >
+                                  <Plus className="size-3.5 text-muted-foreground" />
+                                  <span
+                                    aria-hidden="true"
+                                    className="size-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: profile.color || '#64748b' }}
+                                  />
+                                  <span className="min-w-0 flex-1 truncate">{profile.name}</span>
+                                </DropdownMenuItem>
+                              ))}
+                              {onBrowserSettings ? (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onSelect={() => onBrowserSettings('general')}>
+                                    <Settings />
+                                    管理配置
+                                  </DropdownMenuItem>
+                                </>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      ) : null}
                       <div>
                         {webHeroEnabled ? (
                           <BrowserOmnibox
                             variant="hero"
                             platform={browserPlatform}
+                            profileId={activeProfileId}
                             value={search}
                             onChange={setSearch}
                             searchEngine={browserSnapshot?.settings.search}
                             searchSuggestionsEnabled={browserSnapshot?.settings.searchSuggestions !== false}
+                            bookmarks={browserSnapshot?.bookmarks}
                             history={browserSnapshot?.history}
                             searchQueries={browserSnapshot?.searchQueries}
                             openTabs={browserTabs}
@@ -1250,7 +1485,7 @@ export function WorkspacePanels({
                             autoFocus
                             onSubmitUrl={(input) => {
                               setSearch('')
-                              onOpenWebPage?.(input)
+                              onOpenWebPage?.(input, activeProfileId)
                             }}
                             onSwitchTab={(tabId) => {
                               setSearch('')
@@ -1261,7 +1496,9 @@ export function WorkspacePanels({
                               if (toolId === sideChatTabId) handleOpenSideChat()
                               else open(toolId, 'launcher')
                             }}
-                            onRemoveSearchQuery={(query) => void browserPlatform?.searchQuery({ remove: query })}
+                            onRemoveSearchQuery={(query) =>
+                              void browserPlatform?.searchQuery({ remove: query }, activeProfileId)
+                            }
                           />
                         ) : (
                           <form
@@ -1325,6 +1562,18 @@ export function WorkspacePanels({
                               {onBrowserSettings ? (
                                 <>
                                   <DropdownMenuSeparator />
+                                  {onCleanupAgentTabs && browserTabs.length > 0 ? (
+                                    <DropdownMenuItem disabled={agentTabCount === 0} onSelect={onCleanupAgentTabs}>
+                                      <Trash2 />
+                                      {agentTabCount > 0
+                                        ? `清理 Agent 临时标签（${agentTabCount}）`
+                                        : '无可清理的 Agent 标签'}
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  <DropdownMenuItem onSelect={() => onBrowserSettings('bookmarks')}>
+                                    <Star />
+                                    书签
+                                  </DropdownMenuItem>
                                   <DropdownMenuItem onSelect={() => onBrowserSettings('history')}>
                                     <History />
                                     历史记录
@@ -1382,6 +1631,94 @@ export function WorkspacePanels({
                         )}
                       </div>
 
+                      {bookmarkSites.length > 0 ? (
+                        <div>
+                          <div className="mb-2.5 flex items-center justify-between">
+                            <h2 className="text-xs font-medium text-muted-foreground">已收藏 / 固定站点</h2>
+                            {onBrowserSettings ? (
+                              <button
+                                type="button"
+                                onClick={() => onBrowserSettings('bookmarks')}
+                                className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                管理
+                              </button>
+                            ) : null}
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 @min-[28rem]:grid-cols-2 @min-[42rem]:grid-cols-3">
+                            {bookmarkSites.map((item) => {
+                              const site = formatBrowserSite(item)
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="group relative flex min-w-0 items-stretch rounded-xl border border-border/50 bg-secondary/40 transition-colors hover:bg-secondary/70 motion-reduce:transition-none"
+                                >
+                                  <button
+                                    type="button"
+                                    disabled={!site.valid}
+                                    title={site.tooltip}
+                                    onClick={() => {
+                                      if (site.valid) onOpenWebPage?.(item.url, activeProfileId)
+                                    }}
+                                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2.5 pr-14 text-left cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <BrowserFavicon
+                                      src={site.valid ? item.favicon : undefined}
+                                      className="size-4 shrink-0 text-muted-foreground"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="flex items-center gap-1 truncate text-xs font-medium leading-4 text-foreground">
+                                        {item.pinned ? (
+                                          <Pin aria-label="已固定" className="size-2.5 shrink-0 text-amber-400" />
+                                        ) : null}
+                                        <span className="truncate">{site.title}</span>
+                                      </p>
+                                      {site.subtitle ? (
+                                        <p className="truncate text-[11px] leading-4 text-muted-foreground">
+                                          {site.subtitle}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  </button>
+                                  <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto motion-reduce:transition-none">
+                                    {browserPlatform?.bookmarkSave ? (
+                                      <button
+                                        type="button"
+                                        aria-label={item.pinned ? `取消固定：${site.title}` : `固定：${site.title}`}
+                                        title={item.pinned ? '取消固定' : '固定到新标签页'}
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          void browserPlatform.bookmarkSave!(
+                                            { ...item, pinned: !item.pinned },
+                                            activeProfileId,
+                                          )
+                                        }}
+                                        className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground cursor-pointer hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      >
+                                        {item.pinned ? <PinOff className="size-3" /> : <Pin className="size-3" />}
+                                      </button>
+                                    ) : null}
+                                    {browserPlatform?.bookmarkRemove ? (
+                                      <button
+                                        type="button"
+                                        aria-label={`移除书签：${site.title}`}
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          void browserPlatform.bookmarkRemove!(item.id, activeProfileId)
+                                        }}
+                                        className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground cursor-pointer hover:bg-background/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      >
+                                        <X className="size-3" />
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+
                       {frequentSites.length > 0 ? (
                         <div>
                           <h2 className="mb-2.5 text-xs font-medium text-muted-foreground">常访与最近</h2>
@@ -1398,7 +1735,7 @@ export function WorkspacePanels({
                                     disabled={!site.valid}
                                     title={site.tooltip}
                                     onClick={() => {
-                                      if (site.valid) onOpenWebPage?.(item.url)
+                                      if (site.valid) onOpenWebPage?.(item.url, activeProfileId)
                                     }}
                                     className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2.5 pr-[2rem] text-left cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   >
@@ -1422,7 +1759,7 @@ export function WorkspacePanels({
                                     aria-label={site.removeLabel}
                                     onClick={(event) => {
                                       event.stopPropagation()
-                                      void browserPlatform?.history(item.id)
+                                      void browserPlatform?.history(item.id, activeProfileId)
                                     }}
                                     className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded-md text-muted-foreground opacity-0 pointer-events-none transition-opacity cursor-pointer hover:bg-background/70 hover:text-foreground group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
                                   >

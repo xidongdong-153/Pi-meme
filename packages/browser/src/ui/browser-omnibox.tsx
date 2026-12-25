@@ -1,7 +1,8 @@
 import { cn } from '@pi-meme/ui/lib/utils'
-import { AlertTriangle, ArrowUpRight, Check, Clock, Copy, Globe, Lock, Monitor, Search, X } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Check, Clock, Copy, Globe, Lock, Monitor, Search, Star, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type {
+  BrowserBookmark,
   BrowserHistory,
   BrowserPlatform,
   BrowserSearchQuery,
@@ -36,6 +37,7 @@ type Candidate =
   | { key: string; kind: 'primary'; fill: string; query: string; isUrl: boolean }
   | { key: string; kind: 'tool'; fill: string; tool: OmniboxToolItem }
   | { key: string; kind: 'tab'; fill: string; tab: BrowserTab }
+  | { key: string; kind: 'bookmark'; fill: string; entry: BrowserBookmark }
   | { key: string; kind: 'query'; fill: string; entry: BrowserSearchQuery }
   | { key: string; kind: 'history'; fill: string; entry: BrowserHistory }
   | { key: string; kind: 'suggestion'; fill: string; suggestion: BrowserSuggestion }
@@ -93,6 +95,7 @@ function renderMatchedText(text: string, query: string, mode: 'match' | 'complet
 export function BrowserOmnibox({
   variant,
   platform,
+  profileId,
   value,
   onChange,
   currentUrl = 'about:blank',
@@ -102,6 +105,7 @@ export function BrowserOmnibox({
   onResetZoom,
   searchEngine = 'bing',
   searchSuggestionsEnabled = true,
+  bookmarks = [],
   history = [],
   searchQueries = [],
   openTabs = [],
@@ -120,6 +124,7 @@ export function BrowserOmnibox({
 }: {
   variant: 'toolbar' | 'hero'
   platform?: BrowserPlatform
+  profileId?: string
   value: string
   onChange: (value: string) => void
   currentUrl?: string
@@ -129,6 +134,7 @@ export function BrowserOmnibox({
   onResetZoom?: () => void
   searchEngine?: BrowserSettings['search']
   searchSuggestionsEnabled?: boolean
+  bookmarks?: BrowserBookmark[]
   history?: BrowserHistory[]
   searchQueries?: BrowserSearchQuery[]
   openTabs?: BrowserTab[]
@@ -176,7 +182,7 @@ export function BrowserOmnibox({
     }
     const timer = window.setTimeout(() => {
       void platform
-        .suggest(trimmed)
+        .suggest(trimmed, profileId)
         .then((items) => {
           if (suggestSequence.current === seq) setSuggestionState({ query: trimmed, items })
         })
@@ -185,7 +191,7 @@ export function BrowserOmnibox({
         })
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [platform, dropdownOpen, trimmed, searchSuggestionsEnabled])
+  }, [platform, profileId, dropdownOpen, trimmed, searchSuggestionsEnabled])
 
   const candidates = useMemo<Candidate[]>(() => {
     if (!dropdownOpen) return []
@@ -195,7 +201,17 @@ export function BrowserOmnibox({
       for (const entry of searchQueries.slice(0, 2)) {
         items.push({ key: `query:${entry.query}`, kind: 'query', fill: entry.query, entry })
       }
-      for (const entry of history.slice(0, 5 - items.length)) {
+      const seenUrls = new Set<string>()
+      const orderedBookmarks = [...bookmarks].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+      for (const entry of orderedBookmarks.slice(0, 2)) {
+        if (items.length >= 5) break
+        seenUrls.add(entry.url)
+        items.push({ key: `bookmark:${entry.id}`, kind: 'bookmark', fill: entry.url, entry })
+      }
+      for (const entry of history) {
+        if (items.length >= 5) break
+        if (seenUrls.has(entry.url)) continue
+        seenUrls.add(entry.url)
         items.push({ key: `history:${entry.id}`, kind: 'history', fill: entry.url, entry })
       }
       return items
@@ -250,6 +266,18 @@ export function BrowserOmnibox({
     const shownTabUrls = new Set(
       items.filter((item): item is Extract<Candidate, { kind: 'tab' }> => item.kind === 'tab').map((i) => i.tab.url),
     )
+    const matchedBookmarks = bookmarks
+      .filter(
+        (entry) =>
+          !shownTabUrls.has(entry.url) &&
+          (entry.title.toLocaleLowerCase().includes(lower) || entry.url.toLocaleLowerCase().includes(lower)),
+      )
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+      .slice(0, 3)
+    for (const entry of matchedBookmarks) {
+      shownTabUrls.add(entry.url)
+      items.push({ key: `bookmark:${entry.id}`, kind: 'bookmark', fill: entry.url, entry })
+    }
     const now = Date.now()
     const matchedHistory = history
       .filter(
@@ -290,6 +318,7 @@ export function BrowserOmnibox({
     dropdownOpen,
     trimmed,
     variant,
+    bookmarks,
     searchQueries,
     history,
     tools,
@@ -317,6 +346,12 @@ export function BrowserOmnibox({
     }
     if (candidate.kind === 'tab') {
       onSwitchTab?.(candidate.tab.id)
+      return
+    }
+    if (candidate.kind === 'bookmark') {
+      onChange(candidate.entry.url)
+      onSubmitUrl(candidate.entry.url)
+      resolvedInputRef.current?.blur()
       return
     }
     if (candidate.kind === 'query') {
@@ -456,7 +491,12 @@ export function BrowserOmnibox({
               }
               if (event.key === 'Tab' && showPopover && candidates[activeIndex]) {
                 const target = candidates[activeIndex]
-                if (target.kind === 'query' || target.kind === 'suggestion' || target.kind === 'history') {
+                if (
+                  target.kind === 'query' ||
+                  target.kind === 'suggestion' ||
+                  target.kind === 'history' ||
+                  target.kind === 'bookmark'
+                ) {
                   event.preventDefault()
                   onChange(target.fill)
                 }
@@ -623,6 +663,22 @@ export function BrowserOmnibox({
                     </span>
                     <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-[10px] text-muted-foreground">
                       切换到标签页
+                    </span>
+                  </>
+                ) : candidate.kind === 'bookmark' ? (
+                  <>
+                    <Star className="size-3.5 shrink-0 fill-amber-400 text-amber-400" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {renderMatchedText(
+                        candidate.entry.title || shortDisplayUrl(candidate.entry.url),
+                        trimmed,
+                        'match',
+                      )}
+                      <span className="text-muted-foreground"> - </span>
+                      <span className="text-primary/80">{shortDisplayUrl(candidate.entry.url)}</span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-[10px] text-muted-foreground">
+                      {candidate.entry.pinned ? '已固定' : '书签'}
                     </span>
                   </>
                 ) : candidate.kind === 'query' ? (
