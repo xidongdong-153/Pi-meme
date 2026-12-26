@@ -9,7 +9,7 @@ export function WorkspaceViewSettings({ workspaceView }: { workspaceView: Worksp
         <SettingsRow className="flex-nowrap">
           <div className="min-w-0">
             <p className="font-medium">完整视图</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">将聊天和工具合并为顶栏标签页。</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">将聊天和工具合并为顶栏标签页。</p>
           </div>
           <Switch label="完整视图" checked={workspaceView.unified} onChange={workspaceView.change} />
         </SettingsRow>

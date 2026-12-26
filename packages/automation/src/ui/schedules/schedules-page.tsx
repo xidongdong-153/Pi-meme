@@ -283,7 +283,7 @@ export function SchedulesPage({
   return (
     <>
       <div className="theme-workspace flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-background">
-        <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col space-y-6 px-6 py-8">
+        <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-semibold tracking-tight">定时任务</h1>
@@ -376,7 +376,7 @@ export function SchedulesPage({
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
+                  <Button variant="outline" size="sm" className="h-9 gap-1 text-xs">
                     {filter === 'all' ? '全部状态' : taskStatusLabels[filter as ScheduledTask['status']]}
                     <ChevronDown className="size-3.5 text-muted-foreground" />
                   </Button>
@@ -400,7 +400,7 @@ export function SchedulesPage({
           )}
 
           {visible.length > 0 ? (
-            <div className="space-y-3" aria-busy={loading}>
+            <div className="flex flex-col gap-4" aria-busy={loading}>
               {visible.map((task) => {
                 const isSelected = selected?.taskId === task.taskId
                 const isRunning = running(task.activeRun)
@@ -413,12 +413,12 @@ export function SchedulesPage({
                       isSelected && 'border-border bg-card/70',
                     )}
                   >
-                    <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+                    <div className="flex flex-wrap items-center gap-3 px-4 py-4">
                       <button
                         type="button"
                         aria-expanded={isSelected}
                         onClick={() => onSelect(isSelected ? undefined : task.taskId)}
-                        className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
                       >
                         <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary/80">
                           {isRunning ? (
@@ -471,7 +471,7 @@ export function SchedulesPage({
                         />
                       </button>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1">
                         <Button
                           variant="outline"
                           size="sm"
@@ -537,7 +537,7 @@ export function SchedulesPage({
                     </div>
 
                     {isSelected && (
-                      <div className="border-t border-border/50 bg-secondary/15 px-5 py-5 space-y-5">
+                      <div className="flex flex-col gap-4 border-t border-border/50 bg-secondary/15 p-4">
                         {task.error && (
                           <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm">
                             <p>{task.error}</p>
@@ -557,7 +557,7 @@ export function SchedulesPage({
                           <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 select-text">
                             {task.prompt}
                           </p>
-                          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 border-t border-border/50 pt-3 text-xs text-muted-foreground">
+                          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/50 pt-3 text-xs text-muted-foreground">
                             <span>
                               {task.project
                                 ? (projects.find((project) => project.projectId === task.project?.projectId)?.name ??
@@ -584,7 +584,7 @@ export function SchedulesPage({
                               {recordsLoading ? '正在更新…' : '按运行时间排序'}
                             </span>
                           </div>
-                          <div className="space-y-2.5">
+                          <div className="flex flex-col gap-2">
                             {taskRuns.map((run) => (
                               <div
                                 key={run.runId}
@@ -612,7 +612,7 @@ export function SchedulesPage({
                                       <span>{formatScheduleTime(run.startedAt, task.rule.timeZone)}</span>
                                       {run.unread && <span className="size-1.5 rounded-full bg-blue-500" />}
                                     </div>
-                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                    <p className="mt-1 text-xs text-muted-foreground">
                                       {run.trigger === 'manual' ? '手动运行' : '定时运行'}
                                       {run.finishedAt &&
                                         ` · ${Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000))} 秒`}
@@ -623,7 +623,7 @@ export function SchedulesPage({
                                   </div>
                                   <span
                                     className={cn(
-                                      'shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] text-muted-foreground',
+                                      'shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground',
                                       run.status === 'failed' && 'bg-destructive/10 text-destructive',
                                     )}
                                   >
@@ -649,11 +649,11 @@ export function SchedulesPage({
                                   )}
                                 >
                                   <div className="min-h-0 overflow-hidden">
-                                    <div className="border-t border-border/50 bg-secondary/10 px-4 py-3.5">
+                                    <div className="border-t border-border/50 bg-secondary/10 p-4">
                                       {run.error && (
                                         <p
                                           className={cn(
-                                            'mb-2.5 whitespace-pre-wrap break-words text-sm leading-6 select-text',
+                                            'mb-2 whitespace-pre-wrap break-words text-sm leading-6 select-text',
                                             run.status === 'failed' ? 'text-destructive' : 'text-muted-foreground',
                                           )}
                                         >
@@ -664,7 +664,7 @@ export function SchedulesPage({
                                         {run.configuration.model.name ?? run.configuration.model.id} ·{' '}
                                         {thinkingLevelLabels[run.configuration.thinkingLevel]}
                                       </p>
-                                      <p className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground select-text">
+                                      <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground select-text">
                                         {run.prompt}
                                       </p>
                                       {run.session && (
@@ -727,7 +727,7 @@ export function SchedulesPage({
               })}
             </div>
           ) : (
-            <div className="space-y-8 py-4">
+            <div className="flex flex-col gap-8 py-4">
               {loading || search || filter !== 'all' ? (
                 <div className="rounded-2xl border border-dashed border-border/60 py-14 text-center text-sm text-muted-foreground">
                   <CrossfadeText>{loading ? '正在读取任务…' : '没有匹配的定时任务'}</CrossfadeText>
@@ -742,7 +742,7 @@ export function SchedulesPage({
                     <p className="mx-auto mt-2 max-w-md text-xs leading-6 text-muted-foreground">
                       按固定频率或指定时间运行提示词，例如每天早间整理昨日代码变更或每周依赖审计。
                     </p>
-                    <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                       <Button
                         size="sm"
                         disabled={disabled}
@@ -767,7 +767,7 @@ export function SchedulesPage({
                         key={template.name}
                         disabled={disabled}
                         onClick={() => setDialog({ template })}
-                        className="group flex items-start gap-3.5 rounded-2xl border border-border/60 bg-transparent px-5 py-4 text-left transition-colors hover:border-border hover:bg-secondary/30 disabled:opacity-40 md:last:odd:col-span-2"
+                        className="group flex items-start gap-3 rounded-2xl border border-border/60 bg-transparent p-4 text-left transition-colors hover:border-border hover:bg-secondary/30 disabled:opacity-40 md:last:odd:col-span-2"
                       >
                         <template.icon
                           className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
@@ -800,13 +800,13 @@ export function SchedulesPage({
           </DialogTitle>
           <DialogDescription>用自然语言描述你想让 Pi 定期做的事，生成结构化草稿后由你确认创建。</DialogDescription>
           <form
-            className="space-y-4 pt-1"
+            className="flex flex-col gap-4 pt-1"
             onSubmit={(event) => {
               event.preventDefault()
               void generateDraft()
             }}
           >
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-2">
               <label htmlFor={`${disclosureId}-draft-prompt`} className="text-xs font-medium text-muted-foreground">
                 任务描述与执行时间
               </label>
@@ -844,7 +844,7 @@ export function SchedulesPage({
             {draftError && (
               <p
                 role="alert"
-                className="rounded-xl border border-destructive/20 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                className="rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-xs text-destructive"
               >
                 {draftError}
               </p>

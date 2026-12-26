@@ -56,7 +56,7 @@ export function QueueModeDropdown({
         </button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent side="top" align="start" className="w-56 p-1.5">
+      <DropdownMenuContent side="top" align="start" className="w-56 p-1">
         <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">发送模式</div>
         <DropdownMenuItem
           asChild
@@ -68,9 +68,9 @@ export function QueueModeDropdown({
           <button
             type="button"
             aria-label="插话"
-            className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
+            className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
           >
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-1">
               <span className="font-medium text-foreground">插话</span>
               <span className="text-[11px] text-muted-foreground">优先打断并在下一步处理</span>
             </div>
@@ -88,9 +88,9 @@ export function QueueModeDropdown({
           <button
             type="button"
             aria-label="排队"
-            className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
+            className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
           >
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-1">
               <span className="font-medium text-foreground">排队</span>
               <span className="text-[11px] text-muted-foreground">等待当前任务完成后执行</span>
             </div>
@@ -115,9 +115,9 @@ export function QueueModeDropdown({
             <button
               type="button"
 
-              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
+              className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
             >
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-foreground">{isAllSteering ? '整批插入' : '逐项插入'}</span>
                 <span className="text-[11px] text-muted-foreground">
                   {isAllSteering ? '多条插话合并整批插入' : '多条插话逐项单独插入'}
@@ -139,9 +139,9 @@ export function QueueModeDropdown({
             <button
               type="button"
 
-              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
+              className="flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-secondary cursor-pointer"
             >
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-foreground">{isAllFollowUp ? '整批执行' : '逐项执行'}</span>
                 <span className="text-[11px] text-muted-foreground">
                   {isAllFollowUp ? '排队任务合并整批执行' : '排队任务按顺序逐个执行'}

@@ -91,7 +91,7 @@ function LoadedPreview({
       { reference: { id: document.id, revision: document.revision }, state },
     )
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="flex min-w-0 flex-col gap-2">
       {failure}
       <VisualizationPreview
         document={document}
@@ -218,7 +218,7 @@ export function useVisualizations({
     [host, scope, submit, openPanel, choose, rich],
   )
   const panel = (
-    <div className="space-y-3 overflow-y-auto p-3">
+    <div className="flex flex-col gap-3 overflow-y-auto p-4">
       {error && (
         <div className="flex items-start gap-2">
           <p role="alert" className="min-w-0 flex-1 break-words">

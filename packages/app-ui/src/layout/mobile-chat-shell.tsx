@@ -188,11 +188,11 @@ export function MobileChatShell({
       {/* 52px 无硬边移动顶栏（滚动穿过时显露细底线） */}
       <header
         className={cn(
-          'flex min-h-[52px] shrink-0 items-center justify-between gap-1.5 bg-background/92 px-2 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-xs transition-[border-color] duration-150',
+          'flex min-h-[52px] shrink-0 items-center justify-between gap-2 bg-background/92 px-2 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-xs transition-[border-color] duration-150',
           scrolled ? 'border-b border-[var(--surface-hairline)]' : 'border-b border-transparent',
         )}
       >
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             aria-label={settingsOpen ? '打开设置目录' : isSubpage ? '打开页面导航' : '打开侧边栏'}
@@ -228,7 +228,7 @@ export function MobileChatShell({
                   <button
                     type="button"
                     aria-label={`会话信息与操作：${title}`}
-                    className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-[15px] font-medium text-foreground transition-colors active:bg-secondary/70"
+                    className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg px-2 py-2 text-[15px] font-medium text-foreground transition-colors active:bg-secondary/70"
                   >
                     {!isStandalone && <Folder aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
                     <span className="truncate">{title}</span>
@@ -238,17 +238,17 @@ export function MobileChatShell({
                   side="bottom"
                   align="center"
                   sideOffset={8}
-                  className="w-72 max-w-[calc(100vw-32px)] space-y-2.5 rounded-2xl border-border/80 bg-popover p-3 text-sm shadow-xl"
+                  className="flex w-72 max-w-[calc(100vw-32px)] flex-col gap-2 rounded-2xl border-border/80 bg-popover p-3 text-sm shadow-xl"
                 >
-                  <div className="space-y-1 px-1">
+                  <div className="flex flex-col gap-1 px-1">
                     <p className="font-medium leading-snug text-foreground [overflow-wrap:anywhere]">{title}</p>
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Folder aria-hidden="true" className="size-3.5 shrink-0" />
                       <span className="truncate">{isStandalone ? '不在项目中工作' : projectName}</span>
                     </div>
                   </div>
                   {(onRenameSession || onTogglePin || onOpenWorkSheet) && (
-                    <div className="space-y-0.5 border-t border-border/50 pt-1.5">
+                    <div className="flex flex-col gap-1 border-t border-border/50 pt-2">
                       {activeSessionPath && onRenameSession && (
                         <button
                           type="button"
@@ -258,7 +258,7 @@ export function MobileChatShell({
                             setRenameError('')
                             setRenamingCurrent(true)
                           }}
-                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
+                          className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-2 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
                         >
                           <Pencil className="size-4 text-muted-foreground" />
                           <span>重命名会话</span>
@@ -271,7 +271,7 @@ export function MobileChatShell({
                             setInfoOpen(false)
                             onTogglePin(activeServiceId, activeSessionPath)
                           }}
-                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
+                          className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-2 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
                         >
                           {isCurrentPinned ? (
                             <PinOff className="size-4 text-muted-foreground" />
@@ -288,7 +288,7 @@ export function MobileChatShell({
                             setInfoOpen(false)
                             onOpenWorkSheet()
                           }}
-                          className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
+                          className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-2 text-left text-sm text-foreground/90 transition-colors active:bg-secondary"
                         >
                           <Layers className="size-4 text-muted-foreground" />
                           <span>查看工作区产出</span>
@@ -323,7 +323,7 @@ export function MobileChatShell({
             返回聊天
           </button>
         ) : hasConversation ? (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-1">
             {onOpenWorkSheet && (
               <button
                 type="button"
@@ -360,7 +360,7 @@ export function MobileChatShell({
       {disconnectedBanner && (
         <div
           role="status"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-secondary/75 px-4 py-1.5 text-xs text-muted-foreground"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-secondary/75 px-4 py-2 text-xs text-muted-foreground"
         >
           <span className="min-w-0 truncate">{disconnectedBanner}</span>
           {onRetryConnection && (
@@ -434,13 +434,13 @@ export function MobileChatShell({
           if (!next && !renameBusy) setRenamingCurrent(false)
         }}
       >
-        <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-5">
+        <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-4">
           <form
             onSubmit={(event) => {
               event.preventDefault()
               void submitCurrentRename()
             }}
-            className="space-y-4"
+            className="flex flex-col gap-4"
           >
             <DialogHeader>
               <DialogTitle>重命名会话</DialogTitle>

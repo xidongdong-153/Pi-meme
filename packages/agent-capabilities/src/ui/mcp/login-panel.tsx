@@ -79,7 +79,7 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
   }
 
   return (
-    <div className="space-y-3 rounded-lg border border-border/60 bg-secondary/35 p-3.5 text-xs" aria-label="账号授权">
+    <div className="flex flex-col gap-4 bg-secondary/35 p-4 text-xs" aria-label="账号授权">
       <div className="flex items-center justify-between gap-2">
         <div role="status" className={cn('flex items-center gap-2 font-medium', meta.tone)}>
           {(login.status === 'starting' || login.status === 'checking') && (
@@ -130,13 +130,13 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
       </div>
 
       {login.status === 'waiting' && login.url && (
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <a
               href={login.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="inline-flex h-8 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               <ExternalLink aria-hidden="true" className="size-3.5" />
               打开授权页面
@@ -154,7 +154,7 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
             </Button>
           </div>
 
-          <div className="border-t border-border/50 pt-2.5">
+          <div className="border-t border-border/50 pt-3">
             <button
               type="button"
               aria-expanded={showManual}
@@ -169,7 +169,7 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
             </button>
             {showManual && (
               <form
-                className="mt-2.5 flex flex-wrap gap-2"
+                className="mt-2 flex flex-wrap gap-2"
                 onSubmit={async (event) => {
                   event.preventDefault()
                   if (sending) return
@@ -206,7 +206,7 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
       {(error || login.error) && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 px-2.5 py-2 text-destructive"
+          className="flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2 text-destructive"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           <p className="min-w-0 break-words">{error || login.error}</p>

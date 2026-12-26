@@ -79,10 +79,10 @@ function ReplayPost({ state, onOpen }: { state: SwarmGraphState; onOpen: (seq: n
     : post.recipientMemberIds.map((id) => `@${members.get(id)?.name ?? id}`).join('、')
   return (
     <article aria-label={`回放帖子 #${post.seq}`} className="min-w-0 rounded-lg bg-secondary/60 px-3 py-2">
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <span className="font-semibold [overflow-wrap:anywhere]">{author}</span>
         {recipients && (
-          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground" title={recipients}>
+          <span className="flex min-w-0 items-center gap-1 text-muted-foreground" title={recipients}>
             <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
             <span className="truncate">{recipients}</span>
           </span>
@@ -412,7 +412,7 @@ function SwarmGraphsContent({
             variant={live ? 'secondary' : 'ghost'}
             aria-pressed={live}
             aria-label={live ? '实时跟随' : '回到实时'}
-            className="min-w-16 shrink-0 gap-1.5"
+            className="min-w-16 shrink-0 gap-1"
             onClick={() => {
               if (!live) setCursor({ mode: 'live' })
             }}
@@ -441,7 +441,7 @@ function SwarmGraphsContent({
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground tabular-nums">
+        <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground tabular-nums">
           {live ? (
             <>
               <span className="font-medium text-foreground">{state.posts.length} 条消息</span>
@@ -459,8 +459,8 @@ function SwarmGraphsContent({
             </>
           )}
         </p>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-          <div role="group" aria-label="关系图视图" className="inline-flex gap-0.5 rounded-lg bg-secondary/70 p-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <div role="group" aria-label="关系图视图" className="inline-flex gap-1 rounded-lg bg-secondary/70 p-1">
             {(['hive', 'mentions'] as const).map((view) => (
               <Button
                 key={view}
@@ -587,13 +587,13 @@ function SwarmGraphsContent({
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs text-muted-foreground">
         <ul className="flex flex-wrap gap-x-3 gap-y-1">
           {legends[model.view].map(({ kind, label }) => (
-            <li key={kind} className="inline-flex items-center gap-1.5">
+            <li key={kind} className="inline-flex items-center gap-1">
               <span className="swarm-graph-legend-mark" data-kind={kind} aria-hidden="true" />
               {label}
             </li>
           ))}
           {model.view === 'mentions' && (
-            <li className="inline-flex items-center gap-1.5">
+            <li className="inline-flex items-center gap-1">
               <span aria-hidden="true" className="rounded-full border border-border px-1 font-mono text-[10px]">
                 @all
               </span>

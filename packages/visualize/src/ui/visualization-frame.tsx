@@ -224,7 +224,7 @@ export const VisualizationFrame = forwardRef<
   }, [document, store, rich, attempt])
 
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="flex min-w-0 flex-col gap-2">
       <iframe
         ref={frame}
         title={document.title}

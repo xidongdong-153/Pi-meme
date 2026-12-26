@@ -135,9 +135,9 @@ export function WorkspaceContent({
             (showConnectionState ? (
               <div className="flex flex-1 flex-col items-center justify-center p-6 min-h-0">
                 {connection.status === 'connecting' ? (
-                  <div className="w-full max-w-sm text-center space-y-5 animate-in fade-in duration-300">
+                  <div className="flex w-full max-w-sm flex-col gap-6 text-center animate-in fade-in duration-300">
                     <BrandMark size={56} className="animate-pulse" />
-                    <div className="space-y-1.5">
+                    <div className="flex flex-col gap-2">
                       <h1 className="text-lg font-bold tracking-tight text-foreground">正在连接…</h1>
                     </div>
                     <div className="w-32 h-1 bg-secondary rounded-full mx-auto overflow-hidden">
@@ -147,7 +147,7 @@ export function WorkspaceContent({
                 ) : (
                   <div className="w-full max-w-sm text-center space-y-4">
                     <BrandMark size={56} />
-                    <div className="space-y-1.5">
+                    <div className="flex flex-col gap-2">
                       <h1 className="text-lg font-bold tracking-tight text-foreground">连接已断开</h1>
                       <p className="text-xs text-muted-foreground leading-relaxed">请检查网络和连接地址后重试。</p>
                     </div>
@@ -178,7 +178,7 @@ export function WorkspaceContent({
                             data-state={projectSelectorOpen ? 'open' : 'closed'}
                             aria-label={`切换项目：当前为 ${projectName}`}
                             aria-expanded={projectSelectorOpen}
-                            className="inline-flex items-center rounded-lg px-1.5 py-0.5 -my-0.5 underline decoration-dotted underline-offset-8 decoration-muted-foreground/60 transition-colors active:bg-secondary/70"
+                            className="inline-flex items-center rounded-lg px-2 py-0.5 -my-0.5 underline decoration-dotted underline-offset-8 decoration-muted-foreground/60 transition-colors active:bg-secondary/70"
                           >
                             {projectName}
                           </button>
@@ -209,7 +209,7 @@ export function WorkspaceContent({
                               type="button"
                               onClick={(event) => onSelectProject(event.currentTarget)}
                               data-state={projectSelectorOpen ? 'open' : 'closed'}
-                              className="inline-flex items-center rounded-md px-1.5 py-0.5 -my-0.5 underline decoration-dotted underline-offset-8 decoration-muted-foreground/60 transition-colors hover:bg-secondary/70 hover:decoration-foreground/80 data-[state=open]:bg-secondary/70 data-[state=open]:decoration-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 cursor-pointer"
+                              className="inline-flex items-center rounded-md px-2 py-0.5 -my-0.5 underline decoration-dotted underline-offset-8 decoration-muted-foreground/60 transition-colors hover:bg-secondary/70 hover:decoration-foreground/80 data-[state=open]:bg-secondary/70 data-[state=open]:decoration-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 cursor-pointer"
                               aria-label={`切换项目：当前为 ${projectName}`}
                               aria-expanded={projectSelectorOpen}
                             >
@@ -245,7 +245,7 @@ export function WorkspaceContent({
         <div
           className={
             mobile
-              ? 'chat-surface w-full shrink-0 px-3.5 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              ? 'chat-surface w-full shrink-0 px-4 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : 'chat-surface composer-dock w-full pb-3 pt-1 shrink-0'
           }
         >

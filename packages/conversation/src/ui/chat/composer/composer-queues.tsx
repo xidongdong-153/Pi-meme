@@ -58,10 +58,10 @@ export function ComposerQueues({
     <div
       aria-label="待处理任务队列"
       style={{ backgroundColor: 'color-mix(in srgb, var(--composer-background), var(--foreground) 2%)' }}
-      className="relative mx-2.5 -mb-1.5 rounded-t-[10px] border border-b-0 border-border/80 pb-1.5 text-xs"
+      className="relative mx-2 -mb-2 rounded-t-[10px] border border-b-0 border-border/80 pb-2 text-xs"
     >
       {queuePaused && (
-        <div className="flex min-h-8 min-w-0 items-center justify-end border-b border-border/70 px-2.5 text-muted-foreground">
+        <div className="flex min-h-8 min-w-0 items-center justify-end border-b border-border/70 px-3 text-muted-foreground">
           <button
             type="button"
             aria-label="继续队列"
@@ -77,7 +77,7 @@ export function ComposerQueues({
       {inputs.map(({ input, guideReason, guideDisabled }) => {
         const reasonId = `${guideDescriptionId}-${input.id}`
         return (
-          <Collapsible key={input.id} data-queue-id={input.id} className="px-2.5">
+          <Collapsible key={input.id} data-queue-id={input.id} className="px-3">
             <div className="flex min-h-8 min-w-0 items-center gap-2">
               <ListEnd aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
               {input.text ? (
@@ -147,7 +147,7 @@ export function ComposerQueues({
               )}
             </div>
             {input.text && (
-              <CollapsibleContent className="pb-2 pl-5">
+              <CollapsibleContent className="pb-2 pl-6">
                 <div
                   role="region"
                   tabIndex={0}
@@ -159,7 +159,7 @@ export function ComposerQueues({
               </CollapsibleContent>
             )}
             {!input.submitted && guideReason && (
-              <p id={reasonId} className="pb-2 pl-5 text-muted-foreground [overflow-wrap:anywhere]">
+              <p id={reasonId} className="pb-2 pl-6 text-muted-foreground [overflow-wrap:anywhere]">
                 {guideReason}
               </p>
             )}

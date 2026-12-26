@@ -432,7 +432,7 @@ export function ImagePreviewStage({
             </button>
             <span
               aria-live="polite"
-              className="min-w-12 rounded-full bg-secondary/80 px-3 py-1.5 text-center text-sm text-foreground"
+              className="min-w-12 rounded-full bg-secondary/80 px-3 py-1 text-center text-sm text-foreground"
             >
               {index + 1} / {count}
             </span>

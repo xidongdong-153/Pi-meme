@@ -57,7 +57,7 @@ function ActivityGroupContent({
   const segments = React.useMemo(() => groupAdjacentActivities(items), [items])
 
   return (
-    <div className={cn('flex w-full min-w-0 flex-col gap-[var(--conversation-block-gap,1em)]', className)}>
+    <div className={cn('flex w-full min-w-0 flex-col gap-2', className)}>
       {showElapsedTime && (
         <div className="conversation-event text-muted-foreground">
           <ActivityElapsedTime

@@ -18,13 +18,13 @@ export function GeneralSettings({
   onEditor: (value: GeneralSessionSettings) => void
 } & ComponentProps<typeof StorageSettings>) {
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <SettingsGroup title="编辑器">
         <SettingsCard>
           <SettingsRow className="flex-nowrap">
             <div className="min-w-0">
               <p className="font-medium">显示预测消息</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 根据对话显示下一步输入提示，按 Tab 填入输入框。
               </p>
             </div>
@@ -48,7 +48,7 @@ export function GeneralSettings({
           <SettingsRow className="flex-nowrap">
             <div className="min-w-0">
               <p className="font-medium">显示上下文窗口使用情况</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 在输入框中显示当前会话的上下文用量。
               </p>
             </div>
@@ -76,7 +76,7 @@ export function GeneralSettings({
           <SettingsRow className="flex-nowrap">
             <div className="min-w-0">
               <p className="font-medium">任务进度</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 允许模型在多步任务中更新对话内的清单。更改从下一轮生效，已有清单可以回看。
               </p>
             </div>
@@ -93,7 +93,7 @@ export function GeneralSettings({
           <SettingsRow className="flex-nowrap">
             <div className="min-w-0">
               <p className="font-medium">归档上下文正文</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 默认关闭。开启后在本机保存完整提示词和回复，最多 1 GiB、30 日；临时会话不归档。
               </p>
             </div>

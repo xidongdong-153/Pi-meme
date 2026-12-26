@@ -34,7 +34,7 @@ export function ModelSelect({
       >
         <SelectTrigger
           aria-label="模型选择"
-          className="h-8 min-w-[140px] max-w-[220px] text-xs bg-secondary/50 border-border hover:bg-secondary/80 focus:outline-none gap-1.5"
+          className="h-8 min-w-[140px] max-w-[220px] text-xs bg-secondary/50 border-border hover:bg-secondary/80 focus:outline-none gap-1"
         >
           <Sparkles className="size-3.5 text-muted-foreground shrink-0" />
           {displayText !== undefined ? (
@@ -51,7 +51,7 @@ export function ModelSelect({
           {choices.map((model) => (
             <SelectItem key={key(model)} value={key(model)} className="text-xs">
               <span className="font-medium text-foreground">{model.provider}</span>
-              <span className="text-muted-foreground ml-1.5">/ {model.name ?? model.id}</span>
+              <span className="text-muted-foreground ml-1">/ {model.name ?? model.id}</span>
             </SelectItem>
           ))}
         </SelectContent>

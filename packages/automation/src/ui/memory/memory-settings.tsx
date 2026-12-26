@@ -248,7 +248,7 @@ export function MemorySettings({
     )
 
   return (
-    <div className="@container/memory min-w-0 space-y-6" aria-label="记忆设置">
+    <div className="@container/memory flex min-w-0 flex-col gap-6" aria-label="记忆设置">
       <SettingsCard>
         <SettingsRow>
           <div className="min-w-0 space-y-1">
@@ -293,7 +293,7 @@ export function MemorySettings({
           </Button>
         </SettingsRow>
         {advanced && (
-          <div id="memory-learning-settings" className="space-y-4 px-4 py-3">
+          <div id="memory-learning-settings" className="flex flex-col gap-2 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label id="memory-model-label">提炼模型</label>
               <Select
@@ -339,7 +339,7 @@ export function MemorySettings({
         )}
       </SettingsCard>
 
-      <div className="space-y-2" role="status" aria-live="polite">
+      <div className="flex flex-col gap-2" role="status" aria-live="polite">
         {!connected ? (
           <p className="text-destructive">服务未连接，显示上次确认的内容。恢复连接前无法保存。</p>
         ) : !config ? (
@@ -672,7 +672,7 @@ export function MemorySettings({
                       'flex gap-2',
                       mobile &&
                         dirty &&
-                        'sticky bottom-0 z-20 -mx-4 items-center justify-between border-t border-border/70 bg-background/95 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-xs',
+                        'sticky bottom-0 z-20 -mx-4 items-center justify-between border-t border-border/70 bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xs',
                     )}
                   >
                     {mobile && dirty && <span className="text-xs text-muted-foreground">有未保存更改</span>}

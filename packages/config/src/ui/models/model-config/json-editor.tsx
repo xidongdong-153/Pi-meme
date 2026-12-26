@@ -238,7 +238,7 @@ export function JsonCodeEditor({
         !analysis.valid ? 'border-destructive/50' : 'border-border/70 focus-within:border-ring/70',
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border/60 bg-secondary/35 px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-secondary/35 px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           {headerLeft}
           {!analysis.valid ? (
@@ -256,13 +256,13 @@ export function JsonCodeEditor({
           )}
           {actionHint && <span className="text-[10px] text-muted-foreground">{actionHint}</span>}
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
             variant="ghost"
             size="xs"
             aria-keyshortcuts="Meta+Shift+F Control+Shift+F"
-            className="h-6 gap-1 rounded-md px-1.5 text-[11px]"
+            className="h-6 gap-1 rounded-md px-2 text-[11px]"
             disabled={disabled || !value.trim()}
             onClick={() => formatJson(2)}
           >
@@ -315,7 +315,7 @@ export function JsonCodeEditor({
           <div
             ref={gutterRef}
             aria-hidden="true"
-            className="w-9 shrink-0 overflow-hidden border-r border-border/50 bg-secondary/20 py-2.5 pr-2 text-right text-[10px] leading-[1.6] text-muted-foreground/70 tabular-nums select-none"
+            className="w-9 shrink-0 overflow-hidden border-r border-border/50 bg-secondary/20 py-2 pr-2 text-right text-[10px] leading-[1.6] text-muted-foreground/70 tabular-nums select-none"
           >
             {Array.from({ length: lineCount }, (_, index) => {
               const lineNumber = index + 1
@@ -345,7 +345,7 @@ export function JsonCodeEditor({
             if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop
           }}
           className={cn(
-            'min-w-0 flex-1 resize-none overflow-auto bg-transparent px-3 py-2.5 font-mono text-[11px] leading-[1.6] text-foreground placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 select-text',
+            'min-w-0 flex-1 resize-none overflow-auto bg-transparent px-3 py-2 font-mono text-[11px] leading-[1.6] text-foreground placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 select-text',
             minHeightClass,
             maxHeightClass,
           )}
@@ -355,7 +355,7 @@ export function JsonCodeEditor({
       {!analysis.valid && (
         <div
           role="alert"
-          className="flex items-start gap-1.5 border-t border-destructive/25 bg-destructive/8 px-2.5 py-1.5 text-[11px] text-destructive"
+          className="flex items-start gap-2 border-t border-destructive/25 bg-destructive/8 px-3 py-2 text-[11px] text-destructive"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
           <p className="min-w-0 break-words">
@@ -368,7 +368,7 @@ export function JsonCodeEditor({
       )}
 
       {footerHint && (
-        <div className="border-t border-border/50 bg-secondary/20 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+        <div className="border-t border-border/50 bg-secondary/20 px-3 py-2 text-[11px] text-muted-foreground">
           {footerHint}
         </div>
       )}
@@ -470,13 +470,13 @@ export function HeadersJsonField({
   }
 
   return (
-    <div className="space-y-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium leading-snug text-foreground">{label}</span>
         <div
           role="group"
           aria-label={`${label}编辑模式`}
-          className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/60 bg-secondary/50 p-0.5"
+          className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/60 bg-secondary/50 p-1"
         >
           <button
             type="button"
@@ -512,14 +512,14 @@ export function HeadersJsonField({
       </div>
 
       {mode === 'form' ? (
-        <div className="space-y-1.5 rounded-lg border border-border/60 bg-background/50 p-2">
+        <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-background/50 p-2">
           {rows.length > 0 ? (
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-2">
               {rows.map((row) => {
                 const isSensitive = isSensitiveHeaderKey(row.key)
                 const visible = !isSensitive || !!revealed[row.id]
                 return (
-                  <div key={row.id} className="flex items-center gap-1.5">
+                  <div key={row.id} className="flex items-center gap-2">
                     <Input
                       aria-label={`${ariaLabel} 键`}
                       placeholder="Header 名称"
@@ -590,7 +590,7 @@ export function HeadersJsonField({
             variant="ghost"
             size="xs"
             disabled={disabled}
-            className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
             onClick={() => updateRows([...rows, { id: nextId(), key: '', value: '' }])}
           >
             <Plus className="size-3" />
@@ -776,13 +776,13 @@ export function CompatJsonField({
   const availablePresets = commonCompatPresets.filter((preset) => !existingKeys.has(preset.key))
 
   return (
-    <div className="space-y-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium leading-snug text-foreground">{label}</span>
         <div
           role="group"
           aria-label={`${label}编辑模式`}
-          className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/60 bg-secondary/50 p-0.5"
+          className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/60 bg-secondary/50 p-1"
         >
           <button
             type="button"
@@ -818,11 +818,11 @@ export function CompatJsonField({
       </div>
 
       {mode === 'form' ? (
-        <div className="space-y-2 rounded-lg border border-border/60 bg-background/50 p-2">
+        <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-background/50 p-2">
           {rows.length > 0 ? (
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-2">
               {rows.map((row) => (
-                <div key={row.id} className="flex items-center gap-1.5">
+                <div key={row.id} className="flex items-center gap-2">
                   <Input
                     aria-label={`${ariaLabel} 键`}
                     placeholder="参数名"
@@ -948,7 +948,7 @@ export function CompatJsonField({
               ))}
             </div>
           ) : (
-            <p className="px-1 py-0.5 text-[11px] text-muted-foreground">暂无兼容参数</p>
+            <p className="px-1 py-1 text-[11px] text-muted-foreground">暂无兼容参数</p>
           )}
           <div className="flex flex-wrap items-center gap-1">
             <Button
@@ -956,7 +956,7 @@ export function CompatJsonField({
               variant="ghost"
               size="xs"
               disabled={disabled}
-              className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
               onClick={() =>
                 updateRows([...rows, { id: nextId(), key: '', type: 'boolean', boolValue: false, textValue: '' }])
               }
@@ -982,7 +982,7 @@ export function CompatJsonField({
                       },
                     ])
                   }
-                  className="inline-flex h-5 cursor-pointer items-center rounded border border-border/60 bg-background/70 px-1.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-border hover:text-foreground disabled:opacity-50"
+                  className="inline-flex h-5 cursor-pointer items-center rounded border border-border/60 bg-background/70 px-2 font-mono text-[10px] text-muted-foreground transition-colors hover:border-border hover:text-foreground disabled:opacity-50"
                 >
                   + {preset.key}
                 </button>

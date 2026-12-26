@@ -437,7 +437,7 @@ export function BrowserSettings({
       >
         <SelectTrigger aria-label="选择浏览器配置" className={cn(settingsControlClassName, 'w-44 bg-secondary/60')}>
           <SelectValue>
-            <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="inline-flex min-w-0 items-center gap-1">
               <span
                 aria-hidden="true"
                 className="size-2 shrink-0 rounded-full"
@@ -468,7 +468,7 @@ export function BrowserSettings({
     ) : null
   const row = (title: string, description: string, control: React.ReactNode) => (
     <SettingsRow>
-      <div className="min-w-0 flex-1 basis-52 space-y-0.5">
+      <div className="flex min-w-0 flex-1 basis-52 flex-col gap-1">
         <p className="font-medium">{title}</p>
         <p className="break-words text-[11px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
           <CrossfadeText>{description}</CrossfadeText>
@@ -512,7 +512,7 @@ export function BrowserSettings({
     </Select>
   )
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <nav className="flex flex-wrap gap-1" aria-label="浏览器设置分类">
           {(
@@ -551,7 +551,7 @@ export function BrowserSettings({
         </p>
       ) : null}
       {section === 'general' ? (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           {platform.profileCreate ? (
             <SettingsGroup title="浏览器配置">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -587,8 +587,8 @@ export function BrowserSettings({
                           className="size-3 shrink-0 rounded-full border border-border/40"
                           style={{ backgroundColor: profile.color || '#64748b' }}
                         />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <p className="truncate font-medium">{profile.name}</p>
                             {isActive ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
@@ -597,7 +597,7 @@ export function BrowserSettings({
                               </span>
                             ) : null}
                             {isDefault ? (
-                              <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                              <span className="rounded-full bg-secondary px-1 py-0.5 text-[10px] text-muted-foreground">
                                 内置
                               </span>
                             ) : null}
@@ -783,8 +783,8 @@ export function BrowserSettings({
               )}
             </SettingsCard>
             {platform.listOrigins && platform.clearOrigin ? (
-              <div className="space-y-3 pt-1">
-                <div className="space-y-1">
+              <div className="flex flex-col gap-3 pt-1">
+                <div className="flex flex-col gap-1">
                   <p className="text-xs font-medium text-foreground">
                     按站点清理{selectedProfile ? `（${selectedProfile.name}）` : ''}
                   </p>
@@ -831,7 +831,7 @@ export function BrowserSettings({
                         return (
                           <SettingsRow key={item.origin} className="flex-nowrap">
                             <Globe aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                            <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex min-w-0 flex-1 flex-col gap-1">
                               <p className="break-all font-medium">{item.origin}</p>
                               <p className="text-[11px] text-muted-foreground">
                                 {badges.length ? badges.join(' · ') : '无已知数据'}
@@ -869,11 +869,11 @@ export function BrowserSettings({
         </div>
       ) : null}
       {section === 'bookmarks' ? (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           {platform.bookmarkSave ? (
             <SettingsGroup title={editingBookmark ? '编辑书签' : '添加书签'}>
               <form
-                className={cn(settingsCardClassName, 'space-y-3 divide-y-0 px-4 py-3')}
+                className={cn(settingsCardClassName, 'flex flex-col gap-3 divide-y-0 px-4 py-3')}
                 onSubmit={(event) => {
                   event.preventDefault()
                   void run(async () => {
@@ -979,7 +979,7 @@ export function BrowserSettings({
                       onClick={() => onOpen(item.url, selectedProfileId)}
                     >
                       <p className="font-medium [overflow-wrap:anywhere]">{item.title || item.url}</p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
                     </button>
                     <div className="flex shrink-0 items-center gap-1">
                       {platform.bookmarkSave ? (
@@ -1033,7 +1033,7 @@ export function BrowserSettings({
               <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                 <Star aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                 <p className="font-medium">{activeBucket.bookmarks.length ? '没有匹配的书签' : '暂无书签'}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-[11px] text-muted-foreground">
                   {activeBucket.bookmarks.length ? '试试其他名称或网址。' : '点击地址栏星标即可收藏并固定到新标签页。'}
                 </p>
               </SettingsCard>
@@ -1042,7 +1042,7 @@ export function BrowserSettings({
         </div>
       ) : null}
       {section === 'history' ? (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-0 flex-1 basis-48">
               <Search
@@ -1083,9 +1083,9 @@ export function BrowserSettings({
                     >
                       <p className="font-medium [overflow-wrap:anywhere]">{item.title || item.url}</p>
                       {item.title && item.title !== item.url && (
-                        <p className="mt-0.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
                       )}
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-[11px] text-muted-foreground">
                         {new Date(item.visitedAt).toLocaleString()}
                       </p>
                     </button>
@@ -1105,7 +1105,7 @@ export function BrowserSettings({
               <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                 <History aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                 <p className="font-medium">{activeBucket.history.length ? '没有匹配的浏览记录' : '暂无浏览记录'}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-[11px] text-muted-foreground">
                   {activeBucket.history.length ? '试试其他标题或网址。' : '访问过的网页会显示在这里。'}
                 </p>
               </SettingsCard>
@@ -1114,7 +1114,7 @@ export function BrowserSettings({
         </div>
       ) : null}
       {section === 'downloads' ? (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           <SettingsGroup title="下载设置">
             <SettingsCard>
               {row(
@@ -1167,7 +1167,7 @@ export function BrowserSettings({
                       <File aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <p className="font-medium [overflow-wrap:anywhere]">{item.name}</p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-muted-foreground">
                           <CrossfadeText>{`${{ progressing: '下载中', completed: '已完成', cancelled: '已取消', interrupted: '已中断' }[item.state]} · ${(item.received / 1024 / 1024).toFixed(1)} / ${(item.total / 1024 / 1024).toFixed(1)} MB`}</CrossfadeText>
                         </p>
                         {item.state === 'progressing' && item.total > 0 ? (
@@ -1234,7 +1234,7 @@ export function BrowserSettings({
                 <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                   <Download aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                   <p className="font-medium">暂无下载记录</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">下载的文件和进度会显示在这里。</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">下载的文件和进度会显示在这里。</p>
                 </SettingsCard>
               )}
             </RevealContent>
@@ -1242,13 +1242,13 @@ export function BrowserSettings({
         </div>
       ) : null}
       {section === 'permissions' ? (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           <SettingsGroup title="添加网站权限">
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               未单独设置的网站默认询问。系统权限仍由 macOS 控制。
             </p>
             <form
-              className={cn(settingsCardClassName, 'space-y-3 divide-y-0 px-4 py-3')}
+              className={cn(settingsCardClassName, 'flex flex-col gap-3 divide-y-0 px-4 py-3')}
               onSubmit={(event) => {
                 event.preventDefault()
                 void run(async () => {
@@ -1311,7 +1311,7 @@ export function BrowserSettings({
                 <SettingsCard>
                   {activeBucket.permissions.map((item) => (
                     <SettingsRow key={`${item.origin}:${item.permission}`}>
-                      <div className="min-w-0 flex-1 basis-48 space-y-0.5">
+                      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
                         <p className="break-all font-medium">{item.origin}</p>
                         <p className="text-[11px] text-muted-foreground">
                           {permissionNames[item.permission] || item.permission} · {permissionValues[item.value]}
@@ -1334,7 +1334,7 @@ export function BrowserSettings({
                 <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                   <ShieldCheck aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                   <p className="font-medium">暂无网站权限设置</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">网站请求权限时会先询问。</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">网站请求权限时会先询问。</p>
                 </SettingsCard>
               )}
             </RevealContent>
@@ -1342,14 +1342,14 @@ export function BrowserSettings({
         </div>
       ) : null}
       {section === 'passwords' && hasPasswords ? (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           {passwordAvailable === false ? (
             <SettingsCard
               role="alert"
               className="flex items-start gap-3 divide-y-0 border-amber-500/30 bg-amber-500/8 px-4 py-3 text-xs text-foreground"
             >
               <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              <div className="space-y-0.5">
+              <div className="flex flex-col gap-1">
                 <p className="font-medium">系统安全加密存储当前不可用</p>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
                   已禁用密码保存与加密写入，绝不会降级为明文落盘。请检查系统钥匙串或安全存储服务状态后重试。
@@ -1400,15 +1400,15 @@ export function BrowserSettings({
                     const isCopied = copiedPasswordId === item.id
                     return (
                       <SettingsRow key={item.id} className="flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <div className="flex min-w-0 flex-1 items-start gap-2">
                           <KeyRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                          <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
                             <p className="break-all font-medium">{item.origin}</p>
                             <p className="break-all text-[11px] text-muted-foreground">
                               {item.username || '未设置用户名'} · 更新于 {new Date(item.updatedAt).toLocaleString()}
                             </p>
                             {isRevealed ? (
-                              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
                                 <code className="select-all break-all rounded-md border border-border/70 bg-secondary/80 px-2 py-0.5 font-mono text-xs text-foreground">
                                   {revealed}
                                 </code>
@@ -1480,7 +1480,7 @@ export function BrowserSettings({
                 <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                   <KeyRound aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                   <p className="font-medium">{passwordEntries.length ? '没有匹配的已保存密码' : '暂无已保存的密码'}</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-[11px] text-muted-foreground">
                     {passwordEntries.length
                       ? '试试其他站点或用户名。'
                       : '在 HTTPS 或本地地址登录并确认保存后，条目会显示在这里。'}
@@ -1632,7 +1632,7 @@ export function BrowserSettings({
           </DialogHeader>
           {profileDialog ? (
             <form
-              className="space-y-4"
+              className="flex flex-col gap-4"
               onSubmit={(event) => {
                 event.preventDefault()
                 const name = profileDialog.name.trim()
@@ -1662,7 +1662,7 @@ export function BrowserSettings({
                   className={settingsControlClassName}
                 />
               </FormField>
-              <div className="space-y-2">
+              <div className="flex flex-col gap-2">
                 <p className="text-xs font-medium text-foreground">色标</p>
                 <div className="flex flex-wrap gap-2">
                   {profileColors.map((color) => {

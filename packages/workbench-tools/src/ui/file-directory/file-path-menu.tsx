@@ -117,9 +117,7 @@ export function FileListPathMenu({
       </ContextMenuTrigger>
       {(target || canCreate) && (
         <ContextMenuContent className="max-w-[min(20rem,var(--radix-context-menu-content-available-width))]">
-          {target && (
-            <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{target.path}</p>
-          )}
+          {target && <p className="px-2 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{target.path}</p>}
           {target && target.kind === 'file' && openPathSet?.has(target.path) && onCloseTab && (
             <>
               <ContextMenuItem onSelect={() => onCloseTab(target.path)}>

@@ -451,7 +451,7 @@ export function FileSelectionMenu({
     if (clearSelection) window.getSelection()?.removeAllRanges()
   }
 
-  const btnClass = mobile ? 'h-9 px-2.5 text-xs whitespace-nowrap' : 'h-7 px-2 text-[11px] whitespace-nowrap'
+  const btnClass = mobile ? 'h-9 px-3 text-xs whitespace-nowrap' : 'h-7 px-2 text-[11px] whitespace-nowrap'
   const quoteLabel = floating.lineBadge ? `引用 ${floating.lineBadge}` : '引用'
 
   return createPortal(
@@ -470,7 +470,7 @@ export function FileSelectionMenu({
         event.preventDefault()
       }}
       className={cn(
-        'file-selection-menu fixed z-50 flex items-center gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md transition-none',
+        'file-selection-menu fixed z-50 flex items-center gap-1 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md transition-none',
         position &&
           'animate-in fade-in-0 [animation-duration:150ms] [animation-timing-function:ease-out] motion-reduce:animate-none',
       )}

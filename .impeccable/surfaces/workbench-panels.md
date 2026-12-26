@@ -25,6 +25,7 @@ related_targets: ["packages/app-ui/src/panels/subagents-panel.tsx", "packages/br
 - **实例保活与输入隔离**：切换会话或收起右侧栏时保留已打开面板的 DOM、编辑草稿、滚动位置与存活终端附着；隐藏视图必须禁止接收键盘输入与抢焦点。
 - **无障碍与键盘友好**：拖拽重排与分隔条提供键盘操作、`aria-live` 播报及 `role="separator"`；iframe 必须携带明确 `title`；划词浮窗等可操作预览经 Portal 防裁切渲染并遵循 Popover 显式展开方向约束。
 - **外部插件边界**：右侧工具面板仅由内置能力与 `app-ui` 组合装配，不提供外部插件注册 UI 面板、插槽或业务页面的入口。
+- **间距契约（4px 阶梯，详见 [DESIGN.md](../../DESIGN.md#layout)）**：面板头统一 `h-10 px-3 gap-2`（紧凑容器 `12px`），内容区统一 `p-4`（列表/编辑器型 `p-0`）；卡片/组间 `16px`，内部紧凑卡片 `12px`，标题↔说明 `4px`（行内）或 `8px`（独立头），图标↔文字 `4px`（主图标 `8px`）。所有面板遵循单一责任人原则，不在外壳与子列表重复叠加 `p-*`；Swarm 消息板悬浮按钮安全底部留白 `.swarm-board-list-padded` 不受 `--theme-space-scale` 压缩。
 
 ## Source Authorities
 

@@ -88,7 +88,7 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
   }, [])
 
   return (
-    <div className="my-1.5 text-sm" aria-label={isBranch ? '分支上下文汇总' : '上下文已压缩'}>
+    <div className="my-2 text-sm" aria-label={isBranch ? '分支上下文汇总' : '上下文已压缩'}>
       {/* 文本行（参考设计图：[=] 上下文已压缩） */}
       <button
         type="button"
@@ -118,10 +118,10 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
         )}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="mt-2 mb-2 pr-2 max-h-72 overflow-y-auto overscroll-contain space-y-3 select-text">
+          <div className="mt-2 mb-2 flex max-h-72 flex-col gap-4 overflow-y-auto overscroll-contain pr-2 select-text">
             {/* 状态指标条与复制（吸顶可见） */}
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-background/95 py-0.5 backdrop-blur-xs text-muted-foreground/80">
-              <div className="flex items-center gap-2.5 flex-wrap font-mono text-sm">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-background/95 py-1 backdrop-blur-xs text-muted-foreground/80">
+              <div className="flex items-center gap-2 flex-wrap font-mono text-sm">
                 {tokenLabel && <span>原上下文 ~{tokenLabel} Tokens</span>}
                 {timeLabel && <span className="text-muted-foreground/50">{timeLabel}</span>}
               </div>
@@ -141,7 +141,7 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
               <>
                 {parsed.goal && (
                   <div className="space-y-1">
-                    <div className="font-medium text-foreground/85 flex items-center gap-1.5">
+                    <div className="font-medium text-foreground/85 flex items-center gap-1">
                       <Target className="size-3 text-primary/80" />
                       <span>核心目标</span>
                     </div>
@@ -153,7 +153,7 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
 
                 {parsed.progress && (
                   <div className="space-y-1">
-                    <div className="font-medium text-foreground/85 flex items-center gap-1.5">
+                    <div className="font-medium text-foreground/85 flex items-center gap-1">
                       <CheckCircle2 className="size-3 text-emerald-500/80" />
                       <span>最新进展</span>
                     </div>
@@ -165,21 +165,21 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
 
                 {/* 涉及文件 */}
                 {(parsed.modifiedFiles.length > 0 || parsed.readFiles.length > 0) && (
-                  <div className="space-y-2 pt-0.5">
+                  <div className="flex flex-col gap-2 pt-1">
                     {parsed.modifiedFiles.length > 0 && (
                       <div className="space-y-1">
                         <div className="text-sm text-muted-foreground/80 flex items-center gap-1 font-medium">
                           <FileEdit className="size-3 text-amber-500/80" />
                           <span>修改的文件（{parsed.modifiedFiles.length}）</span>
                         </div>
-                        <div className="flex flex-col gap-0.5">
+                        <div className="flex flex-col gap-1">
                           {parsed.modifiedFiles.map((file) => (
                             <button
                               key={file}
                               type="button"
                               aria-label={`${copiedPath === file ? '已复制路径' : '复制路径'}：${file}`}
                               onClick={(e) => handleCopyPath(file, e)}
-                              className="flex min-w-0 cursor-pointer items-center gap-2 rounded py-0.5 text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="flex min-w-0 cursor-pointer items-center gap-2 rounded py-1 text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <span className="min-w-0 flex-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
                                 {file}
@@ -199,14 +199,14 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
                           <FileText className="size-3 text-blue-500/80" />
                           <span>读取的文件（{parsed.readFiles.length}）</span>
                         </div>
-                        <div className="flex flex-col gap-0.5">
+                        <div className="flex flex-col gap-1">
                           {parsed.readFiles.map((file) => (
                             <button
                               key={file}
                               type="button"
                               aria-label={`${copiedPath === file ? '已复制路径' : '复制路径'}：${file}`}
                               onClick={(e) => handleCopyPath(file, e)}
-                              className="flex min-w-0 cursor-pointer items-center gap-2 rounded py-0.5 text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="flex min-w-0 cursor-pointer items-center gap-2 rounded py-1 text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <span className="min-w-0 flex-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
                                 {file}
@@ -223,7 +223,7 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
                 )}
 
                 {parsed.detailsMarkdown && (
-                  <div className="pt-0.5 text-muted-foreground leading-relaxed">
+                  <div className="pt-1 text-muted-foreground leading-relaxed">
                     <MarkdownContent>{parsed.detailsMarkdown}</MarkdownContent>
                   </div>
                 )}
@@ -246,7 +246,7 @@ export const CompactionCard = React.memo(({ kind, summary, tokensBefore, timesta
 export const CompactionProgressCard = React.memo(() => {
   return (
     <div
-      className="my-1.5 flex items-center gap-2 text-sm text-muted-foreground select-none animate-in fade-in duration-200"
+      className="my-2 flex items-center gap-2 text-sm text-muted-foreground select-none animate-in fade-in duration-200"
       aria-live="polite"
     >
       <CompactionIcon className="text-muted-foreground animate-pulse" />

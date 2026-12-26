@@ -707,9 +707,9 @@ export function ComposerEditor({
         className={cn(
           'composer-draft w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none empty:before:content-[attr(data-placeholder)]',
           mobile
-            ? 'min-h-[30px] max-h-[min(180px,28dvh)] px-2 py-1 text-base leading-6 empty:before:text-muted-foreground/70'
-            : 'min-h-7 max-h-[200px] px-1 py-0.5 text-sm leading-[1.45] tracking-normal empty:before:text-muted-foreground/65',
-          !mobile && hint && 'pr-10',
+            ? 'min-h-[30px] max-h-[min(180px,28dvh)] px-0 py-0 text-base leading-6 empty:before:text-muted-foreground/70'
+            : 'min-h-7 max-h-[200px] px-0 py-0 text-sm leading-[1.45] tracking-normal empty:before:text-muted-foreground/65',
+          !mobile && hint && 'ui-clear-end-tab',
         )}
       />
       {!mobile && hint && (
@@ -746,16 +746,16 @@ export function ComposerEditor({
               }
             }}
             onPointerLeave={schedulePreviewClose}
-            className="w-[min(360px,calc(100vw-32px))] p-2.5 text-xs"
+            className="w-[min(360px,calc(100vw-32px))] p-3 text-xs"
           >
             {activePreviewRef && (
-              <div className="space-y-2">
+              <div className="flex flex-col gap-2">
                 <div className="flex items-start gap-2">
                   <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-foreground">
                     {formatFileReferenceFullLabel(activePreviewRef)}
                   </span>
                   {(activePreviewRef.dirty || activePreviewRef.truncated) && (
-                    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 rounded bg-secondary px-1 py-0.5 text-[10px] text-muted-foreground">
                       {activePreviewRef.dirty ? '未保存' : '已截断'}
                     </span>
                   )}
@@ -767,7 +767,7 @@ export function ComposerEditor({
                 ) : (
                   <p className="text-[11px] text-muted-foreground">无代码片段预览</p>
                 )}
-                <div className="flex items-center justify-end gap-1 pt-0.5">
+                <div className="flex items-center justify-end gap-1 pt-1">
                   {onOpenFileReference && (
                     <Button
                       type="button"
@@ -821,7 +821,7 @@ export function ComposerEditor({
       )}
       {dragging && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/10 text-xs font-medium text-primary">
-          <ImagePlus className="size-4 mr-1.5" />
+          <ImagePlus className="size-4 mr-2" />
           松开以附加图片
         </div>
       )}

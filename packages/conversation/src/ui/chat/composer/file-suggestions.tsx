@@ -59,7 +59,7 @@ export function FileSuggestions({
             aria-label="当前会话网页标签"
             className={cn(showFiles && 'mb-1 border-b border-border/50 pb-1')}
           >
-            <div className="px-3 pb-1 pt-1.5 text-xs text-muted-foreground">当前会话网页标签</div>
+            <div className="px-3 pb-1 pt-2 text-xs text-muted-foreground">当前会话网页标签</div>
             {browserTabs.map((tab, index) => {
               let host = tab.url
               try {
@@ -79,7 +79,7 @@ export function FileSuggestions({
                     aria-selected={index === suggestionIndex}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => onCompleteBrowserTab(tab)}
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary/60"
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-secondary/60"
                   >
                     <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
                       {tab.favicon ? (
@@ -144,7 +144,7 @@ export function FileSuggestions({
                       aria-selected={optionIndex === suggestionIndex}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => onComplete(file)}
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary/60"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-secondary/60"
                     >
                       <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
                         {folder ? (

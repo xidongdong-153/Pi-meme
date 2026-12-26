@@ -4,7 +4,13 @@ import { Check, ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 export const Select = SelectPrimitive.Root
-export const SelectGroup = SelectPrimitive.Group
+export const SelectGroup = React.forwardRef<
+  React.ElementRef<typeof SelectPrimitive.Group>,
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Group>
+>(({ className, ...props }, ref) => (
+  <SelectPrimitive.Group ref={ref} className={cn('[&+&]:mt-2', className)} {...props} />
+))
+SelectGroup.displayName = SelectPrimitive.Group.displayName
 export const SelectValue = SelectPrimitive.Value
 
 export const SelectTrigger = React.forwardRef<
@@ -94,7 +100,7 @@ export const SelectLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Label
     ref={ref}
-    className={cn('px-2 py-1.5 text-xs font-semibold text-muted-foreground', className)}
+    className={cn('px-2 py-1 text-xs font-semibold text-muted-foreground', className)}
     {...props}
   />
 ))
@@ -107,17 +113,17 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex min-h-8 w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-2.5 pr-8 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 min-w-0 [&>span:last-child]:min-w-0 [&>span:last-child]:whitespace-normal [&>span:last-child]:leading-snug [&>span:last-child]:[overflow-wrap:anywhere]',
+      'relative flex min-h-8 w-full cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:whitespace-normal [&>span:first-child]:leading-snug [&>span:first-child]:[overflow-wrap:anywhere]',
       className,
     )}
     {...props}
   >
-    <span className="absolute right-2 flex size-3.5 items-center justify-center">
+    <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+    <span className="flex size-4 shrink-0 items-center justify-center">
       <SelectPrimitive.ItemIndicator>
         <Check className="size-4 text-primary" />
       </SelectPrimitive.ItemIndicator>
     </span>
-    <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
   </SelectPrimitive.Item>
 ))
 SelectItem.displayName = SelectPrimitive.Item.displayName
@@ -126,6 +132,6 @@ export const SelectSeparator = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Separator>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Separator>
 >(({ className, ...props }, ref) => (
-  <SelectPrimitive.Separator ref={ref} className={cn('-mx-1 my-1 h-px bg-border', className)} {...props} />
+  <SelectPrimitive.Separator ref={ref} className={cn('ui-bleed-x-1 my-1 h-px bg-border', className)} {...props} />
 ))
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName

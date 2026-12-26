@@ -380,7 +380,7 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
   const SubTrigger = kind === 'context' ? Context.ContextMenuSubTrigger : Dropdown.DropdownMenuSubTrigger
   const SubContent = kind === 'context' ? Context.ContextMenuSubContent : Dropdown.DropdownMenuSubContent
   const itemClassName = 'rounded-xl'
-  const subContentClassName = 'min-w-44 rounded-2xl p-1.5'
+  const subContentClassName = 'min-w-44 rounded-2xl p-1'
 
   if (target.kind === 'session') {
     const { session } = target
@@ -397,7 +397,7 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
     return (
       <>
         {menus.disabledReason && (
-          <p className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">{menus.disabledReason}</p>
+          <p className="max-w-64 px-2 py-2 text-xs text-muted-foreground">{menus.disabledReason}</p>
         )}
         <Item className={itemClassName} disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
           <Pencil />
@@ -476,7 +476,7 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
   return (
     <>
       {menus.disabledReason && (
-        <p className="max-w-64 px-2.5 py-1.5 text-xs text-muted-foreground">{menus.disabledReason}</p>
+        <p className="max-w-64 px-2 py-2 text-xs text-muted-foreground">{menus.disabledReason}</p>
       )}
       <Item
         className={itemClassName}
@@ -511,7 +511,7 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
               </Item>
             )}
             {menus.appsError && (
-              <div role="alert" className="px-2.5 py-2 text-xs text-destructive break-words">
+              <div role="alert" className="px-2 py-2 text-xs text-destructive break-words">
                 {menus.appsError}
               </div>
             )}
@@ -567,7 +567,7 @@ export function SidebarRowMenu({
         {children}
       </Context.ContextMenuTrigger>
       <Context.ContextMenuContent
-        className="min-w-48 rounded-2xl p-1.5"
+        className="min-w-48 rounded-2xl p-1"
         onCloseAutoFocus={(event) => {
           if (menus.dialogOpening.current) {
             menus.dialogOpening.current = false
@@ -619,7 +619,7 @@ export function SidebarMoreMenu({
       <Dropdown.DropdownMenuContent
         align="start"
         sideOffset={6}
-        className="min-w-48 rounded-2xl p-1.5"
+        className="min-w-48 rounded-2xl p-1"
         onCloseAutoFocus={(event) => {
           if (menus.dialogOpening.current) {
             menus.dialogOpening.current = false

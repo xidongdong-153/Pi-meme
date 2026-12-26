@@ -26,11 +26,11 @@ export function ComposerAnnotationSummary({
   return (
     <Popover open={open && annotations.length > 0} onOpenChange={setOpen}>
       {annotations.length > 0 ? (
-        <div className="group mb-1.5 inline-flex h-7 w-fit max-w-full self-start items-center rounded-lg border border-border bg-secondary/50 text-xs">
+        <div className="group mb-2 inline-flex h-7 w-fit max-w-full self-start items-center rounded-lg border border-border bg-secondary/50 text-xs">
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 px-2.5"
+              className="flex h-full min-w-0 cursor-pointer items-center gap-1 px-3"
               aria-label={`查看 ${annotations.length} 条批注`}
             >
               <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
@@ -52,14 +52,10 @@ export function ComposerAnnotationSummary({
           </Button>
         </div>
       ) : null}
-      <PopoverContent
-        side="top"
-        align="start"
-        className="max-h-80 w-[min(360px,calc(100vw-32px))] overflow-y-auto p-1.5"
-      >
+      <PopoverContent side="top" align="start" className="max-h-80 w-[min(360px,calc(100vw-32px))] overflow-y-auto p-1">
         <div className="divide-y divide-border/70">
           {annotations.map(({ id, value }, index) => (
-            <div key={id} className="px-2.5 py-3">
+            <div key={id} className="px-3 py-3">
               <div className="flex items-center gap-2">
                 {value.image ? (
                   <img
@@ -75,7 +71,7 @@ export function ComposerAnnotationSummary({
                 <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[11px] font-semibold tabular-nums text-primary">
                   {index + 1}
                 </span>
-                <span className="truncate rounded-md border border-border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                <span className="truncate rounded-md border border-border px-1 py-0.5 font-mono text-xs text-muted-foreground">
                   {annotationTargetLabel(value)}
                 </span>
                 <span className="min-w-0 flex-1" />
@@ -108,7 +104,7 @@ export function ComposerAnnotationSummary({
               </div>
               <p className="mt-1 truncate text-[11px] text-muted-foreground">{annotationSourceLabel(value)}</p>
               {editing === id ? (
-                <div className="mt-2 space-y-2">
+                <div className="mt-2 flex flex-col gap-2">
                   <textarea
                     aria-label="编辑批注说明"
                     className="min-h-14 w-full resize-none rounded-md border border-border bg-background p-2 text-xs outline-none"
@@ -141,7 +137,7 @@ export function ComposerAnnotationSummary({
                 </div>
               ) : (
                 <p
-                  className={`mt-1.5 whitespace-pre-wrap break-words text-xs ${value.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
+                  className={`mt-2 whitespace-pre-wrap break-words text-xs ${value.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
                 >
                   {value.comment.trim() || annotationEmptyComment(value)}
                 </p>

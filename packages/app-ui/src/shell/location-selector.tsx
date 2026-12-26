@@ -52,7 +52,7 @@ export function LocationSelector({
             aria-label={current ? `工作位置：${label}` : label}
             aria-description={disabledReason}
             disabled={Boolean(disabledReason)}
-            className="flex h-6 min-w-0 max-w-[180px] shrink items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
+            className="flex h-6 min-w-0 max-w-[180px] shrink items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
           >
             {current?.local ? (
               <Monitor className="size-3.5 shrink-0" />
@@ -77,7 +77,7 @@ export function LocationSelector({
                 setQuery('')
                 searchRef.current?.focus()
               }}
-              className="flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-secondary"
+              className="flex max-w-full items-center gap-1 rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-secondary"
             >
               <ArrowLeft className="size-3.5 shrink-0" />
               <span className="min-w-0 [overflow-wrap:anywhere]">{serviceLabel(targetService)}</span>
@@ -118,7 +118,7 @@ export function LocationSelector({
                         })
                         setOpen(false)
                       }}
-                      className="block w-full rounded-lg px-2 py-1.5 text-left text-xs [overflow-wrap:anywhere] hover:bg-secondary disabled:opacity-50"
+                      className="block w-full rounded-lg px-2 py-2 text-left text-xs [overflow-wrap:anywhere] hover:bg-secondary disabled:opacity-50"
                     >
                       {project.name}
                     </button>
@@ -134,7 +134,7 @@ export function LocationSelector({
                         setQuery('')
                         searchRef.current?.focus()
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-secondary"
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary"
                     >
                       {service.local ? (
                         <Monitor className="size-3.5 shrink-0" />

@@ -468,14 +468,14 @@ export function ModelPickerPopover({
           className={cn(
             'model-picker-trigger inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors',
             mobile
-              ? 'h-9 w-auto gap-1.5 rounded-full bg-transparent px-2.5 text-[13px] font-normal text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
-              : 'size-6 rounded-md bg-transparent p-0 text-muted-foreground hover:bg-secondary/60 hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground @min-[500px]:h-6 @min-[500px]:w-auto @min-[500px]:gap-1.5 @min-[500px]:px-1.5 @min-[500px]:text-xs @min-[500px]:font-normal',
+              ? 'h-9 w-auto gap-1 rounded-full bg-transparent px-3 text-[13px] font-normal text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
+              : 'size-6 rounded-md bg-transparent p-0 text-muted-foreground hover:bg-secondary/60 hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground @min-[500px]:h-6 @min-[500px]:w-auto @min-[500px]:gap-1 @min-[500px]:px-2 @min-[500px]:text-xs @min-[500px]:font-normal',
             disabled && 'cursor-not-allowed opacity-60',
             open && mobile && 'bg-secondary text-foreground',
           )}
         >
           {mobile ? (
-            <div className="flex min-w-0 max-w-[185px] items-center gap-1.5">
+            <div className="flex min-w-0 max-w-[185px] items-center gap-1">
               {showFast && <Zap aria-hidden className="size-3.5 shrink-0 fill-current text-foreground" />}
               <span className="min-w-0 truncate">{displayName}</span>
               {activeLevels.length > 1 && (
@@ -495,7 +495,7 @@ export function ModelPickerPopover({
                 aria-hidden
                 className="model-picker-trigger-accent size-6 shrink-0 p-1 text-current @min-[500px]:hidden"
               />
-              <div className="hidden min-w-0 max-w-[200px] items-center gap-1.5 @min-[500px]:inline-flex">
+              <div className="hidden min-w-0 max-w-[200px] items-center gap-1 @min-[500px]:inline-flex">
                 {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-foreground" />}
                 <span className="min-w-0 truncate">{displayName}</span>
                 {activeLevels.length > 1 && (
@@ -569,7 +569,7 @@ export function ModelPickerPopover({
                       onClick={() => setView('models')}
                       aria-label={modelName ? `${modelName}，切换模型` : '选择模型'}
                       className={cn(
-                        'mt-0.5 inline-flex max-w-full items-center justify-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs leading-tight text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'mt-1 inline-flex max-w-full items-center justify-center gap-1 rounded-md px-2 py-0.5 text-xs leading-tight text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         mobile && 'min-h-8 text-[13px]',
                       )}
                     >
@@ -609,7 +609,7 @@ export function ModelPickerPopover({
                 </button>
                 <span
                   aria-hidden="true"
-                  className="model-picker-reset-hint pointer-events-none absolute right-0 bottom-full z-30 mb-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium shadow-md"
+                  className="model-picker-reset-hint pointer-events-none absolute right-0 bottom-full z-30 mb-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium shadow-md"
                 >
                   重置为默认
                 </span>
@@ -618,7 +618,7 @@ export function ModelPickerPopover({
 
             {/* 步进滑块：蓝色全圆角胶囊轨道 + 内嵌白球 Thumb */}
             {activeLevels.length > 1 && (
-              <div className="px-0.5">
+              <div>
                 <div
                   ref={trackRef}
                   role="slider"
@@ -759,8 +759,8 @@ export function ModelPickerPopover({
             </div>
 
             {(showSearch || query) && (
-              <div className="relative shrink-0 px-0.5">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+              <div className="relative shrink-0">
+                <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   aria-label="搜索模型"
                   placeholder="搜索模型..."
@@ -777,7 +777,7 @@ export function ModelPickerPopover({
                     type="button"
                     aria-label="清空模型搜索"
                     onClick={() => setQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
                   >
                     <X className="size-3" />
                   </button>
@@ -789,10 +789,10 @@ export function ModelPickerPopover({
               role="region"
               aria-label="可用模型"
               tabIndex={0}
-              className="min-h-0 max-h-[min(17rem,var(--radix-popover-content-available-height,calc(100dvh-160px)))] overflow-y-auto overscroll-contain space-y-0.5 outline-none"
+              className="flex min-h-0 max-h-[min(17rem,var(--radix-popover-content-available-height,calc(100dvh-160px)))] flex-col gap-0 overflow-y-auto overscroll-contain outline-none"
             >
               {resolvedDefaultModel && !search && (
-                <div className="mb-1 border-b border-border/60 pb-1.5">
+                <div className="mb-1 border-b border-border/60 pb-1">
                   <button
                     type="button"
                     disabled={disabled || busy}
@@ -801,8 +801,8 @@ export function ModelPickerPopover({
                       onSelectModel(resolvedDefaultModel)
                     }}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left transition-colors cursor-pointer text-foreground hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                      mobile ? 'min-h-[44px] py-2' : 'py-1.5',
+                      'flex w-full items-center justify-between gap-2 rounded-xl px-2 text-left transition-colors cursor-pointer text-foreground hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      mobile ? 'min-h-[44px] py-2' : 'min-h-8 py-2',
                     )}
                   >
                     <span className="min-w-0">
@@ -820,8 +820,8 @@ export function ModelPickerPopover({
                   {groups.length > 1 && (
                     <div
                       className={cn(
-                        'px-2.5 pb-1 text-[11px] font-medium text-muted-foreground/80 select-none',
-                        groupIndex === 0 ? 'pt-0.5' : 'pt-2',
+                        'px-2 pb-1 text-[11px] font-medium text-muted-foreground/80 select-none',
+                        groupIndex === 0 ? 'pt-1' : 'pt-4',
                       )}
                     >
                       {group.name}
@@ -842,8 +842,8 @@ export function ModelPickerPopover({
                           onSelectModel(model)
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                          mobile ? 'min-h-[44px] py-2.5' : 'py-1.5',
+                          'flex w-full items-center justify-between gap-2 rounded-xl px-2 text-left text-sm leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                          mobile ? 'min-h-[44px] py-2' : 'min-h-8 py-2',
                           isSelected
                             ? 'bg-secondary text-foreground font-medium'
                             : 'text-foreground/90 hover:bg-secondary/60 hover:text-foreground',

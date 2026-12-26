@@ -921,7 +921,7 @@ export function WorkspacePanels({
                   setPinnedAnnouncement('会话标签页已固定在首位，无法移动')
                 }
               }}
-              className="flex h-7 w-40 max-w-60 items-center gap-1.5 pl-2.5 pr-1 text-xs"
+              className="flex h-7 w-40 max-w-60 items-center gap-1 pl-2 pr-1 text-xs"
             >
               <span aria-hidden="true" data-tab-pinned-icon="" className={tabIconClassName}>
                 <MessageCircle />
@@ -1012,7 +1012,7 @@ export function WorkspacePanels({
                   itemProps.onKeyDown(event)
                 }}
                 onClick={() => selectTab(id)}
-                className={`flex h-7 min-w-0 items-center gap-1.5 pl-2.5 pr-1 text-xs ${browserTab || directory ? 'min-w-28 max-w-56' : unified ? 'min-w-20 max-w-36' : ''}`}
+                className={`flex h-7 min-w-0 items-center gap-1 pl-2 pr-1 text-xs ${browserTab || directory ? 'min-w-28 max-w-56' : unified ? 'min-w-20 max-w-36' : ''}`}
               >
                 <span aria-hidden="true" className={tabIconClassName}>
                   {icon}
@@ -1114,7 +1114,7 @@ export function WorkspacePanels({
               <ContextMenu key={id}>
                 <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
                 <ContextMenuContent className="max-w-72">
-                  <p className="truncate px-2.5 py-1.5 text-xs text-muted-foreground">
+                  <p className="truncate px-2 py-1 text-xs text-muted-foreground">
                     {browserTabItem?.title || browserTabItem?.url || title}
                   </p>
                   {browserId && browserPlatform ? (
@@ -1174,7 +1174,7 @@ export function WorkspacePanels({
             <ContextMenu key={id}>
               <ContextMenuTrigger asChild>{tabChip}</ContextMenuTrigger>
               <ContextMenuContent className="max-w-72">
-                <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{directory}</p>
+                <p className="px-2 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{directory}</p>
                 <ContextMenuItem onSelect={() => closeTab(id)}>关闭标签页</ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
@@ -1212,7 +1212,7 @@ export function WorkspacePanels({
           <div className="flex h-full min-w-0 flex-1 items-center overflow-hidden bg-transparent window-drag">
             <PageHeaderSidebar open={sidebarOpen}>
               <PageHeaderNavigation nativeWindow={nativeWindow} back={back} forward={forward} />
-              <div className="no-drag flex items-center gap-0.5">
+              <div className="no-drag flex items-center gap-1">
                 {onSearch && (
                   <Button
                     variant="ghost"
@@ -1246,7 +1246,7 @@ export function WorkspacePanels({
                 )}
                 {/* 内容靠右钉住。栏宽拉开时从左侧露出，而不是等宽度到位后整组冒出来。 */}
                 <div
-                  className="pane-clip flex h-full w-full items-center justify-between pl-3 pr-2"
+                  className="pane-clip flex h-full w-full items-center justify-between gap-2 px-3"
                   style={{ width: rightPane.dragging ? '100%' : rightWidth }}
                 >
                   {renderTabs()}
@@ -1403,7 +1403,7 @@ export function WorkspacePanels({
                               <button
                                 type="button"
                                 aria-label="切换默认浏览器配置"
-                                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/60 bg-secondary/50 px-2.5 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                                className="inline-flex h-7 items-center gap-1 rounded-full border border-border/60 bg-secondary/50 px-2 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer"
                               >
                                 <span
                                   aria-hidden="true"
@@ -1415,9 +1415,7 @@ export function WorkspacePanels({
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" side="bottom" className="w-56">
-                              <p className="px-2.5 py-1 text-[11px] text-muted-foreground">
-                                全局默认配置（新标签使用）
-                              </p>
+                              <p className="px-2 py-1 text-[11px] text-muted-foreground">全局默认配置（新标签使用）</p>
                               {browserProfiles.map((profile) => {
                                 const selected = profile.id === activeProfileId
                                 return (
@@ -1438,7 +1436,7 @@ export function WorkspacePanels({
                                 )
                               })}
                               <DropdownMenuSeparator />
-                              <p className="px-2.5 py-1 text-[11px] text-muted-foreground">以指定配置新建标签</p>
+                              <p className="px-2 py-1 text-[11px] text-muted-foreground">以指定配置新建标签</p>
                               {browserProfiles.map((profile) => (
                                 <DropdownMenuItem
                                   key={`new:${profile.id}`}
@@ -1511,7 +1509,7 @@ export function WorkspacePanels({
                               else open(firstId, 'launcher')
                             }}
                           >
-                            <label className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full border border-border/60 bg-secondary/55 px-4 text-sm text-muted-foreground shadow-xs focus-within:border-ring/60 focus-within:bg-secondary/80">
+                            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-border/60 bg-secondary/55 px-4 text-sm text-muted-foreground shadow-xs focus-within:border-ring/60 focus-within:bg-secondary/80">
                               <Search className="size-4 shrink-0 text-muted-foreground" />
                               <input
                                 autoFocus
@@ -1537,7 +1535,7 @@ export function WorkspacePanels({
                       </div>
 
                       <div>
-                        <div className="mb-2.5 flex items-center justify-between">
+                        <div className="mb-2 flex items-center justify-between">
                           <h2 className="text-xs font-medium text-muted-foreground">打开</h2>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -1593,7 +1591,7 @@ export function WorkspacePanels({
                         </div>
 
                         <div
-                          className="grid grid-cols-2 gap-2.5 @min-[36rem]:grid-cols-4"
+                          className="grid grid-cols-2 gap-3 @min-[36rem]:grid-cols-4"
                           onFocusCapture={(event) => {
                             launcherFocus.current = event.target as HTMLElement
                           }}
@@ -1602,7 +1600,7 @@ export function WorkspacePanels({
                             <button
                               type="button"
                               onClick={handleOpenSideChat}
-                              className="group flex min-h-20 min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-border/40 bg-secondary/40 p-3.5 text-left text-sm text-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                              className="group flex min-h-20 min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-border/40 bg-secondary/40 p-4 text-left text-sm text-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                             >
                               <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground group-hover:text-foreground [&>svg]:size-4">
                                 <MessageSquarePlus />
@@ -1615,7 +1613,7 @@ export function WorkspacePanels({
                               key={panel.id}
                               type="button"
                               onClick={() => open(panel.id, 'launcher')}
-                              className="group flex min-h-20 min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-border/40 bg-secondary/40 p-3.5 text-left text-sm text-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                              className="group flex min-h-20 min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-border/40 bg-secondary/40 p-4 text-left text-sm text-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                             >
                               <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground group-hover:text-foreground [&>svg]:size-4 [&>img]:size-4 [&>img]:object-contain">
                                 {panel.icon}
@@ -1633,7 +1631,7 @@ export function WorkspacePanels({
 
                       {bookmarkSites.length > 0 ? (
                         <div>
-                          <div className="mb-2.5 flex items-center justify-between">
+                          <div className="mb-2 flex items-center justify-between">
                             <h2 className="text-xs font-medium text-muted-foreground">已收藏 / 固定站点</h2>
                             {onBrowserSettings ? (
                               <button
@@ -1660,7 +1658,7 @@ export function WorkspacePanels({
                                     onClick={() => {
                                       if (site.valid) onOpenWebPage?.(item.url, activeProfileId)
                                     }}
-                                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2.5 pr-14 text-left cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 ui-clear-end-fullscreen text-left cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   >
                                     <BrowserFavicon
                                       src={site.valid ? item.favicon : undefined}
@@ -1680,7 +1678,7 @@ export function WorkspacePanels({
                                       ) : null}
                                     </div>
                                   </button>
-                                  <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto motion-reduce:transition-none">
+                                  <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto motion-reduce:transition-none">
                                     {browserPlatform?.bookmarkSave ? (
                                       <button
                                         type="button"
@@ -1721,7 +1719,7 @@ export function WorkspacePanels({
 
                       {frequentSites.length > 0 ? (
                         <div>
-                          <h2 className="mb-2.5 text-xs font-medium text-muted-foreground">常访与最近</h2>
+                          <h2 className="mb-2 text-xs font-medium text-muted-foreground">常访与最近</h2>
                           <div className="grid grid-cols-1 gap-2 @min-[28rem]:grid-cols-2 @min-[42rem]:grid-cols-3">
                             {frequentSites.map((item) => {
                               const site = formatBrowserSite(item)
@@ -1737,7 +1735,7 @@ export function WorkspacePanels({
                                     onClick={() => {
                                       if (site.valid) onOpenWebPage?.(item.url, activeProfileId)
                                     }}
-                                    className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-2.5 pr-[2rem] text-left cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2 pr-[2rem] text-left cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   >
                                     <BrowserFavicon
                                       src={site.valid ? item.favicon : undefined}

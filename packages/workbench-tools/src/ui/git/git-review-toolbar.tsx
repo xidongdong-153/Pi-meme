@@ -86,14 +86,14 @@ export function GitReviewToolbar({
   children?: ReactNode
 }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/70 px-3 py-2.5">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border/70 px-3 py-2">
       <div className="flex h-8 items-center gap-2 rounded-full bg-secondary/70 pr-3">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label={`变更范围：${scopeLabels[scope]}`}
-              className="flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
             >
               {scopeLabels[scope]}
               <ChevronDown className="size-3" />
@@ -101,14 +101,14 @@ export function GitReviewToolbar({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="bottom">
             <DropdownMenuRadioGroup value={scope} onValueChange={(value) => onScope(value as ReviewScope)}>
-              <div className="px-2.5 py-1.5 text-[10px] text-muted-foreground">Agent 修改</div>
+              <div className="px-2 py-2 text-[10px] text-muted-foreground">Agent 修改</div>
               {(['turn', 'previous-turn'] as const).map((value) => (
                 <DropdownMenuRadioItem key={value} value={value}>
                   {scopeLabels[value]}
                 </DropdownMenuRadioItem>
               ))}
               <DropdownMenuSeparator />
-              <div className="px-2.5 py-1.5 text-[10px] text-muted-foreground">Git 变更</div>
+              <div className="px-2 py-2 text-[10px] text-muted-foreground">Git 变更</div>
               {(['uncommitted', 'unstaged', 'staged', 'commit', 'branch'] as const).map((value) => (
                 <DropdownMenuRadioItem key={value} value={value}>
                   {scopeLabels[value]}
@@ -121,7 +121,7 @@ export function GitReviewToolbar({
         <span className="font-mono text-xs tabular-nums text-rose-600 dark:text-rose-400">−{deletions}</span>
       </div>
       {children}
-      <div className="ml-auto flex items-center gap-0.5 rounded-full bg-secondary/60 p-0.5">
+      <div className="ml-auto flex items-center gap-1 rounded-full bg-secondary/60 p-1">
         <ReviewTool label="刷新变更" disabled={loading} onClick={onRefresh}>
           <RefreshCw className={loading ? 'animate-spin' : ''} />
         </ReviewTool>

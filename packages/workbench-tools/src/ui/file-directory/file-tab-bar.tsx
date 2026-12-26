@@ -290,8 +290,8 @@ export function FileTabBar({
                     }
                   }}
                   className={cn(
-                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-border/50 px-2.5 text-xs transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-                    mobile ? 'min-h-10 py-1.5' : 'h-9',
+                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1 border-r border-border/50 px-3 text-xs transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    mobile ? 'min-h-10 py-2' : 'h-9',
                     active
                       ? 'bg-background text-foreground'
                       : 'text-muted-foreground hover:bg-secondary/45 hover:text-foreground',
@@ -321,8 +321,8 @@ export function FileTabBar({
                       onRequestClose([tab.path])
                     }}
                     className={cn(
-                      'file-tab-close relative ml-0.5 inline-flex shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                      mobile ? 'size-9 -mr-1.5' : 'size-5',
+                      'file-tab-close relative ml-1 inline-flex shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                      mobile ? 'size-9 -mr-1' : 'size-5',
                     )}
                   >
                     {dirty && (
@@ -330,7 +330,7 @@ export function FileTabBar({
                         aria-label="未保存"
                         className={cn(
                           'size-2 rounded-full bg-primary transition-opacity',
-                          mobile ? 'mr-0.5' : 'group-hover:opacity-0 group-focus-within:opacity-0',
+                          mobile ? 'mr-1' : 'group-hover:opacity-0 group-focus-within:opacity-0',
                         )}
                       />
                     )}
@@ -443,7 +443,7 @@ export function FileTabBar({
                 variant="ghost"
                 size="sm"
                 aria-label={`已打开文件（${tabs.length}）`}
-                className={cn('gap-1 px-1.5 text-[11px] text-muted-foreground', mobile ? 'min-h-9 min-w-9' : 'h-7')}
+                className={cn('gap-1 px-2 text-[11px] text-muted-foreground', mobile ? 'min-h-9 min-w-9' : 'h-7')}
               >
                 <span>{tabs.length}</span>
                 <ChevronDown className="size-3" />

@@ -422,15 +422,15 @@ export function ModelConfigForm({
   const allChoicesSelected = choices.length > 0 && selectedChoiceCount === choices.length
 
   const renderApiKeyControl = (compactLayout = false) => (
-    <div className={cn('flex min-w-0 flex-col gap-1.5', !compactLayout && 'sm:col-span-2')}>
+    <div className={cn('flex min-w-0 flex-col gap-2', !compactLayout && 'sm:col-span-2')}>
       <div className="flex items-center justify-between gap-2">
-        <label className="inline-flex items-center gap-1.5 text-xs font-medium leading-snug" htmlFor="model-api-key">
+        <label className="inline-flex items-center gap-1 text-xs font-medium leading-snug" htmlFor="model-api-key">
           {compactLayout && <KeyRound aria-hidden="true" className="size-3.5 text-muted-foreground" />}
           API Key{provider?.hasApiKey && !clearKey ? '（已配置，留空保留）' : ''}
         </label>
         {compactLayout && <span className="text-[11px] text-muted-foreground">独立安全保存，不写入明文 JSON</span>}
       </div>
-      <div className="flex gap-1.5">
+      <div className="flex gap-2">
         <Input
           className={settingsControlClassName}
           id="model-api-key"
@@ -501,12 +501,12 @@ export function ModelConfigForm({
             void save()
           }}
         >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5 pr-12">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4 pr-12">
             <div className="flex min-w-0 items-center gap-3">
               <BrandMark size={28} />
               <div className="min-w-0">
                 <DialogTitle className="text-base">{provider ? '编辑服务商' : '添加服务商'}</DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs">
+                <DialogDescription className="mt-1 text-xs">
                   {mode === 'json' ? '直接编辑服务商完整 JSON，支持格式化与即时校验。' : '配置接口连接并勾选可用模型。'}
                 </DialogDescription>
               </div>
@@ -515,7 +515,7 @@ export function ModelConfigForm({
               <div
                 role="group"
                 aria-label="编辑模式"
-                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/60 bg-secondary/50 p-0.5"
+                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/60 bg-secondary/50 p-1"
               >
                 <button
                   type="button"
@@ -523,7 +523,7 @@ export function ModelConfigForm({
                   disabled={locked}
                   onClick={() => switchMode('form')}
                   className={cn(
-                    'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+                    'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
                     mode === 'form'
                       ? 'bg-background font-medium text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground',
@@ -538,7 +538,7 @@ export function ModelConfigForm({
                   disabled={locked}
                   onClick={() => switchMode('json')}
                   className={cn(
-                    'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+                    'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
                     mode === 'json'
                       ? 'bg-background font-medium text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground',
@@ -568,10 +568,10 @@ export function ModelConfigForm({
           </div>
 
           <ScrollArea aria-label="模型配置内容" className="min-h-0 min-w-0 flex-1">
-            <fieldset disabled={locked} className="min-w-0 space-y-5 p-5">
+            <fieldset disabled={locked} className="flex min-w-0 flex-col gap-4 p-6">
               {mode === 'json' ? (
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-border/70 bg-card/40 p-3.5">{renderApiKeyControl(true)}</div>
+                <div className="flex flex-col gap-4">
+                  <div className="rounded-xl border border-border/70 bg-card/40 p-4">{renderApiKeyControl(true)}</div>
                   <JsonCodeEditor
                     id="provider-full-json"
                     ariaLabel="服务商完整配置 JSON"
@@ -671,7 +671,7 @@ export function ModelConfigForm({
                     description={`ID: ${id} · 请求头与协议兼容参数`}
                     className="bg-card/40 [&>button]:text-xs [&>button>span>span+span]:text-[11px]"
                   >
-                    <div className="space-y-4">
+                    <div className="flex flex-col gap-4">
                       <FormField label="服务商 ID">
                         <Input
                           className={cn(settingsControlClassName, 'font-mono')}
@@ -707,7 +707,7 @@ export function ModelConfigForm({
                   <div className="grid min-h-0 gap-4 lg:grid-cols-2">
                     <section
                       aria-label="接口模型列表"
-                      className="flex h-[24rem] min-w-0 flex-col gap-2.5 rounded-xl border border-border/70 bg-card/40 p-3"
+                      className="flex h-[24rem] min-w-0 flex-col gap-3 rounded-xl border border-border/70 bg-card/40 p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="whitespace-nowrap text-xs font-medium">接口模型列表</h3>
@@ -719,7 +719,7 @@ export function ModelConfigForm({
                           onClick={() => void discover()}
                           disabled={!baseUrl}
                         >
-                          <RefreshCw className={cn('mr-1.5 size-3.5', fetching && 'animate-spin')} />
+                          <RefreshCw className={cn('mr-2 size-3.5', fetching && 'animate-spin')} />
                           {fetching ? '获取中…' : '获取模型列表'}
                         </Button>
                       </div>
@@ -812,7 +812,7 @@ export function ModelConfigForm({
                           )}
                         </div>
                       </ScrollArea>
-                      <div className="flex gap-1.5">
+                      <div className="flex gap-2">
                         <Input
                           className={cn(settingsControlClassName, 'font-mono')}
                           aria-label="自定义模型 ID"
@@ -847,7 +847,7 @@ export function ModelConfigForm({
 
                     <section
                       aria-label="已选模型设置"
-                      className="flex h-[24rem] min-w-0 flex-col gap-2.5 rounded-xl border border-border/70 bg-card/40 p-3"
+                      className="flex h-[24rem] min-w-0 flex-col gap-3 rounded-xl border border-border/70 bg-card/40 p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="whitespace-nowrap text-xs font-medium tabular-nums">
@@ -855,7 +855,7 @@ export function ModelConfigForm({
                         </h3>
                       </div>
                       <ScrollArea aria-label="已选模型滚动列表" className="min-h-0 flex-1">
-                        <div className="space-y-2.5 pr-2">
+                        <div className="flex flex-col gap-2 pr-2">
                           {!models.length && (
                             <p className="py-10 text-center text-[11px] text-muted-foreground">
                               从左侧勾选或手动添加模型。
@@ -874,7 +874,7 @@ export function ModelConfigForm({
                             return (
                               <div
                                 key={model.id}
-                                className="space-y-2.5 rounded-lg border border-border/50 bg-secondary/35 p-3"
+                                className="flex flex-col gap-2 rounded-lg border border-border/50 bg-secondary/35 p-3"
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <h4 className="min-w-0 break-all font-mono text-xs font-medium">{model.id}</h4>
@@ -891,7 +891,7 @@ export function ModelConfigForm({
                                     <Trash2 className="size-3.5" />
                                   </Button>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                   <button
                                     type="button"
                                     aria-pressed={supportsReasoning}
@@ -947,9 +947,9 @@ export function ModelConfigForm({
                                   />
                                 </FormField>
                                 <CollapsibleSection title="高级模型参数" variant="inline">
-                                  <div className="space-y-3">
+                                  <div className="flex flex-col gap-3">
                                     {supportsReasoning && (
-                                      <div className="space-y-1.5">
+                                      <div className="flex flex-col gap-2">
                                         <p className="text-xs font-medium">可用思考档位</p>
                                         <div className="flex flex-wrap gap-1">
                                           {thinkingLevels.map((level) => {
@@ -1025,9 +1025,9 @@ export function ModelConfigForm({
                                       compact
                                     />
                                     {supportsReasoning && (
-                                      <div className="space-y-2">
+                                      <div className="flex flex-col gap-2">
                                         <p className="text-xs font-medium">思考等级映射</p>
-                                        <div className="grid grid-cols-2 gap-2.5">
+                                        <div className="grid grid-cols-2 gap-2">
                                           {thinkingLevels
                                             .filter((level) => model.thinkingLevelMap?.[level] !== null)
                                             .map((level) => (
@@ -1087,9 +1087,9 @@ export function ModelConfigForm({
           <div
             role="alertdialog"
             aria-label="放弃模型配置修改"
-            className="absolute inset-0 flex items-center justify-center bg-background/90 p-5"
+            className="absolute inset-0 flex items-center justify-center bg-background/90 p-6"
           >
-            <div className="space-y-4 rounded-xl border border-border bg-card p-5">
+            <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6">
               <p>有未保存的修改，是否放弃？</p>
               <div className="flex justify-end gap-2">
                 <Button

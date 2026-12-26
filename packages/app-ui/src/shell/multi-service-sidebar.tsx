@@ -328,7 +328,7 @@ export function MultiServiceSidebar({
 
   return (
     <aside aria-label="侧边栏" className="flex h-full w-full flex-col bg-transparent select-none">
-      <div className="shrink-0 space-y-1 px-3 pt-2 pb-1.5">
+      <div className="flex shrink-0 flex-col gap-1 px-3 pt-2 pb-2">
         <button
           type="button"
           onClick={() =>
@@ -340,7 +340,7 @@ export function MultiServiceSidebar({
           }
           disabled={activePaused}
           aria-describedby={activePaused ? pauseNoticeId : undefined}
-          className="flex h-8 w-full items-center gap-2 rounded-lg border border-border/50 bg-secondary/75 px-2.5 text-left text-xs font-medium text-foreground transition-colors duration-150 ease-out hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer group"
+          className="flex h-8 w-full items-center gap-2 rounded-lg border border-border/50 bg-secondary/75 px-2 text-left text-xs font-medium text-foreground transition-colors duration-150 ease-out hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer group"
         >
           <Plus className="size-3.5 shrink-0 text-foreground/85 transition-colors group-hover:text-primary" />
           <span>新聊天</span>
@@ -351,7 +351,7 @@ export function MultiServiceSidebar({
             aria-current={activeNav === 'schedules' ? 'page' : undefined}
             onClick={onSchedules}
             className={cn(
-              'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
               activeNav === 'schedules'
                 ? 'bg-secondary font-medium text-foreground'
                 : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
@@ -368,7 +368,7 @@ export function MultiServiceSidebar({
             aria-current={activeNav === 'customization' ? 'page' : undefined}
             onClick={onPlugins}
             className={cn(
-              'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
               activeNav === 'customization'
                 ? 'bg-secondary font-medium text-foreground'
                 : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
@@ -389,14 +389,14 @@ export function MultiServiceSidebar({
           {preferenceError}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pl-3 pr-1.5 [scrollbar-gutter:stable]">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pl-3 pr-2 [scrollbar-gutter:stable]">
         {showInitialLoading ? (
-          <div className="ui-loading-delayed space-y-4 py-3 px-1 animate-pulse">
-            <div className="space-y-2">
+          <div className="ui-loading-delayed flex flex-col gap-4 py-3 px-1 animate-pulse">
+            <div className="flex flex-col gap-2">
               <div className="h-3 w-10 bg-secondary/80 rounded" />
               <div className="h-7 w-full bg-secondary/40 rounded-lg" />
             </div>
-            <div className="space-y-2 pt-2">
+            <div className="flex flex-col gap-2 pt-2">
               <div className="h-3 w-10 bg-secondary/80 rounded" />
               <div className="h-7 w-full bg-secondary/40 rounded-lg" />
               <div className="h-7 w-full bg-secondary/30 rounded-lg" />
@@ -404,7 +404,7 @@ export function MultiServiceSidebar({
             </div>
           </div>
         ) : (
-          <div className="space-y-4 py-2 w-full min-w-0">
+          <div className="flex flex-col gap-4 py-2 w-full min-w-0">
             {hasPinned && (
               <SidebarSection
                 id="pinned"
@@ -463,7 +463,7 @@ export function MultiServiceSidebar({
                       <button
                         type="button"
                         onClick={() => setShowAllProjects((value) => !value)}
-                        className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                        className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
                       >
                         <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
                       </button>
@@ -514,13 +514,13 @@ export function MultiServiceSidebar({
                       <button
                         type="button"
                         onClick={() => setRecentsLimit(hiddenRecentsCount > 0 ? model.recents.length : 8)}
-                        className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                        className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
                       >
                         <span>{hiddenRecentsCount > 0 ? `再显示 ${hiddenRecentsCount} 项` : '收起'}</span>
                       </button>
                     )}
                     {model.recents.length === 0 && !sessionsLoading && (
-                      <div className="px-2 py-1.5 text-xs text-muted-foreground/60">暂无历史会话</div>
+                      <div className="px-2 py-2 text-xs text-muted-foreground/60">暂无历史会话</div>
                     )}
                   </>
                 }
@@ -534,7 +534,7 @@ export function MultiServiceSidebar({
           type="button"
           data-settings-trigger=""
           onClick={onSettings}
-          className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs text-muted-foreground transition-colors duration-150 ease-out hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-muted-foreground transition-colors duration-150 ease-out hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <Settings className="size-3.5 shrink-0" />
           <span>设置</span>

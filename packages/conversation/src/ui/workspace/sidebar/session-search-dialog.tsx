@@ -235,7 +235,7 @@ export function SessionSearchDialog({
           role="listbox"
           aria-label="聊天搜索结果"
           aria-busy={searching}
-          className="max-h-[min(60vh,32rem)] min-h-0 overflow-y-auto space-y-1"
+          className="flex max-h-[min(60vh,32rem)] min-h-0 flex-col gap-1 overflow-y-auto"
         >
           {results.map((entry, index) => (
             <div

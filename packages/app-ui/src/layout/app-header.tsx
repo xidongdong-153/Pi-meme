@@ -193,7 +193,7 @@ export function AppHeader({
               <DropdownMenuSubContent className="w-52">
                 {appsLoading && !apps.length && <DropdownMenuItem disabled>正在识别应用…</DropdownMenuItem>}
                 {appsError && (
-                  <div role="alert" className="px-2.5 py-2 text-xs text-destructive break-words">
+                  <div role="alert" className="px-2 py-2 text-xs text-destructive break-words">
                     {appsError}
                   </div>
                 )}
@@ -226,7 +226,7 @@ export function AppHeader({
       {/* 分区 1：左顶栏（宽度 = var(--workspace-sidebar-width)，与下方常驻左侧栏精确对齐） */}
       <PageHeaderSidebar open={sidebar.open}>
         <PageHeaderNavigation nativeWindow={nativeWindow} back={back} forward={forward} />
-        <div className="no-drag flex items-center gap-0.5">
+        <div className="no-drag flex items-center gap-1">
           {onSearch && (
             <Button
               variant="ghost"
@@ -253,13 +253,13 @@ export function AppHeader({
           workspaceTabs(sessionMenu)
         ) : (
           <>
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 disabled={busy}
                 aria-label="在顶栏选择项目"
                 onClick={(event) => onDirectory(event.currentTarget)}
-                className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground transition-colors max-w-[160px] truncate disabled:opacity-50 cursor-pointer"
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-background/50 hover:text-foreground transition-colors max-w-[160px] truncate disabled:opacity-50 cursor-pointer"
               >
                 <FolderOpen className="size-3.5 text-muted-foreground shrink-0" />
                 <span className="truncate">{project}</span>
@@ -274,7 +274,7 @@ export function AppHeader({
                   data-testid="fork-source"
                   onClick={() => onOpenForkSource?.(forkedFrom.path)}
                   aria-label={`返回来源会话：${forkedFrom.title}`}
-                  className="flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] text-primary transition-colors hover:bg-primary/20 max-w-[180px]"
+                  className="flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[0.6875rem] text-primary transition-colors hover:bg-primary/20 max-w-[180px]"
                 >
                   <GitFork className="size-3 shrink-0" />
                   <span className="truncate">返回</span>

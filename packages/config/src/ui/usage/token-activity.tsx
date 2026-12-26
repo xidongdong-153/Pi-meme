@@ -77,7 +77,7 @@ export function TokenActivity({ daily, today }: { daily: DailyTokenUsage[]; toda
   return (
     <section
       aria-label="Token 活动"
-      className={cn(settingsCardClassName, '@container/activity space-y-4 divide-y-0 p-4')}
+      className={cn(settingsCardClassName, '@container/activity flex flex-col gap-4 divide-y-0 p-4')}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex shrink-0 items-center gap-1" role="group" aria-label="统计年份">
@@ -141,7 +141,7 @@ export function TokenActivity({ daily, today }: { daily: DailyTokenUsage[]; toda
               isDay
                 ? 'grid grid-flow-col grid-rows-7 gap-[1px] @min-[520px]/activity:gap-[2px]'
                 : isMonth
-                  ? 'grid h-40 items-end gap-1 border-b border-border/60 @min-[480px]/activity:gap-1.5'
+                  ? 'grid h-40 items-end gap-1 border-b border-border/60 @min-[480px]/activity:gap-2'
                   : 'grid h-36 items-end gap-[1px] border-b border-border/60 @min-[520px]/activity:gap-[2px]'
             }
             style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
@@ -193,7 +193,7 @@ export function TokenActivity({ daily, today }: { daily: DailyTokenUsage[]; toda
           <div
             className={cn(
               'mt-2 grid text-[11px] text-muted-foreground',
-              period === 'month' ? 'grid-cols-12 gap-1 text-center @min-[480px]/activity:gap-1.5' : '',
+              period === 'month' ? 'grid-cols-12 gap-1 text-center @min-[480px]/activity:gap-2' : '',
             )}
             style={period === 'month' ? undefined : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
           >
@@ -226,11 +226,11 @@ export function TokenActivity({ daily, today }: { daily: DailyTokenUsage[]; toda
         </div>
         {period === 'day' && (
           <div aria-label="用量颜色从少到多" className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-            <span className="mr-0.5">少</span>
+            <span className="mr-1">少</span>
             {colors.map((color) => (
               <span key={color} className={`size-2.5 rounded-[2px] ${color}`} />
             ))}
-            <span className="ml-0.5">多</span>
+            <span className="ml-1">多</span>
           </div>
         )}
       </div>

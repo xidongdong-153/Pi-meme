@@ -86,14 +86,14 @@ function AvailableRelease({ result, info }: { result: AppUpdateCheck; info: AppU
     .filter(Boolean)
 
   return (
-    <div className="space-y-3 border-t border-border/60 bg-primary/[0.04] px-4 py-3.5 sm:px-5">
+    <div className="flex flex-col gap-3 border-t border-border/60 bg-primary/[0.04] px-4 py-3">
       <div className="flex items-baseline gap-2">
         <span className="font-mono text-xs font-semibold text-foreground select-text">v{version}</span>
         <span className="text-[11px] text-muted-foreground">新版本可用</span>
       </div>
       {notes.length === 1 && <p className="leading-relaxed break-words text-foreground/85">{notes[0]}</p>}
       {notes.length > 1 && (
-        <ul aria-label="更新亮点" className="space-y-1.5 leading-relaxed break-words text-foreground/85">
+        <ul aria-label="更新亮点" className="flex flex-col gap-1 leading-relaxed break-words text-foreground/85">
           {notes.map((note, index) => (
             <li key={index} className="flex gap-2">
               <span aria-hidden="true" className="mt-2 size-1 shrink-0 rounded-full bg-primary" />
@@ -110,10 +110,10 @@ function AvailableRelease({ result, info }: { result: AppUpdateCheck; info: AppU
         </p>
       )}
       {applicable ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-3">
             <a
-              className={cn(buttonVariants({ size: 'sm' }), settingsControlClassName, 'gap-1.5 px-3.5')}
+              className={cn(buttonVariants({ size: 'sm' }), settingsControlClassName, 'gap-1 px-3')}
               href={releaseAssetUrl(version, asset)}
               target="_blank"
               rel="noopener noreferrer"
@@ -134,10 +134,10 @@ function AvailableRelease({ result, info }: { result: AppUpdateCheck; info: AppU
           </a>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <span className="text-[11px] text-muted-foreground">此版本暂无适配当前系统和架构的安装包</span>
           <a
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), settingsControlClassName, 'gap-1.5')}
+            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), settingsControlClassName, 'gap-1')}
             href={releaseTagUrl(version)}
             target="_blank"
             rel="noopener noreferrer"
@@ -213,8 +213,8 @@ function UpdateCard({
 
   return (
     <SettingsCard className="divide-y-0" aria-busy={loading}>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
-        <div className="flex min-w-0 flex-1 basis-52 items-center gap-3.5">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="flex min-w-0 flex-1 basis-52 items-center gap-3">
           {primary ? (
             <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-secondary/50">
               <BrandMark size={28} />
@@ -224,19 +224,19 @@ function UpdateCard({
               <HostIcon aria-hidden="true" className="size-4" />
             </span>
           )}
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <p className={cn('break-words font-semibold tracking-tight', primary ? 'text-[15px]' : 'text-[13px]')}>
                 {title}
               </p>
               {info && <span className="font-mono text-xs text-muted-foreground select-text">v{info.version}</span>}
             </div>
-            <div className="flex min-h-4 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]">
+            <div className="flex min-h-4 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
               {status && (
                 <span
                   role={error ? 'alert' : 'status'}
                   className={cn(
-                    'inline-flex min-w-0 items-center gap-1.5 break-words',
+                    'inline-flex min-w-0 items-center gap-1 break-words',
                     textClass,
                     initialLoading && 'ui-loading-delayed',
                   )}
@@ -260,8 +260,8 @@ function UpdateCard({
             size="sm"
             className={cn(
               settingsControlClassName,
-              'shrink-0 gap-1.5',
-              hasUpdate && 'px-2.5 text-muted-foreground hover:text-foreground',
+              'shrink-0 gap-1',
+              hasUpdate && 'px-2 text-muted-foreground hover:text-foreground',
             )}
             aria-label={`${title}：${action}`}
             disabled={loading}
@@ -277,7 +277,7 @@ function UpdateCard({
       </div>
       <RevealContent ready={Boolean(error)}>
         {error && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-destructive/[0.05] px-4 py-2 text-[11px] text-muted-foreground sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-destructive/[0.05] px-4 py-3 text-[11px] text-muted-foreground">
             <span>也可以直接在发布页查看最新版本</span>
             <a
               href={releasesUrl}

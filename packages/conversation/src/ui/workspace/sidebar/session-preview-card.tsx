@@ -67,28 +67,28 @@ export function SessionPreviewCard({ open, anchorRef, session, projectName, unre
         data-session-preview-card
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
-        className="pointer-events-none w-64 max-w-72 rounded-xl border border-border/80 bg-popover px-3.5 py-3 text-popover-foreground shadow-lg motion-reduce:animate-none"
+        className="pointer-events-none w-64 max-w-72 rounded-xl border border-border/80 bg-popover px-4 py-3 text-popover-foreground shadow-lg motion-reduce:animate-none"
       >
-        <div className="space-y-2">
+        <div className="flex flex-col gap-2">
           <p className="text-xs font-semibold leading-relaxed text-popover-foreground break-words [overflow-wrap:anywhere]">
             {fullTitle}
           </p>
           {(displayProjectName || updatedAt || isUnread) && (
-            <div className="space-y-1 text-[11px] text-muted-foreground">
+            <div className="flex flex-col gap-1 text-[11px] text-muted-foreground">
               {displayProjectName && (
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
                   <Folder aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/80" />
                   <span className="truncate">{displayProjectName}</span>
                 </div>
               )}
               {updatedAt && (
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
                   <Clock aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/80" />
                   <span className="truncate tabular-nums">{updatedAt}</span>
                 </div>
               )}
               {isUnread && (
-                <div data-session-preview-unread="" className="flex items-center gap-1.5 min-w-0">
+                <div data-session-preview-unread="" className="flex items-center gap-1 min-w-0">
                   <SessionUnreadDot size="sm" />
                   <span>未读</span>
                 </div>

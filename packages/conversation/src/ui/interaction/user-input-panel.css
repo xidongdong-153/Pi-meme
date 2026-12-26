@@ -4,7 +4,7 @@
   flex-direction: column;
   min-width: 0;
   max-height: 60dvh;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--foreground) 14%, var(--background));
   border-radius: calc(var(--radius) * 2.5);
@@ -19,8 +19,8 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 16px 18px 8px;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-2);
   color: var(--user-input-muted);
 }
 
@@ -28,7 +28,7 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
 .user-input-title > svg {
@@ -48,7 +48,7 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .user-input-nav-button {
@@ -68,11 +68,11 @@
 }
 
 .user-input-close {
-  margin-left: 8px;
+  margin-left: var(--space-2);
 }
 
 .user-input-page {
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   font-size: inherit;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -81,13 +81,13 @@
 .user-input-content {
   min-width: 0;
   min-height: 0;
-  padding: 10px 18px 0;
+  padding: 0 var(--space-4);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .user-input-question {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-2);
   font-size: inherit;
   font-weight: 600;
   line-height: 20px;
@@ -98,7 +98,7 @@
 .user-input-options {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .user-input-option {
@@ -106,8 +106,8 @@
   width: 100%;
   min-height: 40px;
   align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
+  gap: var(--space-2);
+  padding: var(--space-2);
   border: 0;
   border-radius: calc(var(--radius) * 1.25);
   background: transparent;
@@ -145,7 +145,7 @@
 
 .user-input-option-description {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-1);
   color: var(--user-input-muted);
   font-size: inherit;
   font-weight: 400;
@@ -167,11 +167,11 @@
 
 .user-input-footer {
   flex-shrink: 0;
-  padding: 12px 18px 16px;
+  padding: var(--space-4);
 }
 
 .user-input-error {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-2);
   font-size: inherit;
 }
 
@@ -179,15 +179,15 @@
   display: flex;
   min-height: 44px;
   align-items: center;
-  margin-top: 12px;
-  padding: 7px 12px;
+  margin-top: var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--foreground) 18%, transparent);
   border-radius: calc(var(--radius) * 1.5);
 }
 
 .user-input-response:has(.user-input-textarea:focus) {
-  border-color: var(--ring);
-  outline: 1px solid var(--ring);
+  border-color: var(--composer-focus-border, var(--ring));
+  box-shadow: var(--composer-focus-shadow, 0 0 0 1px var(--ring));
 }
 
 .user-input-textarea {
@@ -197,7 +197,7 @@
   min-height: 28px;
   max-height: 120px;
   flex: 1;
-  padding: 4px 0;
+  padding: 0;
   resize: none;
   border: 0;
   outline: none;
@@ -216,13 +216,13 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .user-input-skip,
 .user-input-send {
   min-height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
   border-radius: 999px;
   font-weight: 600;

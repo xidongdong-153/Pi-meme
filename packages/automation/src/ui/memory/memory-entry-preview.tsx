@@ -82,9 +82,9 @@ export function MemoryEntryPreview({
   }, [entry.id])
 
   return (
-    <section aria-labelledby={headingId} className="min-w-0 space-y-5">
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1 pt-1">
+        <div className="flex min-w-0 flex-col gap-1 pt-1">
           <h3 id={headingId} className="text-sm font-medium leading-6 [overflow-wrap:anywhere]">
             {entry.title}
           </h3>
@@ -92,7 +92,7 @@ export function MemoryEntryPreview({
             {scopeLabel} · {entry.locked ? '手动保存，不自动覆盖' : '自动学习'}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <Button variant="ghost" size="sm" disabled={!writable} onClick={onEdit}>
             编辑
           </Button>
@@ -125,20 +125,20 @@ export function MemoryEntryPreview({
         role="region"
         aria-label="记忆内容"
         tabIndex={0}
-        className="max-h-[min(32rem,60vh)] min-w-0 space-y-5 overflow-y-auto overscroll-contain rounded-sm pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex max-h-[min(32rem,60vh)] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain rounded-sm pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="space-y-3">
+        <div className="flex flex-col gap-1">
           <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
             {linkedContent(entry.content)}
           </p>
           <p className="text-xs leading-5 text-muted-foreground">更新于 {updatedLabel}</p>
         </div>
         {entry.sources.length > 0 && (
-          <div className="border-t border-border/60 pt-2">
+          <div className="border-t border-border/60 pt-3">
             <Button
               variant="ghost"
               size="sm"
-              className="-ml-2 gap-1.5 px-2 text-muted-foreground"
+              className="-ml-2 gap-1 px-2 text-muted-foreground"
               aria-expanded={sourcesExpanded}
               aria-controls={sourcesId}
               onClick={() => setExpandedEntry(sourcesExpanded ? undefined : entry.id)}
@@ -147,9 +147,9 @@ export function MemoryEntryPreview({
               来源 · {entry.sources.length} 条
             </Button>
             <RevealContent id={sourcesId} ready={sourcesExpanded}>
-              <div className="space-y-4 pb-1 pt-3">
+              <div className="flex flex-col gap-4 pt-2 pb-1">
                 {entry.sources.map((source, index) => (
-                  <div key={source.id} className="space-y-1.5 border-l border-border pl-3">
+                  <div key={source.id} className="flex flex-col gap-1 border-l border-border pl-3">
                     {source.excerpt && (
                       <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
                         {source.excerpt}

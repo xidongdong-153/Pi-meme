@@ -427,8 +427,8 @@ export function BrowserOmnibox({
               ? 'h-11 rounded-t-[22px] rounded-b-none border-border/70 border-b-0 bg-popover px-4'
               : 'h-11 rounded-full border-border/60 bg-secondary/55 px-4 shadow-xs focus-within:border-foreground/20 focus-within:bg-popover/95'
             : showPopover
-              ? 'h-8 rounded-t-2xl rounded-b-none border-border/70 border-b-0 bg-popover px-2.5'
-              : 'h-8 rounded-full border-transparent bg-secondary/80 px-2.5 focus-within:border-foreground/20 focus-within:bg-popover/95',
+              ? 'h-8 rounded-t-2xl rounded-b-none border-border/70 border-b-0 bg-popover px-3'
+              : 'h-8 rounded-full border-transparent bg-secondary/80 px-3 focus-within:border-foreground/20 focus-within:bg-popover/95',
         )}
         onSubmit={(event) => {
           event.preventDefault()
@@ -562,7 +562,7 @@ export function BrowserOmnibox({
             aria-label={`当前缩放 ${zoomPercent}%，点击重置`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={onResetZoom}
-            className="shrink-0 rounded-full bg-background/70 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground hover:bg-background hover:text-foreground"
+            className="shrink-0 rounded-full bg-background/70 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground hover:bg-background hover:text-foreground"
           >
             {zoomPercent}%
           </button>
@@ -590,9 +590,7 @@ export function BrowserOmnibox({
           data-browser-popover="open"
           className={cn(
             'absolute left-0 right-0 z-50 mt-0 overflow-hidden border border-border/70 border-t border-t-border/40 bg-popover text-popover-foreground shadow-2xl',
-            variant === 'hero'
-              ? 'rounded-b-[22px] rounded-t-none pb-2 pt-1'
-              : 'rounded-b-2xl rounded-t-none pb-1.5 pt-1',
+            variant === 'hero' ? 'rounded-b-[22px] rounded-t-none pb-2 pt-1' : 'rounded-b-2xl rounded-t-none pb-2 pt-1',
           )}
         >
           {candidates.map((candidate, index) => {
@@ -609,8 +607,8 @@ export function BrowserOmnibox({
                   executeCandidate(candidate)
                 }}
                 className={cn(
-                  'group/item relative mr-2 flex cursor-pointer items-center gap-2.5 rounded-r-full transition-colors',
-                  variant === 'hero' ? 'py-2.5 pl-4 pr-3.5 text-[13px]' : 'py-2 pl-3 pr-3 text-xs',
+                  'group/item relative mr-2 flex cursor-pointer items-center gap-2 rounded-r-full transition-colors',
+                  variant === 'hero' ? 'py-2 pl-4 pr-4 text-[13px]' : 'py-2 pl-3 pr-3 text-xs',
                   active ? 'bg-foreground/[0.08] text-foreground' : 'text-foreground/90 hover:bg-foreground/[0.05]',
                 )}
               >

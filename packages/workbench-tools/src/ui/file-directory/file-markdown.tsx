@@ -1051,7 +1051,7 @@ export const FileMarkdown = memo(
               containerRef.current = el
               if (contentRef) contentRef.current = el
             }}
-            className="file-markdown min-h-0 flex-1 overflow-auto px-5 py-6 text-sm select-text focus:outline-none"
+            className="file-markdown min-h-0 flex-1 overflow-auto px-4 py-6 text-sm select-text focus:outline-none"
           >
             <article className="file-md-article">
               {frontmatter && (

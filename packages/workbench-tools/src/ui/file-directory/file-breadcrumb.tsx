@@ -118,13 +118,13 @@ export function FileBreadcrumb({
   const isPreviewMode = effectiveMode === 'preview'
   const showOutlineControl = Boolean(tab && isText && markdown && isPreviewMode && headings.length > 0)
   const iconBtnClass = mobile ? 'size-9' : 'size-6'
-  const textBtnClass = mobile ? 'h-9 px-2.5 text-xs' : 'h-6 px-2 text-[11px]'
+  const textBtnClass = mobile ? 'h-9 px-3 text-xs' : 'h-6 px-2 text-[11px]'
 
   return (
     <div
       className={cn(
         'flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-2',
-        mobile ? 'min-h-11 py-1' : 'min-h-7 py-0.5',
+        mobile ? 'min-h-11 py-1' : 'min-h-7 py-1',
       )}
     >
       <Button
@@ -164,10 +164,10 @@ export function FileBreadcrumb({
 
       <nav
         aria-label="文件路径"
-        className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[11px] text-muted-foreground"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[11px] text-muted-foreground"
       >
         {segments.length ? (
-          <ol className="flex min-w-0 items-center gap-0.5 overflow-hidden" title={path}>
+          <ol className="flex min-w-0 items-center gap-1 overflow-hidden" title={path}>
             {segments.map((segment, index) => {
               const isLast = index === segments.length - 1
               return (
@@ -185,16 +185,16 @@ export function FileBreadcrumb({
         )}
       </nav>
 
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-1">
         {tab && isText && markdown && allowSplit ? (
-          <div role="group" aria-label="视图模式" className="flex items-center rounded-md bg-secondary/50 p-0.5">
+          <div role="group" aria-label="视图模式" className="flex items-center rounded-md bg-secondary/50 p-1">
             <Button
               size="sm"
               variant="ghost"
               aria-pressed={effectiveMode === 'preview'}
               onClick={() => onToggleMode('preview')}
               className={cn(
-                'h-5 px-1.5 text-[11px]',
+                'h-5 px-2 text-[11px]',
                 effectiveMode === 'preview'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -208,7 +208,7 @@ export function FileBreadcrumb({
               aria-pressed={effectiveMode === 'split'}
               onClick={() => onToggleMode('split')}
               className={cn(
-                'h-5 gap-1 px-1.5 text-[11px]',
+                'h-5 gap-1 px-2 text-[11px]',
                 effectiveMode === 'split'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -222,7 +222,7 @@ export function FileBreadcrumb({
               aria-pressed={effectiveMode === 'edit'}
               onClick={() => onToggleMode('edit')}
               className={cn(
-                'h-5 px-1.5 text-[11px]',
+                'h-5 px-2 text-[11px]',
                 effectiveMode === 'edit'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -339,7 +339,7 @@ export function FileBreadcrumb({
               side="bottom"
               className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
             >
-              <p className="px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
+              <p className="px-2 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
               {!mobile &&
               ((splitActive && groupSide === 'right' && onMergeIntoLeft) ||
                 (!splitActive && canSplitRight && onSplitRight) ||

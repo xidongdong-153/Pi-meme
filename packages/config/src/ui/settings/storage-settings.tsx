@@ -128,11 +128,11 @@ export function StorageSettings({
     }
   }
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <SettingsGroup title="存储" aria-label="存储设置">
-        <SettingsCard className="space-y-3 divide-y-0 px-4 py-3" aria-busy={loading && !info}>
+        <SettingsCard className="flex flex-col gap-3 divide-y-0 px-4 py-3" aria-busy={loading && !info}>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-56 space-y-0.5">
+            <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
               <h4 className="font-medium">应用数据目录</h4>
               <p role="status" className="font-mono text-xs select-text" data-testid="storage-root">
                 <CrossfadeText className="grid min-h-4" textClassName="[overflow-wrap:anywhere]">
@@ -191,7 +191,7 @@ export function StorageSettings({
         <SettingsGroup title="缓存" aria-label="缓存设置">
           <SettingsCard className="space-y-3 divide-y-0 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
+              <div className="flex flex-col gap-1">
                 <h4 className="font-medium">可清理缓存</h4>
                 <p role="status" className="text-[11px] text-muted-foreground">
                   <CrossfadeText className="min-h-4 min-w-28">

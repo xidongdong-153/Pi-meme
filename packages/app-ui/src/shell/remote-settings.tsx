@@ -206,7 +206,7 @@ function SshSettings({
                         void perform(profile.id, () => registry.ssh.setEnabled(profile.id, enabled))
                       }}
                     />
-                    <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
                         <Globe aria-hidden="true" className="size-4 shrink-0 text-primary" />
                         <span className="min-w-0 [overflow-wrap:anywhere]">{profile.name}</span>
@@ -216,7 +216,7 @@ function SshSettings({
                         {profile.port ? ` · SSH 端口 ${profile.port}` : ''}
                       </p>
                       <p
-                        className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
+                        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
                         role="status"
                       >
                         {transitioning && <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />}

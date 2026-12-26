@@ -51,7 +51,7 @@ export function HostSettings({
   }
   const Icon = local ? Monitor : Server
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <SettingsCard>
         <SettingsRow className="justify-start">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary">
@@ -59,12 +59,12 @@ export function HostSettings({
           </span>
           <div className="min-w-0">
             <h3 className="font-medium">{local ? '此计算机' : '远程'}</h3>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">当前设置和插件属于此执行服务。</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">当前设置和插件属于此执行服务。</p>
           </div>
         </SettingsRow>
         {!local && (
           <SettingsRow>
-            <dl className="min-w-0 space-y-0.5">
+            <dl className="flex min-w-0 flex-col gap-1">
               <dt className="font-medium">服务地址</dt>
               <dd className="break-all text-[11px] text-muted-foreground select-text">{address || '未提供'}</dd>
             </dl>

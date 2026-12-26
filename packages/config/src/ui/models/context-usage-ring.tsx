@@ -121,7 +121,7 @@ export function ContextUsageRing({
         align="end"
         sideOffset={8}
         collisionPadding={12}
-        className="max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] space-y-2 overflow-y-auto overscroll-contain p-3 select-none"
+        className="flex max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain p-3 select-none"
       >
         <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
           <div>
@@ -145,7 +145,7 @@ export function ContextUsageRing({
                 />
               ))}
             </div>
-            <div className="flex flex-col gap-1.5 pt-0.5 text-xs">
+            <div className="flex flex-col gap-1 pt-1 text-xs">
               {parts.map((part) => (
                 <div key={part.kind} className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -163,7 +163,7 @@ export function ContextUsageRing({
         {onOpenContext && (
           <button
             type="button"
-            className="w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full rounded-md px-2 py-2 text-left text-xs hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => {
               setOpen(false)
               onOpenContext()

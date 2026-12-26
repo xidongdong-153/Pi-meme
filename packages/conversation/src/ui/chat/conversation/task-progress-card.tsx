@@ -122,7 +122,15 @@ function StepIndicator({ step, activeWorking }: { step: TaskStep; activeWorking:
   )
 }
 
-function TaskProgressCardContent({ progress, onToggle }: { progress: TaskProgressView; onToggle?: () => void }) {
+function TaskProgressCardContent({
+  progress,
+  className,
+  onToggle,
+}: {
+  progress: TaskProgressView
+  className?: string
+  onToggle?: () => void
+}) {
   const listId = useId()
   const { completed, effectiveTotal, failed, skipped, blocked, phase } = progress
   const done = phase === 'completed'
@@ -152,19 +160,19 @@ function TaskProgressCardContent({ progress, onToggle }: { progress: TaskProgres
   }, [disclosure.pendingCollapse])
 
   return (
-    <section className="conversation-block w-full" aria-label="任务进度">
+    <section className={cn('w-full', className)} aria-label="任务进度">
       <button
         type="button"
         aria-expanded={disclosure.open}
         aria-controls={listId}
-        className="inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1.5 rounded-md py-0.5 text-left text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1 rounded-md py-0 text-left text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => {
           onToggle?.()
           setDisclosure({ done, open: !disclosure.open, pendingCollapse: false })
         }}
       >
         <ProgressRing completed={completed} total={effectiveTotal} done={done} />
-        <span className="inline-flex flex-wrap items-center gap-x-1.5 tabular-nums" aria-live="polite">
+        <span className="inline-flex flex-wrap items-center gap-x-1 tabular-nums" aria-live="polite">
           <span>
             {completed}/{effectiveTotal} 步
           </span>
@@ -213,7 +221,7 @@ function TaskProgressCardContent({ progress, onToggle }: { progress: TaskProgres
         )}
       >
         <div className="min-h-0 overflow-hidden">
-          <ul className="mt-1.5 space-y-1.5 rounded-xl border border-border/70 bg-card/55 px-3 py-2.5 text-sm">
+          <ul className="mt-1 flex flex-col gap-1 rounded-xl border border-border/70 bg-card/55 px-3 py-2 text-sm">
             {progress.steps.map((step) => {
               const active = step.status === 'in_progress'
               const idle = active && !canRun
@@ -222,7 +230,7 @@ function TaskProgressCardContent({ progress, onToggle }: { progress: TaskProgres
               const isSkipped = step.status === 'skipped'
               const isError = step.status === 'failed' || step.status === 'blocked'
               return (
-                <li key={step.id} className="flex items-start gap-2.5 py-0.5">
+                <li key={step.id} className="flex items-start gap-2 py-0">
                   <StepIndicator step={step} activeWorking={activeWorking} />
                   <div className="min-w-0 flex-1 break-words">
                     <span className="sr-only">{idle ? '上次进行到' : statusLabels[step.status]}，</span>
@@ -237,7 +245,7 @@ function TaskProgressCardContent({ progress, onToggle }: { progress: TaskProgres
                     >
                       {step.title}
                     </span>
-                    {step.reason && <p className="mt-0.5 text-xs text-destructive/85">{step.reason}</p>}
+                    {step.reason && <p className="mt-1 text-xs text-destructive/85">{step.reason}</p>}
                   </div>
                 </li>
               )

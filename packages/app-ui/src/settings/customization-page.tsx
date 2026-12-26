@@ -79,8 +79,8 @@ export function CustomizationPage({
 
   return (
     <div className="theme-workspace flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-background">
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col space-y-6 px-6 py-8">
-        <header className="space-y-4">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-6">
+        <header className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">插件</h1>
@@ -89,24 +89,21 @@ export function CustomizationPage({
               </p>
             </div>
           </div>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
+          <div className="flex h-10 items-center gap-2 rounded-xl border border-border/60 bg-secondary/35 px-3 transition-colors focus-within:bg-secondary/50">
+            <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <Input
               aria-label="搜索插件、技能与规则、MCP 服务"
               placeholder="搜索插件、技能与规则、MCP 服务…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="h-10 rounded-xl border-border/60 bg-secondary/35 pl-10 pr-9 text-sm shadow-none focus-visible:bg-secondary/50"
+              className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
             />
             {query && (
               <button
                 type="button"
                 aria-label="清空搜索"
                 onClick={() => setQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground"
+                className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground"
               >
                 <X className="size-3.5" />
               </button>
@@ -114,7 +111,7 @@ export function CustomizationPage({
           </div>
         </header>
 
-        <div className="space-y-4 pb-8">
+        <div className="flex flex-col gap-4">
           {sections.map(({ id, title, count, icon: Icon, content }) => {
             const open = searching || expanded[id]
             const panelId = `${baseId}-${id}`
@@ -134,11 +131,11 @@ export function CustomizationPage({
                   aria-controls={panelId}
                   onClick={() => toggle(id)}
                   className={cn(
-                    'flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-secondary/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     open && 'border-b border-border/50',
                   )}
                 >
-                  <span className="flex items-center gap-2.5">
+                  <span className="flex items-center gap-2">
                     <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
                     <span className="text-sm font-semibold">{title}</span>
                     {count !== undefined && (
@@ -154,7 +151,7 @@ export function CustomizationPage({
                   )}
                 </button>
                 <RevealContent id={panelId} ready={open}>
-                  <div className="px-5 py-5">{content}</div>
+                  <div className="p-4">{content}</div>
                 </RevealContent>
               </section>
             )

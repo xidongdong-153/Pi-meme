@@ -7,7 +7,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 
 export function ChangeCounts({ insertions, deletions }: Pick<TurnChangeSummary, 'insertions' | 'deletions'>) {
   return (
-    <span className="inline-flex shrink-0 gap-1.5 font-mono tabular-nums">
+    <span className="inline-flex shrink-0 gap-1 font-mono tabular-nums">
       <span className="text-emerald-600 dark:text-emerald-400">+{insertions}</span>
       <span className="text-rose-600 dark:text-rose-400">−{deletions}</span>
     </span>
@@ -41,7 +41,7 @@ function ChangeFiles({
   onView: (entryId: string, path?: string) => void
 }) {
   return (
-    <ul className={cn('min-w-0', compact ? 'py-0.5' : 'py-1')}>
+    <ul className={cn('min-w-0', compact ? 'py-1' : 'py-1')}>
       {(expanded ? changes.files : changes.files.slice(0, 3)).map((file) => (
         <li key={file.path}>
           <button
@@ -50,7 +50,7 @@ function ChangeFiles({
             aria-label={compact ? `${file.path} +${file.insertions} −${file.deletions}` : undefined}
             className={cn(
               'flex w-full min-w-0 items-center text-left text-xs hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-              compact ? 'min-h-6 gap-2 px-2.5 py-1' : 'gap-3 px-3 py-2',
+              compact ? 'min-h-6 gap-2 px-3 py-1' : 'gap-3 px-3 py-2',
             )}
           >
             {compact ? (
@@ -84,7 +84,7 @@ export function LiveTurnChanges({
           <button
             type="button"
             aria-label={`本轮 ${changes.files.length} 个文件已更改`}
-            className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-secondary/80 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-secondary/80 px-3 py-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>{changes.files.length} 个文件已更改</span>
             <ChangeCounts {...changes} />
@@ -145,7 +145,7 @@ export function TurnChangesCard({
       aria-label="本轮代码变更"
       className="@container my-2 w-full overflow-hidden rounded-lg border border-border/60 bg-card/50 text-xs [--text-xs:max(var(--text-small),calc(var(--text-ui)_-_1px))]"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pr-0.5 pl-2.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pr-1 pl-3">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <FileDiff aria-hidden="true" className="hidden size-3.5 text-muted-foreground @md:block" />
           <span className="whitespace-nowrap font-medium">
@@ -181,12 +181,12 @@ export function TurnChangesCard({
         </div>
       </div>
       {undoUnavailable && (
-        <p id={undoUnavailableId} className="px-2.5 pb-2 text-muted-foreground [overflow-wrap:anywhere]">
+        <p id={undoUnavailableId} className="px-3 pb-2 text-muted-foreground [overflow-wrap:anywhere]">
           {undoUnavailable}
         </p>
       )}
       {error && (
-        <p role="alert" className="px-2.5 pb-2 text-destructive [overflow-wrap:anywhere]">
+        <p role="alert" className="px-3 pb-2 text-destructive [overflow-wrap:anywhere]">
           {error}
         </p>
       )}
@@ -198,7 +198,7 @@ export function TurnChangesCard({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
-          className="flex min-h-7 w-full items-center gap-1 px-2.5 py-1 text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex min-h-7 w-full items-center gap-1 px-3 py-1 text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           {expanded ? '收起文件列表' : `再显示 ${changes.files.length - 3} 个文件`}
           <ChevronDown

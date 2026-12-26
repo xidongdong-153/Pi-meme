@@ -441,7 +441,7 @@ export function AgentCursorLayer({
       <div
         ref={captionRef}
         aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 max-w-52 truncate rounded-full px-2.5 py-1 text-[12px] font-medium leading-4 tracking-[0.01em]"
+        className="pointer-events-none fixed left-0 top-0 max-w-52 truncate rounded-full px-3 py-1 text-[12px] font-medium leading-4 tracking-[0.01em]"
         style={{
           willChange: 'transform',
           background: isLight ? 'rgba(255, 255, 255, 0.80)' : 'rgba(20, 24, 32, 0.90)',

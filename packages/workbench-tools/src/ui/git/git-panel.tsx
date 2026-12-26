@@ -328,7 +328,7 @@ export function GitPanel({
               <button
                 type="button"
                 aria-label="快速跳转变更文件"
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-secondary/70 px-2.5 text-xs font-medium text-foreground active:bg-secondary"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-secondary/70 px-3 text-xs font-medium text-foreground active:bg-secondary"
               >
                 <span>
                   {files.length} 个文件{agentScope && changes?.undone ? ' · 已撤销' : ''}
@@ -411,7 +411,7 @@ export function GitPanel({
           />
         ))}
         {currentSnapshot?.error && (
-          <div className="px-5 py-8 text-center text-xs leading-6 text-muted-foreground">
+          <div className="px-4 py-8 text-center text-xs leading-6 text-muted-foreground">
             <p>{currentSnapshot.error === 'not-repository' ? '当前项目未使用 Git。' : '当前环境未安装 Git。'}</p>
             <p>Agent 的本轮和上一轮修改仍可查看。</p>
             <Button
@@ -425,7 +425,7 @@ export function GitPanel({
           </div>
         )}
         {!files.length && !error && !currentSnapshot?.error && (
-          <p className="px-5 py-10 text-center text-xs leading-6 text-muted-foreground">
+          <p className="px-4 py-10 text-center text-xs leading-6 text-muted-foreground">
             {loading
               ? '正在读取变更…'
               : (scope === 'branch' || scope === 'commit') && !ref
@@ -568,7 +568,7 @@ function ReviewFile({
             <span className="max-w-full shrink-0 truncate font-medium">{name}</span>
           </span>
           {file.status !== 'M' && <span className="shrink-0 text-[10px] text-muted-foreground">{status}</span>}
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
+          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums">
             <span className="text-emerald-600 dark:text-emerald-400">
               {file.insertions === null ? '—' : `+${file.insertions}`}
             </span>
@@ -604,7 +604,7 @@ function ReviewFile({
             side="bottom"
             className="w-64 max-w-[var(--radix-dropdown-menu-content-available-width)]"
           >
-            <p className="px-2.5 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{pathLabel}</p>
+            <p className="px-2 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{pathLabel}</p>
             <DropdownMenuItem onSelect={() => void copy(file.path, '相对路径')}>
               <Copy />
               复制相对路径
@@ -614,9 +614,7 @@ function ReviewFile({
               <ExternalLink />
               在编辑器中打开
             </DropdownMenuItem>
-            {openDisabledReason && (
-              <p className="px-2.5 pb-1 text-[11px] text-muted-foreground">{openDisabledReason}</p>
-            )}
+            {openDisabledReason && <p className="px-2 pb-1 text-[11px] text-muted-foreground">{openDisabledReason}</p>}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onToggle}>{open ? '收起差异' : '展开差异'}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void copyDiff()}>复制 Diff</DropdownMenuItem>

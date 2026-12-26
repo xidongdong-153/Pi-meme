@@ -119,7 +119,7 @@ function StatusPill({ status, showDetail = false }: { status: ServiceStatus; sho
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none',
+        'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none',
         tonePillClass[status.tone],
       )}
     >
@@ -385,7 +385,7 @@ export function McpSettings({
       {error && (
         <div
           role="alert"
-          className="flex items-start justify-between gap-2.5 rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-destructive"
+          className="flex items-start justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-destructive"
         >
           <div className="flex min-w-0 items-start gap-2">
             <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -395,7 +395,7 @@ export function McpSettings({
             type="button"
             aria-label="关闭错误提示"
             onClick={() => setError('')}
-            className="shrink-0 rounded p-0.5 opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="shrink-0 rounded p-1 opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <X className="size-3.5" />
           </button>
@@ -405,10 +405,10 @@ export function McpSettings({
         <div
           key={notice}
           role="alert"
-          className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-destructive"
+          className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-3 text-destructive"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-          <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+          <div className="flex min-w-0 flex-col gap-1 [overflow-wrap:anywhere]">
             <p>{notice}</p>
             {notice === global?.error && <p>修复全局配置后可新增服务。</p>}
           </div>
@@ -420,18 +420,18 @@ export function McpSettings({
   return (
     <section
       aria-label="MCP 管理"
-      className="space-y-5 text-xs"
+      className="flex flex-col gap-6 text-xs"
       aria-busy={refreshing || submitting || Boolean(toggling) || Boolean(checking)}
     >
       {!name && !editing ? (
         <>
           {/* 顶部控制栏：范围分段 + 刷新/新增 */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             {sessionKey ? (
               <div
                 role="group"
                 aria-label="配置范围"
-                className="inline-flex h-8 max-w-full items-center rounded-lg border border-border/60 bg-secondary/50 p-0.5"
+                className="inline-flex h-8 max-w-full items-center rounded-lg border border-border/60 bg-secondary/50 p-1"
               >
                 {(['global', 'project'] as const).map((s) => {
                   const activeScope = scope === s
@@ -447,7 +447,7 @@ export function McpSettings({
                         setError('')
                       }}
                       className={cn(
-                        'inline-flex h-7 max-w-52 cursor-pointer items-center truncate rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                        'inline-flex h-6 max-w-52 cursor-pointer items-center truncate rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                         activeScope
                           ? 'bg-background font-medium text-foreground shadow-xs'
                           : 'text-muted-foreground hover:text-foreground',
@@ -511,7 +511,7 @@ export function McpSettings({
                   type="button"
                   aria-label="清除搜索"
                   onClick={() => setQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -546,7 +546,7 @@ export function McpSettings({
                 return (
                   <div
                     key={service.name}
-                    className="group flex min-w-0 items-center gap-3 px-3.5 py-3 transition-colors duration-120 hover:bg-foreground/[0.025]"
+                    className="group flex min-w-0 items-center gap-3 px-4 py-3 transition-colors duration-120 hover:bg-foreground/[0.025]"
                   >
                     <button
                       type="button"
@@ -566,11 +566,11 @@ export function McpSettings({
                         <Icon aria-hidden="true" className="size-4" />
                       </span>
 
-                      <span className="min-w-0 flex-1 space-y-1">
-                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                           <strong className="truncate text-[13px] font-medium text-foreground">{service.name}</strong>
                           {scope === 'project' && (
-                            <span className="shrink-0 rounded border border-border/60 bg-secondary/50 px-1.5 py-0.5 text-[10px] font-normal leading-none text-muted-foreground">
+                            <span className="shrink-0 rounded border border-border/60 bg-secondary/50 px-1 py-0.5 text-[10px] font-normal leading-none text-muted-foreground">
                               {service.source === 'global' ? '全局' : '项目'}
                             </span>
                           )}
@@ -632,7 +632,7 @@ export function McpSettings({
               })}
 
               {!list.length && (
-                <div className="flex flex-col items-center justify-center gap-2.5 px-6 py-10 text-center">
+                <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
                   {!catalog ? (
                     <div role="status" className="ui-loading-delayed flex items-center gap-2 text-muted-foreground">
                       <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
@@ -694,7 +694,7 @@ export function McpSettings({
             </Button>
 
             {!editing && selected && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 {!key && globalEntry && (
                   <>
                     <Button
@@ -759,9 +759,9 @@ export function McpSettings({
               )}
             </SettingsGroup>
           ) : selected ? (
-            <div className="space-y-5">
+            <div className="flex flex-col gap-6">
               {/* 服务概览头卡 */}
-              <SettingsCard className="divide-y-0 p-4 space-y-3">
+              <SettingsCard className="flex flex-col gap-3 divide-y-0 p-4">
                 <div className="flex items-start gap-3">
                   <span
                     className={cn(
@@ -777,14 +777,14 @@ export function McpSettings({
                       <Terminal aria-hidden="true" className="size-5" />
                     )}
                   </span>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <h3 className="break-words text-base font-semibold leading-tight text-foreground">
                         {selected.name}
                       </h3>
                       <StatusPill status={getServiceStatus(selected)} showDetail />
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
                       <span>{selected.source === 'global' ? '全局配置' : '项目配置 (.pi/mcp.json)'}</span>
                       <span aria-hidden="true">·</span>
                       <span>{selected.transport === 'http' ? 'HTTP' : 'stdio 本地进程'}</span>
@@ -797,7 +797,7 @@ export function McpSettings({
                 )}
 
                 {selected.endpoint && (
-                  <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-secondary/45 px-2.5 py-1.5">
+                  <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-secondary/45 px-3 py-2">
                     <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground select-text">
                       {connectionTarget(selected)}
                     </code>
@@ -831,7 +831,7 @@ export function McpSettings({
               <SettingsGroup title="使用与连接">
                 <SettingsCard>
                   <SettingsRow>
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="flex min-w-0 flex-col gap-1">
                       <div className="font-medium text-foreground">{key ? '在当前项目启用' : '启用此服务'}</div>
                       {key && selected.source === 'project' && (
                         <div className="text-[11px] text-muted-foreground">仅作用于当前项目</div>
@@ -845,7 +845,7 @@ export function McpSettings({
                     />
                   </SettingsRow>
                   <SettingsRow>
-                    <div className="flex min-w-0 items-start gap-2.5">
+                    <div className="flex min-w-0 items-start gap-2">
                       {checking === selected.name ? (
                         <LoaderCircle
                           aria-hidden="true"
@@ -858,7 +858,7 @@ export function McpSettings({
                       ) : (
                         <Network aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       )}
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="flex min-w-0 flex-col gap-1">
                         <div
                           className={cn(
                             'break-words font-medium',
@@ -900,7 +900,7 @@ export function McpSettings({
                       const auth = authSummary(selected)
                       const AuthIcon = auth.icon
                       return (
-                        <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex min-w-0 items-center gap-2">
                           <AuthIcon
                             aria-hidden="true"
                             className={cn(
@@ -917,7 +917,7 @@ export function McpSettings({
                       selected.enabled &&
                       (selected.signedIn || selected.check?.state === 'needs-auth') &&
                       !selected.loginId && (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button
                             className={settingsControlClassName}
                             disabled={submitting}
@@ -944,14 +944,10 @@ export function McpSettings({
                       )}
                   </SettingsRow>
 
-                  {authId && (
-                    <div className="p-3.5">
-                      <McpLoginPanel key={authId} id={authId} bridge={bridge} onFinished={refresh} />
-                    </div>
-                  )}
+                  {authId && <McpLoginPanel key={authId} id={authId} bridge={bridge} onFinished={refresh} />}
 
                   {selected.provider && renderProvider && (
-                    <div className="p-3.5">{renderProvider(selected.provider, providerFinished)}</div>
+                    <div className="p-4">{renderProvider(selected.provider, providerFinished)}</div>
                   )}
                 </SettingsCard>
               </SettingsGroup>

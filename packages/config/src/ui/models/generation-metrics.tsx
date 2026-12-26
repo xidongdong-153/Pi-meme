@@ -57,12 +57,12 @@ export function GenerationMetrics({ source }: { source: GenerationMetricsSource 
   const approximate = metrics?.estimated ? '≈ ' : ''
 
   return (
-    <section aria-label="模型生成指标" className="border-t border-border/70 pt-2.5 space-y-2.5">
+    <section aria-label="模型生成指标" className="flex flex-col gap-2 border-t border-border/70 pt-3">
       <div className="flex items-center justify-between text-[0.6875rem] text-muted-foreground">
         <span>{running ? '本次生成' : '上次生成'}</span>
         <span>{metrics ? phaseLabels[metrics.phase] : '暂无记录'}</span>
       </div>
-      <div className="flex items-baseline gap-1.5 tabular-nums">
+      <div className="flex items-baseline gap-2 tabular-nums">
         <span className="text-[0.6875rem] text-muted-foreground">{metricLabels.tps}</span>
         <span className="text-xl font-semibold leading-none text-foreground">
           {tps === undefined ? '—' : `${approximate}${tps.toFixed(1)}`}

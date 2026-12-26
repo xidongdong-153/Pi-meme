@@ -60,7 +60,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 2px;
+  padding: 0 var(--space-1);
 }
 .file-editor .cm-reference-add-btn {
   display: inline-flex;
@@ -206,8 +206,8 @@
 .file-md-meta-stack {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 1.15rem;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 .file-md-frontmatter,
@@ -223,8 +223,8 @@
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 0.7rem;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border: 0;
   background: transparent;
   color: inherit;
@@ -245,12 +245,12 @@
 
 .file-md-frontmatter-body {
   border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
-  padding: 0.55rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
 }
 
 .file-md-fm-list {
   display: grid;
-  gap: 0.35rem;
+  gap: var(--space-1);
   margin: 0;
 }
 
@@ -258,7 +258,7 @@
   display: grid;
   grid-template-columns: minmax(5.5rem, 28%) minmax(0, 1fr);
   align-items: baseline;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 
 .file-md-fm-key {
@@ -278,13 +278,13 @@
 .file-md-fm-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
+  gap: var(--space-1);
 }
 
 .file-md-fm-tag {
   display: inline-flex;
   align-items: center;
-  padding: 0.05rem 0.45rem;
+  padding: 2px var(--space-2);
   border-radius: calc(var(--radius) * 0.625);
   border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   background: color-mix(in srgb, var(--secondary) 75%, transparent);
@@ -295,7 +295,7 @@
 
 .file-md-toc-body {
   border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
-  padding: 0.4rem 0.55rem;
+  padding: var(--space-2);
   max-height: 16rem;
   overflow-y: auto;
 }
@@ -307,13 +307,13 @@
 }
 
 .file-md-toc-item {
-  margin: 0.05rem 0;
+  margin: 0;
 }
 
 .file-md-toc-link {
   display: block;
   width: 100%;
-  padding: 0.22rem 0.45rem;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: calc(var(--radius) * 0.625);
   background: transparent;
@@ -566,7 +566,7 @@
 .file-md-alert {
   --file-md-alert-color: #58a6ff;
   margin: 0 0 0.9em;
-  padding: 0.65rem 0.95rem;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   border-left: 4px solid var(--file-md-alert-color);
   background: color-mix(in srgb, var(--file-md-alert-color) 9%, transparent);
@@ -751,7 +751,7 @@
   border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--card) 60%, transparent);
-  padding: 0.5rem 0.85rem;
+  padding: var(--space-2) var(--space-3);
 }
 
 .file-md-details[open] > .file-md-summary {
@@ -955,10 +955,10 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--space-2);
   max-width: 100%;
   box-sizing: border-box;
-  padding: 0.35rem 0.65rem;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   border: 1px dashed color-mix(in srgb, var(--border) 85%, transparent);
   background: color-mix(in srgb, var(--card) 75%, transparent);
@@ -985,8 +985,8 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.12rem 0.45rem;
+  gap: var(--space-1);
+  padding: 2px var(--space-2);
   border-radius: calc(var(--radius) * 0.625);
   border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   background: var(--background);
@@ -1033,10 +1033,10 @@
 .file-md-media-card {
   display: flex;
   align-items: flex-start;
-  gap: 0.7rem;
+  gap: var(--space-3);
   max-width: 100%;
   margin: 0.85em 0;
-  padding: 0.75rem 0.9rem;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
   background: color-mix(in srgb, var(--card) 78%, transparent);
@@ -1064,7 +1064,7 @@
 .file-md-media-card-body {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--space-1);
   min-width: 0;
   flex: 1;
 }
@@ -1087,8 +1087,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
-  margin-top: 0.25rem;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
   font-size: 0.82em;
 }
 

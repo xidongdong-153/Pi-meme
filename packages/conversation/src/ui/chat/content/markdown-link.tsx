@@ -189,7 +189,7 @@ function WebLink({ href, children, title }: { href: string; children: React.Reac
         <Button
           variant="ghost"
           size="icon-sm"
-          className="ms-0.5 size-6 align-middle text-muted-foreground [&_svg]:size-3.5"
+          className="ms-1 size-6 align-middle text-muted-foreground [&_svg]:size-3.5"
           aria-label="预览链接"
           aria-description={url.href}
         >

@@ -64,7 +64,7 @@ export function SettingsPage({
   ...appearance
 }: SettingsPageProps) {
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {section === 'general' ? (
         <GeneralSettings
           mobile={mobile}
@@ -88,7 +88,7 @@ export function SettingsPage({
           />
           <SettingsGroup title="Pi 运行时">
             <SettingsCard>
-              <dl className="settings-row flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs sm:px-5">
+              <dl className="settings-row flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
                 <dt className="font-medium">内置版本</dt>
                 <dd className="font-mono text-muted-foreground select-text">
                   <CrossfadeText>{hostConnected && piVersion ? `v${piVersion}` : '尚未连接'}</CrossfadeText>

@@ -482,13 +482,13 @@ export const Conversation = React.memo(
             data-overflow-top={showScrollTop}
             className={
               mobile
-                ? 'scroll-fade flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain py-3 text-sm select-text [overflow-anchor:none]'
+                ? 'scroll-fade flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain py-4 text-sm select-text [overflow-anchor:none]'
                 : 'scroll-fade flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto py-6 text-sm select-text [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]'
             }
             aria-label="对话消息流"
             tabIndex={0}
           >
-            <div className="space-y-3 [overflow-wrap:anywhere] chat-content-column">
+            <div className="flex flex-col gap-4 [overflow-wrap:anywhere] chat-content-column">
               {(historyLoading || historyError) && (
                 <div
                   className="flex min-h-11 items-center justify-center gap-2 py-2 text-xs text-muted-foreground"
@@ -505,7 +505,7 @@ export const Conversation = React.memo(
                 </div>
               )}
 
-              {visibleTurns.map((turn) => {
+              {visibleTurns.map((turn, turnIndex) => {
                 const renderTurn = () => {
                   if (turn.type === 'model_change')
                     return <ModelChangeRow key={turn.key} from={turn.from} to={turn.to} models={models} />
@@ -604,7 +604,11 @@ export const Conversation = React.memo(
                   )
                 }
                 return (
-                  <div key={turn.key} data-conversation-turn={turn.key}>
+                  <div
+                    key={turn.key}
+                    data-conversation-turn={turn.key}
+                    className={turnIndex > 0 && turn.type === 'user' ? 'mt-2' : undefined}
+                  >
                     {renderTurn()}
                   </div>
                 )
@@ -620,8 +624,6 @@ export const Conversation = React.memo(
               ) : chat.compacting?.active ? (
                 <CompactionProgressCard />
               ) : null}
-
-              <div className="h-2" />
             </div>
           </div>
 

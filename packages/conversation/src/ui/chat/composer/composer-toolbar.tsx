@@ -99,7 +99,7 @@ export function ComposerToolbar({
         title="关闭计划模式"
         disabled={disabled}
         onClick={() => onMode('default')}
-        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-1.5 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
+        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-2 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Lightbulb className="size-3.5" aria-hidden="true" />
         <X className="size-3 text-muted-foreground" aria-hidden="true" />
@@ -110,12 +110,10 @@ export function ComposerToolbar({
     <div
       className={cn(
         'composer-toolbar flex items-center justify-between',
-        mobile ? 'mt-2 gap-2 pt-1' : 'mt-1.5 flex-wrap gap-1.5 font-sans tracking-normal @max-[360px]:gap-1',
+        mobile ? 'mt-3 gap-4' : 'mt-2 flex-wrap gap-4 font-sans tracking-normal @max-[360px]:gap-2',
       )}
     >
-      <div
-        className={cn('composer-leading flex min-w-0 flex-wrap items-center gap-1.5', !mobile && '@max-[360px]:gap-1')}
-      >
+      <div className="composer-leading flex min-w-0 flex-wrap items-center gap-1">
         {mobile && renderMobilePlusMenu ? (
           <Popover open={plusMenuOpen} onOpenChange={setPlusMenuOpen}>
             <PopoverTrigger asChild>
@@ -145,7 +143,7 @@ export function ComposerToolbar({
                 event.preventDefault()
                 onClosed()
               }}
-              className="w-[min(calc(100vw-28px),320px)] max-h-[min(60dvh,420px)] overflow-y-auto overscroll-contain rounded-2xl border-border/80 bg-popover p-1.5 shadow-xl"
+              className="w-[min(calc(100vw-28px),320px)] max-h-[min(60dvh,420px)] overflow-y-auto overscroll-contain rounded-2xl border-border/80 bg-popover p-1 shadow-xl"
             >
               {renderMobilePlusMenu({
                 onAddFiles: () => {
@@ -180,16 +178,13 @@ export function ComposerToolbar({
         {!mobile && goalControl}
         {!mobile && !compact && plan && (
           <>
-            <span aria-hidden="true" className="mx-0.5 h-3 w-px shrink-0 bg-border" />
+            <span aria-hidden="true" className="mx-1 h-3 w-px shrink-0 bg-border" />
             {plan}
           </>
         )}
       </div>
       <div
-        className={cn(
-          'composer-controls ml-auto flex min-w-0 items-center justify-end gap-1.5',
-          !mobile && 'shrink-0 @max-[360px]:gap-1',
-        )}
+        className={cn('composer-controls ml-auto flex min-w-0 items-center justify-end gap-1', !mobile && 'shrink-0')}
       >
         {!mobile && contextUsage ? <div className="composer-context">{contextUsage}</div> : null}
         <div

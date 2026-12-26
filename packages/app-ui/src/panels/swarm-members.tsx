@@ -155,7 +155,7 @@ function MemberRow({
       id={id}
       tabIndex={-1}
       className={cn(
-        'swarm-member-row relative flex min-w-0 items-start gap-2.5 rounded-lg px-1.5 py-2.5 hover:bg-secondary/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+        'swarm-member-row relative flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-secondary/35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
         focused && 'bg-primary/8',
       )}
     >
@@ -175,7 +175,7 @@ function MemberRow({
       </div>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="swarm-member-heading">
-          <div className="swarm-member-identity flex min-w-0 items-baseline gap-x-2 gap-y-0.5">
+          <div className="swarm-member-identity flex min-w-0 items-baseline gap-x-2 gap-y-1">
             {canOpen ? (
               <SwarmTextButton
                 aria-label={`查看 ${member.name} 的对话`}
@@ -208,7 +208,7 @@ function MemberRow({
             )}
           </div>
           {(model || lastPost) && (
-            <div className="swarm-member-meta flex min-w-0 items-baseline gap-1.5 font-mono text-[11px] text-muted-foreground">
+            <div className="swarm-member-meta flex min-w-0 items-baseline gap-1 font-mono text-[11px] text-muted-foreground">
               {model && (
                 <span className="min-w-0 truncate" title={modelTitle}>
                   {model}
@@ -371,7 +371,7 @@ export function SwarmMembers({
   }, [id, visible, memberRequest, snapshot.members, retiredOpen])
 
   const renderRows = (entries: SwarmMember[]) => (
-    <ul className="space-y-0.5">
+    <ul className="flex flex-col gap-1">
       {entries.map((member) => (
         <MemberRow
           key={member.memberId}
@@ -396,7 +396,7 @@ export function SwarmMembers({
       aria-label="Swarm 成员列表"
       className="min-h-0 flex-1 overflow-auto overscroll-contain"
     >
-      <div className="swarm-column space-y-2.5 py-3 text-[13px]">
+      <div className="swarm-column flex flex-col gap-3 py-3 text-[13px]">
         <div className="flex flex-wrap items-center gap-2">
           <SwarmSearch
             label="搜索 Swarm 成员"
@@ -436,16 +436,16 @@ export function SwarmMembers({
             )}
           </section>
         )}
-        {showClosedEmptyWorkers && <p className="px-1.5 text-xs text-muted-foreground">没有其他成员。</p>}
+        {showClosedEmptyWorkers && <p className="px-2 text-xs text-muted-foreground">没有其他成员。</p>}
         {showActiveSection && (
-          <section aria-label="活跃" className="space-y-1">
-            <h3 className="swarm-caption flex items-baseline gap-1.5 px-1.5">
+          <section aria-label="活跃" className="flex flex-col gap-1">
+            <h3 className="swarm-caption flex items-baseline gap-1 px-2">
               活跃 <span className="font-mono font-normal tabular-nums">{activeEntries.length}</span>
             </h3>
             {activeEntries.length ? (
               renderRows(activeEntries)
             ) : (
-              <p className="px-1.5 text-xs text-muted-foreground">
+              <p className="px-2 text-xs text-muted-foreground">
                 {totalWorkerCount === 0 ? '还没有其他成员。' : '暂无活跃成员。'}
               </p>
             )}
@@ -465,9 +465,9 @@ export function SwarmMembers({
                 <Button
                   size="xs"
                   variant="ghost"
-                  className="group w-full justify-between px-1.5 text-muted-foreground [&_svg]:size-3.5"
+                  className="group w-full justify-between px-2 text-muted-foreground [&_svg]:size-3.5"
                 >
-                  <span className="swarm-caption flex items-baseline gap-1.5">
+                  <span className="swarm-caption flex items-baseline gap-1">
                     已停用 <span className="font-mono font-normal tabular-nums">{retiredEntries.length}</span>
                   </span>
                   <ChevronRight

@@ -182,7 +182,7 @@ const GroupTextContent = memo(
             {!compactFind && renderFindBar()}
             <Suspense
               fallback={
-                <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
+                <p role="status" className="ui-loading-delayed p-4 text-muted-foreground">
                   正在加载编辑器…
                 </p>
               }
@@ -216,7 +216,7 @@ const GroupTextContent = memo(
         {!compactFind && renderFindBar()}
         <Suspense
           fallback={
-            <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
+            <p role="status" className="ui-loading-delayed p-4 text-muted-foreground">
               正在加载编辑器…
             </p>
           }
@@ -668,13 +668,13 @@ export const FileGroupPane = memo(
         {activeTab?.externalConflict && (
           <div
             role="status"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-1.5 text-xs"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-2 text-xs"
           >
-            <span className="flex items-center gap-1.5 text-foreground">
+            <span className="flex items-center gap-1 text-foreground">
               <AlertTriangle className="size-3.5 shrink-0 text-primary" />
               文件已被外部修改，本地仍有未保存改动。
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               {activeTab.externalConflict.preview.kind === 'text' && (
                 <Button
                   size="sm"
@@ -708,7 +708,7 @@ export const FileGroupPane = memo(
         {activeTab?.preview && activeTab.error && (
           <div
             role="alert"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             <span className="min-w-0 flex-1 break-words">{activeTab.error}</span>
             {activeDirty && activeCanWrite && (
@@ -763,13 +763,13 @@ export const FileGroupPane = memo(
               onOpenQuickOpen={onRequestOpenQuickOpen}
             />
           ) : activeTab.loading && !activeTab.preview ? (
-            <p role="status" aria-busy="true" className="ui-loading-delayed p-5 text-muted-foreground">
+            <p role="status" aria-busy="true" className="ui-loading-delayed p-4 text-muted-foreground">
               正在读取文件…
             </p>
           ) : activeTab.error && !activeTab.preview ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
               <AlertTriangle className="size-8 text-destructive/80" />
-              <div className="space-y-1">
+              <div className="flex flex-col gap-1">
                 <p className="text-sm font-medium text-foreground">无法读取文件</p>
                 <p className="max-w-md break-words text-xs text-destructive">{activeTab.error}</p>
               </div>
@@ -832,7 +832,7 @@ export const FileGroupPane = memo(
               )}
             </div>
           ) : (
-            <p role="status" className="ui-loading-delayed p-5 text-muted-foreground">
+            <p role="status" className="ui-loading-delayed p-4 text-muted-foreground">
               正在读取文件…
             </p>
           )}
@@ -879,7 +879,7 @@ function GroupEmptyPane({
 }) {
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-6"
+      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto p-6"
       data-empty-group={groupId}
     >
       <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
@@ -899,8 +899,8 @@ function GroupEmptyPane({
       </div>
 
       {recentPaths.length > 0 && (
-        <div className="w-full max-w-sm space-y-1.5">
-          <div className="flex items-center gap-1.5 px-1 text-[11px] font-medium text-muted-foreground">
+        <div className="flex w-full max-w-sm flex-col gap-2">
+          <div className="flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground">
             <span>最近打开</span>
           </div>
           <ul className="divide-y divide-border/40 rounded-lg border border-border/60 bg-card/40">

@@ -158,7 +158,7 @@ export function SwarmProgress({
   }
 
   const frameSummary = (
-    <div className="space-y-0.5">
+    <div className="flex flex-col gap-1">
       {caption && (
         <p className="line-clamp-2 text-[13px] font-medium leading-relaxed [overflow-wrap:anywhere]" title={caption}>
           {caption}
@@ -171,7 +171,7 @@ export function SwarmProgress({
   )
 
   return (
-    <section aria-label="团队进度" className="swarm-card space-y-2.5 p-3.5">
+    <section aria-label="团队进度" className="swarm-card flex flex-col gap-2 p-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="swarm-caption">进度</h3>
         {time && (
@@ -275,10 +275,10 @@ export function SwarmProgress({
               <ChevronRight aria-hidden="true" />
             </Button>
           </div>
-          <div className="min-w-0 space-y-1.5">
+          <div className="flex min-w-0 flex-col gap-2">
             {frameSummary}
             <ProgressScrubber index={index} count={count} valueText={`${frameLabel} ${time}`} onSelect={selectFrame} />
-            <div role="group" aria-label="进度帧预览" className="flex gap-1.5 overflow-x-auto p-0.5">
+            <div role="group" aria-label="进度帧预览" className="flex gap-2 overflow-x-auto p-1">
               {Array.from({ length: thumbCount }, (_, offset) => {
                 const frameIndex = offset + thumbStart
                 const active = frameIndex === index

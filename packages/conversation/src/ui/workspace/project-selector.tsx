@@ -130,8 +130,8 @@ export function ProjectSelector({
             aria-label="选择当前项目"
             disabled={blocked}
             className={cn(
-              'flex min-w-0 max-w-full items-center gap-1.5 text-xs text-foreground/85 transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50',
-              mobile ? 'h-8 rounded-lg px-2 font-medium' : 'h-6 rounded-md px-1.5',
+              'flex min-w-0 max-w-full items-center gap-2 text-xs text-foreground/85 transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50',
+              mobile ? 'h-8 rounded-lg px-2 font-medium' : 'h-6 rounded-md px-2',
             )}
           >
             <Folder className={mobile ? 'size-4 shrink-0' : 'size-3.5 shrink-0'} />
@@ -144,7 +144,7 @@ export function ProjectSelector({
           side={isHeader ? 'bottom' : 'top'}
           align={mobile || (activeAnchor && !isHeader) ? 'center' : 'start'}
           className={cn(
-            'flex flex-col max-w-[calc(100vw-24px)] p-1.5 rounded-2xl select-none',
+            'flex flex-col max-w-[calc(100vw-24px)] p-1 rounded-2xl select-none',
             mobile ? 'w-[min(calc(100vw-32px),340px)] shadow-xl' : 'w-64',
           )}
           style={{ maxHeight: 'min(360px, var(--radix-popover-content-available-height))' }}
@@ -184,7 +184,7 @@ export function ProjectSelector({
             }
           }}
         >
-          <div className="flex shrink-0 items-center gap-1.5 border-b border-border/40 px-1.5 pb-1.5">
+          <div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-2 pb-2">
             <Search className="size-3.5 shrink-0 text-muted-foreground/70" />
             <Input
               ref={searchRef}
@@ -207,7 +207,7 @@ export function ProjectSelector({
                 {standalone ? '文件保存在此会话的独立目录' : cwd}
               </p>
             )}
-            <div role="listbox" aria-label="项目列表" aria-busy={loading} className="space-y-0.5 py-1">
+            <div role="listbox" aria-label="项目列表" aria-busy={loading} className="flex flex-col gap-1 py-1">
               {loadError || !filtered.length ? (
                 <p className="px-2 py-3 text-xs text-muted-foreground" role={loadError ? 'alert' : 'status'}>
                   {loading ? '正在读取项目' : loadError || '未找到项目'}
@@ -224,8 +224,8 @@ export function ProjectSelector({
                     onClick={() => void choose(index)}
                     onMouseEnter={() => setActiveIndex(index)}
                     className={cn(
-                      'flex w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors hover:bg-secondary/60 disabled:opacity-50 cursor-pointer',
-                      mobile ? 'min-h-[44px] py-2 text-sm' : 'py-1.5 text-xs',
+                      'flex w-full items-center gap-2 rounded-lg px-2 text-left transition-colors hover:bg-secondary/60 disabled:opacity-50 cursor-pointer',
+                      mobile ? 'min-h-[44px] py-2 text-sm' : 'min-h-8 py-2 text-xs',
                       activeIndex === index && 'bg-secondary/70 text-foreground font-medium',
                     )}
                   >
@@ -243,7 +243,7 @@ export function ProjectSelector({
               )}
             </div>
           </div>
-          <div className="shrink-0 space-y-0.5 border-t border-border/40 pt-1">
+          <div className="flex shrink-0 flex-col gap-1 border-t border-border/40 pt-1">
             {!mobile && (
               <button
                 type="button"
@@ -251,7 +251,7 @@ export function ProjectSelector({
                 disabled={blocked}
                 onClick={() => void choose(filtered.length)}
                 className={cn(
-                  'flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs hover:bg-secondary/60 disabled:opacity-50 cursor-pointer transition-colors',
+                  'flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs hover:bg-secondary/60 disabled:opacity-50 cursor-pointer transition-colors',
                   activeIndex === filtered.length && 'bg-secondary/70 text-foreground font-medium',
                 )}
               >
@@ -265,8 +265,8 @@ export function ProjectSelector({
               disabled={blocked}
               onClick={() => void choose(filtered.length + 1)}
               className={cn(
-                'flex w-full items-center gap-1.5 rounded-lg px-2 hover:bg-secondary/60 disabled:opacity-50 cursor-pointer transition-colors',
-                mobile ? 'min-h-[44px] py-2 text-sm' : 'py-1.5 text-xs',
+                'flex w-full items-center gap-2 rounded-lg px-2 hover:bg-secondary/60 disabled:opacity-50 cursor-pointer transition-colors',
+                mobile ? 'min-h-[44px] py-2 text-sm' : 'min-h-8 py-2 text-xs',
                 activeIndex === filtered.length + 1 && 'bg-secondary/70 text-foreground font-medium',
               )}
             >

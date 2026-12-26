@@ -73,12 +73,12 @@ export function ProjectItem({
   const sessionKeys = project.sessions.map((session) => sidebarItemKey(serviceId, 'session', session.path))
 
   return (
-    <div key={project.cwd} className="space-y-0.5">
+    <div key={project.cwd} className="flex flex-col gap-1">
       <SidebarRowMenu target={target}>
         <div
           {...dragProps}
           className={cn(
-            'group sidebar-row-fade relative flex w-full min-w-0 items-center rounded-lg px-2 py-1.5 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
+            'group sidebar-row-fade relative flex min-h-7 w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
             isCurrentCwd
               ? 'bg-secondary/50 font-semibold text-foreground'
               : 'text-foreground/90 hover:bg-secondary/45 hover:text-foreground',
@@ -109,7 +109,7 @@ export function ProjectItem({
           {source && (
             <span
               data-project-source-label
-              className="ml-1.5 inline-flex max-w-[96px] shrink-0 items-center justify-end gap-1 overflow-hidden text-[0.625rem] font-normal text-muted-foreground pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0"
+              className="ml-2 inline-flex max-w-[96px] shrink-0 items-center justify-end gap-1 overflow-hidden text-[0.625rem] font-normal text-muted-foreground pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0"
             >
               <span className="truncate">{source.label}</span>
               <span
@@ -130,7 +130,7 @@ export function ProjectItem({
             data-sidebar-drag-ignore
             draggable={false}
             className={cn(
-              'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5',
+              'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-1',
               'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-has-[[data-state=open]]:opacity-100',
               'pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-has-[[data-state=open]]:pointer-events-auto',
               'transition-opacity duration-150 ease-out motion-reduce:transition-none',
@@ -171,7 +171,7 @@ export function ProjectItem({
               enabled={sortable?.enabled ?? false}
               getLabel={(session) => formatSessionTitle(session)}
               onReorder={(keys) => sortable?.onReorder(keys)}
-              className="pl-5 py-0.5"
+              className="pl-6 pb-1"
               renderItem={(session, sessionDragProps) => (
                 <SessionItem
                   dragProps={sessionDragProps}
@@ -193,7 +193,7 @@ export function ProjectItem({
                   <button
                     type="button"
                     onClick={() => onToggleItems()}
-                    className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                    className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
                   >
                     <span>{isItemsExpandedAll ? '收起' : `再显示 ${hiddenSessionsCount} 项`}</span>
                   </button>

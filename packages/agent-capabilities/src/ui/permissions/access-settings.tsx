@@ -36,14 +36,14 @@ export function AccessSettings({
       <SettingsRow>
         <div className="min-w-0 flex-1 basis-56">
           <p className="font-medium">新会话默认权限</p>
-          <p role="status" className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+          <p role="status" className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             <CrossfadeText reserve={descriptions} className="grid">
               {loading ? '正在读取权限…' : selected.description}
             </CrossfadeText>
             <span className="block">仅影响新建会话，已保存的会话保留各自权限。</span>
           </p>
           {!supported && (
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
+            <p className="mt-1 text-[11px] text-muted-foreground">
               {reason ?? '当前设备无法使用受限权限，请检查系统配置后重启应用。'}
             </p>
           )}
@@ -72,7 +72,7 @@ export function AccessSettings({
                 value={choice.mode}
                 textValue={choice.label}
                 disabled={!supported && choice.mode !== 'full-access'}
-                className="py-2.5"
+                className="py-2"
               >
                 <span className="flex flex-col gap-1">
                   <span className="font-medium">{choice.label}</span>

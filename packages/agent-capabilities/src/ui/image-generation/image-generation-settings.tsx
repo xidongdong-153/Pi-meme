@@ -149,12 +149,12 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
   if (!api) return <p role="status">当前版本不支持图片生成，请更新后重试。</p>
 
   return (
-    <div className="space-y-6" aria-busy={loading || Boolean(pending)}>
+    <div className="flex flex-col gap-6" aria-busy={loading || Boolean(pending)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="whitespace-nowrap text-[11px] text-muted-foreground">
           配置保存至：<CrossfadeText>{hostLabel}</CrossfadeText>
         </p>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             size="icon"
             variant="outline"
@@ -214,8 +214,8 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
       <RevealContent ready={Boolean(config && (config.models.length || !config.error))}>
         <SettingsCard>
           {config && !config.models.length && !config.error && (
-            <div className="space-y-3 px-4 py-8 text-center">
-              <div className="space-y-1">
+            <div className="flex flex-col gap-3 px-4 py-8 text-center">
+              <div className="flex flex-col gap-1">
                 <p className="font-medium">尚未配置图片模型</p>
                 <p className="text-[11px] text-muted-foreground">添加图片服务后即可在对话中生成与编辑图片。</p>
               </div>
@@ -236,8 +236,8 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
             const isDefault = model.id === config.defaultId
             const rowTesting = pending === `test:${model.id}`
             return (
-              <SettingsRow key={model.id} className={cn('gap-y-2.5', isDefault && 'bg-primary/[0.03]')}>
-                <div className="flex min-w-0 flex-1 basis-52 items-start gap-2.5">
+              <SettingsRow key={model.id} className={cn('gap-y-2', isDefault && 'bg-primary/[0.03]')}>
+                <div className="flex min-w-0 flex-1 basis-52 items-start gap-2">
                   <span
                     aria-hidden="true"
                     className={cn(
@@ -245,15 +245,18 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                       model.hasApiKey ? 'bg-emerald-500' : 'bg-amber-500/70',
                     )}
                   />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <h3 className="whitespace-nowrap font-medium">{model.name}</h3>
                       {isDefault && (
-                        <Badge variant="success" className="h-4.5 whitespace-nowrap px-1.5 text-[10px]">
+                        <Badge variant="success" className="h-4.5 whitespace-nowrap px-1 py-0.5 text-[10px]">
                           默认
                         </Badge>
                       )}
-                      <Badge variant="secondary" className="h-4.5 whitespace-nowrap px-1.5 text-[10px] font-normal">
+                      <Badge
+                        variant="secondary"
+                        className="h-4.5 whitespace-nowrap px-1 py-0.5 text-[10px] font-normal"
+                      >
                         {sizeLabels[model.size]} · 质量{qualityLabels[model.quality]}
                       </Badge>
                       {!model.hasApiKey && (
@@ -271,7 +274,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                     </p>
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
+                <div className="flex shrink-0 flex-nowrap items-center gap-1">
                   {!isDefault && (
                     <Button
                       className={cn(settingsControlClassName, 'whitespace-nowrap')}
@@ -344,7 +347,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
               <div className="grid size-20 shrink-0 place-items-center rounded-lg bg-secondary/70 animate-pulse">
                 <Loader2 className="size-5 animate-spin text-muted-foreground" />
               </div>
-              <div className="min-w-0 space-y-1">
+              <div className="flex min-w-0 flex-col gap-1">
                 <p className="font-medium">正在生成测试图片…</p>
                 <p className="text-[11px] text-muted-foreground">
                   正在调用 {testingName || '图片服务'}，通常需要数秒，请稍候。
@@ -372,9 +375,9 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                     <Maximize2 className="size-4 text-white" />
                   </span>
                 </button>
-                <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="flex min-w-0 flex-col gap-1">
                       <p className="truncate font-medium">测试结果 · {testRecord.modelName}</p>
                       <p className="text-[11px] text-muted-foreground tabular-nums">
                         {testRecord.modelId} · 耗时 {(testRecord.elapsedMs / 1000).toFixed(1)} 秒
@@ -396,7 +399,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                       type="button"
                       size="sm"
                       variant="outline"
-                      className={cn(settingsControlClassName, 'h-7 whitespace-nowrap px-2.5')}
+                      className={cn(settingsControlClassName, 'h-7 whitespace-nowrap px-2')}
                       onClick={() => setPreview(true)}
                     >
                       <Maximize2 className="mr-1 size-3" />
@@ -405,7 +408,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                     <a
                       href={imageUrl}
                       download="image-generation-test.png"
-                      className="inline-flex h-7 items-center whitespace-nowrap rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      className="inline-flex h-7 items-center whitespace-nowrap rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
                       <Download className="mr-1 size-3" />
                       下载原图
@@ -426,12 +429,12 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
           }}
         >
           <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-lg flex-col overflow-hidden">
-            <div className="shrink-0 space-y-1.5 pr-6">
+            <div className="flex shrink-0 flex-col gap-2 pr-6">
               <DialogTitle>{existing ? '编辑图片模型' : '添加图片模型'}</DialogTitle>
               <DialogDescription>填写图片服务信息，保存配置不会发起生成请求。</DialogDescription>
             </div>
             <form
-              className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5 [scrollbar-gutter:stable]"
+              className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1 [scrollbar-gutter:stable]"
               onSubmit={(event) => {
                 event.preventDefault()
                 void change(
@@ -486,11 +489,11 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                 />
               </FormField>
 
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-2">
                 <label className="text-xs font-medium leading-snug" htmlFor="image-api-key">
                   API Key{existing?.hasApiKey && !draft.clearApiKey ? '（已配置，留空保留）' : ''}
                 </label>
-                <div className="flex gap-1.5">
+                <div className="flex gap-2">
                   <Input
                     id="image-api-key"
                     className={settingsControlClassName}
@@ -528,7 +531,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-2">
                 <span className="text-xs font-medium">默认画幅</span>
                 <div role="radiogroup" aria-label="默认尺寸" className="grid grid-cols-4 gap-2">
                   {imageSizes.map((size) => {
@@ -541,7 +544,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                         aria-checked={active}
                         onClick={() => setDraft((prev) => (prev ? { ...prev, size } : prev))}
                         className={cn(
-                          'flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                          'flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                           active
                             ? 'border-primary bg-primary/8 text-foreground'
                             : 'border-border/70 bg-secondary/25 text-muted-foreground hover:bg-secondary/50 hover:text-foreground',
@@ -562,7 +565,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-2">
                 <span className="text-xs font-medium">默认质量</span>
                 <div
                   role="radiogroup"
@@ -579,7 +582,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                         aria-checked={active}
                         onClick={() => setDraft((prev) => (prev ? { ...prev, quality } : prev))}
                         className={cn(
-                          'whitespace-nowrap rounded-md py-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                          'whitespace-nowrap rounded-md py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                           active
                             ? 'bg-card font-medium text-foreground shadow-xs'
                             : 'text-muted-foreground hover:text-foreground',

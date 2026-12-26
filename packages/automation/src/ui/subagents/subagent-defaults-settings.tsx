@@ -50,12 +50,12 @@ export function SubagentDefaultsSettings({
     { field: 'thinkingLevel' as const, title: '成员默认思考强度' },
   ]
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <SettingsCard>
         {fields.map(({ field, title }) => (
           <div key={field}>
             <SettingsRow>
-              <div className="min-w-0 space-y-1">
+              <div className="flex min-w-0 flex-col gap-1">
                 <h3 className="font-medium">{title}</h3>
               </div>
               <Select

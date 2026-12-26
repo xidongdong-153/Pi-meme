@@ -28,7 +28,7 @@ export function SidebarSection({
   const contentId = useId()
   return (
     <section data-sidebar-section={id} className="min-w-0">
-      <div className="group/section-header flex items-center gap-1 pl-2 pr-1 py-1.5">
+      <div className="group/section-header flex min-h-6 items-center gap-1 pl-2 pr-1 pb-1">
         <button
           type="button"
           onClick={onToggle}
@@ -51,17 +51,17 @@ export function SidebarSection({
           </span>
         </button>
         {(actions || persistentActions) && (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-1">
             {actions && (
               <div
                 data-sidebar-section-actions
-                className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-out motion-reduce:transition-none group-hover/section-header:opacity-100 group-has-[:focus-visible]/section-header:opacity-100 group-has-[[data-state=open]]/section-header:opacity-100"
+                className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 ease-out motion-reduce:transition-none group-hover/section-header:opacity-100 group-has-[:focus-visible]/section-header:opacity-100 group-has-[[data-state=open]]/section-header:opacity-100"
               >
                 {actions}
               </div>
             )}
             {persistentActions && (
-              <div data-sidebar-section-persistent-actions className="flex shrink-0 items-center gap-0.5">
+              <div data-sidebar-section-persistent-actions className="flex shrink-0 items-center gap-1">
                 {persistentActions}
               </div>
             )}
@@ -111,7 +111,7 @@ export function SidebarPreferencesMenu({
         className="w-56 min-w-56 rounded-2xl p-1"
       >
         <Dropdown.DropdownMenuSub>
-          <Dropdown.DropdownMenuSubTrigger className="min-h-7 gap-2.5 rounded-xl py-1 text-sm data-[state=open]:bg-secondary">
+          <Dropdown.DropdownMenuSubTrigger className="min-h-7 gap-2 rounded-xl py-1 text-sm data-[state=open]:bg-secondary">
             <PanelLeft />
             整理侧边栏
           </Dropdown.DropdownMenuSubTrigger>
@@ -122,11 +122,11 @@ export function SidebarPreferencesMenu({
                 if (value === 'projects' || value === 'merged') onChange({ groupMode: value })
               }}
             >
-              <Dropdown.DropdownMenuRadioItem value="projects" className="min-h-7 gap-2.5 rounded-xl py-1 text-sm">
+              <Dropdown.DropdownMenuRadioItem value="projects" className="min-h-7 gap-2 rounded-xl py-1 text-sm">
                 <Folder />
                 分项目显示
               </Dropdown.DropdownMenuRadioItem>
-              <Dropdown.DropdownMenuRadioItem value="merged" className="min-h-7 gap-2.5 rounded-xl py-1 text-sm">
+              <Dropdown.DropdownMenuRadioItem value="merged" className="min-h-7 gap-2 rounded-xl py-1 text-sm">
                 <List />
                 合并显示
               </Dropdown.DropdownMenuRadioItem>
@@ -134,7 +134,7 @@ export function SidebarPreferencesMenu({
           </Dropdown.DropdownMenuSubContent>
         </Dropdown.DropdownMenuSub>
         <Dropdown.DropdownMenuSub>
-          <Dropdown.DropdownMenuSubTrigger className="min-h-7 gap-2.5 rounded-xl py-1 text-sm data-[state=open]:bg-secondary">
+          <Dropdown.DropdownMenuSubTrigger className="min-h-7 gap-2 rounded-xl py-1 text-sm data-[state=open]:bg-secondary">
             <ArrowDownUp />
             聊天排序方式
           </Dropdown.DropdownMenuSubTrigger>
@@ -209,7 +209,7 @@ export function SidebarSortableList<T>({
   })
 
   return (
-    <div ref={listContainerRef} className={cn('relative space-y-0.5', className)}>
+    <div ref={listContainerRef} className={cn('relative flex flex-col gap-1', className)}>
       {reorder.orderedItems.map((entryKey) => {
         const entry = entryByKey.get(entryKey)
         if (!entry) return null

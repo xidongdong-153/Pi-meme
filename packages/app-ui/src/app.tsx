@@ -1277,12 +1277,12 @@ function AppContent({
             </div>
 
             {mobileSkillCommands.length > 0 && (
-              <div className="border-t border-border/50 pt-1.5">
-                <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-muted-foreground">
+              <div className="border-t border-border/50 pt-2">
+                <div className="flex items-center gap-1 px-3 py-1 text-xs font-medium text-muted-foreground">
                   <Sparkles className="size-3.5" />
                   <span>选择技能</span>
                 </div>
-                <div className="max-h-36 space-y-0.5 overflow-y-auto">
+                <div className="flex max-h-36 flex-col gap-0 overflow-y-auto">
                   {mobileSkillCommands.map((skill) => {
                     const selected = chat.selectedSkills.some((item) => item.name === skill.name)
                     return (
@@ -1309,7 +1309,7 @@ function AppContent({
             )}
 
             {hasConversation && (
-              <div className="flex min-h-[44px] items-center justify-between gap-2 border-t border-border/50 px-3 pt-1.5">
+              <div className="flex min-h-[44px] items-center justify-between gap-2 border-t border-border/50 px-3 pt-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1317,7 +1317,7 @@ function AppContent({
                     setMobileWorkSheetTab('context')
                     setMobileWorkSheetOpen(true)
                   }}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left text-sm text-foreground active:opacity-75"
+                  className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left text-sm text-foreground active:opacity-75"
                 >
                   <PieChart className="size-4 shrink-0 text-muted-foreground" />
                   <span className="truncate">
@@ -1441,7 +1441,7 @@ function AppContent({
     widgetsAbove: (
       <>
         {currentService && !currentService.local && (
-          <div role="status" className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
+          <div role="status" className="flex min-w-0 items-center gap-1 px-2 py-1 text-xs text-muted-foreground">
             <Globe aria-hidden="true" className="size-3 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
               <p className="truncate">
@@ -1556,7 +1556,7 @@ function AppContent({
           className={
             showWorkspaceSlot
               ? mobileWeb
-                ? 'no-scrollbar relative mx-3.5 -mb-2.5 flex h-11 min-w-0 items-center justify-between gap-1 overflow-x-auto rounded-t-[18px] border border-b-0 border-[var(--surface-hairline)] px-2.5 pb-2.5'
+                ? 'no-scrollbar relative mx-2 -mb-2 flex h-11 min-w-0 items-center justify-between gap-1 overflow-x-auto rounded-t-[18px] border border-b-0 border-[var(--surface-hairline)] px-2 pb-2'
                 : 'flex h-8 min-w-0 items-center justify-between gap-1 px-2'
               : 'hidden'
           }
@@ -1599,9 +1599,9 @@ function AppContent({
                       side="top"
                       align="end"
                       sideOffset={8}
-                      className="w-[min(calc(100vw-32px),260px)] max-h-60 overflow-y-auto rounded-2xl border-border/80 bg-popover p-1.5 shadow-xl"
+                      className="w-[min(calc(100vw-32px),260px)] max-h-60 overflow-y-auto rounded-2xl border-border/80 bg-popover p-1 shadow-xl"
                     >
-                      <div className="space-y-0.5">
+                      <div className="flex flex-col gap-0">
                         {mobileSkillCommands.map((skill) => {
                           const selected = chat.selectedSkills.some((item) => item.name === skill.name)
                           return (
@@ -1615,7 +1615,7 @@ function AppContent({
                                     : [...chat.selectedSkills, skill],
                                 )
                               }
-                              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-sm text-foreground/90 active:bg-secondary"
+                              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-2 text-left text-sm text-foreground/90 active:bg-secondary"
                             >
                               <span className="truncate">/{skill.name}</span>
                               {selected && <Check className="size-4 shrink-0 text-primary" />}
@@ -2030,14 +2030,14 @@ function AppContent({
           {visibleHandoffResumes.map((item) => (
             <div
               key={item.handoffId}
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-warning/40 bg-card px-3.5 py-2.5 text-xs shadow-xl"
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-warning/40 bg-card px-4 py-2 text-xs shadow-xl"
             >
               <Hand aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-              <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="truncate font-medium text-foreground">网页操作待续接：{item.title || item.url}</p>
                 <p className="truncate text-[11px] text-muted-foreground">{item.reason}</p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <Button
                   size="xs"
                   variant="ghost"
@@ -2046,7 +2046,7 @@ function AppContent({
                 >
                   忽略
                 </Button>
-                <Button size="xs" className="h-7 px-2.5 text-xs" onClick={() => void executeHandoffResume(item)}>
+                <Button size="xs" className="h-7 px-2 text-xs" onClick={() => void executeHandoffResume(item)}>
                   发送续接
                 </Button>
               </div>
@@ -3325,7 +3325,7 @@ function AppContent({
           tabIndex={-1}
           className="mobile-settings-page min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))] outline-none"
         >
-          <div className="min-w-0 space-y-6 text-sm">{renderSettingsContent(mobileSettingsSection)}</div>
+          <div className="flex min-w-0 flex-col gap-6 text-sm">{renderSettingsContent(mobileSettingsSection)}</div>
         </section>
       }
     >
@@ -3493,7 +3493,7 @@ function AppContent({
           if (!open) navigation.cancelLeave()
         }}
       >
-        <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-5">
+        <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-4">
           <DialogTitle>放弃未保存的更改？</DialogTitle>
           <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
           <div className="flex justify-end gap-2">

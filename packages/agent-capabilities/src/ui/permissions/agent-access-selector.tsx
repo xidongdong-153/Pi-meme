@@ -84,7 +84,7 @@ export function AgentAccessSelector({
             iconClassName={useShortLabel ? 'hidden' : 'hidden @min-[500px]:block'}
             className={cn(
               'w-auto max-w-full shrink-0 justify-center gap-1 border-0 py-0.5 text-xs shadow-none focus-visible:ring-2 focus-visible:ring-ring transition-colors cursor-pointer',
-              mobile ? 'h-8 rounded-lg px-2' : 'h-6 rounded-md px-1.5',
+              mobile ? 'h-8 rounded-lg px-2' : 'h-6 rounded-md px-2',
               effectiveMode === 'full-access'
                 ? mobile
                   ? 'text-[#e58a4e] bg-[#e58a4e]/10 enabled:hover:bg-[#e58a4e]/20'
@@ -118,7 +118,7 @@ export function AgentAccessSelector({
                   value={choice.mode}
                   textValue={choice.label}
                   disabled={disabled || (!supported && choice.mode !== 'full-access')}
-                  className="rounded-xl py-2.5"
+                  className="rounded-xl py-2"
                 >
                   <span className="flex gap-2">
                     <choice.icon aria-hidden className="mt-0.5 size-4 shrink-0" />

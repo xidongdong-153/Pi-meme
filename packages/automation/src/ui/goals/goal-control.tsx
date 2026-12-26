@@ -63,7 +63,7 @@ export function GoalControl({
           onDraft(undefined)
           onOpen(false)
         }}
-        className="group inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-1.5 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none"
+        className="group inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-2 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none"
       >
         <Target className="size-3.5 group-hover:hidden group-focus-visible:hidden" />
         <span className="hidden size-3.5 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
@@ -89,12 +89,12 @@ export function GoalControl({
     })
   return (
     <Popover open={open} onOpenChange={onOpen}>
-      <div className="@container relative mx-2.5 -mb-2 flex min-w-0 items-center gap-1 rounded-t-[10px] border border-border/70 bg-secondary/70 px-2.5 pb-2.5 pt-1.5">
+      <div className="@container relative mx-2 -mb-2 flex min-w-0 items-center gap-1 rounded-t-[10px] border border-border/70 bg-secondary/70 px-2 pb-2 pt-2">
         <PopoverTrigger asChild>
           <button
             type="button"
             aria-label="目标详情"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-0.5 text-left text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Target className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="shrink-0 font-medium">{labels[goal.status]}的目标</span>

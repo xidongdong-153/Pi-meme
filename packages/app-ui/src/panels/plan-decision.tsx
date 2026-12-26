@@ -99,7 +99,7 @@ export function PlanDecision({
         className="rounded-xl border border-border/75 p-2 shadow-xs"
         style={{ backgroundColor: 'var(--composer-background)' }}
       >
-        <header className="mb-2 flex min-h-7 items-center justify-between pl-2 pr-0.5">
+        <header className="mb-2 flex min-h-7 items-center justify-between pl-2 pr-1">
           <h3 className="text-sm font-medium">实施此计划？</h3>
           <Button
             variant="ghost"
@@ -116,7 +116,7 @@ export function PlanDecision({
           type="button"
           disabled={submitting || readOnly || Boolean(text.trim())}
           onClick={() => void submit('execute')}
-          className="flex min-h-8 w-full items-center gap-2.5 rounded-xl bg-foreground/5 px-2 py-1.5 text-left text-sm transition-colors hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground/60 disabled:hover:bg-foreground/5"
+          className="flex min-h-8 w-full items-center gap-2 rounded-xl bg-foreground/5 px-2 py-2 text-left text-sm transition-colors hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground/60 disabled:hover:bg-foreground/5"
         >
           <span
             aria-hidden="true"
@@ -126,20 +126,20 @@ export function PlanDecision({
           <ArrowRight className="ml-auto size-4 text-muted-foreground" />
         </button>
         <form
-          className="mt-2 flex items-start gap-2.5 px-2"
+          className="mt-2 flex items-start gap-2 px-2"
           onSubmit={(event) => {
             event.preventDefault()
             if (text.trim()) void submit('revise')
           }}
         >
-          <Pencil aria-hidden="true" className="mt-2.5 size-4 shrink-0 text-muted-foreground/70" />
+          <Pencil aria-hidden="true" className="mt-2 size-4 shrink-0 text-muted-foreground/70" />
           <Textarea
             aria-label="计划调整要求"
             placeholder="输入调整要求……"
             value={text}
             disabled={submitting}
             rows={1}
-            className="field-sizing-content min-h-9 max-h-40 min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-1.5 text-sm leading-6 shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0"
+            className="field-sizing-content min-h-9 max-h-40 min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-2 text-sm leading-6 shadow-none placeholder:text-muted-foreground/60 focus-visible:ring-0"
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -163,7 +163,7 @@ export function PlanDecision({
               type="button"
               variant="outline"
               size="sm"
-              className="mb-1 h-7 shrink-0 self-end rounded-full border-foreground/10 px-2.5 text-sm font-normal shadow-none hover:bg-foreground/5"
+              className="mb-1 h-7 shrink-0 self-end rounded-full border-foreground/10 px-3 text-sm font-normal shadow-none hover:bg-foreground/5"
               disabled={submitting}
               onClick={skip}
             >

@@ -261,8 +261,8 @@ export function Composer({
         className={cn(
           'composer @container relative flex flex-col',
           mobile
-            ? 'composer-mobile rounded-[26px] border border-[var(--surface-hairline)] px-3.5 pt-3 pb-2 shadow-md'
-            : 'rounded-xl border border-border/75 px-2.5 pt-2 pb-1.5 shadow-xs',
+            ? 'composer-mobile rounded-[26px] border border-[var(--surface-hairline)] px-4 py-3 shadow-md'
+            : 'rounded-xl border border-border/75 p-3 shadow-xs',
           compact && !mobile && 'composer-compact',
           dragging && 'composer-dragging ring-2 ring-primary/40',
         )}
@@ -302,7 +302,7 @@ export function Composer({
         {!mobile && statusBadges}
 
         {editingQueue && (
-          <div className="mb-1.5 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs">
+          <div className="mb-2 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3 py-1 text-xs">
             <span className="text-foreground">正在编辑排队消息</span>
             <button
               type="button"
@@ -339,7 +339,7 @@ export function Composer({
           </div>
         ))}
         {mobile && (mode === 'plan' || selectedSkills.length > 0 || fileReferences.length > 0) && (
-          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
             {mode === 'plan' && onMode && (
               <button
                 type="button"
@@ -347,7 +347,7 @@ export function Composer({
                 onClick={() => onMode('default')}
                 aria-label="关闭计划模式"
                 title="关闭计划模式"
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-primary/15 px-2.5 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45"
               >
                 <Lightbulb className="size-3.5 shrink-0" aria-hidden="true" />
                 <X className="size-3 shrink-0 opacity-80" aria-hidden="true" />
@@ -360,7 +360,7 @@ export function Composer({
                 disabled={disabled}
                 onClick={() => onSkills(selectedSkills.filter((item) => item.name !== skill.name))}
                 aria-label={`移除技能：${skill.name}`}
-                className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-2.5 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
+                className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-3 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
               >
                 <span className="truncate">/{skill.name}</span>
                 <X className="size-3 shrink-0 text-muted-foreground" />

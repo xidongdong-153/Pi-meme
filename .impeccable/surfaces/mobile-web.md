@@ -15,6 +15,7 @@ related_targets: ["packages/app-ui/src/layout/use-mobile-web.ts", "packages/app-
 - **手势与返回栈**：单哨兵 `history.pushState` / `popstate` 接管手机返回键与边缘侧滑，按 `MobileWorkSheet → MobileSessionDrawer → 全页设置 → 一级子页` 顺序逐层收起；左边缘 `26px` 右滑呼出抽屉（避开代码块、表格、滑块、肩条与输入框）；产出 Sheet 上拉至 `92dvh` 全屏、下拉收至 `74dvh` 或关闭。
 - **输入卡与动作收口**：输入卡固定吸底并适配 `env(safe-area-inset-bottom)` 与软键盘可视高度；新会话首页在输入卡上方呈嵌套肩条（项目、计划快切、权限、技能），对话开始后自动退场；左侧 `+` 菜单统一收口附件、计划模式、发起 Swarm、访问权限、技能与上下文用量。
 - **全宽阅读与轻量产出**：对话流全宽保留左右 `16px` 内边距；代码块与表格容器内横向滚动并支持一键全屏阅读；工作产出 Sheet 动态呈现「计划 / 变更 / Swarm / 来源 / 文件 / 上下文」Tab，Git 变更强制单栏 Unified Diff。
+- **间距契约（4px 阶梯，详见 [DESIGN.md](../../DESIGN.md#layout)）**：页边距统一 `16px`（`px-4`），大分区 `24px`，卡片/常规组间 `16px`，卡片内 `16px`（输入卡 `16/12px`），行内标题↔副说明 `4px`、标签↔控件 `8px`、图标↔文字 `4px`。触控热区（`>= 36px` 按钮、`>= 44px` 列表行）通过 `min-h` 保障，禁用 `py-3.5` 等非 4px 分数档拼凑；搜索框等复合输入用 Flex 布局避让图标与清除按钮，不依赖缩放后的 `pl-*`/`pr-*`。
 
 ## States & Guardrails
 

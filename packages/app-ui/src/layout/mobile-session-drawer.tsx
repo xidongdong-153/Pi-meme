@@ -259,7 +259,7 @@ export function MobileSessionDrawer({
         id={menuId}
         className={cn(
           'flex min-h-[44px] w-full items-center rounded-xl transition-colors',
-          indented && 'pl-5',
+          indented && 'pl-6',
           active ? 'bg-secondary font-medium text-foreground' : 'text-foreground/85 hover:bg-secondary/50',
           offline && 'opacity-45',
         )}
@@ -272,7 +272,7 @@ export function MobileSessionDrawer({
             onClose()
             onSwitchSession(serviceId, session.path)
           }}
-          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 py-2 pl-3 pr-1.5 text-left text-[14px] active:opacity-75 disabled:cursor-not-allowed"
+          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 py-2 pl-3 pr-2 text-left text-[14px] active:opacity-75 disabled:cursor-not-allowed"
         >
           <span className="min-w-0 flex-1 truncate">{title}</span>
           {needsInput ? (
@@ -305,7 +305,7 @@ export function MobileSessionDrawer({
             {canOperate && onTogglePin && (
               <DropdownMenuItem
                 onSelect={() => onTogglePin(serviceId, session.path)}
-                className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                className="min-h-[40px] gap-2 rounded-lg text-sm"
               >
                 {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
                 <span>{pinned ? '取消置顶' : '置顶会话'}</span>
@@ -314,7 +314,7 @@ export function MobileSessionDrawer({
             {canOperate && onRenameSession && (
               <DropdownMenuItem
                 onSelect={() => openRenameSession(serviceId, session)}
-                className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                className="min-h-[40px] gap-2 rounded-lg text-sm"
               >
                 <Pencil className="size-4" />
                 <span>重命名</span>
@@ -327,7 +327,7 @@ export function MobileSessionDrawer({
                   null
                 setDialog({ kind: 'session-details', session, projectName, offline })
               }}
-              className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+              className="min-h-[40px] gap-2 rounded-lg text-sm"
             >
               <Info className="size-4" />
               <span>会话详情</span>
@@ -337,7 +337,7 @@ export function MobileSessionDrawer({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onSelect={() => openDeleteSession(serviceId, session)}
-                  className="min-h-[40px] gap-2.5 rounded-lg text-sm text-destructive focus:text-destructive"
+                  className="min-h-[40px] gap-2 rounded-lg text-sm text-destructive focus:text-destructive"
                 >
                   <Trash2 className="size-4" />
                   <span>删除会话</span>
@@ -362,7 +362,7 @@ export function MobileSessionDrawer({
     const menuId = `${rowMenuPrefix}-project-${encodeURIComponent(key)}`
 
     return (
-      <div key={key} id={menuId} className="space-y-0.5">
+      <div key={key} id={menuId} className="flex flex-col gap-0">
         <div
           className={cn(
             'flex min-h-[44px] w-full items-center rounded-xl text-foreground/90 transition-colors hover:bg-secondary/50',
@@ -373,7 +373,7 @@ export function MobileSessionDrawer({
             type="button"
             aria-expanded={expanded}
             onClick={() => toggleProject(key)}
-            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 py-2 pl-2.5 pr-1 text-left text-[14px] active:opacity-75"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 py-2 pl-3 pr-1 text-left text-[14px] active:opacity-75"
           >
             {expanded ? (
               <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
@@ -432,7 +432,7 @@ export function MobileSessionDrawer({
                         ?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]') ?? null
                     setDialog({ kind: 'project-details', project, offline })
                   }}
-                  className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                  className="min-h-[40px] gap-2 rounded-lg text-sm"
                 >
                   <Info className="size-4" />
                   <span>项目详情</span>
@@ -440,7 +440,7 @@ export function MobileSessionDrawer({
                 {canOperate && onTogglePin && (
                   <DropdownMenuItem
                     onSelect={() => onTogglePin(serviceId, project.cwd)}
-                    className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                    className="min-h-[40px] gap-2 rounded-lg text-sm"
                   >
                     {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
                     <span>{pinned ? '取消置顶项目' : '置顶项目'}</span>
@@ -449,7 +449,7 @@ export function MobileSessionDrawer({
                 {canOperate && onRenameProject && (
                   <DropdownMenuItem
                     onSelect={() => openRenameProject(serviceId, project)}
-                    className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                    className="min-h-[40px] gap-2 rounded-lg text-sm"
                   >
                     <Pencil className="size-4" />
                     <span>重命名项目</span>
@@ -461,7 +461,7 @@ export function MobileSessionDrawer({
         </div>
 
         {expanded && (
-          <div className="space-y-0.5">
+          <div className="flex flex-col gap-0">
             {sessions.length > 0 ? (
               <>
                 {sessions.map((session) => renderSessionRow(serviceId, session, true, project.name))}
@@ -476,7 +476,7 @@ export function MobileSessionDrawer({
                 )}
               </>
             ) : (
-              <p className="py-1.5 pl-8 pr-3 text-xs text-muted-foreground">暂无会话</p>
+              <p className="py-2 pl-8 pr-3 text-xs text-muted-foreground">暂无会话</p>
             )}
           </div>
         )}
@@ -571,12 +571,12 @@ export function MobileSessionDrawer({
             ) : (
               <>
                 {/* 抽屉顶栏 */}
-                <div className="flex shrink-0 items-center justify-between px-3 pb-1.5 pt-[max(0.5rem,env(safe-area-inset-top))]">
+                <div className="flex shrink-0 items-center justify-between px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
                   <div className="flex items-center gap-2 pl-1">
                     <BrandMark size={18} />
                     <span className="text-[15px] font-semibold tracking-tight">Pi meme</span>
                   </div>
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex items-center gap-1">
                     {onSearch && (
                       <button
                         type="button"
@@ -603,14 +603,14 @@ export function MobileSessionDrawer({
                 </div>
 
                 {/* 顶部主导航 */}
-                <div className="shrink-0 space-y-1 px-3 pt-1 pb-2">
+                <div className="flex shrink-0 flex-col gap-1 px-3 pt-1 pb-2">
                   <button
                     type="button"
                     onClick={() => {
                       onClose()
                       onNewSession()
                     }}
-                    className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl border border-border/50 bg-secondary/75 px-3 text-[15px] font-medium text-foreground transition-colors hover:bg-secondary active:bg-secondary"
+                    className="flex min-h-[42px] w-full items-center gap-2 rounded-xl border border-border/50 bg-secondary/75 px-3 text-[15px] font-medium text-foreground transition-colors hover:bg-secondary active:bg-secondary"
                   >
                     <Plus className="size-[18px] shrink-0 text-foreground/85" />
                     <span>新聊天</span>
@@ -625,7 +625,7 @@ export function MobileSessionDrawer({
                           onNavigatePrimary('schedules')
                         }}
                         className={cn(
-                          'flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-[15px] transition-colors',
+                          'flex min-h-[42px] w-full items-center gap-2 rounded-xl px-3 text-left text-[15px] transition-colors',
                           activeNav === 'schedules'
                             ? 'bg-secondary font-medium text-foreground'
                             : 'text-muted-foreground active:bg-secondary/70 active:text-foreground',
@@ -645,7 +645,7 @@ export function MobileSessionDrawer({
                           onNavigatePrimary('customization')
                         }}
                         className={cn(
-                          'flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-[15px] transition-colors',
+                          'flex min-h-[42px] w-full items-center gap-2 rounded-xl px-3 text-left text-[15px] transition-colors',
                           activeNav === 'customization'
                             ? 'bg-secondary font-medium text-foreground'
                             : 'text-muted-foreground active:bg-secondary/70 active:text-foreground',
@@ -659,18 +659,18 @@ export function MobileSessionDrawer({
                 </div>
 
                 {/* 会话与项目滚动区 */}
-                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-y-contain px-2 pt-1 pb-4">
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain px-3 pt-2 pb-4">
                   {model.pinned.length > 0 && (
-                    <section aria-label="置顶" className="space-y-1">
+                    <section aria-label="置顶" className="flex flex-col gap-1">
                       <h2 className="px-3 text-xs font-medium text-muted-foreground">置顶</h2>
-                      <div className="space-y-0.5">{model.pinned.map(renderEntry)}</div>
+                      <div className="flex flex-col gap-0">{model.pinned.map(renderEntry)}</div>
                     </section>
                   )}
 
                   {model.projects.length > 0 && (
-                    <section aria-label="项目" className="space-y-1">
+                    <section aria-label="项目" className="flex flex-col gap-1">
                       <h2 className="px-3 text-xs font-medium text-muted-foreground">项目</h2>
-                      <div className="space-y-0.5">
+                      <div className="flex flex-col gap-0">
                         {visibleProjects.map(renderProjectGroup)}
                         {model.projects.length > 6 && (
                           <button
@@ -685,16 +685,16 @@ export function MobileSessionDrawer({
                     </section>
                   )}
 
-                  <section aria-label="最近" className="space-y-1">
+                  <section aria-label="最近" className="flex flex-col gap-1">
                     <h2 className="px-3 text-xs font-medium text-muted-foreground">最近</h2>
                     {sessionsLoading && visibleRecents.length === 0 ? (
-                      <div aria-busy="true" aria-label="正在加载会话列表" className="space-y-2 px-2 py-1">
+                      <div aria-busy="true" aria-label="正在加载会话列表" className="flex flex-col gap-2 px-2 py-1">
                         {['w-3/4', 'w-3/5', 'w-4/5', 'w-2/3'].map((width, index) => (
                           <div key={index} className={cn('h-9 animate-pulse rounded-xl bg-secondary/55', width)} />
                         ))}
                       </div>
                     ) : visibleRecents.length > 0 ? (
-                      <div className="space-y-0.5">
+                      <div className="flex flex-col gap-0">
                         {visibleRecents.map((entry) =>
                           renderSessionRow(entry.serviceId, entry.session, false, entry.projectName),
                         )}
@@ -723,7 +723,7 @@ export function MobileSessionDrawer({
                         onClose()
                         onOpenSettings('general')
                       }}
-                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-[15px] text-muted-foreground transition-colors active:bg-secondary active:text-foreground"
+                      className="flex min-h-[42px] w-full items-center gap-2 rounded-xl px-3 text-left text-[15px] text-muted-foreground transition-colors active:bg-secondary active:text-foreground"
                     >
                       <Settings className="size-[18px] shrink-0" />
                       <span>设置</span>
@@ -745,7 +745,7 @@ export function MobileSessionDrawer({
       >
         <DialogContent
           className={cn(
-            'w-[min(calc(100vw-32px),360px)] rounded-2xl p-5',
+            'w-[min(calc(100vw-32px),360px)] rounded-2xl p-4',
             (dialog?.kind === 'project-details' || dialog?.kind === 'session-details') && 'overflow-y-auto',
           )}
           onOpenAutoFocus={(event) => {
@@ -846,20 +846,20 @@ export function MobileSessionDrawer({
                 {dialog.projectName && (
                   <div>
                     <dt className="text-muted-foreground">所属项目</dt>
-                    <dd className="mt-0.5 text-foreground [overflow-wrap:anywhere]">{dialog.projectName}</dd>
+                    <dd className="mt-1 text-foreground [overflow-wrap:anywhere]">{dialog.projectName}</dd>
                   </div>
                 )}
                 <div>
                   <dt className="text-muted-foreground">工作路径</dt>
-                  <dd className="mt-0.5 select-text [overflow-wrap:anywhere]">{dialog.session.cwd}</dd>
+                  <dd className="mt-1 select-text [overflow-wrap:anywhere]">{dialog.session.cwd}</dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">消息数</dt>
-                  <dd className="mt-0.5 tabular-nums text-foreground">{dialog.session.messageCount}</dd>
+                  <dd className="mt-1 tabular-nums text-foreground">{dialog.session.messageCount}</dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">会话文件</dt>
-                  <dd className="mt-0.5 font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                  <dd className="mt-1 font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
                     {dialog.session.path}
                   </dd>
                 </div>

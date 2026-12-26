@@ -64,7 +64,7 @@ function ChatMessageContent({
   // 独立的 bash 执行消息
   if (message.role === 'bashExecution') {
     return (
-      <div className={cn('w-full py-0.5', className)}>
+      <div className={cn('w-full', className)}>
         <ActivityGroup
           items={[
             {
@@ -122,8 +122,8 @@ function ChatMessageContent({
     <article
       data-message-role={message.role}
       className={cn(
-        'group/message flex w-full py-1 text-sm select-text transition-all',
-        isUser ? 'justify-end' : 'justify-start',
+        'group/message relative flex w-full flex-col text-sm select-text',
+        isUser ? 'items-end' : 'items-start',
         className,
       )}
     >
@@ -139,7 +139,7 @@ function ChatMessageContent({
               'text-sm',
               isUser
                 ? cn('leading-[1.55]', userMessageBubbleClassName)
-                : 'leading-[var(--conversation-line-height,1.62)] bg-transparent px-0 py-0.5 w-full text-foreground',
+                : 'leading-[var(--conversation-line-height,1.62)] bg-transparent p-0 w-full text-foreground',
             )}
           >
             {!isUser && images.length > 0 && <AttachmentPreview images={images} />}
@@ -180,13 +180,20 @@ function ChatMessageContent({
             等待确认
           </span>
         )}
-        {isUser && !pending && (
+      </div>
+      {isUser && !pending && (
+        <div
+          className={cn(
+            'flex items-center gap-1 text-sm text-muted-foreground/75',
+            mobile
+              ? 'mt-1 max-w-full min-w-0 min-h-9'
+              : 'pointer-events-none absolute right-0 top-full z-10 w-max max-w-full opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100',
+          )}
+        >
           <div
             className={cn(
-              'mt-1 flex max-w-full min-w-0 items-center gap-1 text-sm text-muted-foreground/75',
-              mobile
-                ? 'min-h-9'
-                : 'min-h-7 opacity-0 transition-opacity focus-within:opacity-100 group-hover/message:opacity-100',
+              'flex min-w-0 items-center gap-1',
+              !mobile && 'min-h-7 rounded-lg border border-border/60 bg-background/95 px-1 shadow-xs backdrop-blur-xs',
             )}
           >
             <MessageActions
@@ -200,8 +207,8 @@ function ChatMessageContent({
             />
             <MessageTime timestamp={message.timestamp} />
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </article>
   )
 }
@@ -213,7 +220,7 @@ function MessageAnnotationSummary({ annotations }: { annotations: BrowserAnnotat
         <button
           type="button"
           aria-label={`查看 ${annotations.length} 条批注`}
-          className="mb-2 inline-flex h-8 max-w-full items-center gap-1.5 rounded-xl border border-border bg-secondary/50 px-2.5 text-xs text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mb-2 inline-flex h-8 max-w-full items-center gap-2 rounded-xl border border-border bg-secondary/50 px-2 text-xs text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="whitespace-nowrap tabular-nums">{annotations.length} 条批注</span>
@@ -223,22 +230,22 @@ function MessageAnnotationSummary({ annotations }: { annotations: BrowserAnnotat
         aria-label="批注详情"
         side="top"
         align="end"
-        className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-[min(360px,calc(100vw-32px))] overflow-y-auto p-1.5"
+        className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-[min(360px,calc(100vw-32px))] overflow-y-auto p-1"
       >
         <div className="divide-y divide-border/70">
           {annotations.map((annotation, index) => (
-            <div key={annotation.id} className="px-2.5 py-3">
-              <div className="flex items-center gap-1.5">
+            <div key={annotation.id} className="px-3 py-3">
+              <div className="flex items-center gap-1">
                 <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[11px] font-semibold tabular-nums text-primary">
                   {index + 1}
                 </span>
-                <span className="truncate rounded-md border border-border px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                <span className="truncate rounded-md border border-border px-1 py-0.5 font-mono text-xs text-muted-foreground">
                   {annotationTargetLabel(annotation)}
                 </span>
               </div>
               <p className="mt-1 truncate text-[11px] text-muted-foreground">{annotationSourceLabel(annotation)}</p>
               <p
-                className={`mt-1.5 whitespace-pre-wrap break-words text-sm ${annotation.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
+                className={`mt-1 whitespace-pre-wrap break-words text-sm ${annotation.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
               >
                 {annotation.comment.trim() || annotationEmptyComment(annotation)}
               </p>

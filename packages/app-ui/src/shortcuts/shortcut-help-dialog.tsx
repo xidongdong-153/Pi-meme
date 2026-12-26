@@ -65,10 +65,10 @@ export function ShortcutHelpDialog({
           }
         }}
       >
-        <DialogHeader className="p-4 pb-3 border-b border-border/60">
+        <DialogHeader className="border-b border-border/60 px-6 pt-6 pb-4">
           <DialogTitle className="text-base font-semibold">键盘快捷键</DialogTitle>
-          <div className="relative mt-2.5">
-            <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <div className="mt-2 flex h-9 items-center gap-2 rounded-lg border border-border/80 bg-secondary/50 px-3 transition-colors focus-within:bg-secondary/80">
+            <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <Input
               aria-label="搜索快捷键"
               placeholder="搜索快捷键"
@@ -80,13 +80,13 @@ export function ShortcutHelpDialog({
               onCompositionEnd={() => {
                 composing.current = false
               }}
-              className="h-9 rounded-lg border border-border/80 bg-secondary/50 pl-9 pr-3 text-xs focus-visible:bg-secondary/80"
+              className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-xs shadow-none focus-visible:ring-0"
               autoFocus
             />
           </div>
         </DialogHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-4">
           {!hasResults && (
             <p role="status" className="py-8 text-center text-xs text-muted-foreground">
               没有匹配的快捷键
@@ -94,7 +94,7 @@ export function ShortcutHelpDialog({
           )}
 
           {filteredGroups.map((group) => (
-            <section key={group.id} aria-label={group.label} className="space-y-2">
+            <section key={group.id} aria-label={group.label} className="flex flex-col gap-2">
               <h3 className="text-xs font-semibold text-muted-foreground select-none">{group.label}</h3>
               <div className="rounded-lg border border-border/60 divide-y divide-border/40 overflow-hidden bg-card/30">
                 {group.items.map((item) => {
@@ -103,11 +103,11 @@ export function ShortcutHelpDialog({
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between px-3.5 py-2.5 text-xs hover:bg-secondary/40 transition-colors"
+                      className="flex items-center justify-between px-4 py-3 text-xs hover:bg-secondary/40 transition-colors"
                     >
                       <div className="min-w-0 flex-1 pr-3">
                         <div className="font-medium text-foreground">{meta.title}</div>
-                        <div className="text-[11px] text-muted-foreground/75 mt-0.5">{meta.scope}</div>
+                        <div className="mt-1 text-[11px] text-muted-foreground/75">{meta.scope}</div>
                       </div>
                       <ShortcutKeycap binding={bound} platform={platform} />
                     </div>
@@ -118,17 +118,17 @@ export function ShortcutHelpDialog({
           ))}
 
           {filteredEditing.length > 0 && (
-            <section aria-label="输入与编辑" className="space-y-2">
+            <section aria-label="输入与编辑" className="flex flex-col gap-2">
               <h3 className="text-xs font-semibold text-muted-foreground select-none">输入与编辑</h3>
               <div className="rounded-lg border border-border/60 divide-y divide-border/40 overflow-hidden bg-card/30">
                 {filteredEditing.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between px-3.5 py-2.5 text-xs hover:bg-secondary/40 transition-colors"
+                    className="flex items-center justify-between px-4 py-3 text-xs hover:bg-secondary/40 transition-colors"
                   >
                     <div className="min-w-0 flex-1 pr-3">
                       <div className="font-medium text-foreground">{item.title}</div>
-                      <div className="text-[11px] text-muted-foreground/75 mt-0.5">{item.description}</div>
+                      <div className="mt-1 text-[11px] text-muted-foreground/75">{item.description}</div>
                     </div>
                     <ShortcutKeycap
                       binding={item.keybinding.includes('Mod') ? item.keybinding : item.keybinding}
@@ -142,7 +142,7 @@ export function ShortcutHelpDialog({
         </div>
 
         {onEdit && (
-          <div className="flex items-center justify-between border-t border-border/60 bg-muted/20 px-5 py-3">
+          <div className="flex items-center justify-between border-t border-border/60 bg-muted/20 px-6 py-3">
             <span className="text-xs text-muted-foreground">在设置中可自定义按键组合</span>
             <Button
               type="button"
@@ -152,7 +152,7 @@ export function ShortcutHelpDialog({
                 pendingEdit.current = true
                 onOpenChange(false)
               }}
-              className="gap-1.5 text-xs"
+              className="gap-2 text-xs"
             >
               <Settings className="size-3.5" />
               编辑快捷键

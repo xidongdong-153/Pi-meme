@@ -276,7 +276,7 @@ export function SkillPage({
         </p>
       ))}
       {current ? (
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between">
             <Button className={settingsControlClassName} variant="ghost" onClick={() => setSelected(undefined)}>
               <ArrowLeft />
@@ -627,7 +627,7 @@ export function SkillPage({
                               <span className="block truncate text-xs font-medium">
                                 {item.displayName ?? item.name}
                               </span>
-                              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                              <span className="mt-1 block truncate text-[11px] text-muted-foreground">
                                 {item.shortDescription ?? item.description ?? '未提供说明'}
                               </span>
                             </span>

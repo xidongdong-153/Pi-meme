@@ -64,7 +64,7 @@
 
 .composer-compact {
   container: composer / inline-size;
-  padding: 7px 8px;
+  padding: var(--space-2);
 }
 
 .composer-compact .composer-layout {
@@ -72,7 +72,7 @@
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .composer-compact .composer-editor {
@@ -85,7 +85,7 @@
 .composer-compact .composer-draft {
   min-height: 28px;
   max-height: 60px;
-  padding: 4px 0;
+  padding: var(--space-1) 0;
   font-size: var(--text-sm, var(--text-ui));
   line-height: 20px;
 }
@@ -117,7 +117,7 @@
   max-width: calc(100% - 104px);
   flex: 0 1 auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .composer-context {
@@ -141,14 +141,14 @@
 
 .composer-compact .composer-model > button {
   height: 24px;
-  padding: 0 4px;
+  padding: 0 var(--space-1);
   background: transparent;
   font-size: var(--text-xs);
 }
 
 @container composer (max-width: 420px) {
   .composer-compact .composer-controls {
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .composer-compact .composer-model > button {

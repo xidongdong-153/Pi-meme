@@ -320,7 +320,7 @@ export function SwarmBoard({
     <div className="flex min-h-0 flex-1 flex-col text-xs">
       <form
         role="search"
-        className="swarm-column flex shrink-0 flex-wrap items-center gap-2 py-2.5"
+        className="swarm-column flex shrink-0 flex-wrap items-center gap-2 py-2"
         onSubmit={(event) => {
           event.preventDefault()
           const seq = Number(postSearch.exec(selectedQuery.trim())?.[1])
@@ -351,8 +351,12 @@ export function SwarmBoard({
             <span aria-hidden="true" className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary" />
           )}
         </Button>
-        <div id={filterId} hidden={!filtersOpen} className={filtersOpen ? 'w-full min-w-0 space-y-1.5' : 'hidden'}>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div
+          id={filterId}
+          hidden={!filtersOpen}
+          className={filtersOpen ? 'flex w-full min-w-0 flex-col gap-2' : 'hidden'}
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <SwarmSelect
               compact
               className="w-auto min-w-24 max-w-36 flex-1 border-transparent bg-transparent hover:bg-secondary/60"
@@ -403,7 +407,7 @@ export function SwarmBoard({
             <div
               role="group"
               aria-label="显示或隐藏各成员的消息"
-              className="swarm-board-author-filters flex gap-1.5 overflow-x-auto px-0.5 py-1"
+              className="swarm-board-author-filters flex gap-1 overflow-x-auto px-1 py-1"
             >
               {authors.map((author) => {
                 const shown = !hiddenAuthors.has(author.key)
@@ -413,7 +417,7 @@ export function SwarmBoard({
                     size="xs"
                     variant="ghost"
                     className={cn(
-                      'shrink-0 gap-1.5 rounded-full border border-border px-2.5',
+                      'shrink-0 gap-1 rounded-full border border-border px-2',
                       shown ? 'bg-secondary/70 text-foreground' : 'text-muted-foreground',
                     )}
                     aria-pressed={shown}
@@ -465,7 +469,7 @@ export function SwarmBoard({
                   </Button>
                 </div>
               )}
-              <ol aria-label="Swarm 帖子" className="space-y-0.5">
+              <ol aria-label="Swarm 帖子" className="flex flex-col gap-1">
                 {posts.slice(start).map((post) => (
                   <li key={post.postId}>
                     <SwarmBoardPost
@@ -487,12 +491,12 @@ export function SwarmBoard({
               </ol>
             </div>
           ) : (
-            <p role="status" className="swarm-column py-5 text-muted-foreground">
+            <p role="status" className="swarm-column py-4 text-muted-foreground">
               {query || filterCount ? '没有匹配的帖子。' : '还没有帖子。'}
             </p>
           )}
         </div>
-        <div className="swarm-column pointer-events-none absolute inset-x-0 bottom-2 flex justify-end gap-1.5">
+        <div className="swarm-column pointer-events-none absolute inset-x-0 bottom-2 flex justify-end gap-2">
           {!atLatest && firstPost && (
             <Button
               size="sm"
@@ -527,7 +531,7 @@ export function SwarmBoard({
         aria-label="发布 Swarm 消息"
         aria-busy={mutation.busy}
         hidden={!composerVisible}
-        className="swarm-column shrink-0 py-2.5"
+        className="swarm-column shrink-0 py-2"
         onSubmit={async (event) => {
           event.preventDefault()
           const body = text.trim()
@@ -550,7 +554,7 @@ export function SwarmBoard({
           }
         }}
       >
-        <div className="swarm-card swarm-composer-card space-y-1.5 p-2">
+        <div className="swarm-card swarm-composer-card flex flex-col gap-2 p-2">
           {(quotedPost || mentions.length > 0) && (
             <div className="flex flex-wrap gap-1">
               {quotedPost && (
@@ -587,7 +591,7 @@ export function SwarmBoard({
               rows={2}
               maxLength={32000}
               aria-label="消息正文"
-              className="min-h-12 resize-none border-0 bg-transparent py-1 pr-8 pl-1.5 text-[13px] leading-relaxed shadow-none focus-visible:ring-0"
+              className="min-h-12 resize-none border-0 bg-transparent py-1 ui-clear-end-close pl-2 text-[13px] leading-relaxed shadow-none focus-visible:ring-0"
               placeholder="写一条团队消息…"
               disabled={disabled}
               onChange={(event) => setText(event.target.value)}
@@ -629,7 +633,7 @@ export function SwarmBoard({
                   <>
                     <DropdownMenuSeparator />
                     <div role="group" aria-label="工作组">
-                      <p aria-hidden="true" className="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
+                      <p aria-hidden="true" className="px-2 py-1 text-xs font-medium text-muted-foreground">
                         工作组
                       </p>
                       {snapshot.groups.map((group) => mentionItem(group.groupId, group.name))}

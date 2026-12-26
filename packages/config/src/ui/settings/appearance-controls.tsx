@@ -24,7 +24,7 @@ export function AppearanceRow({
     <SettingsRow>
       <div className="min-w-0">
         <p className="font-medium">{label}</p>
-        {description && <p className="mt-0.5 text-[11px] text-muted-foreground">{description}</p>}
+        {description && <p className="mt-1 text-[11px] text-muted-foreground">{description}</p>}
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{children}</div>
     </SettingsRow>
@@ -87,7 +87,7 @@ export function ColorControl({
           {value.toUpperCase()}
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="end" className="space-y-3" aria-label={`${label}颜色选择器`}>
+      <PopoverContent side="bottom" align="end" className="flex flex-col gap-3" aria-label={`${label}颜色选择器`}>
         <Input
           type="color"
           aria-label={`${label}拾色器`}
@@ -284,7 +284,7 @@ export function FontControl({
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="end" className="space-y-2" aria-label={`${label}选择器`}>
+      <PopoverContent side="bottom" align="end" className="flex flex-col gap-2" aria-label={`${label}选择器`}>
         <Input
           aria-label={`搜索${label}`}
           placeholder={probe ? '搜索或输入本机字体名称' : '搜索字体'}
@@ -369,7 +369,7 @@ export function FontControl({
                 role="option"
                 aria-selected={font.value === value}
                 key={font.family}
-                className="h-auto min-h-8 w-full justify-between whitespace-normal rounded-lg px-2 py-1.5 text-left text-xs font-normal aria-selected:bg-secondary"
+                className="h-auto min-h-8 w-full justify-between whitespace-normal rounded-lg px-2 py-2 text-left text-xs font-normal aria-selected:bg-secondary"
                 onClick={() => choose(font.value)}
               >
                 <span className="min-w-0 break-words">{font.family}</span>
@@ -390,7 +390,7 @@ export function FontControl({
                 aria-selected={false}
                 variant="ghost"
                 disabled={!detected}
-                className="h-auto min-h-8 w-full justify-start whitespace-normal rounded-lg px-2 py-1.5 text-left text-xs font-normal"
+                className="h-auto min-h-8 w-full justify-start whitespace-normal rounded-lg px-2 py-2 text-left text-xs font-normal"
                 onClick={() => detected && choose(stack(detected.family))}
               >
                 <span className="min-w-0 break-words">使用「{query}」</span>

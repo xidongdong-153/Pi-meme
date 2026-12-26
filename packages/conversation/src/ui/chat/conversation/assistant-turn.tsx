@@ -187,7 +187,7 @@ function AssistantTurnContent({
     if (member && processOpen) setManual((current) => current ?? { initiallyOpen, open: true })
     onActivityToggle?.()
   }, [member, processOpen, initiallyOpen, onActivityToggle])
-  const { blocks, processIds, firstReplyIndex } = React.useMemo(() => {
+  const { blocks, processIds, firstReplyIndex, hasOpenProcessBeforeEnd, hasVisibleBeforeEnd } = React.useMemo(() => {
     const firstReplyIndex = segments.findIndex((segment) => segment.type === 'reply')
     const lastTextIndex = segments.findLastIndex(
       (segment) => segment.type === 'reply' || segment.type === 'text' || segment.type === 'model_request_failure',
@@ -195,25 +195,62 @@ function AssistantTurnContent({
     const lastActivityIndex = segments.findLastIndex(
       (segment) => segment.type === 'activity' || segment.type === 'model_request_failure',
     )
+    const hasHeader =
+      segments.some(
+        (segment) =>
+          segment.type !== 'task_progress' &&
+          segment.type !== 'visualization' &&
+          segment.type !== 'reply' &&
+          segment.type !== 'question',
+      ) ||
+      turn.isLive ||
+      (turn.durationMs ?? 0) > 0
     const processIds: string[] = []
+    let hasPrecedingVisible = hasHeader
+    let hasOpenProcessBlock = false
     const blocks = segments.map((segment, index) => {
-      if (segment.type === 'task_progress')
+      if (segment.type === 'task_progress') {
+        const marginClass = hasPrecedingVisible ? 'mt-4' : undefined
+        hasPrecedingVisible = true
+        hasOpenProcessBlock = true
         return (
-          <TaskProgressCard key={segment.progress.taskId} progress={segment.progress} onToggle={handleActivityToggle} />
+          <TaskProgressCard
+            key={segment.progress.taskId}
+            progress={segment.progress}
+            className={marginClass}
+            onToggle={handleActivityToggle}
+          />
         )
-      if (segment.type === 'visualization')
+      }
+      if (segment.type === 'visualization') {
+        const marginClass = hasPrecedingVisible ? 'mt-4' : undefined
+        hasPrecedingVisible = true
         return (
           <div
             key={`visualization-${segment.reference.id}:${segment.reference.revision}`}
-            className="conversation-block"
+            className={marginClass}
             aria-label="生成的可视化"
           >
             <VisualizationRenderer reference={segment.reference} />
           </div>
         )
+      }
       const finalReply = segment.type === 'reply'
       if (!finalReply && segment.type !== 'question') processIds.push(`${processId}-${index}`)
       const open = finalReply || segment.type === 'question' || processOpen
+      const marginClass = !open
+        ? undefined
+        : !hasPrecedingVisible
+          ? undefined
+          : finalReply
+            ? hasOpenProcessBlock
+              ? 'mt-4'
+              : 'mt-2'
+            : 'mt-2'
+      if (open) {
+        hasPrecedingVisible = true
+        if (!finalReply) hasOpenProcessBlock = true
+      }
       const stable = !isLive || (index < lastActivityIndex && index !== lastTextIndex)
       const key =
         segment.type === 'activity'
@@ -234,7 +271,7 @@ function AssistantTurnContent({
           inert={!open}
           className={cn(
             'grid transition-[grid-template-rows,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-            open ? 'conversation-block grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+            open ? cn('grid-rows-[1fr] opacity-100', marginClass) : 'grid-rows-[0fr] opacity-0',
           )}
         >
           <div className="min-h-0 overflow-hidden" ref={open && stable ? deferOffscreenLayout : undefined}>
@@ -295,7 +332,13 @@ function AssistantTurnContent({
         </RetainedDisclosure>
       )
     })
-    return { blocks, processIds: processIds.join(' '), firstReplyIndex }
+    return {
+      blocks,
+      processIds: processIds.join(' '),
+      firstReplyIndex,
+      hasOpenProcessBeforeEnd: hasOpenProcessBlock,
+      hasVisibleBeforeEnd: hasPrecedingVisible,
+    }
   }, [
     segments,
     processId,
@@ -305,6 +348,8 @@ function AssistantTurnContent({
     caller,
     isLive,
     isPaused,
+    turn.durationMs,
+    turn.isLive,
     turn.origin?.kind,
     onOpenAgent,
     onActivityToggle,
@@ -325,12 +370,12 @@ function AssistantTurnContent({
   const content = (
     <article
       data-message-role="assistant"
-      className={cn('group flex w-full py-1 text-sm select-text justify-start', className)}
+      className={cn('group relative flex w-full flex-col items-start text-sm select-text', className)}
     >
       <div className="flex flex-col min-w-0 w-full items-start">
-        <div className="text-foreground bg-transparent px-0 py-0.5 w-full">
+        <div className="flex w-full flex-col bg-transparent p-0 text-foreground">
           {(processIds.length > 0 || turn.isLive || (turn.durationMs ?? 0) > 0) && (
-            <div className="conversation-process-header text-muted-foreground">
+            <div className="text-[inherit] leading-[var(--conversation-line-height)] text-muted-foreground">
               {processIds.length > 0 ? (
                 <button
                   type="button"
@@ -341,7 +386,7 @@ function AssistantTurnContent({
                     onActivityToggle?.()
                     setManual({ initiallyOpen, open: !processOpen })
                   }}
-                  className="group/process-toggle inline-flex min-h-6 items-center gap-1.5 rounded-sm text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  className="group/process-toggle inline-flex min-h-6 items-center gap-1 rounded-sm text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                 >
                   <span>工作过程 · {elapsedTime}</span>
                   <span
@@ -360,9 +405,11 @@ function AssistantTurnContent({
             </div>
           )}
           <ReplyTextContext value={turn.finalText}>{blocks}</ReplyTextContext>
-          {firstReplyIndex === -1 && reply && <div className="conversation-block">{reply}</div>}
+          {firstReplyIndex === -1 && reply && (
+            <div className={!hasVisibleBeforeEnd ? undefined : hasOpenProcessBeforeEnd ? 'mt-4' : 'mt-2'}>{reply}</div>
+          )}
           {firstReplyIndex === -1 && turn.images.length > 0 && (
-            <div className="conversation-block">
+            <div className={hasVisibleBeforeEnd || Boolean(reply) ? 'mt-4' : undefined}>
               <AttachmentPreview images={turn.images} />
             </div>
           )}
@@ -370,24 +417,31 @@ function AssistantTurnContent({
         </div>
         {changes}
         {showSwarmEntry && (
-          <div className="mt-1.5">
+          <div className="mt-2">
             <button
               type="button"
               onClick={onOpenSwarmPanel}
-              className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded-sm text-xs font-medium text-primary transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-primary transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <Hexagon className="size-3.5 shrink-0" aria-hidden="true" />
               <span>打开 Swarm UI</span>
             </button>
           </div>
         )}
-        {hasReplyContent && (
+      </div>
+      {hasReplyContent && (
+        <div
+          className={cn(
+            'flex items-center gap-1',
+            mobile
+              ? 'mt-1 max-w-full min-w-0 min-h-9'
+              : 'pointer-events-none absolute left-0 top-full z-10 w-max max-w-full opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100',
+          )}
+        >
           <div
             className={cn(
-              'mt-1 flex max-w-full min-w-0 items-center gap-1',
-              mobile
-                ? 'min-h-9'
-                : 'min-h-7 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100',
+              'flex min-w-0 items-center gap-1',
+              !mobile && 'min-h-7 rounded-lg border border-border/60 bg-background/95 px-1 shadow-xs backdrop-blur-xs',
             )}
           >
             <MessageActions
@@ -401,8 +455,8 @@ function AssistantTurnContent({
             />
             <MessageTime timestamp={turn.repliedAt} />
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </article>
   )
   return (

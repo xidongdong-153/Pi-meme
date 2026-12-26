@@ -70,24 +70,21 @@ export function ProjectDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && dismiss()}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-lg gap-5 rounded-2xl p-6 sm:p-7">
+      <DialogContent className="w-[calc(100%-2rem)] max-w-lg gap-4 rounded-2xl p-6">
         <DialogHeader>
           <DialogTitle className="text-xl">创建项目</DialogTitle>
           <DialogDescription className="sr-only">填写项目名称（可选），并选择项目的源文件夹。</DialogDescription>
         </DialogHeader>
         <form
           id="create-project"
-          className="min-h-0 space-y-4 overflow-y-auto"
+          className="flex min-h-0 flex-col gap-4 overflow-y-auto"
           onSubmit={(event) => {
             event.preventDefault()
             void submit()
           }}
         >
-          <div className="relative">
-            <Folder
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-muted-foreground"
-            />
+          <div className="flex h-11 items-center gap-2 rounded-xl border border-border bg-background px-3 focus-within:ring-2 focus-within:ring-ring/20">
+            <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <Input
               aria-label="项目名称"
               placeholder="项目名称"
@@ -95,10 +92,10 @@ export function ProjectDialog({
               value={name}
               disabled={saving}
               onChange={(event) => setName(event.target.value)}
-              className="h-11 rounded-xl pl-10"
+              className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
             />
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-col gap-2">
             <p id="project-directory-label" className="text-sm font-medium">
               源文件夹
             </p>
@@ -141,7 +138,7 @@ export function ProjectDialog({
             </p>
           )}
         </form>
-        <DialogFooter className="gap-2 pt-1">
+        <DialogFooter className="gap-2 pt-0">
           <Button variant="ghost" disabled={saving || choosing} onClick={dismiss}>
             取消
           </Button>
@@ -149,7 +146,7 @@ export function ProjectDialog({
             type="submit"
             form="create-project"
             disabled={saving || choosing || !cwd}
-            className="rounded-full px-5"
+            className="rounded-full px-4"
           >
             {saving && <Loader2 className="size-4 animate-spin" />}
             {saving ? '正在创建…' : '创建项目'}

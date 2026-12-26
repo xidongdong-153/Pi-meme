@@ -419,9 +419,7 @@ export function LinkedFilePanel({
               sideOffset={8}
               className="max-w-[min(24rem,var(--radix-dropdown-menu-content-available-width))]"
             >
-              <p className="select-text px-2.5 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                {tab.path}
-              </p>
+              <p className="select-text px-2 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{tab.path}</p>
               {!deletedOnDisk && appsLoading ? <DropdownMenuItem disabled>正在读取应用…</DropdownMenuItem> : null}
               {!deletedOnDisk &&
                 local &&
@@ -484,7 +482,7 @@ export function LinkedFilePanel({
       {actionError ? (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
           <span className="min-w-0 flex-1 break-words">{actionError}</span>
           <Button
@@ -500,11 +498,11 @@ export function LinkedFilePanel({
       ) : null}
       <div ref={contentRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {loading && !preview ? (
-          <p role="status" className="ui-loading-delayed p-5 text-sm text-muted-foreground">
+          <p role="status" className="ui-loading-delayed p-4 text-sm text-muted-foreground">
             正在读取文件…
           </p>
         ) : error && !preview ? (
-          <p role="alert" className="p-5 text-sm text-destructive">
+          <p role="alert" className="p-4 text-sm text-destructive">
             {error}
           </p>
         ) : preview?.kind === 'text' ? (
@@ -556,7 +554,7 @@ export function LinkedFilePanel({
                 />
               )}
               <Suspense
-                fallback={<p className="ui-loading-delayed p-5 text-sm text-muted-foreground">正在加载代码…</p>}
+                fallback={<p className="ui-loading-delayed p-4 text-sm text-muted-foreground">正在加载代码…</p>}
               >
                 <FileEditor
                   path={tab.path}
@@ -583,7 +581,7 @@ export function LinkedFilePanel({
             <img src={preview.dataUrl} alt={filename} className="max-h-full max-w-full object-contain" />
           </div>
         ) : preview?.kind === 'unsupported' ? (
-          <p className="p-5 text-sm text-muted-foreground">
+          <p className="p-4 text-sm text-muted-foreground">
             {preview.reason === 'too-large' ? '文件超过预览上限：文本 1 MiB，图片 8 MiB。' : '此文件格式暂不支持预览。'}
           </p>
         ) : null}

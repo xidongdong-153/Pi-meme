@@ -216,7 +216,7 @@ export function InstructionSettings({
               {titles[selected.kind].title}
               {selected.project ? ' · 项目' : ''}
             </h3>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
               {titles[selected.kind].description}
               {selected.project ? ' 项目文件只读。' : ' 保存时要求所有会话空闲。'}
             </p>
@@ -256,7 +256,7 @@ export function InstructionSettings({
             </p>
           )}
           {mobile && dirty && !selected.project && (
-            <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-2 border-t border-border/70 bg-background/95 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-xs">
+            <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-2 border-t border-border/70 bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xs">
               <span className="text-xs text-muted-foreground">有未保存更改</span>
               <div className="flex items-center gap-2">
                 <Button
@@ -300,7 +300,7 @@ export function InstructionSettings({
                               </CrossfadeText>
                             </span>
                           </span>
-                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                          <span className="mt-1 block text-[11px] text-muted-foreground">
                             {titles[kind].description}
                           </span>
                         </span>

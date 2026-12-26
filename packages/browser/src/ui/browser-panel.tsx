@@ -590,8 +590,8 @@ export function BrowserPanel({
         }
       }}
     >
-      <div className="relative flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background px-2 no-drag">
-        <div ref={navGroupRef} className="relative flex h-8 shrink-0 items-center rounded-full bg-secondary/80 px-0.5">
+      <div className="relative flex h-10 shrink-0 items-center gap-2 border-b border-border bg-background px-3 no-drag">
+        <div ref={navGroupRef} className="relative flex h-8 shrink-0 items-center rounded-full bg-secondary/80 px-1">
           <Button
             size="icon-sm"
             variant="ghost"
@@ -646,7 +646,7 @@ export function BrowserPanel({
               <ArrowRight className="size-4" />
             </Button>
           </span>
-          <span className="mx-0.5 h-4 w-px bg-border" />
+          <span className="mx-1 h-4 w-px bg-border" />
           <Button
             size="icon-sm"
             variant="ghost"
@@ -673,7 +673,7 @@ export function BrowserPanel({
                     setNavHistory(null)
                     void command({ type: 'go-to-index', index: entry.index })
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-secondary"
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary"
                 >
                   <BrowserFavicon className="size-3.5 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
@@ -704,7 +704,7 @@ export function BrowserPanel({
           <span
             aria-label={`当前标签配置：${tabProfile.name}`}
             title={`此标签所属配置：${tabProfile.name}（只读）`}
-            className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border/60 bg-secondary/50 px-2 text-[11px] text-muted-foreground"
+            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-border/60 bg-secondary/50 px-2 text-[11px] text-muted-foreground"
           >
             <span
               aria-hidden="true"
@@ -768,7 +768,7 @@ export function BrowserPanel({
                   event.preventDefault()
                   void saveCurrentBookmark()
                 }}
-                className="absolute right-0 top-10 z-50 w-72 space-y-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+                className="absolute right-0 top-10 z-50 flex w-72 flex-col gap-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium">{existingBookmark ? '编辑书签' : '添加到书签'}</span>
@@ -789,7 +789,7 @@ export function BrowserPanel({
                   placeholder="书签名称"
                   value={bookmarkTitle}
                   onChange={(event) => setBookmarkTitle(event.target.value)}
-                  className="h-8 w-full rounded-lg border border-border bg-secondary/50 px-2.5 text-xs text-foreground outline-none focus-visible:border-ring"
+                  className="h-8 w-full rounded-lg border border-border bg-secondary/50 px-3 text-xs text-foreground outline-none focus-visible:border-ring"
                 />
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span>固定到新标签页</span>
@@ -800,7 +800,7 @@ export function BrowserPanel({
                     label="固定到新标签页"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-0.5">
+                <div className="flex items-center justify-between gap-2 pt-1">
                   {existingBookmark && platform.bookmarkRemove ? (
                     <Button
                       size="sm"
@@ -815,18 +815,18 @@ export function BrowserPanel({
                   ) : (
                     <span />
                   )}
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <Button
                       size="sm"
                       type="button"
                       variant="outline"
                       disabled={bookmarkSaving}
                       onClick={() => setBookmarkOpen(false)}
-                      className="h-7 px-2.5 text-xs"
+                      className="h-7 px-2 text-xs"
                     >
                       取消
                     </Button>
-                    <Button size="sm" type="submit" disabled={bookmarkSaving} className="h-7 px-2.5 text-xs">
+                    <Button size="sm" type="submit" disabled={bookmarkSaving} className="h-7 px-2 text-xs">
                       {existingBookmark ? '保存' : '收藏'}
                     </Button>
                   </div>
@@ -882,7 +882,7 @@ export function BrowserPanel({
               在页面中查找
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <div className="flex items-center justify-between gap-1 px-2.5 py-1.5 text-xs">
+            <div className="flex items-center justify-between gap-1 px-3 py-2 text-xs">
               <span>缩放</span>
               <div className="flex items-center rounded-lg border border-border">
                 <Button
@@ -1012,10 +1012,10 @@ export function BrowserPanel({
                 <AlertCircle className="size-5" />
               </div>
               <h3 className="text-sm font-medium text-foreground">无法访问此页面</h3>
-              <p role="alert" className="mt-1.5 break-all text-xs leading-relaxed text-muted-foreground">
+              <p role="alert" className="mt-2 break-all text-xs leading-relaxed text-muted-foreground">
                 {tab.error}
               </p>
-              <div className="mt-5 flex items-center justify-center gap-2">
+              <div className="mt-4 flex items-center justify-center gap-2">
                 <Button size="sm" variant="default" onClick={() => void command({ type: 'reload' })}>
                   <RefreshCw className="size-3.5" />
                   重新加载
@@ -1035,7 +1035,7 @@ export function BrowserPanel({
             <p className="text-sm">输入网址，开始浏览</p>
             <p className="text-xs">选中网页元素后，可添加批注并加入当前对话。</p>
             {recent.length ? (
-              <div className="mt-4 w-full max-w-md space-y-2 text-left">
+              <div className="mt-4 flex w-full max-w-md flex-col gap-2 text-left">
                 <h3 className="text-xs">最近访问</h3>
                 {recent.map((item) => (
                   <button

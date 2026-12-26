@@ -155,7 +155,7 @@ export function PreviewGroupSplit({
         hidden={!isCollapsed}
         inert={!isCollapsed}
         style={isCollapsed ? undefined : { display: 'none' }}
-        className="flex shrink-0 items-center justify-end gap-1 border-b border-border/60 bg-card/40 px-2 py-0.5 text-[11px]"
+        className="flex shrink-0 items-center justify-end gap-1 border-b border-border/60 bg-card/40 px-2 py-1 text-[11px]"
       >
         <span className="mr-auto text-muted-foreground">面板较窄，已临时折叠为单组（拉宽后自动恢复左右布局）</span>
         <CollapsedGroupSwitcher activeGroupId={activeGroupId} onSwitch={onActiveGroupFallback} />
@@ -224,13 +224,13 @@ function CollapsedGroupSwitcher({
     <div
       role="group"
       aria-label="切换编辑器组"
-      className="flex items-center gap-0.5 rounded-md border border-border/70 p-0.5"
+      className="flex items-center gap-1 rounded-md border border-border/70 p-1"
     >
       <button
         type="button"
         onClick={() => onSwitch('left')}
         className={cn(
-          'rounded px-2 py-0.5 text-[11px]',
+          'rounded px-2 py-1 text-[11px]',
           activeGroupId === 'left' ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground',
         )}
       >
@@ -240,7 +240,7 @@ function CollapsedGroupSwitcher({
         type="button"
         onClick={() => onSwitch('right')}
         className={cn(
-          'rounded px-2 py-0.5 text-[11px]',
+          'rounded px-2 py-1 text-[11px]',
           activeGroupId === 'right' ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground',
         )}
       >

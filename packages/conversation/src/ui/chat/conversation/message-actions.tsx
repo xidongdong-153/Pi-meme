@@ -71,7 +71,7 @@ export function MessageActions({
 
   if (mobile) {
     return (
-      <div className="flex items-center gap-0.5 text-muted-foreground/80">
+      <div className="flex items-center gap-1 text-muted-foreground/80">
         {copyButton}
         {(onFork || onUndo) && (
           <DropdownMenu>
@@ -91,7 +91,7 @@ export function MessageActions({
                 <DropdownMenuItem
                   disabled={!canUndo}
                   onSelect={onUndo}
-                  className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                  className="min-h-[40px] gap-2 rounded-lg text-sm"
                 >
                   <Undo2 className="size-4" />
                   <span>撤销到此处</span>
@@ -101,14 +101,14 @@ export function MessageActions({
                 <DropdownMenuItem
                   disabled={!canFork}
                   onSelect={onFork}
-                  className="min-h-[40px] gap-2.5 rounded-lg text-sm"
+                  className="min-h-[40px] gap-2 rounded-lg text-sm"
                 >
                   <GitFork className="size-4" />
                   <span>从此处分叉</span>
                 </DropdownMenuItem>
               )}
               {mobileUnavailable && (
-                <p id={unavailableId} className="px-2.5 py-1.5 text-xs text-muted-foreground">
+                <p id={unavailableId} className="px-2 py-1 text-xs text-muted-foreground">
                   {unavailableReason}
                 </p>
               )}
@@ -138,7 +138,7 @@ export function MessageActions({
             id={undoTooltipId}
             role="tooltip"
             className={cn(
-              'pointer-events-none absolute bottom-full z-30 mb-1.5 px-2.5 py-1 text-[11px] font-medium shadow-md',
+              'pointer-events-none absolute bottom-full z-30 mb-1 px-2 py-1 text-[11px] font-medium shadow-md',
               'bg-foreground text-background',
               'opacity-0 scale-95 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none [[data-reduced-motion="true"]_&]:transition-none',
               'peer-hover:opacity-100 peer-hover:scale-100 peer-focus-visible:opacity-100 peer-focus-visible:scale-100',

@@ -106,10 +106,10 @@ export function ComposerAttachments({
       {otherItems.length > 0 && (
         <div
           role="group"
-          className="composer-attachments-scroll mb-1 min-w-0 overflow-x-auto border-b border-border/60"
+          className="composer-attachments-scroll mb-2 min-w-0 overflow-x-auto border-b border-border/60"
           aria-label="已附加文件"
         >
-          <div className="inline-flex min-w-full items-center gap-1.5 pt-2 pr-2 pb-1.5">
+          <div className="inline-flex min-w-full items-center gap-2 pt-1 pr-1 pb-2">
             {otherItems.map((attachment) => {
               const progress = 'progress' in attachment ? attachment.progress : undefined
               const imageIndex = images.findIndex((image) => image.id === attachment.id)
@@ -167,7 +167,7 @@ export function ComposerAttachments({
                     <div
                       title={name}
                       className={cn(
-                        'composer-attachment-file relative flex h-8 max-w-[164px] items-center gap-1.5 rounded-[7px] px-1.5 pr-2',
+                        'composer-attachment-file relative flex h-8 max-w-[164px] items-center gap-1 rounded-[7px] px-2',
                         oversized && 'composer-attachment-oversized',
                       )}
                     >
@@ -296,7 +296,7 @@ export function ComposerAttachments({
         </div>
       )}
       {hasOversized && (
-        <p role="status" className="composer-attachment-oversized-text mb-1.5 text-xs">
+        <p role="status" className="composer-attachment-oversized-text mb-2 text-xs">
           图片超过 8 MiB，发送后无法在会话中预览。
         </p>
       )}

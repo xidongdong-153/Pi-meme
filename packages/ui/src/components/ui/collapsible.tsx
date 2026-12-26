@@ -56,7 +56,9 @@ export function CollapsibleSection({
       aria-controls={contentId}
       className={cn(
         'ui-disclosure-trigger flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl text-left text-foreground transition-colors duration-200 hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none',
-        variant === 'panel' ? 'px-4 py-3 text-sm' : 'px-2 py-2 text-xs',
+        variant === 'panel'
+          ? cn('py-2 text-sm', actions ? 'pl-4 pr-2' : 'px-4')
+          : cn('py-2 text-xs', actions ? 'pl-2 pr-1' : 'px-2'),
         triggerClassName,
       )}
     >
@@ -104,7 +106,12 @@ export function CollapsibleSection({
       )}
     >
       {actions ? (
-        <div className="ui-disclosure-heading flex min-w-0 items-center gap-1 pr-2">
+        <div
+          className={cn(
+            'ui-disclosure-heading flex min-w-0 items-center pr-2',
+            variant === 'panel' ? 'gap-0' : 'gap-1',
+          )}
+        >
           {trigger}
           {actions}
         </div>
@@ -125,7 +132,7 @@ export function CollapsibleSection({
           <div
             className={cn(
               'ui-disclosure-body flex min-w-0 flex-col gap-4',
-              variant === 'panel' ? 'px-4 pb-4 pt-1' : 'px-2 pb-2 pt-1',
+              variant === 'panel' ? 'px-4 pb-4 pt-0' : 'px-2 pb-2 pt-0',
               contentClassName,
             )}
           >

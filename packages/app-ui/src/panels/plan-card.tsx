@@ -35,11 +35,11 @@ export function PlanCard({ document, onOpen }: { document: PlanDocument; onOpen?
       className="my-2 overflow-hidden rounded-xl border border-border/70 bg-foreground/[0.035]"
     >
       <header className="flex items-center justify-between gap-2 px-4 pt-2 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-1">
           <Lightbulb className="size-4" />
           计划
         </span>
-        <div className="flex gap-0.5">
+        <div className="flex gap-1">
           {actions.map(({ label, icon: Icon, run }) => (
             <Button
               key={label}
@@ -56,7 +56,7 @@ export function PlanCard({ document, onOpen }: { document: PlanDocument; onOpen?
         </div>
       </header>
       <div
-        className="relative max-h-40 overflow-hidden px-4 pb-5 pt-2 [mask-image:linear-gradient(to_bottom,black_65%,transparent)] [&_.pi-h1]:mb-4! [&_.pi-h1]:border-0! [&_.pi-h1]:pb-0! [&_.pi-h1]:text-xl! [&_.pi-h2]:mt-4! [&_.pi-h2]:mb-1.5! [&_.pi-h2]:border-0! [&_.pi-h2]:text-lg!"
+        className="relative max-h-40 overflow-hidden px-4 pb-4 pt-2 [mask-image:linear-gradient(to_bottom,black_65%,transparent)] [&_.pi-h1]:mb-4! [&_.pi-h1]:border-0! [&_.pi-h1]:pb-0! [&_.pi-h1]:text-xl! [&_.pi-h2]:mt-4! [&_.pi-h2]:mb-1! [&_.pi-h2]:border-0! [&_.pi-h2]:text-lg!"
         aria-label="计划内容节选"
       >
         <MarkdownContent>{document.markdown.slice(0, 1800)}</MarkdownContent>

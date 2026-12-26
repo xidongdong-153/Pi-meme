@@ -47,7 +47,7 @@ export function SessionNameInput({
         }}
       />
       {pending && (
-        <p role="status" className="mt-1.5 text-xs text-muted-foreground">
+        <p role="status" className="mt-1 text-xs text-muted-foreground">
           正在生成名称建议…
         </p>
       )}

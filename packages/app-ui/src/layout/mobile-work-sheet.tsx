@@ -113,7 +113,7 @@ export function MobileWorkSheet({
           onTouchEnd={onDragEnd}
           onTouchCancel={onDragEnd}
         >
-          <div className="flex justify-center pt-2.5 pb-1">
+          <div className="flex justify-center pt-3 pb-1">
             <span aria-hidden="true" className="h-1 w-9 rounded-full bg-muted-foreground/30" />
           </div>
 
@@ -135,7 +135,7 @@ export function MobileWorkSheet({
           <div
             role="tablist"
             aria-label="工作区产出分类"
-            className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--surface-hairline)] px-4 pb-2.5"
+            className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--surface-hairline)] px-4 pb-3"
           >
             {sections.map((section) => {
               const selected = resolved?.id === section.id
@@ -149,7 +149,7 @@ export function MobileWorkSheet({
                   aria-selected={selected}
                   onClick={() => onTabChange(section.id)}
                   className={cn(
-                    'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors',
+                    'inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-medium transition-colors',
                     selected
                       ? 'bg-secondary text-foreground shadow-2xs'
                       : 'text-muted-foreground active:bg-secondary/60 active:text-foreground',

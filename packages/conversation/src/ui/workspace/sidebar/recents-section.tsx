@@ -97,13 +97,13 @@ export function RecentsSection({
               <button
                 type="button"
                 onClick={() => onChangeLimit(hiddenCount > 0 ? entries.length : 8)}
-                className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
               >
                 <span>{hiddenCount > 0 ? `再显示 ${hiddenCount} 项` : '收起'}</span>
               </button>
             )}
             {entries.length === 0 && !sessionsLoading && (
-              <div className="px-2 py-1.5 text-xs text-muted-foreground/60">暂无历史会话</div>
+              <div className="px-2 py-2 text-xs text-muted-foreground/60">暂无历史会话</div>
             )}
           </>
         }

@@ -64,7 +64,7 @@ function TaskMark({ task }: { task: SwarmTask }) {
 function TaskAssignee({ member }: { member: SwarmMember }) {
   return (
     <span
-      className="inline-flex min-w-0 max-w-36 items-center gap-1.5 rounded-full bg-secondary/60 px-1.5 py-0.5 text-xs text-muted-foreground"
+      className="inline-flex min-w-0 max-w-36 items-center gap-1 rounded-full bg-secondary/60 px-2 py-0.5 text-xs text-muted-foreground"
       title={`@${member.name}`}
     >
       <AgentAvatar seed={member.memberId} name={member.name} avatar={member.avatar} className="size-4" />
@@ -91,7 +91,7 @@ function RedispatchPrompt({ taskId, memberId }: { taskId: string; memberId: stri
   const operation = JSON.stringify({ action: 'task', taskId, memberId, status: 'pending' })
   const prompt = `请使用 swarm 的 task 操作续派已有任务，沿用原任务与成员。操作参数为 ${operation}。请等成员报告后告诉我结果。`
   return (
-    <div className="space-y-1.5">
+    <div className="flex flex-col gap-1">
       <p className="text-muted-foreground">把续派指令发到本会话的聊天中。</p>
       <Button
         size="xs"
@@ -152,7 +152,7 @@ function TaskRow({
     <li
       id={id}
       tabIndex={-1}
-      className="space-y-1.5 px-3.5 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      className="flex flex-col gap-1 px-4 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       <div className="flex min-w-0 items-center gap-2">
         <TaskMark task={task} />
@@ -333,9 +333,9 @@ export function SwarmOverview({
   }
   return (
     <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-      <div className="swarm-column space-y-3 py-4 text-[13px]">
-        <section aria-label="蜂群目标" className="swarm-card swarm-goal px-3.5 py-3">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
+      <div className="swarm-column flex flex-col gap-4 py-4 text-[13px]">
+        <section aria-label="蜂群目标" className="swarm-card swarm-goal p-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="swarm-caption">目标</h3>
             {onStartSwarm ? (
               <Button size="xs" variant="ghost" onClick={onStartSwarm}>
@@ -368,10 +368,10 @@ export function SwarmOverview({
         {tasks.length > 0 && (
           <CollapsibleSection
             className="swarm-card"
-            triggerClassName="px-3.5 py-2 text-[13px]"
+            triggerClassName="px-4 py-2 text-[13px]"
             contentClassName="gap-0 p-0"
             title={
-              <span className="flex min-w-0 items-center gap-2.5">
+              <span className="flex min-w-0 items-center gap-2">
                 {visibleTasks.length > 0 && done === visibleTasks.length ? (
                   <Check className="size-5 rounded-full bg-[var(--color-success)]/15 p-0.5 text-[var(--color-success)]" />
                 ) : (
@@ -398,7 +398,7 @@ export function SwarmOverview({
             }
           >
             {recentTasks.length === 0 && (
-              <p className="border-t border-border px-3.5 py-2 text-xs text-muted-foreground">该成员暂无任务。</p>
+              <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">该成员暂无任务。</p>
             )}
             <ul className="divide-y divide-border/60 border-t border-border">
               {(showAllTasks ? recentTasks : recentTasks.slice(0, taskPreviewLimit)).map((task, index) => {
@@ -411,7 +411,7 @@ export function SwarmOverview({
                       variant="ghost"
                       size="sm"
                       aria-label={`查看任务 ${task.title}，${status.label}${assignee ? `，@${assignee.name}` : ''}`}
-                      className="h-auto w-full justify-start rounded-none px-3.5 py-2 text-left font-normal focus-visible:ring-inset"
+                      className="h-auto w-full justify-start rounded-none px-4 py-2 text-left font-normal focus-visible:ring-inset"
                       onClick={() => locateTask(task)}
                     >
                       <TaskMark task={task} />
@@ -441,7 +441,7 @@ export function SwarmOverview({
               <Button
                 size="xs"
                 variant="ghost"
-                className="m-1.5 self-start text-muted-foreground"
+                className="m-2 self-start text-muted-foreground"
                 onClick={() => {
                   setShowAllTasks(true)
                   window.requestAnimationFrame(() => firstRevealedTask.current?.focus({ preventScroll: true }))
@@ -453,7 +453,7 @@ export function SwarmOverview({
           </CollapsibleSection>
         )}
         {children}
-        <section aria-label="线程" className="space-y-2 pt-1.5">
+        <section aria-label="线程" className="flex flex-col gap-2 pt-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-semibold">线程</h3>
             <DropdownMenu>
@@ -491,7 +491,7 @@ export function SwarmOverview({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="group/topic block h-auto w-full min-w-0 rounded-[inherit] px-3.5 py-2.5 text-left text-[13px] focus-visible:ring-inset"
+                    className="group/topic block h-auto w-full min-w-0 rounded-[inherit] px-4 py-3 text-left text-[13px] focus-visible:ring-inset"
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <span
@@ -503,7 +503,7 @@ export function SwarmOverview({
                         {topic.title}
                       </span>
                       {status && <span className="shrink-0 text-[11px] text-muted-foreground">{status.label}</span>}
-                      <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                      <span className="ml-auto inline-flex shrink-0 items-center gap-1">
                         {topic.tasks.length > 0 && (
                           <span
                             aria-hidden="true"
@@ -528,7 +528,7 @@ export function SwarmOverview({
                       />
                     </span>
                     {summary && (
-                      <span className="mt-1 block truncate pl-3.5 text-xs font-normal text-muted-foreground">
+                      <span className="mt-1 block truncate pl-4 text-xs font-normal text-muted-foreground">
                         {summary}
                       </span>
                     )}
@@ -553,7 +553,7 @@ export function SwarmOverview({
                       ))}
                     </ul>
                   ) : (
-                    <p className="border-t border-border px-3.5 py-2 text-xs text-muted-foreground">暂无任务。</p>
+                    <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">暂无任务。</p>
                   )}
                 </CollapsibleContent>
               </Collapsible>
@@ -562,7 +562,7 @@ export function SwarmOverview({
           {emptyGroups.map((group) => (
             <p
               key={group.groupId}
-              className="flex items-center gap-2 rounded-lg border border-border/80 px-3.5 py-2.5 text-xs text-muted-foreground"
+              className="flex items-center gap-2 rounded-lg border border-border/80 px-4 py-3 text-xs text-muted-foreground"
             >
               <Folder className="size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{group.name}</span> 暂无任务
@@ -570,7 +570,7 @@ export function SwarmOverview({
           ))}
           {!topics.length && !emptyGroups.length && <p className="text-xs text-muted-foreground">暂无任务。</p>}
         </section>
-        <section aria-label="团队成员" className="space-y-2 pt-1.5 pb-3">
+        <section aria-label="团队成员" className="flex flex-col gap-2 pt-2 pb-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-semibold">团队成员</h3>
             <Button size="xs" variant="ghost" disabled={Boolean(disabledReason)} onClick={onAddMember}>
@@ -578,7 +578,7 @@ export function SwarmOverview({
             </Button>
           </div>
           {coordinator && (
-            <div className="flex items-start gap-2.5 rounded-lg bg-secondary/40 px-2.5 py-2">
+            <div className="flex items-start gap-2 rounded-lg bg-secondary/40 p-4">
               <AgentAvatar
                 seed={coordinator.memberId}
                 name={coordinator.name}
@@ -595,7 +595,7 @@ export function SwarmOverview({
                 </SwarmTextButton>
                 {coordinatorPost && (
                   <SwarmTextButton
-                    className="mt-0.5 block w-full text-left font-normal text-muted-foreground hover:text-foreground"
+                    className="mt-1 block w-full text-left font-normal text-muted-foreground hover:text-foreground"
                     aria-label={`查看协调者的帖子 #${coordinatorPost.seq}`}
                     onClick={() => onOpenPost(coordinatorPost.seq)}
                   >
@@ -608,11 +608,11 @@ export function SwarmOverview({
             </div>
           )}
           {workers.length > 0 && (
-            <div role="group" aria-label="按成员筛选任务" className="flex flex-wrap gap-1.5">
+            <div role="group" aria-label="按成员筛选任务" className="flex flex-wrap gap-1">
               <Button
                 size="xs"
                 variant="outline"
-                className="gap-1.5 rounded-full shadow-none aria-pressed:border-primary/45 aria-pressed:bg-primary/10"
+                className="gap-1 rounded-full shadow-none aria-pressed:border-primary/45 aria-pressed:bg-primary/10"
                 aria-pressed={!selectedMember}
                 onClick={() => setMemberFilter(undefined)}
               >

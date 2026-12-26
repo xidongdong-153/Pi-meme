@@ -214,14 +214,14 @@ export function PluginPage({
               <PluginIcon id={detail.id} builtin compact={view === 'settings'} />
               <div className="min-w-0">
                 <h3 className="min-w-0 break-words text-base font-semibold">{detail.name}</h3>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">内置工具 · 始终启用</p>
+                <p className="mt-2 text-[11px] text-muted-foreground">内置工具 · 始终启用</p>
               </div>
             </div>
             <p className="whitespace-pre-wrap text-xs leading-relaxed [overflow-wrap:anywhere]">{detail.description}</p>
             <SettingsCard>
               <dl className="px-4 py-3 text-xs">
                 <dt className="font-medium">标识</dt>
-                <dd className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">{detail.id}</dd>
+                <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{detail.id}</dd>
               </dl>
             </SettingsCard>
             <div className="space-y-3">
@@ -385,7 +385,7 @@ export function PluginPage({
                             className={cn(
                               'block truncate',
                               hasError ? 'text-destructive' : 'text-muted-foreground',
-                              view === 'catalog' ? 'mt-1 text-sm' : 'mt-0.5 text-[11px]',
+                              view === 'catalog' ? 'mt-1 text-sm' : 'mt-1 text-[11px]',
                             )}
                           >
                             {entry.kind === 'plugin' && entry.plugin.error
@@ -589,7 +589,7 @@ function PluginDetail({
         <PluginIcon id={plugin.id} compact={compact} />
         <div className="min-w-0">
           <h3 className="min-w-0 break-words text-base font-semibold">{plugin.name || plugin.id}</h3>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
+          <p className="mt-2 text-[11px] text-muted-foreground">
             <CrossfadeText>{`${plugin.version} · ${statusText}`}</CrossfadeText>
           </p>
         </div>
@@ -606,15 +606,15 @@ function PluginDetail({
         <dl className="divide-y divide-border/40 text-xs">
           <div className="px-4 py-3">
             <dt className="font-medium">标识</dt>
-            <dd className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">{plugin.id}</dd>
+            <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{plugin.id}</dd>
           </div>
           <div className="px-4 py-3">
             <dt className="font-medium">安装路径</dt>
-            <dd className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">{plugin.installPath}</dd>
+            <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{plugin.installPath}</dd>
           </div>
           <div className="px-4 py-3">
             <dt className="font-medium">入口脚本</dt>
-            <dd className="mt-0.5 text-[11px] text-muted-foreground">
+            <dd className="mt-1 text-[11px] text-muted-foreground">
               {plugin.hasEntry ? '包含 Pi Headless 扩展入口' : '仅包含静态资源'}
             </dd>
           </div>
@@ -627,7 +627,7 @@ function PluginDetail({
               {plugin.tools.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">工具 ({plugin.tools.length})</dt>
-                  <dd className="mt-1 flex flex-wrap gap-1.5">
+                  <dd className="mt-1 flex flex-wrap gap-1">
                     {plugin.tools.map((tool) => (
                       <span
                         key={tool}
@@ -642,7 +642,7 @@ function PluginDetail({
               {plugin.commands.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">命令 ({plugin.commands.length})</dt>
-                  <dd className="mt-1 flex flex-wrap gap-1.5">
+                  <dd className="mt-1 flex flex-wrap gap-1">
                     {plugin.commands.map((command) => (
                       <span
                         key={command}
@@ -665,7 +665,7 @@ function PluginDetail({
               {plugin.resources.themes.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">主题 ({plugin.resources.themes.length})</dt>
-                  <dd className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
+                  <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
                     {plugin.resources.themes.join(', ')}
                   </dd>
                 </div>
@@ -673,7 +673,7 @@ function PluginDetail({
               {plugin.resources.skills.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">技能 ({plugin.resources.skills.length})</dt>
-                  <dd className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
+                  <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
                     {plugin.resources.skills.join(', ')}
                   </dd>
                 </div>
@@ -681,7 +681,7 @@ function PluginDetail({
               {plugin.resources.assets.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">资源文件 ({plugin.resources.assets.length})</dt>
-                  <dd className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
+                  <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
                     {plugin.resources.assets.join(', ')}
                   </dd>
                 </div>

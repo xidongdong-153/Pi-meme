@@ -23,7 +23,7 @@ function OutlineList({
   }, [headings])
 
   return (
-    <ul className="file-outline-list space-y-0.5">
+    <ul className="file-outline-list flex flex-col gap-1">
       {headings.map((heading) => {
         const active = heading.id === activeId
         const indent = Math.max(0, heading.level - minLevel) * 12
@@ -32,7 +32,7 @@ function OutlineList({
             <button
               type="button"
               onClick={() => onNavigate(heading.id)}
-              style={{ paddingLeft: 10 + indent }}
+              style={{ paddingLeft: 8 + indent }}
               aria-current={active ? 'location' : undefined}
               className={cn(
                 'file-outline-item relative block w-full truncate rounded-sm py-1 pr-2 text-left text-xs transition-colors duration-120 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
@@ -75,7 +75,7 @@ export function FileOutlineSidebar({
       aria-label="文档大纲"
       className="file-outline-sidebar flex w-52 shrink-0 flex-col border-l border-border/60 bg-background/60"
     >
-      <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-3 py-1.5">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-3 py-2">
         <span className="text-[11px] font-medium text-muted-foreground">大纲</span>
         <Button
           variant="ghost"
@@ -111,7 +111,7 @@ export function FileOutlinePopover({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent side="bottom" align="end" className="w-64 p-2">
-        <div className="mb-1.5 px-1 text-[11px] font-medium text-muted-foreground">文档大纲</div>
+        <div className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">文档大纲</div>
         <nav className="max-h-72 overflow-y-auto">
           <OutlineList
             headings={headings}

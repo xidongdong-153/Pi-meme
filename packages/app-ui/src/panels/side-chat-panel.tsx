@@ -40,9 +40,9 @@ export function SideChatPanel({
       {closeError && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1">
             <AlertCircle className="size-3.5 shrink-0" />
             <span className="truncate">关闭失败：{closeError}</span>
           </div>
@@ -99,7 +99,7 @@ export function SideChatPanel({
 
       {/* 底部输入框 Dock：与主聊天输入框共用列宽约束与居中行为 */}
       {composer && (
-        <div inert={closing || Boolean(closeError)} className="chat-surface composer-dock w-full shrink-0 pb-2.5 pt-1">
+        <div inert={closing || Boolean(closeError)} className="chat-surface composer-dock w-full shrink-0 pb-3 pt-1">
           <div className="chat-content-column">{composer}</div>
         </div>
       )}

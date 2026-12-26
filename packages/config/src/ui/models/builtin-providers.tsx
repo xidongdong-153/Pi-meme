@@ -25,21 +25,21 @@ type LoginBridge = Pick<
 function statusBadge(provider: BuiltinProviderInfo) {
   if (provider.subscription) {
     return (
-      <Badge variant="success" className="h-5 whitespace-nowrap px-1.5 text-[0.6875rem]">
+      <Badge variant="success" className="h-5 whitespace-nowrap px-1 text-[0.6875rem]">
         <CrossfadeText>已登录订阅</CrossfadeText>
       </Badge>
     )
   }
   if (provider.authType === 'oauth') {
     return (
-      <Badge variant="success" className="h-5 whitespace-nowrap px-1.5 text-[0.6875rem]">
+      <Badge variant="success" className="h-5 whitespace-nowrap px-1 text-[0.6875rem]">
         <CrossfadeText>已登录</CrossfadeText>
       </Badge>
     )
   }
   if (provider.configured) {
     return (
-      <Badge variant="success" className="h-5 whitespace-nowrap px-1.5 text-[0.6875rem]">
+      <Badge variant="success" className="h-5 whitespace-nowrap px-1 text-[0.6875rem]">
         <CrossfadeText>已配 Key</CrossfadeText>
       </Badge>
     )
@@ -227,13 +227,13 @@ export function BuiltinProviders({
   const renderProviderRow = (provider: BuiltinProviderInfo) => {
     const interactiveMethods = provider.methods.filter((method) => method.interactive)
     return (
-      <SettingsRow key={provider.id} className="gap-y-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <SettingsRow key={provider.id} className="gap-y-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             aria-hidden="true"
             className={cn('size-2 shrink-0 rounded-full', provider.configured ? 'bg-emerald-500' : 'bg-border')}
           />
-          <div className="min-w-0 space-y-0.5">
+          <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h4 className="whitespace-nowrap text-xs font-medium">{provider.name}</h4>
               <span className="truncate font-mono text-[11px] text-muted-foreground">{provider.id}</span>
@@ -244,7 +244,7 @@ export function BuiltinProviders({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1">
           {interactiveMethods.map((method) => (
             <Button
               className={cn(settingsControlClassName, 'whitespace-nowrap')}
@@ -281,7 +281,7 @@ export function BuiltinProviders({
           <div className="relative min-w-44 flex-1">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <Input
               aria-label="搜索内置服务商"
@@ -294,7 +294,7 @@ export function BuiltinProviders({
           <div
             role="group"
             aria-label="筛选服务商状态"
-            className="inline-flex shrink-0 gap-1 rounded-lg bg-secondary/50 p-0.5"
+            className="inline-flex shrink-0 gap-1 rounded-lg bg-secondary/50 p-1"
           >
             {(
               [
@@ -308,7 +308,7 @@ export function BuiltinProviders({
                 aria-pressed={filter === item.id}
                 onClick={() => setFilter(item.id)}
                 className={cn(
-                  'whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                  'whitespace-nowrap rounded-md px-2 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                   filter === item.id
                     ? 'bg-card font-medium text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -502,9 +502,7 @@ export function BuiltinProviders({
                           <span>
                             {option.label}
                             {option.description && (
-                              <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                                {option.description}
-                              </span>
+                              <span className="mt-1 block text-[11px] text-muted-foreground">{option.description}</span>
                             )}
                           </span>
                         </Button>

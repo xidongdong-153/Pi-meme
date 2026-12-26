@@ -14,7 +14,7 @@ export function ProfileSkeleton({
     <div
       aria-label="个人资料统计骨架"
       data-testid={testId}
-      className={cn('@container min-w-0 space-y-10 animate-in fade-in-0 duration-150', className)}
+      className={cn('@container flex min-w-0 flex-col gap-8 animate-in fade-in-0 duration-150', className)}
     >
       {showHeader && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -25,7 +25,7 @@ export function ProfileSkeleton({
 
       {/* 指标卡片骨架：与真实 dl 容器 1:1 对位，消除卡片崩塌与边框跳动 */}
       <div
-        className="grid grid-cols-2 gap-y-5 rounded-2xl border border-border bg-card/30 px-3 py-5 @min-[520px]:grid-cols-5"
+        className="grid grid-cols-2 gap-y-4 rounded-2xl border border-border bg-card/30 px-3 py-4 @min-[520px]:grid-cols-5"
         aria-hidden="true"
       >
         {Array.from({ length: 5 }).map((_, index) => (
@@ -40,9 +40,9 @@ export function ProfileSkeleton({
       </div>
 
       {/* 图表骨架：1:1 模拟 TokenActivity 7 行日历热力图网格与周期选择胶囊 */}
-      <section className="min-w-0 space-y-5" aria-hidden="true">
+      <section className="flex min-w-0 flex-col gap-4" aria-hidden="true">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1">
             <BentoSkeletonBar className="w-24" size="md" />
             <BentoSkeletonBar className="w-44" size="xs" />
           </div>
@@ -79,7 +79,7 @@ export function ProfileSkeleton({
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <BentoSkeletonBar className="w-44" size="xs" />
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <BentoSkeletonBar className="w-4" size="xs" />
             <div className="flex gap-1">
               <div className="size-3 rounded-xs bg-secondary" />

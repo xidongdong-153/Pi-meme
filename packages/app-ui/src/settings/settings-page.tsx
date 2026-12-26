@@ -129,13 +129,14 @@ export function SettingsDirectory({
 
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
-      <div className={cn('shrink-0', mobile ? 'px-3 pt-1 pb-2.5' : 'px-3 pt-2 pb-2')}>
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-            strokeWidth={1.8}
-          />
+      <div className={cn('shrink-0', mobile ? 'px-3 pt-1 pb-2' : 'px-3 py-2')}>
+        <div
+          className={cn(
+            'flex h-9 items-center gap-2 rounded-full border border-foreground/15 bg-transparent transition-colors focus-within:border-foreground/35',
+            mobile && query ? 'pl-3 pr-1' : 'px-3',
+          )}
+        >
+          <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
           <Input
             aria-label="搜索设置"
             placeholder="搜索设置"
@@ -143,8 +144,8 @@ export function SettingsDirectory({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             className={cn(
-              'rounded-full border-foreground/15 bg-transparent pl-8.5 shadow-none focus-visible:border-foreground/35 focus-visible:ring-0',
-              mobile ? 'h-9 pr-8 text-base' : 'h-9 text-xs',
+              'h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0',
+              mobile ? 'text-base' : 'text-xs',
             )}
           />
           {mobile && query && (
@@ -152,7 +153,7 @@ export function SettingsDirectory({
               type="button"
               aria-label="清空设置搜索"
               onClick={() => setQuery('')}
-              className="absolute right-1.5 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-secondary active:text-foreground"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground active:bg-secondary active:text-foreground"
             >
               <X className="size-3.5" />
             </button>
@@ -162,16 +163,16 @@ export function SettingsDirectory({
       <nav
         aria-label="设置分类"
         className={cn(
-          'min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
-          mobile ? 'px-2 pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))]' : 'px-2.5 pt-1 pb-5',
+          'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
+          mobile ? 'px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]' : 'px-3 pt-1 pb-4',
         )}
       >
         {visibleGroups.map((group) => (
           <section key={group.label} aria-label={group.label}>
-            <h3 className={cn('mb-1.5 text-xs font-medium text-muted-foreground', mobile ? 'px-3' : 'px-2.5')}>
+            <h3 className={cn('mb-1 text-xs font-medium text-muted-foreground', mobile ? 'px-3' : 'px-2')}>
               {group.label}
             </h3>
-            <div className="space-y-0.5">
+            <div className="flex flex-col gap-0">
               {group.sections.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
@@ -181,8 +182,8 @@ export function SettingsDirectory({
                   disabled={saving}
                   onClick={() => onNavigate(id)}
                   className={cn(
-                    'settings-nav-item flex w-full items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50',
-                    mobile ? 'min-h-[42px] rounded-xl px-3 py-2 text-[14px]' : 'h-8 rounded-lg px-2.5 text-[13px]',
+                    'settings-nav-item flex w-full items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50',
+                    mobile ? 'min-h-11 rounded-xl px-3 py-2 text-[14px]' : 'h-8 rounded-lg px-2 text-[13px]',
                     sectionId === id
                       ? 'bg-foreground/9 font-medium text-foreground'
                       : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground active:bg-foreground/8',
@@ -208,8 +209,8 @@ export function SettingsDirectory({
 function SettingsNavigation({ sectionId, saving, onNavigate }: SettingsNavigationProps) {
   return (
     <aside className="flex min-h-0 shrink-0 flex-col border-b border-border/70 bg-secondary/45 pt-[env(safe-area-inset-top)] sm:pt-0 @min-[660px]/settings:w-[clamp(11.5rem,22cqw,14.5rem)] @min-[660px]/settings:border-r @min-[660px]/settings:border-b-0">
-      <div className="flex shrink-0 items-center gap-4 px-4 py-3 pr-14 @min-[660px]/settings:block @min-[660px]/settings:px-3 @min-[660px]/settings:pt-4 @min-[660px]/settings:pb-1">
-        <DialogTitle className="shrink-0 whitespace-nowrap text-base font-semibold @min-[660px]/settings:px-1.5">
+      <div className="flex shrink-0 items-center gap-4 px-4 py-3 ui-clear-end-fullscreen @min-[660px]/settings:block @min-[660px]/settings:px-3 @min-[660px]/settings:pt-4 @min-[660px]/settings:pb-1">
+        <DialogTitle className="shrink-0 whitespace-nowrap text-base font-semibold @min-[660px]/settings:px-2">
           设置
         </DialogTitle>
         <div className="min-w-0 flex-1 @min-[660px]/settings:hidden">
@@ -252,13 +253,13 @@ function SettingsPanel({
       id="settings-content"
       aria-labelledby="settings-section-title"
       tabIndex={-1}
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-[clamp(1rem,3.8cqw,3rem)] py-[clamp(1.25rem,3.5dvh,2.5rem)] pb-[max(clamp(1.25rem,3.5dvh,2.5rem),env(safe-area-inset-bottom))] outline-none [scrollbar-gutter:stable]"
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] outline-none [scrollbar-gutter:stable] @min-[660px]/settings:p-6"
     >
-      <div className="mx-auto max-w-[44rem] space-y-7">
-        <h2 id="settings-section-title" className="pr-10 text-xl font-semibold tracking-tight sm:text-2xl">
+      <div className="mx-auto flex max-w-[44rem] flex-col gap-6">
+        <h2 id="settings-section-title" className="ui-clear-end-tab text-xl font-semibold tracking-tight sm:text-2xl">
           {section.label}
         </h2>
-        <div className="min-w-0 space-y-6 text-xs">{renderContent(sectionId)}</div>
+        <div className="flex min-w-0 flex-col gap-6 text-xs">{renderContent(sectionId)}</div>
       </div>
     </section>
   )
@@ -293,7 +294,7 @@ export function SettingsDialog({
           'aria-label': '关闭设置',
           disabled: saving,
           className:
-            'right-2.5 top-[max(0.625rem,env(safe-area-inset-top))] grid size-8 place-items-center rounded-full text-muted-foreground opacity-100 hover:bg-foreground/5 hover:text-foreground disabled:opacity-40 sm:right-3.5 sm:top-3.5',
+            'right-3 top-[max(0.75rem,env(safe-area-inset-top))] grid size-8 place-items-center rounded-full text-muted-foreground opacity-100 hover:bg-foreground/5 hover:text-foreground disabled:opacity-40 sm:right-3 sm:top-3',
         }}
         onEscapeKeyDown={(event) => {
           if (

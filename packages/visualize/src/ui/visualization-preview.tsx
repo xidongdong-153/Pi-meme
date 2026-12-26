@@ -108,7 +108,7 @@ export function VisualizationPreview({
                 else requestAnimationFrame(() => feedback.current?.focus())
               }}
             >
-              <div className="px-2.5 py-1.5 text-xs text-muted-foreground">第 {document.revision} 版</div>
+              <div className="px-2 py-2 text-xs text-muted-foreground">第 {document.revision} 版</div>
               {onOpen && (
                 <DropdownMenuItem onSelect={onOpen}>
                   <PanelRightOpen />
@@ -189,7 +189,7 @@ export function VisualizationPreview({
 
   return (
     <section
-      className="min-w-0 w-full space-y-3"
+      className="flex min-w-0 w-full flex-col gap-3"
       style={
         expanded
           ? undefined
@@ -290,7 +290,7 @@ export function VisualizationPreview({
         <Dialog open={enlarged} onOpenChange={setEnlarged}>
           <DialogContent
             aria-describedby={undefined}
-            className="w-[calc(100vw-2rem)] max-w-[1280px] overflow-y-auto p-5"
+            className="w-[calc(100vw-2rem)] max-w-[1280px] overflow-y-auto p-6"
             onCloseAutoFocus={(event) => {
               event.preventDefault()
               expandTrigger.current?.focus()

@@ -30,7 +30,7 @@ export function SubagentsSettings({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-6">
       <label className="flex items-center gap-2 text-sm font-medium">
         <input
           type="checkbox"
@@ -62,7 +62,7 @@ export function SubagentsSettings({
                 disabled={disabled}
                 onChange={(event) => toggleAgent(agent.id, event.target.checked)}
               />
-              <span className="min-w-0 flex-1 space-y-1">
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="block text-sm font-medium">{agent.id}</span>
                 <span className="block text-sm text-muted-foreground">{agent.description}</span>
                 <span className="block text-xs text-muted-foreground">
@@ -78,7 +78,7 @@ export function SubagentsSettings({
         </p>
       )}
       {catalog?.diagnostics.length ? (
-        <div className="space-y-2 rounded-lg border border-destructive/40 p-4" role="status">
+        <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 p-4" role="status">
           <h3 className="text-sm font-medium">定义诊断</h3>
           {catalog.diagnostics.map((diagnostic, index) => (
             <p key={`${diagnostic.path}:${index}`} className="break-all text-xs text-muted-foreground">

@@ -193,7 +193,7 @@ export function ImageThumbnail({
               side="bottom"
               align="start"
               collisionPadding={12}
-              className="w-64 max-w-[calc(100vw-24px)] space-y-2 p-3 text-xs"
+              className="flex w-64 max-w-[calc(100vw-24px)] flex-col gap-2 p-3 text-xs"
               aria-label="图片预览失败详情"
             >
               <span id={failureId} role="status" className="block text-muted-foreground [overflow-wrap:anywhere]">
@@ -203,7 +203,7 @@ export function ImageThumbnail({
             </PopoverContent>
           </Popover>
         ) : (
-          <span className="flex min-h-20 w-full flex-col justify-center gap-2 rounded-xl border border-border/75 bg-secondary/30 px-3 py-2.5 text-xs">
+          <span className="flex min-h-20 w-full flex-col justify-center gap-2 rounded-xl border border-border/75 bg-secondary/30 px-3 py-2 text-xs">
             <span className="flex items-start gap-2">
               <ImageOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground/80" />
               <span id={failureId} role="status" className="text-muted-foreground [overflow-wrap:anywhere]">

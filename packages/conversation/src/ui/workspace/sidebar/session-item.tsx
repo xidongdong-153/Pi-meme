@@ -48,7 +48,7 @@ function ForkBadge({ session }: { session: PiSessionSummary }) {
   const date = new Date(session.created)
   const time = Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   return (
-    <span className="inline-flex shrink-0 items-center gap-0.5 text-[0.625rem] text-primary/70">
+    <span className="inline-flex shrink-0 items-center gap-1 text-[0.625rem] text-primary/70">
       <GitFork aria-label="分叉自其他会话" className="size-3 text-primary/80" />
       {time && <span className="tabular-nums">{time}</span>}
     </span>
@@ -159,7 +159,7 @@ export function SessionItem({
           dragProps?.onPointerDown?.(event)
         }}
         className={cn(
-          'group sidebar-row-fade relative flex w-full min-w-0 items-center rounded-lg px-2 py-1.5 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
+          'group sidebar-row-fade relative flex min-h-7 w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
           isActive
             ? 'bg-secondary/60 font-medium text-foreground'
             : variant === 'project'
@@ -180,7 +180,7 @@ export function SessionItem({
           }}
           onFocus={handleFocus}
           onBlur={cancelPrefetch}
-          className="sidebar-title-fade flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-left rounded cursor-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="sidebar-title-fade flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left rounded cursor-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           {variant === 'pinned' && (
             <MessageCircle aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -190,7 +190,7 @@ export function SessionItem({
         </button>
 
         {hasRightMeta && (
-          <div className="ml-2 flex max-w-36 shrink-0 items-center justify-end gap-1.5 overflow-hidden pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-data-[state=open]:ml-0 group-data-[state=open]:max-w-0 group-data-[state=open]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0">
+          <div className="ml-2 flex max-w-36 shrink-0 items-center justify-end gap-1 overflow-hidden pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-data-[state=open]:ml-0 group-data-[state=open]:max-w-0 group-data-[state=open]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0">
             {needsInput ? (
               <span role="status" className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">
                 需要用户输入
@@ -230,7 +230,7 @@ export function SessionItem({
           data-sidebar-drag-ignore
           draggable={false}
           className={cn(
-            'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5',
+            'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-1',
             'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[state=open]:opacity-100 group-has-[[data-state=open]]:opacity-100',
             'pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto group-data-[state=open]:pointer-events-auto group-has-[[data-state=open]]:pointer-events-auto',
             'transition-opacity duration-150 ease-out motion-reduce:transition-none',

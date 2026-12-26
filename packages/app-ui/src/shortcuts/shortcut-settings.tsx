@@ -124,7 +124,7 @@ export function ShortcutSettings() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs text-muted-foreground">
@@ -143,7 +143,7 @@ export function ShortcutSettings() {
               onClick={(event) => {
                 if (resetAllDisabled) event.preventDefault()
               }}
-              className="gap-1.5 text-xs h-8 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              className="gap-1 text-xs h-8 aria-disabled:pointer-events-none aria-disabled:opacity-50"
             >
               <RotateCcw className="size-3.5" />
               恢复全部默认
@@ -189,7 +189,7 @@ export function ShortcutSettings() {
         />
       </div>
 
-      <div className="space-y-6">
+      <div className="flex flex-col gap-6">
         {filteredGroups.length === 0 && (
           <p role="status" className="py-8 text-center text-xs text-muted-foreground">
             没有匹配的快捷键
@@ -212,7 +212,7 @@ export function ShortcutSettings() {
                   <SettingsRow key={shortcut.id}>
                     <div className="min-w-0 flex-1 basis-24 pr-2">
                       <div className="font-medium text-foreground">{meta.title}</div>
-                      <div className="text-[11px] text-muted-foreground/75 mt-0.5">{meta.scope}</div>
+                      <div className="mt-1 text-[11px] text-muted-foreground/75">{meta.scope}</div>
                       {error && (
                         <div role="alert" className="text-[11px] text-destructive mt-1">
                           {error}
@@ -235,7 +235,7 @@ export function ShortcutSettings() {
                         }}
                         onKeyDown={isRecording ? (e) => handleRecordKeyDown(e, shortcut) : undefined}
                         className={cn(
-                          'inline-flex min-w-[90px] h-7 items-center justify-center rounded-lg border px-2.5 transition-all outline-none cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-ring',
+                          'inline-flex min-w-[90px] h-7 items-center justify-center rounded-lg border px-2 transition-[color,background-color,border-color,box-shadow] outline-none cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-ring',
                           isRecording
                             ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20 animate-pulse'
                             : 'border-border/80 bg-secondary/60 hover:bg-secondary hover:border-border text-foreground',

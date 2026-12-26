@@ -284,7 +284,7 @@ button {
   border-radius: calc(--value([length]) * var(--theme-radius-scale, 1));
 }
 
-/* 密度只调整留白；图标、控件高度和侧栏宽度保留原有尺寸。 */
+/* 密度只调整留白；图标、控件高度、绝对定位避让槽和侧栏宽度保留原有尺寸。 */
 @utility p-* {
   padding: calc(var(--spacing) * --value(number) * var(--theme-space-scale, 1));
 }
@@ -367,6 +367,23 @@ button {
       var(--spacing) * --value(number) * var(--theme-space-scale, 1) * (1 - var(--tw-space-y-reverse))
     );
   }
+}
+
+/* 绝对定位避让槽与负边距联动：置于 p 和 px 工具类之后，确保避让值不受 --theme-space-scale 缩放覆盖。 */
+@utility ui-clear-end-close {
+  padding-inline-end: 2rem;
+}
+@utility ui-clear-end-indicator {
+  padding-inline-end: 2rem;
+}
+@utility ui-clear-end-tab {
+  padding-inline-end: 2.5rem;
+}
+@utility ui-clear-end-fullscreen {
+  padding-inline-end: 3.5rem;
+}
+@utility ui-bleed-x-1 {
+  margin-inline: calc(var(--space-1) * -1);
 }
 
 body {
@@ -564,7 +581,7 @@ body {
 [data-mobile-web] [data-message-role='user'] [data-message-body] {
   border-radius: 20px;
   border-top-right-radius: 6px;
-  padding: 8px 14px;
+  padding: var(--space-2) var(--space-4);
 }
 
 [data-mobile-web] pre,
@@ -583,7 +600,7 @@ body {
 
 /* 移动端全页设置：扁平细线分组、放大触控热区与药丸控件 */
 [data-mobile-web] .mobile-settings-page .settings-group > div:first-child {
-  padding-bottom: 6px;
+  padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--surface-hairline);
 }
 
@@ -601,15 +618,16 @@ body {
 }
 
 [data-mobile-web] .mobile-settings-page .settings-row {
+  min-height: 44px;
   padding-inline: 0;
-  padding-block: 14px;
+  padding-block: var(--space-3);
   font-size: 14px;
 }
 
 [data-mobile-web] .mobile-settings-page .settings-control {
   height: 36px;
   border-radius: 9999px;
-  padding-inline: 14px;
+  padding-inline: var(--space-4);
   font-size: 13px;
 }
 

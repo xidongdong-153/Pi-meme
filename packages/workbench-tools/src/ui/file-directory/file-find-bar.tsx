@@ -322,8 +322,8 @@ export function FileFindBar({
       onKeyDown={handleContainerKeyDown}
       className={cn(
         docked
-          ? 'flex shrink-0 flex-col border-b border-border/70 bg-card/95 px-2.5 py-1.5 text-foreground'
-          : 'file-find-floating absolute top-2 right-3.5 z-[15] flex max-w-[calc(100%-1.75rem)] flex-col rounded-xl border border-border/80 bg-popover/95 px-2 py-1.5 text-popover-foreground shadow-lg backdrop-blur-sm',
+          ? 'flex shrink-0 flex-col border-b border-border/70 bg-card/95 px-3 py-2 text-foreground'
+          : 'file-find-floating absolute top-2 right-3 z-[15] flex max-w-[calc(100%-1.5rem)] flex-col rounded-xl border border-border/80 bg-popover/95 px-2 py-2 text-popover-foreground shadow-lg backdrop-blur-sm',
       )}
     >
       <div className="flex items-center gap-1">
@@ -370,10 +370,10 @@ export function FileFindBar({
             }}
             className={cn(
               'min-w-0 flex-1 bg-transparent pl-2 text-foreground placeholder:text-muted-foreground/75 focus:outline-none',
-              mobile ? 'h-8 pr-[92px] text-base' : 'h-[26px] pr-[76px] text-xs',
+              mobile ? 'h-8 text-base' : 'h-[26px] text-xs',
             )}
           />
-          <div className="absolute right-0.5 flex items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-1 pr-1">
             <button
               type="button"
               aria-label="区分大小写"

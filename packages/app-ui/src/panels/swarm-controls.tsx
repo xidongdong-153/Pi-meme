@@ -65,7 +65,7 @@ export function SwarmSelect<Value extends string>({
         aria-label={label}
         className={cn(
           'text-left',
-          compact ? 'h-8 gap-1.5 px-2.5 text-xs shadow-none' : selected?.context && 'h-auto min-h-9',
+          compact ? 'h-8 gap-1 px-2 text-xs shadow-none' : selected?.context && 'h-auto min-h-9',
           className,
         )}
       >
@@ -92,7 +92,7 @@ export function SwarmSelect<Value extends string>({
           >
             {option.label}
             {option.context && (
-              <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{option.context}</span>
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">{option.context}</span>
             )}
           </SelectItem>
         ))}

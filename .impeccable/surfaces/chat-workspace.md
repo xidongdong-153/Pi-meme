@@ -15,6 +15,7 @@ related_targets: ["packages/app-ui/src/layout/workspace-sidebar.tsx", "packages/
 - **双工作模式**：分栏模式下左侧导航、主聊天与右侧工具面板并排共存；完整视图将当前会话与已打开工具合并为顶栏标签（`聊天` 固定首位不可越过），右上角仅保留「退出完整视图」。
 - **阅读与输入居中对齐**：对话正文与输入框共用 `.chat-content-column`（居中、最大宽度 `48rem`）；桌面新会话将项目/工作区选择槽与输入框收口进统一圆角外框 `.composer-workspace-shell`，进入正式会话后保持底部输入框实例不重挂。
 - **行内实体与附件**：输入框与用户消息气泡统一渲染无底色行内实体（Skill、Plugin、MCP、`@文件`、`/swarm`、文件引用）；附件区收紧为紧凑单行卡片与彩色类型徽章；正文与附件图片仅呈现纯圆角缩略图，不附卡片底色或文件名底栏。
+- **间距契约（4px 阶梯，详见 [DESIGN.md](../../DESIGN.md#layout)）**：桌面阅读列 `.chat-content-column` 最小侧留白 `16px`；跨轮次大分区 `24px`、过程→回复及常规块间 `16px`、工作过程内部 `4–8px`、图标↔文字 `4px`（输入卡 `12px` / 紧凑 `8px`）；侧栏外边距 `8px`、行 `px-2`、主导航图标↔文字 `8px`。遵循单一责任人原则，避免消息外层与轮次层重复叠加留白；右侧绝对定位提示（如 `Tab`）使用 `.ui-clear-end-tab` 避让，不随 `--theme-space-scale` 压缩。
 
 ## States & Guardrails
 

@@ -289,7 +289,7 @@ export function CodeBlock({ code, language = 'text', className, style, ...props 
           <CollapsibleTrigger asChild>
             <Button
               variant="ghost"
-              className="h-6 min-w-0 justify-start gap-1.5 rounded-md px-0.5 py-0 font-sans text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground [&_svg]:size-3.5"
+              className="h-6 min-w-0 justify-start gap-1 rounded-md px-0 py-0 font-sans text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground [&_svg]:size-3.5"
               aria-label={open ? '折叠代码块' : '展开代码块'}
             >
               {extension ? (
@@ -307,7 +307,7 @@ export function CodeBlock({ code, language = 'text', className, style, ...props 
               />
             </Button>
           </CollapsibleTrigger>
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-1">
             <Button
               ref={fullscreenTrigger}
               variant="ghost"
@@ -336,7 +336,7 @@ export function CodeBlock({ code, language = 'text', className, style, ...props 
           </div>
         </div>
         {!fullscreen && copyState === 'failed' && (
-          <p role="alert" className="px-3.5 py-1.5 font-sans text-xs text-destructive">
+          <p role="alert" className="px-3 py-2 font-sans text-xs text-destructive">
             复制代码失败，请重试
           </p>
         )}
@@ -347,11 +347,11 @@ export function CodeBlock({ code, language = 'text', className, style, ...props 
           <CollapsibleContent forceMount aria-hidden={!open} inert={!open} className="min-h-0 overflow-hidden">
             {html ? (
               <div
-                className="pi-code-block-content overflow-auto px-3.5 py-2.5 text-sm leading-[1.52] select-text"
+                className="pi-code-block-content overflow-auto px-3 py-2 text-sm leading-[1.52] select-text"
                 dangerouslySetInnerHTML={{ __html: html }}
               />
             ) : (
-              <pre className="pi-code-block-content overflow-auto px-3.5 py-2.5 font-mono text-sm leading-[1.52] text-foreground select-text">
+              <pre className="pi-code-block-content overflow-auto px-3 py-2 font-mono text-sm leading-[1.52] text-foreground select-text">
                 <code>{code}</code>
               </pre>
             )}
@@ -369,10 +369,10 @@ export function CodeBlock({ code, language = 'text', className, style, ...props 
               closeButtonProps={{
                 'aria-label': '关闭全屏代码',
                 className:
-                  'right-3 top-2.5 inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground opacity-100 active:bg-secondary active:text-foreground',
+                  'right-3 top-2 inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground opacity-100 active:bg-secondary active:text-foreground',
               }}
             >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 pl-4 pr-14 py-2.5">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 pl-4 ui-clear-end-fullscreen py-2">
                 <DialogTitle className="flex min-w-0 items-center gap-2 text-sm font-medium">
                   {extension && <FileIcon path={`code.${extension}`} />}
                   <span className="truncate">{languageLabel}</span>

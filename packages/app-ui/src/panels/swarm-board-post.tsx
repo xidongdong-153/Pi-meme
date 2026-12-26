@@ -284,7 +284,7 @@ export const SwarmBoardPost = memo(
           tabIndex={-1}
           data-post-seq={post.seq}
           className={cn(
-            'swarm-board-post grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 rounded-lg px-1.5 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+            'swarm-board-post grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 rounded-lg px-2 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
             focused ? 'bg-primary/10' : 'hover:bg-secondary/45',
           )}
         >
@@ -296,7 +296,7 @@ export const SwarmBoardPost = memo(
             </span>
           )}
           <div className="min-w-0">
-            <header className="mb-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <header className="mb-1 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
               {member ? (
                 <SwarmTextButton
                   className="min-w-0 text-[13px] font-semibold text-foreground hover:text-primary"
@@ -333,7 +333,7 @@ export const SwarmBoardPost = memo(
                   })}
                 </span>
               )}
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
                 <SwarmTextButton
                   className="font-mono text-[11px] text-muted-foreground hover:text-foreground"
                   onClick={() => onOpenPost(post.seq)}
@@ -365,10 +365,10 @@ export const SwarmBoardPost = memo(
               onOpenMember={onOpenMember}
               onOpenPost={onOpenPost}
             />
-            <CollapsibleContent className="mt-2 space-y-1.5 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+            <CollapsibleContent className="mt-2 flex flex-col gap-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
               {thread && <p className="[overflow-wrap:anywhere]">任务主题 · {thread}</p>}
               {post.references.length > 0 && (
-                <div className="flex flex-wrap items-baseline gap-1.5">
+                <div className="flex flex-wrap items-baseline gap-1">
                   <span>引用的帖子</span>
                   {post.references.map((seq) => (
                     <PostReference
@@ -382,12 +382,12 @@ export const SwarmBoardPost = memo(
                 </div>
               )}
               {deliveries && deliveries.length > 0 && (
-                <div className="space-y-1">
+                <div className="flex flex-col gap-1">
                   <p>
                     已送达 {deliveries.filter((delivery) => delivery.state === 'delivered').length}/{deliveries.length}
                     {' · '}已读 {deliveries.filter((delivery) => delivery.readAt).length}
                   </p>
-                  <ul className="space-y-0.5">
+                  <ul className="flex flex-col gap-1">
                     {deliveries.map((delivery) => (
                       <li key={delivery.deliveryId} className="[overflow-wrap:anywhere]">
                         {members.get(delivery.memberId)?.name ?? delivery.memberId} ·{' '}

@@ -138,7 +138,7 @@ export function GitMenu({
           side="top"
           align="end"
           aria-label="Git 工作位置"
-          className="w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-2xl p-2"
+          className="flex w-72 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-2xl p-2"
           onOpenAutoFocus={(event) => {
             event.preventDefault()
             ;(searchRef.current ?? reviewRef.current)?.focus()
@@ -160,7 +160,7 @@ export function GitMenu({
             </button>
           )}
           {notRepository ? (
-            <div role="status" className="space-y-1 px-2 py-1">
+            <div role="status" className="flex flex-col gap-1 px-2 py-1">
               <p className="text-xs text-foreground/85">当前项目未使用 Git</p>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 可以正常对话。分支和 Worktree 功能需要 Git 仓库。
@@ -185,7 +185,7 @@ export function GitMenu({
                 onChange={(event) => setQuery(event.target.value)}
                 className="h-8 text-xs"
               />
-              <div className="max-h-52 space-y-0.5 overflow-y-auto" role="listbox" aria-label="Git 分支">
+              <div className="flex max-h-52 flex-col gap-1 overflow-y-auto" role="listbox" aria-label="Git 分支">
                 {branches.map((branch) => (
                   <button
                     key={branch.ref}
@@ -200,7 +200,7 @@ export function GitMenu({
                       if (branch.current) setOpen(false)
                       else void run(() => onSwitch(branch.ref), true)
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-secondary disabled:opacity-50"
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary disabled:opacity-50"
                   >
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       {branch.name}

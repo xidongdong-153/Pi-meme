@@ -76,7 +76,7 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
       }))
 
   return (
-    <div aria-label="个人资料统计" aria-busy={loading} className="@container min-w-0 space-y-6">
+    <div aria-label="个人资料统计" aria-busy={loading} className="@container flex min-w-0 flex-col gap-6">
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
         <p role="status" className="truncate whitespace-nowrap text-[11px]">
           <CrossfadeText>
@@ -120,7 +120,7 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
         </div>
       )}
 
-      <div className="space-y-6">
+      <div className="flex flex-col gap-6">
         <div>
           <dl
             className={cn(settingsCardClassName, 'grid grid-cols-2 gap-y-4 divide-y-0 p-4 @min-[520px]:grid-cols-5')}

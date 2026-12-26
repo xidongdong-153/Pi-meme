@@ -81,12 +81,12 @@ function KeyValueEditor({
         </Button>
       </div>
       {rows.length > 0 ? (
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-2">
           {rows.map((row) => {
             const isSensitive = sensitiveKey(row.key)
             const visible = !isSensitive || !!revealed[row.id]
             return (
-              <div key={row.id} className="flex items-center gap-1.5">
+              <div key={row.id} className="flex items-center gap-2">
                 <Input
                   aria-label={`${label} 键`}
                   placeholder={keyPlaceholder}
@@ -172,9 +172,9 @@ function ArgsListEditor({
         </Button>
       </div>
       {rows.length > 0 ? (
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-2">
           {rows.map((row, index) => (
-            <div key={row.id} className="flex items-center gap-1.5">
+            <div key={row.id} className="flex items-center gap-2">
               <span className="w-5 shrink-0 text-right font-mono text-[11px] text-muted-foreground select-none">
                 {index + 1}
               </span>
@@ -349,7 +349,7 @@ export function ServerForm({
   return (
     <form
       aria-label="MCP 服务编辑"
-      className="space-y-5 rounded-xl border border-border/70 bg-card/40 p-4 text-xs"
+      className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card/40 p-4 text-xs"
       onSubmit={async (event) => {
         event.preventDefault()
         try {
@@ -381,7 +381,7 @@ export function ServerForm({
         <div
           role="group"
           aria-label="编辑模式"
-          className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/60 bg-secondary/50 p-0.5"
+          className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/60 bg-secondary/50 p-1"
         >
           <button
             type="button"
@@ -389,7 +389,7 @@ export function ServerForm({
             disabled={busy}
             onClick={() => switchMode(false)}
             className={cn(
-              'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+              'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
               !advanced
                 ? 'bg-background font-medium text-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground',
@@ -404,7 +404,7 @@ export function ServerForm({
             disabled={busy}
             onClick={() => switchMode(true)}
             className={cn(
-              'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+              'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
               advanced
                 ? 'bg-background font-medium text-foreground shadow-xs'
                 : 'text-muted-foreground hover:text-foreground',
@@ -443,9 +443,9 @@ export function ServerForm({
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           {/* 连接类型双卡选择 */}
-          <div className="space-y-2">
+          <div className="flex flex-col gap-2">
             <span className="block font-medium leading-snug text-foreground">连接类型</span>
             <div role="radiogroup" aria-label="MCP 连接类型" className="grid grid-cols-2 gap-2">
               {(
@@ -475,7 +475,7 @@ export function ServerForm({
                     disabled={busy}
                     onClick={() => switchTransport(option.value)}
                     className={cn(
-                      'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+                      'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
                       active
                         ? 'border-primary/60 bg-primary/8 text-foreground'
                         : 'border-border/70 bg-background/60 text-muted-foreground hover:border-border hover:bg-background hover:text-foreground',
@@ -500,7 +500,7 @@ export function ServerForm({
           </div>
 
           {/* 连接参数区块 */}
-          <div className="space-y-4 border-t border-border/50 pt-4">
+          <div className="flex flex-col gap-4 border-t border-border/50 pt-4">
             {http ? (
               <>
                 {field('MCP URL', config.url, 'url', {
@@ -565,7 +565,7 @@ export function ServerForm({
                       />
                     </button>
                     {oauthOpen && (
-                      <div className="space-y-3 border-t border-border/50 px-3 py-3">
+                      <div className="flex flex-col gap-3 border-t border-border/50 px-3 py-3">
                         <FormField label="客户端 ID">
                           <Input
                             disabled={busy}

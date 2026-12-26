@@ -218,7 +218,7 @@ export function ModelConfigSettings({
   const activeThinking = defaultThinking ?? 'medium'
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <SettingsCard>
         <SettingsRow className="[&>div]:max-w-full [&_[role=combobox]]:min-w-0 [&_[role=combobox]]:max-w-full">
           <h3 className="whitespace-nowrap font-medium">默认模型</h3>
@@ -238,7 +238,7 @@ export function ModelConfigSettings({
             onSelect={(model) => void selectDefault(model)}
           />
         </SettingsRow>
-        <SettingsRow className="gap-y-2.5">
+        <SettingsRow className="gap-y-2">
           <h3 className="whitespace-nowrap font-medium">思考强度默认值</h3>
           {thinkingLoading || thinkingError ? (
             <span className="whitespace-nowrap text-[11px] text-muted-foreground">
@@ -248,7 +248,7 @@ export function ModelConfigSettings({
             <div
               role="radiogroup"
               aria-label="思考强度默认值"
-              className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg bg-secondary/50 p-0.5"
+              className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-secondary/50 p-1"
             >
               {thinkingLevels.map((level) => {
                 const selected = activeThinking === level
@@ -261,7 +261,7 @@ export function ModelConfigSettings({
                     disabled={thinkingDisabled}
                     onClick={() => void selectThinking(level)}
                     className={cn(
-                      'whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+                      'whitespace-nowrap rounded-md px-2 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
                       selected
                         ? 'bg-card font-medium text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',
@@ -302,7 +302,7 @@ export function ModelConfigSettings({
               data-tab={id}
               className={cn(
                 'whitespace-nowrap px-3 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                mobile ? 'h-9 rounded-full text-sm' : 'rounded-md py-1.5 text-xs',
+                mobile ? 'h-9 rounded-full text-sm' : 'rounded-md py-1 text-xs',
                 providerTab === id && 'bg-card font-medium text-foreground shadow-xs',
               )}
               onClick={() => setProviderTab(id)}
@@ -322,13 +322,13 @@ export function ModelConfigSettings({
               }}
             >
               {label}
-              {count !== undefined && <span className="ml-1.5 text-[10px] opacity-70 tabular-nums">{count}</span>}
+              {count !== undefined && <span className="ml-1 text-[10px] opacity-70 tabular-nums">{count}</span>}
             </button>
           ))}
         </div>
 
         {providerTab === 'custom' && (
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               size="icon"
               variant="outline"
@@ -398,8 +398,8 @@ export function ModelConfigSettings({
               const editable = modelApis.includes(provider.api as ModelApi)
               const apiBadge = shortApiLabels[provider.api as ModelApi] ?? (provider.api || '继承协议')
               return (
-                <SettingsRow key={provider.id} className="gap-y-2.5">
-                  <div className="flex min-w-0 flex-1 basis-52 items-start gap-2.5">
+                <SettingsRow key={provider.id} className="gap-y-2">
+                  <div className="flex min-w-0 flex-1 basis-52 items-start gap-2">
                     <span
                       aria-hidden="true"
                       className={cn(
@@ -407,20 +407,23 @@ export function ModelConfigSettings({
                         provider.hasApiKey ? 'bg-emerald-500' : 'bg-amber-500/70',
                       )}
                     />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <h3 className="whitespace-nowrap font-medium">
                           <CrossfadeText>{provider.name}</CrossfadeText>
                         </h3>
                         {provider.id !== provider.name && (
                           <span className="truncate font-mono text-[11px] text-muted-foreground">{provider.id}</span>
                         )}
-                        <Badge variant="secondary" className="h-4.5 whitespace-nowrap px-1.5 text-[10px] font-normal">
+                        <Badge
+                          variant="secondary"
+                          className="h-4.5 whitespace-nowrap px-1 py-0.5 text-[10px] font-normal"
+                        >
                           {apiBadge}
                         </Badge>
                         <Badge
                           variant="outline"
-                          className="h-4.5 whitespace-nowrap px-1.5 text-[10px] font-normal tabular-nums"
+                          className="h-4.5 whitespace-nowrap px-1 py-0.5 text-[10px] font-normal tabular-nums"
                         >
                           {provider.models.length} 个模型
                         </Badge>
@@ -446,10 +449,7 @@ export function ModelConfigSettings({
                     </div>
                   </div>
                   <div
-                    className={cn(
-                      'flex shrink-0 flex-nowrap items-center gap-1.5',
-                      mobile && 'w-full justify-end pt-1',
-                    )}
+                    className={cn('flex shrink-0 flex-nowrap items-center gap-1', mobile && 'w-full justify-end pt-1')}
                   >
                     <Button
                       className={cn(settingsControlClassName, 'whitespace-nowrap')}
@@ -549,7 +549,7 @@ export function ModelConfigSettings({
           }}
         >
           <DialogContent aria-label="删除模型服务商">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <BrandMark size={28} />
               <DialogTitle>删除 {deleting.name}？</DialogTitle>
             </div>

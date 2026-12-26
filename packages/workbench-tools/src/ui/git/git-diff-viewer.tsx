@@ -221,14 +221,14 @@ export function GitDiffViewer({
     return <p className="px-4 py-4 text-xs text-muted-foreground">{parsed.noticeMessage}</p>
   return (
     <div aria-label="Diff 变更详情" className="border-t border-border/60 bg-background text-xs">
-      <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
         <span>
           {split ? '修改前 / 修改后' : '差异'}
           {before === undefined || after === undefined ? ' · 未保存完整上下文' : ''}
         </span>
         <button
           type="button"
-          className="rounded px-1.5 py-0.5 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
+          className="rounded px-2 py-1 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
           disabled={before === undefined || after === undefined}
           onClick={() => setFull((value) => !value)}
         >
@@ -259,7 +259,7 @@ export function GitDiffViewer({
                     onClick={() =>
                       setExpanded((value) => ({ ...value, [segment.id]: Math.min(segment.rows.length, shown + 20) }))
                     }
-                    className="flex w-full items-center gap-2 border-y border-border/50 bg-muted/50 px-3 py-1.5 text-left font-sans text-xs text-muted-foreground hover:bg-secondary disabled:cursor-default"
+                    className="flex w-full items-center gap-2 border-y border-border/50 bg-muted/50 px-3 py-2 text-left font-sans text-xs text-muted-foreground hover:bg-secondary disabled:cursor-default"
                   >
                     <ChevronsUpDown className="size-3.5" />
                     {segment.rows.length - (segment.unavailable ? 0 : shown)} 行未修改

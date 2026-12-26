@@ -26,7 +26,7 @@ export function VisualizationControls({
     }
   }
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium">设计参数</span>
         <Button

@@ -19,7 +19,7 @@ export function ForkNotice({
       <div
         role="status"
         data-testid="fork-pending"
-        className="absolute top-14 right-4 z-40 flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs shadow-xl animate-in fade-in slide-in-from-top-2"
+        className="absolute top-14 right-4 z-40 flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs shadow-xl animate-in fade-in slide-in-from-top-2"
       >
         <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-primary" />
         <span className="text-foreground">正在创建分支…</span>
@@ -30,7 +30,7 @@ export function ForkNotice({
     <div
       role="status"
       data-testid="fork-success"
-      className="absolute top-14 right-4 z-40 flex items-center gap-2 rounded-xl border border-primary/40 bg-card px-3.5 py-2.5 text-xs shadow-xl animate-in fade-in slide-in-from-top-2"
+      className="absolute top-14 right-4 z-40 flex items-center gap-2 rounded-xl border border-primary/40 bg-card px-4 py-2 text-xs shadow-xl animate-in fade-in slide-in-from-top-2"
     >
       <GitFork aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
       <span className="text-foreground">已创建分支</span>

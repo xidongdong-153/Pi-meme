@@ -127,7 +127,7 @@ const ReadOnlyConversation = memo(
       <div className="swarm-member-conversation flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="swarm-member-conversation-top shrink-0">
           <header className="swarm-column pt-3">
-            <div className="flex min-w-0 items-center gap-2.5 border-b border-border/70 pb-2.5">
+            <div className="flex min-w-0 items-center gap-2 border-b border-border/70 pb-2">
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -149,7 +149,7 @@ const ReadOnlyConversation = memo(
                   {displayName}
                 </h3>
                 {(status || model) && (
-                  <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+                  <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                     {status && (
                       <span role="status" className={view.agent?.status === 'failed' ? 'text-destructive' : undefined}>
                         {status}
@@ -289,7 +289,7 @@ function RuntimeMemberList({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-auto w-full min-w-0 items-start px-2.5 py-2.5 text-left font-normal whitespace-normal"
+                  className="h-auto w-full min-w-0 items-start px-3 py-2 text-left font-normal whitespace-normal"
                   onClick={() => onOpen(agent.agentId)}
                 >
                   <AgentAvatar
@@ -298,7 +298,7 @@ function RuntimeMemberList({
                     avatar={agent.avatar}
                     className="size-6 shrink-0"
                   />
-                  <span className="min-w-0 flex-1 space-y-0.5">
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="block font-medium [overflow-wrap:anywhere]">{formatAgentName(agent.name)}</span>
                     {agent.model && (
                       <span className="block text-muted-foreground [overflow-wrap:anywhere]">
@@ -635,7 +635,7 @@ function SwarmContent({
     return (
       <section aria-label="Swarm" className="swarm-panel flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10 text-center">
-          <svg viewBox="0 0 36 32" fill="none" aria-hidden="true" className="mb-3.5 size-9 text-muted-foreground/45">
+          <svg viewBox="0 0 36 32" fill="none" aria-hidden="true" className="mb-4 size-9 text-muted-foreground/45">
             <line x1="18" y1="9" x2="9" y2="23" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2.5" />
             <line x1="18" y1="9" x2="27" y2="23" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2.5" />
             <line x1="11" y1="25" x2="25" y2="25" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2.5" />
@@ -661,7 +661,7 @@ function SwarmContent({
             )}{' '}
             开始。
           </p>
-          <p role="status" className="mt-4 inline-flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
+          <p role="status" className="mt-4 inline-flex items-center gap-1 text-[11px] text-muted-foreground/70">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground/50" />
             {connected ? '正在监听蜂群动态' : '离线，恢复连接后自动同步'}
           </p>
@@ -786,7 +786,7 @@ function SwarmContent({
         />
       )}
       {feedback && (
-        <p role="status" className="border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
+        <p role="status" className="border-b border-border px-3 py-2 text-xs text-muted-foreground">
           {feedback}
         </p>
       )}

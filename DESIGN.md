@@ -98,8 +98,9 @@ components:
     textColor: '{colors.muted-slate}'
     typography: '{typography.sans}'
     rounded: '{rounded.md}'
-    height: 28px
-    padding: '0 8px'
+    height: 36px
+    padding: '8px 16px'
+    description: '默认 size=default（h-9 px-4 py-2）；紧凑工具按钮显式使用 size=xs（h-7 px-2）'
   button-destructive:
     backgroundColor: '{colors.rose-error}'
     textColor: '{colors.obsidian-canvas}'
@@ -117,7 +118,7 @@ components:
     textColor: '{colors.obsidian-canvas}'
     typography: '{typography.small}'
     rounded: '{rounded.pill}'
-    padding: '2px 10px'
+    padding: '2px 8px'
   popover-surface:
     backgroundColor: '{colors.ink-surface}'
     textColor: '{colors.mist-ink}'
@@ -130,7 +131,7 @@ components:
     textColor: '{colors.muted-slate}'
     typography: '{typography.small}'
     rounded: '{rounded.md}'
-    padding: '0 10px'
+    padding: '0 8px'
 ---
 
 ## Overview
@@ -205,7 +206,42 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
   - 右侧栏（`packages/app-ui/src/layout/workspace-panels.tsx`、`packages/app-ui/src/layout/panel-layout.ts`）：宽度范围 `280–1200px`（默认 `480px`）。已打开工具通过保留机制维持实例与 DOM，隐藏视图不抢焦点。
   - 栏宽拖拽柄 `ResizeHandle`（`packages/app-ui/src/layout/resize-handle.tsx`）：支持指针阻尼拖拽（收起阈值 `56px`，越界阻尼 `0.62` / `0.34`）及键盘 `ArrowLeft` / `ArrowRight` / `Home` / `End`（步进 `16px`）。
   - 阅读列宽：聊天 `.chat-content-column` 为 `min(48rem, calc(100cqw - clamp(2rem, 8cqw, 6rem)))`；Swarm `.swarm-column` 为 `max-width: 54rem`；文件预览正文为 `max-width: 72ch`。
-- **间距密度缩放**：`--space-1..6` 为 `4 / 8 / 12 / 16 / 24 / 32px` 乘 `--theme-space-scale`（默认 `1`，范围 `0.5–2`）。`packages/app-ui/src/global.css` 重写了 Tailwind `p-*` / `m-*` / `gap-*` / `space-*` 工具类以乘上密度比例；**密度仅缩放留白，不改变图标尺寸、控件高度与侧栏宽度**。Swarm 列表的悬浮按钮安全底部留白 `.swarm-board-list-padded`（`4.25rem`）显式不受紧凑密度压缩。
+- **间距密度缩放与缩放分界契约**：`--space-1..6` 为 `4 / 8 / 12 / 16 / 24 / 32px` 乘 `--theme-space-scale`（默认 `1`，范围 `0.5–2`）。`packages/app-ui/src/global.css` 重写了 Tailwind `p-*` / `m-*` / `gap-*` / `space-*` 工具类以乘上密度比例。
+  - **跟随 `--theme-space-scale`**：全部常规布局留白（TSX 使用整数档 `1/2/3/4/6/8`，手写 CSS 统一接入 `var(--space-1..6)`）。与 `p-1` 容器对齐的负外边距须联动缩放（如 `SelectSeparator` 使用 `.ui-bleed-x-1`）。
+  - **严禁跟随缩放**：结构几何尺寸（顶栏 `40/52px`、侧栏 `256px`、右栏 `480px`、图标、按钮/菜单行最小高度与 `min-h-8` 锁高）、**绝对定位避让与安全区**（优先 Flex 布局，或使用置于 `p-*/px-*` 之后的 `.ui-clear-end-*` 固定避让类与 `env(safe-area-inset-*)`，以及 `.swarm-board-list-padded`）、排版 `em` 块距与 `1–2px` 描边线。
+- **4px 基准间距阶梯（由外到内递减）**：
+
+| 档位                 | CSS Token   | 1x 基准 | TW 整数档 | 语义映射                                                                                                                  |
+| -------------------- | ----------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **L5 微耦合**        | `--space-1` | `4px`   | `1`       | 图标↔文字（紧凑/标准）、徽章↔文字、密集列表项间、紧凑控件纵边距、卡片内主副文案（叠加 half-leading 后光学 ≈ `8–9px`）     |
+| **L4 组内强关联**    | `--space-2` | `8px`   | `2`       | 标题↔说明、标签↔控件、`SettingsGroup` 标题↔卡片、按钮组相邻按钮、侧栏主导航图标↔文字、桌面 `.content-frame` 外槽          |
+| **L3 紧凑容器/行**   | `--space-3` | `12px`  | `3`       | `SettingsRow` 纵边距/内部间距（`py-3`/`gap-3`）、紧凑面板卡片内边距、高密度工具栏/面板头水平边距（`px-3`）、侧栏外内边距  |
+| **L2 卡片/常规组间** | `--space-4` | `16px`  | `4`       | 卡片↔卡片、标准 `Card`/`Popover`/右侧面板内容区边距（`p-4`）、不同表单字段组间、**移动端页边距（`px-4`）**                |
+| **L1 页边距/大分区** | `--space-5` | `24px`  | `6`       | **桌面标准页边距**（一级页面/设置主区/标准 `DialogContent` `p-6`）、大分组间距（如设置页 `SettingsGroup` 间 `space-y-6`） |
+| **L0 宏观隔离**      | `--space-6` | `32px`  | `8`       | 宽屏页面上下首尾留白、欢迎态/空态大区块断开、桌面对话跨轮次上限                                                           |
+
+- **硬规则**：禁用 Tailwind 分数档（`0.5/1.5/2.5/3.5` = `2/6/10/14px`）与裸值（`5/7/10/14/18px`）用于常规布局；阶梯外 4px 倍数（`20px`/`5`、`28px`/`7`）按所属层级归并至 `16`/`24`/`32`；严格遵守 `页/弹框外边距 ≥ 大分区 ≥ 卡片间/常规组间 ≥ 卡片内边距 ≥ 组内 > 微元素`，同级容器须锁同一档位。
+- **四类豁免边界（不作机械替换）**：
+  1. **微尺寸只读徽章/药丸（高 `≤ 20px`）**：`Badge`、`skill-origin-badge`、附件扩展名徽章、行内 `@` 引用药丸允许 `py-0.5`（`2px`）垂直光学补偿，水平收敛至 `px-2`/`px-1`（`8/4px`）。
+  2. **几何/物理必然微距**：`Switch` `p-0.5`（`h-6` 包 `size-5` 拇指）、`ScrollArea` `p-[1px]`、`Slider` 半径 `8px`、`1–2px` 分割线/描边/拖拽指示线。
+  3. **行内光学基线对齐**：活动行等 `mt-[0.16em]`。
+  4. **数据密集图表与触控热区**：热力图/柱状图格子 `gap-[1px]`/`gap-[2px]`；移动端触控热区（`≥ 36px` 按钮、`≥ 44px` 列表行）用 `min-h` 保障，不靠 `py-3.5` 拼凑。
+- **亲密性量化准则与 5 类界面配比**：核心不等式 **`组内间距 ≤ 组间间距 / 2`**（跨 1–2 档，严禁 `组内 ≥ 组间` 或 `> 0.75 × 组间`）。组标题须满足 `上距 ≥ 2 × 下距`（如 `16px / 4–8px`）。
+
+| 界面类型                             | 外边距                                          | 大分区         | 组间/卡片间              | 卡片/项内边距                        | 标题↔说明 / 标签↔控件                           | 图标↔文字             |
+| ------------------------------------ | ----------------------------------------------- | -------------- | ------------------------ | ------------------------------------ | ----------------------------------------------- | --------------------- |
+| **设置页**（桌面 / 移动）            | 桌 `24` / 移 `16`                               | `24`           | `16`                     | 卡 `16`；`SettingsRow` `16/12`       | 组头↔卡 `8`；标签↔控件 `8`；行内标题↔副说明 `4` | 导航 `8` / 行内 `4`   |
+| **聊天页**（对话 + 输入）            | 桌 `.chat-content-column`（最小 `16`）/ 移 `16` | `24`（跨轮次） | `16`（过程→回复 / 块间） | 气泡 `8/16`；输入卡 `12`（紧凑 `8`） | `8`（卡片头↔正文）；过程内部 `4–8`              | `4`                   |
+| **独立卡片**（插件/定时/技能/MCP）   | 页管 `24` / 移 `16`                             | `24`           | `16`                     | `16`（紧凑 `12`）                    | 标题↔说明 `4`（行内）或 `8`（独立头）           | 徽章 `4` / 主图标 `8` |
+| **侧栏列表**（左栏/设置目录/文件树） | `8`（目录 `12`）                                | `16`           | `4` 或 `0`（`h-8` 行）   | 行 `px-2`（目录 `px-3`）             | 组头↔首项 `4–8`                                 | 导航 `8` / 树 `4`     |
+| **弹窗 & Popover**                   | `Dialog` `24`；`Popover` `16`（菜单 `4`）       | `24`           | `16`                     | 子卡 `12–16`；菜单项 `8`             | `Dialog` 头 `8`                                 | `4–8`                 |
+
+- **真实视觉间距「单一责任人（Single-Owner）」法则**：
+  - 边界实算 = `父单侧 padding + 子同侧 margin + 透明内壳 padding`；兄弟实算 = `前项下 margin/padding + 父 gap/space-y + 后项上 margin/padding + Half-Leading`。
+  - **外边距唯一责任人**：视图滚动容器独占四周 `padding`，子页面/子面板根节点一律 `p-0 m-0`，禁止外壳与子页重复叠加 `space-y-*` 或 `p-*`。
+  - **兄弟间距唯一责任人**：同级块只由父级 `flex/grid + gap-*`（次选 `space-y-*`）声明，子项禁止自带外围 `mt-*`/`mb-*`/`py-*`。
+  - **复合卡片不双壳**：单壳 `Card (p-4 flex flex-col gap-4)` + 子区 `p-0`，或分割线满宽 `Card (p-0 divide-y)` + 子行 `px-4 py-3`；`CardContent`/`CardFooter` 仅在紧邻 `data-slot="card-header"`（及 `card-content`）时消去 `pt-0`，独立渲染保持 `p-4`。
+  - **Half-Leading 光学留白**：`14px/1.5` 上下各带 `3.5px`、`13px/1.62` 各 `~4px`、`12px/1.4` 各 `2.4px`。大标题须用 `leading-tight`（`1.25`）；单行高密度卡片内主副文案用 `gap-1`（`4px`）即可得 `~8–9px` 真实光学距。
 - **独立 Web 移动端隔离**：`packages/app-ui/src/layout/use-mobile-web.ts` 仅在 `!nativeWindow && (max-width: 767px)` 时挂载 `[data-mobile-web]`；Electron Desktop 缩窄窗口绝不进入移动端布局。移动端顶栏 `min-h-[52px]` 并适配 `env(safe-area-inset-top)`，聊天列铺满并留 `16px` 内边距；具体交互边界见 [docs/mobile-web.md](docs/mobile-web.md)。
 - **滚动条**：全局 `5px` 极细药丸滑块（无轨道与箭头），默认隐藏，指针移入 `150ms` 淡入，移出停留 `1000ms` 后 `240ms` 淡出（`packages/app-ui/src/layout/use-scrollbar-visibility.ts`）。
 
@@ -240,12 +276,12 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
 - **基础原语（`packages/ui/src/components/ui/`）**：
   - `button.tsx`：6 变体（`default` / `destructive` / `outline` / `secondary` / `ghost` / `link`），6 尺寸（`default h-9` / `xs h-7` / `sm h-8` / `lg h-10` / `icon size-8` / `icon-sm size-7`），按压 `active:scale-[0.98]`。
   - `input.tsx` / `textarea.tsx`：`h-9`（`textarea` `min-h-[60px] resize-none`），`rounded-lg border-border bg-background`，聚焦 `ring-2 ring-ring/20`，校验失败切 `destructive`。
-  - `card.tsx`：`rounded-xl border-border bg-card shadow-sm`，`p-4`。
-  - `badge.tsx`：`rounded-full px-2.5 py-0.5 text-xs font-semibold`（含 `success` / `warning` 变体）。
+  - `card.tsx`：外框 `Card` 无内置内边距（`rounded-xl border-border bg-card shadow-sm`）；内边距 `p-4` 由 `CardHeader`（`gap-2 p-4`）、`CardContent` 与 `CardFooter` 各自承担，后两者通过 `data-slot` 相邻选择器仅在紧跟 `CardHeader`（或 `CardContent`）时 `pt-0`，独立渲染不塌陷。
+  - `badge.tsx`：`rounded-full px-2 py-0.5 text-xs font-semibold`（含 `success` / `warning` 变体；垂直 `2px` 属微尺寸徽章光学豁免）。
   - `popover.tsx`：`rounded-2xl border-border/80 bg-popover p-4 shadow-xl`，`sideOffset=8`，`duration-150`。所有 Popover 显式指定展开方向，关闭动画结束前保留虚拟锚点。
-  - `dialog.tsx`：`rounded-xl border-border bg-card p-6 shadow-xl`，`max-w-lg max-h-[calc(100vh-4rem)]`，`duration-200`，内置嵌套弹窗焦点恢复。
-  - `dropdown-menu.tsx` / `context-menu.tsx`：`min-w-48 rounded-xl border-border bg-popover p-1 shadow-xl`，菜单项 `rounded-md px-2.5 py-2 text-xs`。
-  - `select.tsx`：`h-9 rounded-lg`，弹层 `rounded-xl shadow-xl`。
+  - `dialog.tsx`：`rounded-xl border-border bg-card p-6 shadow-xl`，`max-w-lg max-h-[calc(100vh-4rem)]`，`duration-200`，内置嵌套弹窗焦点恢复；`DialogHeader` 用 `gap-2` 与固定 `.ui-clear-end-close` 避让右上角关闭钮，`DialogFooter` 用 `gap-2` 保障窄屏竖排间距。
+  - `dropdown-menu.tsx` / `context-menu.tsx`：`min-w-48 rounded-xl border-border bg-popover p-1 shadow-xl`，菜单项 `min-h-8 rounded-md px-2 py-2 text-xs`（`DropdownMenuRadioItem` 用固定 `.ui-clear-end-indicator` 与 `right-2` 指示器）。
+  - `select.tsx`：`h-9 rounded-lg`，弹层 `rounded-xl shadow-xl`，`SelectLabel` `px-2 py-1`、`SelectGroup` 相邻顶距 `mt-2`，`SelectItem` 用 Flex 尾置勾选槽与 `min-h-8 px-2 py-2`（与 `SelectLabel` 左缘对齐），`SelectSeparator` 用 `.ui-bleed-x-1` 随 `p-1` 等比贴合边缘。
   - `switch.tsx`：`h-6 w-11 rounded-full`，白色圆形拇指 `size-5`。
   - `slider.tsx`：透明原生 `<input type="range">` 承载键盘/无障碍/命中，视觉层渲染 `8px` 凹槽、`primary` 渐变填充与 `16px` 滑块（Swarm 时间线收紧为 `4px / 12px`）。
   - `scroll-area.tsx`、`separator.tsx`、`collapsible.tsx`（`CollapsibleSection` 支持 `panel` / `inline`，含 `onInvalidCapture` 自动展开校验错误项）、`form-field.tsx`。

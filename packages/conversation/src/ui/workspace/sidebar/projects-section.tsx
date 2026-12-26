@@ -125,7 +125,7 @@ export function ProjectsSection({
             <button
               type="button"
               onClick={onToggleAllProjects}
-              className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+              className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
             >
               <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
             </button>

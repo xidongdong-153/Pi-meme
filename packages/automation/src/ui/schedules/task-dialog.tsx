@@ -55,7 +55,7 @@ function Choice({
 }
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 px-5 py-2">
+    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
       <span className="shrink-0 text-sm font-medium">{label}</span>
       <div className="flex min-w-0 items-center justify-end gap-2">{children}</div>
     </div>
@@ -238,19 +238,19 @@ export function TaskDialog({
           if (saving) event.preventDefault()
         }}
       >
-        <div className="shrink-0 px-7 pb-5 pt-7 sm:px-8">
+        <div className="shrink-0 px-6 pt-6 pb-4">
           <DialogTitle className="text-xl tracking-normal">{task ? '编辑定时任务' : '设置定时任务'}</DialogTitle>
           <DialogDescription className="sr-only">填写任务内容和执行时间。</DialogDescription>
         </div>
         <form
-          className="min-h-0 overflow-y-auto px-7 sm:px-8"
+          className="min-h-0 overflow-y-auto px-6"
           id="schedule-task-form"
           onSubmit={(event) => {
             event.preventDefault()
             void save()
           }}
         >
-          <fieldset disabled={saving} className="@container space-y-4 pb-1 disabled:opacity-70">
+          <fieldset disabled={saving} className="@container flex flex-col gap-4 pb-0 disabled:opacity-70">
             <Input
               aria-label="任务名称"
               placeholder="任务名称"
@@ -265,14 +265,14 @@ export function TaskDialog({
               placeholder="说明任务需要做什么…"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              className="min-h-32 w-full resize-y rounded-[20px] border border-border/70 bg-transparent px-5 py-4 text-sm leading-7 outline-none placeholder:text-muted-foreground/65 focus-visible:ring-1 focus-visible:ring-ring"
+              className="min-h-32 w-full resize-y rounded-[20px] border border-border/70 bg-transparent px-4 py-3 text-sm leading-7 outline-none placeholder:text-muted-foreground/65 focus-visible:ring-1 focus-visible:ring-ring"
             />
             <div className="overflow-hidden rounded-[20px] border border-border/70">
               {template?.requiresProject && (
                 <>
                   {projectField}
                   {!availableProjects.length && (
-                    <p role="alert" className="px-5 pb-3 text-sm text-destructive">
+                    <p role="alert" className="px-4 pb-3 text-sm text-destructive">
                       请先添加可用项目。
                     </p>
                   )}
@@ -332,7 +332,7 @@ export function TaskDialog({
                       onChange={(event) =>
                         kind === 'once' ? setOnceTime(event.target.value) : setTime(event.target.value)
                       }
-                      className="w-[68px] rounded-md border-0 bg-transparent px-1 py-1.5 text-sm text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-calendar-picker-indicator]:hidden"
+                      className="w-[68px] rounded-md border-0 bg-transparent px-1 py-1 text-sm text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-calendar-picker-indicator]:hidden"
                     />
                     <TimePresets
                       value={kind === 'once' ? onceTime : time}
@@ -342,7 +342,7 @@ export function TaskDialog({
                 </Row>
               )}
               {kind === 'weekly' && (
-                <div className="flex justify-end gap-1.5 px-5 pb-4" aria-label="执行星期">
+                <div className="flex justify-end gap-1 px-4 pb-4" aria-label="执行星期">
                   {[1, 2, 3, 4, 5, 6, 0].map((day) => (
                     <button
                       type="button"
@@ -372,7 +372,7 @@ export function TaskDialog({
               aria-expanded={advanced}
               aria-controls={advancedId}
               onClick={() => setAdvanced((value) => !value)}
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+              className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-muted-foreground hover:text-foreground"
             >
               高级
               <ChevronDown
@@ -393,7 +393,7 @@ export function TaskDialog({
               )}
             >
               <div className="min-h-0 overflow-hidden">
-                <div className="space-y-3 pb-4">
+                <div className="flex flex-col gap-4 pb-2">
                   <div className="overflow-hidden rounded-[20px] border border-border/70">
                     <Row label="执行位置">
                       <span className="min-w-0 px-2 text-right text-sm text-muted-foreground [overflow-wrap:anywhere]">
@@ -471,9 +471,9 @@ export function TaskDialog({
                       {renderAccessSelector(configuration, setConfiguration)}
                     </Row>
                   </div>
-                  <div className="rounded-[20px] border border-border/70 px-5 py-4">
+                  <div className="rounded-[20px] border border-border/70 p-4">
                     <span className="text-sm font-medium">Agent 插件</span>
-                    <div className="mt-3 space-y-3">
+                    <div className="mt-3 flex flex-col gap-3">
                       {plugins.length ? (
                         plugins.map((plugin) => (
                           <label
@@ -524,7 +524,7 @@ export function TaskDialog({
             )}
           </fieldset>
         </form>
-        <div className="flex shrink-0 justify-end gap-3 px-7 pb-6 pt-5 sm:px-8">
+        <div className="flex shrink-0 justify-end gap-3 px-6 pt-4 pb-6">
           <Button
             type="button"
             variant="secondary"
@@ -562,7 +562,7 @@ function TimePresets({ value, onChange }: { value: string; onChange: (value: str
           <ChevronDown className="size-4" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="end" className="w-40 rounded-2xl p-1.5">
+      <PopoverContent side="bottom" align="end" className="w-40 rounded-2xl p-1">
         <div className="max-h-60 overflow-y-auto">
           {Array.from({ length: 96 }, (_, index) => {
             const time = `${String(Math.floor(index / 4)).padStart(2, '0')}:${String((index % 4) * 15).padStart(2, '0')}`

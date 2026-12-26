@@ -231,8 +231,8 @@ export function FileConflictDiffDialog({
           <table className="w-full border-collapse">
             <thead className="sticky top-0 z-10 border-b border-border bg-card text-[10px] text-muted-foreground">
               <tr>
-                <th className="w-10 border-r border-border/60 px-1.5 py-1 text-right font-normal">磁盘</th>
-                <th className="w-10 border-r border-border/60 px-1.5 py-1 text-right font-normal">本地</th>
+                <th className="w-10 border-r border-border/60 px-2 py-1 text-right font-normal">磁盘</th>
+                <th className="w-10 border-r border-border/60 px-2 py-1 text-right font-normal">本地</th>
                 <th className="w-5 px-1 py-1 text-center font-normal" />
                 <th className="px-2 py-1 text-left font-normal">内容（- 为磁盘最新版本，+ 为本地未保存草稿）</th>
               </tr>
@@ -258,10 +258,10 @@ export function FileConflictDiffDialog({
                       !lineTokens && row.kind === 'added' && 'text-emerald-700 dark:text-emerald-300',
                     )}
                   >
-                    <td className="select-none border-r border-border/40 px-1.5 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
+                    <td className="select-none border-r border-border/40 px-2 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
                       {row.diskLine ?? ''}
                     </td>
-                    <td className="select-none border-r border-border/40 px-1.5 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
+                    <td className="select-none border-r border-border/40 px-2 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
                       {row.localLine ?? ''}
                     </td>
                     <td

@@ -40,7 +40,7 @@ export function MessageTime({ timestamp }: { timestamp?: number }) {
       type="button"
       aria-label={`显示完整的消息时间：${fullLabel}`}
       aria-pressed={showFull}
-      className="min-w-0 cursor-pointer rounded text-left text-xs tabular-nums text-muted-foreground/70 underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="shrink-0 whitespace-nowrap cursor-pointer rounded text-left text-xs tabular-nums text-muted-foreground/70 underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => setShowFull((value) => !value)}
     >
       <time dateTime={dateTime}>{showFull ? fullLabel : label}</time>

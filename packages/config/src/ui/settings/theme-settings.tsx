@@ -220,7 +220,7 @@ export function ThemeSettings({
     )
   }
   return (
-    <div className="space-y-4" aria-busy={loadedSnapshot === null && status === 'loading'}>
+    <div className="flex flex-col gap-6" aria-busy={loadedSnapshot === null && status === 'loading'}>
       <div className="flex min-h-5 flex-wrap items-center gap-2 text-xs">
         <p role="status" className="text-muted-foreground">
           <CrossfadeText>
@@ -258,7 +258,7 @@ export function ThemeSettings({
           </Button>
         )}
       </div>
-      <fieldset disabled={!ready || frozen} className="min-w-0 space-y-6">
+      <fieldset disabled={!ready || frozen} className="flex min-w-0 flex-col gap-6">
         <SettingsGroup
           title="视觉风格"
           action={
@@ -285,7 +285,7 @@ export function ThemeSettings({
               <div
                 role="group"
                 aria-label="外观模式"
-                className={mobile ? 'grid w-full grid-cols-3 gap-2.5 pt-1' : 'flex max-w-full flex-wrap gap-2'}
+                className={mobile ? 'grid w-full grid-cols-3 gap-2 pt-1' : 'flex max-w-full flex-wrap gap-2'}
               >
                 {(['system', 'light', 'dark'] as const).map((entry) => (
                   <Button
@@ -297,7 +297,7 @@ export function ThemeSettings({
                       setEditing(entry === 'system' ? (systemDark ? 'dark' : 'light') : entry)
                       change({ mode: entry })
                     }}
-                    className={`h-auto flex-col gap-0 rounded-xl border p-1.5 shadow-none ${mobile ? 'w-full' : 'rounded-lg'} ${value.mode === entry ? 'border-primary bg-primary/5 ring-1 ring-primary/40' : 'border-border/70'}`}
+                    className={`h-auto flex-col gap-1 rounded-xl border p-2 shadow-none ${mobile ? 'w-full' : 'rounded-lg'} ${value.mode === entry ? 'border-primary bg-primary/5 ring-1 ring-primary/40' : 'border-border/70'}`}
                   >
                     <span
                       aria-hidden="true"
@@ -339,7 +339,7 @@ export function ThemeSettings({
                         />
                       </span>
                     </span>
-                    <span className="mt-1.5 block text-xs">
+                    <span className="block text-xs">
                       {entry === 'system' ? '跟随系统' : entry === 'light' ? '浅色' : '深色'}
                     </span>
                   </Button>

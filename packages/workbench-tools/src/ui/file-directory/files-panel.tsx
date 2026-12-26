@@ -86,7 +86,7 @@ export function FilesPanel({
     () => (sessionId ? { hostId, sessionId } : projectId ? { hostId, projectId } : undefined),
     [hostId, sessionId, projectId],
   )
-  if (!root) return <p className="p-5 text-sm text-muted-foreground">请选择项目或会话。</p>
+  if (!root) return <p className="p-4 text-sm text-muted-foreground">请选择项目或会话。</p>
   return (
     <Browser
       key={workspaceRootKey(root)}
@@ -1029,8 +1029,8 @@ function Browser({
           mobile ? 'min-h-10 py-1' : 'h-9',
         )}
       >
-        <span className="min-w-0 truncate pl-0.5 text-xs font-medium text-muted-foreground">目录</span>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <span className="min-w-0 truncate pl-1 text-xs font-medium text-muted-foreground">目录</span>
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -1101,7 +1101,7 @@ function Browser({
           )}
         </div>
       </div>
-      <div className="shrink-0 border-b border-border/60 px-2 py-1.5">
+      <div className="shrink-0 border-b border-border/60 px-2 py-2">
         <div className="relative min-w-0">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -1173,7 +1173,7 @@ function Browser({
                   }}
                   className={cn(
                     'file-tree-row relative flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-                    mobile ? 'min-h-11 py-2.5' : 'py-2',
+                    mobile ? 'min-h-11 py-2' : 'py-2',
                     isActive && 'bg-primary/15 font-medium text-foreground',
                   )}
                 >
@@ -1379,7 +1379,7 @@ function Browser({
           {actionError && (
             <div
               role="alert"
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
               <span className="min-w-0 flex-1 break-words">{actionError}</span>
               <Button
@@ -1398,7 +1398,7 @@ function Browser({
             <div
               role="status"
               aria-live="polite"
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary/70 px-3 py-1.5 text-xs text-foreground"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary/70 px-3 py-2 text-xs text-foreground"
             >
               <span className="min-w-0 flex-1 break-words">{notice}</span>
               <Button
@@ -1457,7 +1457,7 @@ function Browser({
               <DialogTitle>{crudDialog.entryKind === 'file' ? '新建文件' : '新建文件夹'}</DialogTitle>
               <DialogDescription>输入相对于工作区根目录的路径。</DialogDescription>
               <form
-                className="space-y-3"
+                className="flex flex-col gap-3"
                 onSubmit={(event) => {
                   event.preventDefault()
                   void submitCrudDialog()
@@ -1492,7 +1492,7 @@ function Browser({
               <DialogTitle>重命名{crudDialog.entryKind === 'directory' ? '文件夹' : '文件'}</DialogTitle>
               <DialogDescription>原路径：{crudDialog.path}</DialogDescription>
               <form
-                className="space-y-3"
+                className="flex flex-col gap-3"
                 onSubmit={(event) => {
                   event.preventDefault()
                   void submitCrudDialog()
@@ -1570,7 +1570,7 @@ function Browser({
                 : '关闭这些标签前可全部保存，或丢弃未保存内容。'}
           </DialogDescription>
           {pendingDirtyTabs.length > 1 && (
-            <ul className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-border/60 bg-secondary/20 p-2 text-xs text-muted-foreground">
+            <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto rounded-md border border-border/60 bg-secondary/20 p-2 text-xs text-muted-foreground">
               {pendingDirtyTabs.map((tab) => (
                 <li key={tab.path} className="truncate">
                   {tab.path}
@@ -1706,7 +1706,7 @@ const Entry = memo(
           }}
           style={{ paddingLeft: 8 + depth * 12 }}
           className={cn(
-            'file-tree-row relative flex w-full items-center gap-1.5 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+            'file-tree-row relative flex w-full items-center gap-1 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
             mobile ? 'min-h-11 py-2' : 'h-8',
             isActive ? 'bg-primary/15 font-medium text-foreground' : 'hover:bg-secondary/50',
           )}
