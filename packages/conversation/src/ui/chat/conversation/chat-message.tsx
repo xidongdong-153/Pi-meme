@@ -193,7 +193,7 @@ function ChatMessageContent({
           <div
             className={cn(
               'flex min-w-0 items-center gap-1',
-              !mobile && 'min-h-7 rounded-lg border border-border/60 bg-background/95 px-1 shadow-xs backdrop-blur-xs',
+              !mobile && 'min-h-7 rounded-md bg-background/95 backdrop-blur-xs',
             )}
           >
             <MessageActions
