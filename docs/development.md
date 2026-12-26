@@ -76,20 +76,20 @@ chore(release): 发布 0.1.0
 
 ## 修改位置
 
-| 任务                                    | 目录或文件                                                                                                                                                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 输入框、补全、附件与输入队列            | [packages/conversation/src/ui/chat/composer](../packages/conversation/src/ui/chat/composer/)                                                                              |
-| 对话、消息操作与工具卡片                | [packages/conversation/src/ui/chat/conversation](../packages/conversation/src/ui/chat/conversation/)                                                                      |
-| Markdown、消息投影和聊天状态            | [content](../packages/conversation/src/ui/chat/content/)、[model](../packages/conversation/src/ui/chat/model/)                                                            |
-| 项目、会话索引与侧栏                    | [packages/conversation/src](../packages/conversation/src)                                                                                                                 |
-| 原生会话历史、导出与分支树              | [packages/conversation/src](../packages/conversation/src)                                                                                                                 |
-| 设置导航、独立技能/插件页、右侧工具标签 | [packages/app-ui/src](../packages/app-ui/src/)                                                                                                                            |
-| 默认主题、暗色色板与全局样式变量        | [themes.ts](../packages/config/src/shared/settings/themes.ts)、[tokens.css](../packages/ui/src/tokens.css)，同步范围见[指令、资源与主题](configuration.md#指令资源与主题) |
-| 内置图片、应用图标与 Dock 图标          | [packages/ui/src/assets/files](../packages/ui/src/assets/files/)                                                                                                          |
-| 公共类型与正式控制接口                  | [packages/contracts/src](../packages/contracts/src/)                                                                                                                      |
-| 协议、认证、路由与内置装配              | [packages/host/src](../packages/host/src/)                                                                                                                                |
-| Electron 窗口、preload 和平台 IPC       | [apps/desktop/src](../apps/desktop/src/)                                                                                                                                  |
-| 新的外部 App 插件                       | [DevKit](../plugins/core/src/cli/main.ts)，用法见 [插件开发](plugins.md)                                                                                                  |
+| 任务                                    | 目录或文件                                                                                                                                                                                                      |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 输入框、补全、附件与输入队列            | [packages/conversation/src/ui/chat/composer](../packages/conversation/src/ui/chat/composer/)                                                                                                                    |
+| 对话、消息操作与工具卡片                | [packages/conversation/src/ui/chat/conversation](../packages/conversation/src/ui/chat/conversation/)                                                                                                            |
+| Markdown、消息投影和聊天状态            | [content](../packages/conversation/src/ui/chat/content/)、[model](../packages/conversation/src/ui/chat/model/)                                                                                                  |
+| 项目、会话索引与侧栏                    | [packages/conversation/src](../packages/conversation/src)                                                                                                                                                       |
+| 原生会话历史、导出与分支树              | [packages/conversation/src](../packages/conversation/src)                                                                                                                                                       |
+| 设置导航、独立技能/插件页、右侧工具标签 | [packages/app-ui/src](../packages/app-ui/src/)                                                                                                                                                                  |
+| 默认主题、暗色色板与全局样式变量        | [themes.ts](../packages/config/src/shared/settings/themes.ts)、[tokens.css](../packages/ui/src/tokens.css)，视觉契约见 [DESIGN.md](../DESIGN.md)，同步范围见[指令、资源与主题](configuration.md#指令资源与主题) |
+| 内置图片、应用图标与 Dock 图标          | [packages/ui/src/assets/files](../packages/ui/src/assets/files/)                                                                                                                                                |
+| 公共类型与正式控制接口                  | [packages/contracts/src](../packages/contracts/src/)                                                                                                                                                            |
+| 协议、认证、路由与内置装配              | [packages/host/src](../packages/host/src/)                                                                                                                                                                      |
+| Electron 窗口、preload 和平台 IPC       | [apps/desktop/src](../apps/desktop/src/)                                                                                                                                                                        |
+| 新的外部 App 插件                       | [DevKit](../plugins/core/src/cli/main.ts)，用法见 [插件开发](plugins.md)                                                                                                                                        |
 
 业务包按实际需要创建 `src/server`、`src/agent`、`src/ui` 和 `src/shared`，不创建空层。新增功能先确认是内置能力还是可独立安装、移除的 App 插件。
 
@@ -105,7 +105,7 @@ chore(release): 发布 0.1.0
 
 Markdown 渲染由 `@pi-meme/ui` 提供共享安全富文档管线：[markdown-html.ts](../packages/ui/src/lib/markdown-html.ts) 组合 `rehype-raw` 与白名单 `rehype-sanitize`，为标题和锚点统一添加 `user-content-` 前缀以防 DOM Clobbering，并保留 KaTeX、GFM 任务列表与脚注；后置插件 [markdown-table-layout.ts](../packages/ui/src/lib/markdown-table-layout.ts) 区分 HTML 布局表与数据表并判定紧凑／常规列宽。文件预览 [FileMarkdown](../packages/workbench-tools/src/ui/file-directory/file-markdown.tsx) 启用完整安全 HTML 与媒体渲染（见 [文件工作台](files.md)）；聊天 [MarkdownContent](../packages/conversation/src/ui/chat/content/markdown-content.tsx)（组件映射在 [markdown-components.tsx](../packages/conversation/src/ui/chat/content/markdown-components.tsx)）与历史 [HistoryMarkdown](../packages/conversation/src/ui/history/history-markdown.tsx) 保持关闭 raw HTML，共用后置 `rehypeMarkdownTableLayout` 与 `rehype-katex`。
 
-前端导航、Tab、面板和异步加载遵循 [UI 体验与动效](ui-experience.md)，复用切换参数、等待反馈和减少动态效果规则。独立 Web 在窄视口下的移动端精简壳层与维护约束见 [移动端 Web](mobile-web.md)。
+产品语境与边界见 [PRODUCT.md](../PRODUCT.md)，视觉 Token 与设计系统契约见 [DESIGN.md](../DESIGN.md)。前端导航、Tab、面板和异步加载遵循 [UI 体验与动效](ui-experience.md)，复用切换参数、等待反馈和减少动态效果规则。独立 Web 在窄视口下的移动端精简壳层与维护约束见 [移动端 Web](mobile-web.md)。
 
 ## 代码约定与验证入口
 

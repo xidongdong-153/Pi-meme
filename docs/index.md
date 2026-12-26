@@ -24,6 +24,8 @@ pi-meme 的 Desktop 和 Web 共用 Node Host。应用入口在 `apps/`，基础�
 | 使用与部署 | [Remote](remote.md)                         | HTTPS 部署、SSH 连接、认证与断线排错                |
 | 使用与部署 | [MCP App](../apps/mcp/README.md)            | 本机常驻 MCP、快速启动、客户端连接与工具权限        |
 | 开发与发布 | [开发指南](development.md)                  | 修改位置、护栏与反证、UI 原语、资源与 Git 规范      |
+| 开发与发布 | [产品真相 (PRODUCT.md)](../PRODUCT.md)      | Impeccable 产品定位、平台范围、约束、原则与证据边界 |
+| 开发与发布 | [设计系统 (DESIGN.md)](../DESIGN.md)        | Impeccable 视觉 Token、色板、字阶、组件与 Do/Don't  |
 | 开发与发布 | [UI 体验与动效](ui-experience.md)           | 切换、等待反馈、动效参数与接入规则                  |
 | 开发与发布 | [移动端 Web](mobile-web.md)                 | 独立 Web 移动端触发边界、精简对话布局与维护约束     |
 | 开发与发布 | [验证与测试基础设施](testing.md)            | 静态检查、真实路径、换手验收、历史测试入口与 CI     |

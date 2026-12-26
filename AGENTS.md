@@ -54,7 +54,7 @@ arm64 应用在 `apps/desktop/out/Pi meme-darwin-arm64/Pi meme.app`。`dist/`、
 
 ## 改代码时容易踩的约定
 
-- 命名、组件 Props 和交互原语遵循[代码约定](docs/development.md#代码约定与验证入口)。顶栏、导航、Tab、面板、加载与 Popover 遵循 [UI 体验与动效](docs/ui-experience.md)。
+- 命名、组件 Props 和交互原语遵循[代码约定](docs/development.md#代码约定与验证入口)。产品语境与视觉设计系统见 [PRODUCT.md](PRODUCT.md) 与 [DESIGN.md](DESIGN.md)；顶栏、导航、Tab、面板、加载与 Popover 遵循 [UI 体验与动效](docs/ui-experience.md)。
 - 新增或修改内置系统能力时，按 [Host 内置工具](docs/host-system-tools.md) 接入 Agent 读取与操作；复用 Host 业务服务，登记参数、作用范围和读写权限，客户端操作绑定发起客户端。
 - Pi meme 自有 API（HostApi、HTTP 路由、请求与响应字段、能力名、运行握手及文档）默认不加 `v1`/`v2`、`apiVersion`、`protocolVersion` 等版本标记；演进时优先按具体能力判断。确需版本化时，先说明兼容对象、迁移路径和旧客户端行为。第三方协议、插件 SDK 与持久化格式按各自契约处理。
 - 新功能先判断是内置能力还是可独立安装的 App 插件。业务包按需建 `src/server`、`src/agent`、`src/ui`、`src/shared`，不建空层。
