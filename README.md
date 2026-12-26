@@ -1,13 +1,13 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="packages/assets/files/brand/pi-dev-dark-128x128.png" />
-  <img src="packages/assets/files/brand/pi-dev-light-128x128.png" width="96" height="96" alt="Pi meme" />
+  <source media="(prefers-color-scheme: dark)" srcset="packages/ui/src/assets/files/brand/pi-dev-dark-128x128.png" />
+  <img src="packages/ui/src/assets/files/brand/pi-dev-light-128x128.png" width="96" height="96" alt="Pi meme" />
 </picture>
 
 # Pi meme
 
-**本地优先的 AI 编码工作台，支持桌面端、Web 与远程 Host。**
+**本地优先的 AI 编码工作台，在同一个窗口里完成规划、编码、预览、协作与回溯。**
 
 [下载安装](https://github.com/xidongdong-153/Pi-meme/releases) · [快速开始](docs/getting-started.md#下载使用) · [远程部署](docs/remote.md) · [插件开发](docs/plugins.md) · [全部文档](docs/index.md)
 
@@ -18,23 +18,37 @@
   <img src="docs/assets/hero-light.png" alt="Pi meme 工作台预览" width="100%" />
 </picture>
 
-基于 [Pi](https://github.com/earendil-works/pi) 构建，内置运行环境，开箱即用。Desktop、Web 与外部 Bot 共用同一执行 Host。
+基于 [Pi](https://github.com/earendil-works/pi) 构建，内置运行环境，开箱即用。Electron Desktop、独立 Web（含移动端精简模式）、HTTPS / SSH 远程 Host 与本机常驻 MCP 共用同一 Node Host 与同一套 HTTP/WebSocket 协议。
 
 ## 核心能力
 
 <table>
   <tr>
     <td width="50%" valign="top">
+      <a href="docs/files.md"><img src="docs/assets/feature-files.png" alt="文件工作台与左右双编辑器组对照" width="100%" /></a>
+      <br />
+      <strong><a href="docs/files.md">文件工作台与双栏对照</a></strong><br />
+      多 Tab 与左右双编辑器组拆分对照，百余种语言语法高亮、Markdown 完整渲染（KaTeX / Mermaid / Alert）与划词直接引用。
+    </td>
+    <td width="50%" valign="top">
       <a href="docs/browser.md"><img src="docs/assets/feature-browser.png" alt="Desktop 内置浏览器与网页批注" width="100%" /></a>
       <br />
       <strong><a href="docs/browser.md">内置浏览器与网页批注</a></strong><br />
-      Desktop 原生分栏预览，点击元素或框选截图批注，直接发给 Agent 修改。
+      Desktop 原生分栏预览、全局多配置（Profile）隔离与本机加密密码库，支持点选元素或框选截图批注，直接发给 Agent 修改。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/sessions.md#swarm-蜂群协作"><img src="docs/assets/feature-swarm.png" alt="Swarm 多成员蜂群协作面板" width="100%" /></a>
+      <br />
+      <strong><a href="docs/sessions.md#swarm-蜂群协作">Swarm 蜂群协作</a></strong><br />
+      用 <code>/swarm</code> 发起多 Agent 协作，在同一面板管理工作组、蜂巢关系图、消息板与任务交付，支持等待中续派与中断重试。
     </td>
     <td width="50%" valign="top">
       <a href="docs/visualize.md"><img src="docs/assets/feature-visualize.png" alt="对话内交互式可视化" width="100%" /></a>
       <br />
       <strong><a href="docs/visualize.md">对话内交互式可视化</a></strong><br />
-      渲染图表、交互讲解与 UI 预览，实时调参，支持 PNG 与离线 HTML 导出。
+      渲染图表、交互模拟与 UI 预览，在沙箱 iframe 中实时调参，支持 PNG 与离线 HTML 导出。
     </td>
   </tr>
   <tr>
@@ -42,23 +56,23 @@
       <a href="docs/context-window.md"><img src="docs/assets/feature-context-window.png" alt="会话上下文窗口透视" width="100%" /></a>
       <br />
       <strong><a href="docs/context-window.md">上下文窗口透视</a></strong><br />
-      实时查看主会话与 Swarm 成员的 Token 构成、缓存命中率与历史趋势。
+      以 Treemap 分类地图实时查看主会话与 Swarm 成员的 Token 构成、提示词缓存命中率与分项估算。
     </td>
     <td width="50%" valign="top">
-      <a href="docs/schedules.md"><img src="docs/assets/feature-schedules.png" alt="定时任务" width="100%" /></a>
+      <a href="docs/schedules.md"><img src="docs/assets/feature-schedules.png" alt="定时任务与自动化" width="100%" /></a>
       <br />
-      <strong><a href="docs/schedules.md">定时任务</a></strong><br />
-      由 Host 按时区自动执行周报、巡检与待办回顾，随时回看完整聊天记录。
+      <strong><a href="docs/schedules.md">定时任务与自动化</a></strong><br />
+      支持用对话创建任务，由 Host 按时区自动执行周报、巡检与待办回顾，随时回看完整聊天记录。
     </td>
   </tr>
 </table>
 
-| 更多能力           | 说明                                                                                                           | 文档                                                                           |
-| ------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| **规划与执行**     | `/plan` 先规划后动手，`/goal` 推进长程目标；支持插话、排队、分叉与本轮文件变更一键撤销                         | [会话与协作](docs/sessions.md)                                                 |
-| **Swarm 蜂群**     | 用 `/swarm` 发起协作，在同一面板派工、点名、查看成员运行与回放交接                                             | [Swarm 蜂群协作](docs/sessions.md#swarm-蜂群协作)                              |
-| **记忆与资料空间** | 按项目自动沉淀记忆并支持手工锁定；同屏管理文件、Git、终端、受管服务与图片素材                                  | [记忆](docs/memory.md) · [资料空间](docs/configuration.md#资料空间)            |
-| **多端与开放扩展** | 支持 HTTPS / SSH 远程 Host、移动端 Web、本机常驻 MCP，以及 `SKILL.md`、MCP 与 App SDK 3 插件（工具/页面/主题） | [Remote](docs/remote.md) · [MCP](apps/mcp/README.md) · [插件](docs/plugins.md) |
+| 更多能力         | 说明                                                                                                                  | 文档                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **规划与执行**   | `/plan` 先调研对齐唯一计划卡再执行，`/goal` 推进长程目标；支持 Ultra 思考、插话/排队/分叉、侧边临时聊天与本轮变更撤销 | [会话与协作](docs/sessions.md)                                                 |
+| **记忆与工作区** | 按项目自动沉淀记忆并支持手工锁定；同屏整合 Git 变更审查、终端与 Host 托管的项目服务活动                               | [记忆](docs/memory.md) · [配置与安全](docs/configuration.md)                   |
+| **外观与个性化** | 明暗双模式、内置与 JSON 自定义主题、分模式代码配色混搭、本机字体枚举、对比度与减少动态效果调节                        | [配置与安全](docs/configuration.md) · [设计系统](DESIGN.md)                    |
+| **多端与扩展**   | HTTPS / SSH 远程 Host、移动端精简 Web、本机常驻 MCP，以及 `@pi-meme/plugins` Headless 插件与声明式资源                | [Remote](docs/remote.md) · [MCP](apps/mcp/README.md) · [插件](docs/plugins.md) |
 
 ## 开始使用
 
@@ -89,9 +103,10 @@
 
 ## 数据与安全
 
-- **本地优先**：所属 Host 默认使用 `~/.pi/meme`。模型、MCP 等配置可直接编辑，凭据单独保存在 `runtime/auth/`。新版不自动迁移旧目录，也不改写原生 Pi 的 `~/.pi/agent`（[存储说明](docs/storage.md)）。
-- **系统级沙箱**：默认**工作区写入**，可选只读或完全权限；沙箱不可用时直接报错，不自动降级（[权限与沙箱](docs/configuration.md#权限与沙箱)）。
-- **插件隔离**：安装、启停与授权分离；Plan 与受限模式不加载外部插件 Agent 与 MCP。
+- **本地优先**：所属 Host 默认使用 `~/.pi/meme`（v3 布局）。模型、MCP 等配置可直接编辑，凭据加密保存在 `runtime/auth/`。新版不自动迁移旧目录，也不改写原生 Pi 的 `~/.pi/agent`（[存储说明](docs/storage.md)）。
+- **系统级沙箱**：默认**工作区写入**，可选只读或完全权限；Plan 始终强制本地只读，沙箱不可用时直接报错，不自动降级（[权限与沙箱](docs/configuration.md#权限与沙箱)）。
+- **浏览器隐私隔离**：Desktop 内置浏览器密码库加密存于 Electron `userData`，不经 Host API 或 Agent 工具暴露；可视化预览在禁网沙箱 iframe 中运行。
+- **Headless 插件边界**：外部插件统一由 `@pi-meme/plugins` 加载为 Headless 能力单元（`definePlugin` / `defineTool` 或原生 Pi 扩展）与声明式资源（`themes` / `skills` / `assets`），不包含旧版外部浏览器 UI 插槽或双路 JS 沙箱；Plan 与受限模式不加载外部插件 Agent 与 MCP。
 
 ## 从源码运行
 
@@ -126,7 +141,7 @@ pnpm start:web
 | 主题       | 入口                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------- |
 | 架构与开发 | [开发指南](docs/development.md) · [系统架构](docs/architecture.md)                             |
-| 技能与插件 | [技能与资源](docs/skills-and-extensions.md) · [App SDK 3](docs/plugins.md)                     |
+| 技能与插件 | [技能与资源](docs/skills-and-extensions.md) · [App 插件开发](docs/plugins.md)                  |
 | 外部集成   | [HostApi](docs/host-api.md) · [MCP App](apps/mcp/README.md) · [移动端 Web](docs/mobile-web.md) |
 | 验证与发布 | [测试与验证](docs/testing.md) · [版本发布](docs/releasing.md) · [AGENTS.md](AGENTS.md)         |
 
@@ -134,4 +149,4 @@ pnpm start:web
 
 ## 许可
 
-自有代码采用 [MIT License](LICENSE)。Agent 能力基于 [Pi](https://github.com/earendil-works/pi)，插件作用域基于 [Chord](https://github.com/earendil-works/pi/tree/main/packages/chord)，其余第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+自有代码采用 [MIT License](LICENSE)。Agent 能力基于 [Pi](https://github.com/earendil-works/pi)，其余第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
