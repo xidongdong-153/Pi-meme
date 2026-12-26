@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { effectiveAgentAccess, isBuiltinAgentToolAllowed } from '@pi-meme/contracts/agent-access'
-import type { ActivityService } from '@pi-meme/activities/server/service'
+import type { ActivityService } from '@pi-meme/automation/server/activities/service'
 import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import type { ServiceActivityRequest, ServiceActivityResult } from '@pi-meme/contracts/service-activity'

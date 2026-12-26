@@ -2,7 +2,7 @@
 description: '会话上下文窗口的入口、请求采集、分项估算、正文保留与只读接口'
 status: implemented
 paths:
-  - packages/context-window/src/
+  - packages/config/src
   - packages/contracts/src/context-window.ts
   - packages/pi-runtime/src/sdk/context-observer.ts
   - packages/app-ui/src/panels/context-window-tool.tsx

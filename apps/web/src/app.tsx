@@ -36,21 +36,11 @@ const fixtureHost = createAppHostClient({
   subscribe: async () => () => {},
 })
 const fixturePlugins: PluginClient = {
-  list: async () => [],
-  installDirectory: fixtureUnavailable,
-  installPackage: fixtureUnavailable,
-  reload: fixtureUnavailable,
-  enable: fixtureUnavailable,
-  disable: fixtureUnavailable,
-  remove: fixtureUnavailable,
-  setGrant: fixtureUnavailable,
-  callOperation: fixtureUnavailable,
-  acquireUiLease: fixtureUnavailable,
-  renewUiLease: fixtureUnavailable,
-  releaseUiLease: fixtureUnavailable,
-  setCredential: fixtureUnavailable,
-  listCredentials: fixtureUnavailable,
-  removeCredential: fixtureUnavailable,
+  list: async () => ({ plugins: [] }),
+  install: fixtureUnavailable,
+  uninstall: fixtureUnavailable,
+  setEnabled: fixtureUnavailable,
+  reload: async () => ({ plugins: [] }),
   onChange: () => () => {},
 }
 

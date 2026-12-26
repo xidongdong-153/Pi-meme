@@ -176,7 +176,6 @@ export async function checkWindowsDesktop(directory: string) {
     'runtime/bin/pi-meme-windows.exe',
     'runtime/WINDOWS_NATIVE_LICENSES.txt',
     'runtime/LICENSE',
-    'runtime/restricted-entry.mjs',
   ])
     assert.ok((await lstat(path.join(resources, name))).size > 0, `Windows Desktop 缺少资源：${name}`)
   const executable = await readFile(path.join(directory, 'Pi meme.exe'))

@@ -151,7 +151,7 @@ node --import tsx scripts/release.mts desktop
 
 应用位于 `apps/desktop/out/Pi meme-win32-x64/`，最终 ZIP 位于 `out/release/pi-meme-desktop-<版本>-windows-x64.zip`，使用现有 [Forge ZIP maker](https://www.electronforge.io/config/makers/zip)。Forge 从本次 Electron 发行包复制许可到 `resources/`；发布脚本解压最终 ZIP，检查版本、commit、平台、架构、许可、`app.asar`、[x64 PE 可执行文件](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)及固定 Node 运行时。Windows 运行时使用[官方归档](https://nodejs.org/dist/v24.14.0/) `node-v24.14.0-win-x64.zip`，按官方 SHASUMS256 清单校验后复制 `node.exe`，不以 Electron RunAsNode 代替。
 
-Forge 在 Windows 构建前编译 `packages/windows-native/native`，复制原生程序到 `resources/runtime/bin/pi-meme-windows.exe`，依赖许可写入 `resources/runtime/WINDOWS_NATIVE_LICENSES.txt`；发布校验同时检查原生程序的 x64 PE 头。
+Forge 在 Windows 构建前编译 `packages/pi-runtime/native`，复制原生程序到 `resources/runtime/bin/pi-meme-windows.exe`，依赖许可写入 `resources/runtime/WINDOWS_NATIVE_LICENSES.txt`；发布校验同时检查原生程序的 x64 PE 头。
 
 Windows x64 已接入本机受限权限、受限插件和 Agent 受管服务。受限执行依赖已更新的 Windows 11 原生 PSEC 能力，具体系统要求见[Windows 安装说明](getting-started.md#安装-windows-desktop)，权限与路径边界以[Windows 隔离](configuration.md#windows-隔离)为准；原生程序存在或构建成功不能代替能力探测与运行验收。
 

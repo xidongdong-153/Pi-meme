@@ -1,0 +1,33 @@
+{
+  "name": "@pi-meme/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./sdk/plugin": "./src/sdk/plugin.ts",
+    "./sdk/capability": "./src/sdk/capability.ts",
+    "./sdk/errors": "./src/sdk/errors.ts",
+    "./pi/tui-filter": "./src/pi/tui-filter.ts",
+    "./pi/adapter": "./src/pi/adapter.ts",
+    "./runtime/manifest": "./src/runtime/manifest.ts",
+    "./runtime/package": "./src/runtime/package.ts",
+    "./runtime/installed-state": "./src/runtime/installed-state.ts",
+    "./runtime/loader": "./src/runtime/loader.ts",
+    "./runtime/registry": "./src/runtime/registry.ts",
+    "./cli/main": "./src/cli/main.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "jiti": "2.7.0",
+    "typebox": "1.3.27"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  }
+}

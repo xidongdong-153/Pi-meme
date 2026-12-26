@@ -5,7 +5,7 @@ paths:
   - 'packages/contracts/src/app-host.ts'
   - 'packages/contracts/src/swarm.ts'
   - 'packages/contracts/src/model-config.ts'
-  - 'packages/models/src/server/model-service.ts'
+  - 'packages/config/src/server/models/model-service.ts'
   - 'packages/contracts/src/image-generation.ts'
   - 'packages/contracts/src/git-review.ts'
   - 'packages/contracts/src/git-availability.ts'
@@ -13,16 +13,15 @@ paths:
   - 'packages/host/src/transport-app.ts'
   - 'packages/client/src/host-client.ts'
   - 'packages/contracts/src/goal.ts'
-  - 'packages/contracts/src/plugin-ui-data.ts'
-  - 'packages/contracts/src/plugin-ui-message.ts'
+  - 'packages/contracts/src/session-messages.ts'
   - 'packages/host/src/app-control.ts'
   - 'packages/host/src/control-store.ts'
-  - 'packages/goals/src/server/service.ts'
+  - 'packages/automation/src/server/goals/service.ts'
   - 'packages/host/src/workspace-files.ts'
   - 'packages/host/src/workspace-file-watcher.ts'
   - 'packages/host/src/terminal-service.ts'
   - 'packages/contracts/src/service-activity.ts'
-  - 'packages/activities/src/server/service.ts'
+  - 'packages/automation/src/server/activities/service.ts'
   - 'packages/client/src/app-host-client.ts'
   - 'packages/client/src/node-host-client.ts'
 ---
@@ -139,7 +138,7 @@ if (capabilities.features.includes('models') && client.models) {
 
 ## 消息查找与分页
 
-SDK 3 的消息数据通过 HostApi 提供。公共类型见 [plugin-ui-data.ts](../packages/contracts/src/plugin-ui-data.ts)，可见内容转换见 [plugin-ui-message.ts](../packages/contracts/src/plugin-ui-message.ts)。
+消息数据的公共类型与引用定义见 [session-messages.ts](../packages/contracts/src/session-messages.ts)。
 
 - `sessions.messages(ref, { offset?, limit?, cursor? })`：读取当前原生分支的公共消息投影，默认 100、最大 500 条。返回 `messages/totalMessages/nextOffset/nextCursor/branchRevision/leafId`。
 - `sessions.message(ref, { entryId })`：按原生条目 ID 查单条消息。调用 UI SDK 时使用 `MessageRef = { session: ref, entryId }`。

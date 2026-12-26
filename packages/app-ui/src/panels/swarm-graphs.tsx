@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Download, Pause, Play, SkipBack, X } from 'lucide-react'
-import { formatDurationChinese } from '@pi-meme/chat/ui/model/activity-summary'
+import { formatDurationChinese } from '@pi-meme/conversation/ui/chat/model/activity-summary'
 import type { SwarmPost, SwarmSnapshot } from '@pi-meme/contracts/swarm'
 import { Button, buttonVariants } from '@pi-meme/ui/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'

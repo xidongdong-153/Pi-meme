@@ -33,7 +33,7 @@ pi-meme 的 Desktop 和 Web 共用 Node Host。应用入口在 `apps/`，基础�
 | 实现与接口 | [Host 内置工具](host-system-tools.md)       | Agent 能力目录、读写权限、客户端路由与接入规范      |
 | 实现与接口 | [Agent 读取覆盖](agent-read-coverage.md)    | 内置业务、设置入口、纯读取与验收边界                |
 | 实现与接口 | [HostApi](host-api.md)                      | 稳定目标、幂等提交、回执、事件与 Node 客户端        |
-| 实现与接口 | [App 插件开发](plugins.md)                  | SDK 3 入口、输入框、消息动作、业务页与生命周期      |
+| 实现与接口 | [App 插件开发](plugins.md)                  | `definePlugin`、原生 Pi Headless 扩展与声明式资源   |
 | 实现与接口 | [技能与 App 资源](skills-and-extensions.md) | 技能来源、导入与替换、软链接、调用策略与快照        |
 
 [护栏与反证](development.md#护栏与反证)列出规则、执行机制、命令和诊断。独立验收按需查阅[项目技能](../.agents/skills/pi-meme-real-paths/SKILL.md)，[从对话调用](testing.md#真实路径与验收结论)。

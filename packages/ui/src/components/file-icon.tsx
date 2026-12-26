@@ -1,4 +1,4 @@
-import { fileIconSprite, resolveFileIcon } from '@pi-meme/assets/file-icons'
+import { fileIconSprite, resolveFileIcon } from '../assets/file-icons'
 import { cn } from '../lib/utils'
 
 export function FileIcon({

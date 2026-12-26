@@ -1,4 +1,4 @@
-import { formatDurationChinese } from '@pi-meme/chat/ui/model/activity-summary'
+import { formatDurationChinese } from '@pi-meme/conversation/ui/chat/model/activity-summary'
 import { SwarmGifEncoder } from './swarm-gif-encoder'
 import { buildSwarmGraph, type SwarmGraphOptions } from './swarm-graph-data'
 import type { GraphColor, GraphMark, GraphScene } from './swarm-graph-layout'

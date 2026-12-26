@@ -1,4 +1,4 @@
-import { loadSubagentCatalog, subagentCatalogSnapshot } from '@pi-meme/subagents/server/catalog'
+import { loadSubagentCatalog, subagentCatalogSnapshot } from '@pi-meme/automation/server/subagents/catalog'
 import type { DesktopSettings } from '@pi-meme/contracts/settings'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
 

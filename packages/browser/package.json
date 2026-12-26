@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agent/browser-run": "./src/agent/browser-run.ts",
     "./server/entry": "./src/server/entry.ts",
     "./shared/annotations": "./src/shared/annotations.ts",
     "./shared/navigation": "./src/shared/navigation.ts",
@@ -17,7 +18,10 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "@pi-meme/contracts": "workspace:*",
+    "@pi-meme/pi-runtime": "workspace:*",
     "@pi-meme/ui": "workspace:*",
     "lucide-react": "^1.48.0"
   },

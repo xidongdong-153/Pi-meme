@@ -1,6 +1,6 @@
 import { Activity, useId, useLayoutEffect, useRef, useSyncExternalStore, type ComponentProps } from 'react'
-import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
-import type { ChatState } from '@pi-meme/chat/ui/model/types'
+import { Conversation } from '@pi-meme/conversation/ui/chat/conversation/conversation'
+import type { ChatState } from '@pi-meme/conversation/ui/chat/model/types'
 
 type Props = ComponentProps<typeof Conversation>
 type Pane = { owner: string; key: string }

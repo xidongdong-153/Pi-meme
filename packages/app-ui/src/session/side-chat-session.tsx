@@ -5,33 +5,24 @@ import type { HostApi } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge } from '@pi-meme/contracts/desktop'
 import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
 import type { PiMessage } from '@pi-meme/contracts/pi'
-import type { ResourceClient } from '@pi-meme/client/resource-client'
-import type { UiPluginDescriptor } from '@pi-meme/plugin-sdk/ui'
-import type { RegisteredBeforeSendHook } from '@pi-meme/plugin-sdk/composer'
-import { Composer } from '@pi-meme/chat/ui/composer/composer'
-import { Conversation } from '@pi-meme/chat/ui/conversation/conversation'
-import { UndoMessageDialog } from '@pi-meme/chat/ui/conversation/undo-message-dialog'
-import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
-import { GoalControl } from '@pi-meme/goals/ui/goal-control'
-import { ExtensionDialog } from '@pi-meme/interaction/ui/extension-dialog'
-import { ExtensionStatusBadges } from '@pi-meme/interaction/ui/extension-statuses'
-import { ExtensionWidgets } from '@pi-meme/interaction/ui/extension-widgets'
-import { UserInputPanel } from '@pi-meme/interaction/ui/user-input-panel'
-import { ModelPickerPopover } from '@pi-meme/models/ui/model-picker-popover'
-import { ContextUsageRing } from '@pi-meme/models/ui/context-usage-ring'
-import { AgentAccessSelector } from '@pi-meme/permissions/ui/agent-access-selector'
+import type { PluginSummary } from '@pi-meme/contracts/plugins'
+import { Composer } from '@pi-meme/conversation/ui/chat/composer/composer'
+import { Conversation } from '@pi-meme/conversation/ui/chat/conversation/conversation'
+import { UndoMessageDialog } from '@pi-meme/conversation/ui/chat/conversation/undo-message-dialog'
+import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/conversation/ui/chat/content/message-image'
+import { GoalControl } from '@pi-meme/automation/ui/goals/goal-control'
+import { ExtensionDialog } from '@pi-meme/conversation/ui/interaction/extension-dialog'
+import { ExtensionStatusBadges } from '@pi-meme/conversation/ui/interaction/extension-statuses'
+import { ExtensionWidgets } from '@pi-meme/conversation/ui/interaction/extension-widgets'
+import { UserInputPanel } from '@pi-meme/conversation/ui/interaction/user-input-panel'
+import { ModelPickerPopover } from '@pi-meme/config/ui/models/model-picker-popover'
+import { ContextUsageRing } from '@pi-meme/config/ui/models/context-usage-ring'
+import { AgentAccessSelector } from '@pi-meme/agent-capabilities/ui/permissions/agent-access-selector'
 import { Button } from '@pi-meme/ui/components/ui/button'
-import { sessionUiTarget } from '../layout/panel-layout'
 import { PlanCard } from '../panels/plan-card'
 import { PlanDecision } from '../panels/plan-decision'
 import { PlanPanel } from '../panels/plan-panel'
 import { SideChatPanel } from '../panels/side-chat-panel'
-import { useAgentPluginSelection } from '../plugins/use-agent-plugin-selection'
-import { usePluginComposerController } from '../plugins/plugin-composer-adapter'
-import { beforeSendHookAvailable, pluginUiGranted, type UiPluginRegistry } from '../plugins/plugin-registry'
-import { PluginRenderers } from '../plugins/plugin-renderers'
-import { PluginSlot } from '../plugins/plugin-slot'
-import type { PluginUiConsent } from '../plugins/plugin-ui-consent'
 import { useAppSession } from './use-app-session'
 import { useShortcutHandlers } from '../shortcuts/shortcut-provider'
 
@@ -41,12 +32,7 @@ export function SideChatSession({
   host,
   hostId,
   target,
-  resources,
-  registry,
-  consent,
   plugins,
-  hooks,
-  authorizationRevision,
   initialDraft,
   initialReferences,
   appendDraft,
@@ -65,12 +51,7 @@ export function SideChatSession({
   host: HostApi
   hostId: string
   target: HTMLElement | null
-  resources: ResourceClient
-  registry: UiPluginRegistry
-  consent: PluginUiConsent
-  plugins: UiPluginDescriptor[]
-  hooks: readonly RegisteredBeforeSendHook[]
-  authorizationRevision: string
+  plugins: readonly PluginSummary[]
   initialDraft: string
   initialReferences?: FileSelectionInput[]
   appendDraft?: { references: FileSelectionInput[]; seq: number }
@@ -83,15 +64,14 @@ export function SideChatSession({
   onRetryClose: () => void
   onLeaveComposer: () => void
   onFocusState: (focused: boolean) => void
-  onOpenMcpSettings: (location: import('@pi-meme/mcp/ui/mcp-settings').McpSettingsLocation) => void
+  onOpenMcpSettings: (location: import('@pi-meme/agent-capabilities/ui/mcp/mcp-settings').McpSettingsLocation) => void
 }) {
   const [view, setView] = useState<'chat' | 'plan'>('chat')
   const conversationPlugins = useMemo(
     () =>
       plugins.map((plugin) => ({
         id: plugin.id,
-        name: plugin.display?.name ?? plugin.id,
-        iconUrl: plugin.iconUrl,
+        name: plugin.name || plugin.id,
       })),
     [plugins],
   )
@@ -103,7 +83,7 @@ export function SideChatSession({
     swarmEnabled: false,
     resolvePluginName: (id) => {
       const plugin = plugins.find((entry) => entry.id === id)
-      return plugin?.display?.name ?? plugin?.id
+      return plugin?.name || plugin?.id
     },
   })
   const session = chat.appSession
@@ -165,49 +145,6 @@ export function SideChatSession({
     if (target && ready && !chat.inputDisabled && !locked) focusDraft.current()
   }, [target, ready, chat.inputDisabled, locked])
 
-  const selection = useAgentPluginSelection({
-    host,
-    session,
-    plugins,
-    resources,
-    cwd: chat.connection.cwd,
-    pluginMentions: chat.pluginMentions,
-    onPluginMentions: chat.setPluginMentions,
-    busy: Boolean(locked || chat.busy || chat.chat.paused || chat.chat.queuePaused),
-    accessMode: chat.connection.accessMode,
-    taskMode: chat.mode,
-    onChanged: chat.refreshSnapshot,
-    onError: chat.setError,
-  })
-  const requiredHooks = useMemo(
-    () =>
-      plugins.flatMap((plugin) => {
-        const projectPlugin = chat.uiPlugins?.find((entry) => entry.id === plugin.id)
-        if (!plugin.enabled || !projectPlugin?.enabled || !pluginUiGranted(plugin, 'composer.before-send')) return []
-        return (plugin.permissions?.beforeSend ?? [])
-          .filter((id) => plugin.grant?.beforeSend.includes(id))
-          .map((hookId) => ({ pluginId: plugin.id, hookId, generation: plugin.generation }))
-      }),
-    [plugins, chat.uiPlugins],
-  )
-  const composerIntegration = usePluginComposerController({
-    chat,
-    hostId,
-    session,
-    visible: Boolean(target) && !locked,
-    agentPlugins: selection,
-    hooks,
-    requiredHooks,
-    authorizationRevision,
-    canProcess: (hook) =>
-      beforeSendHookAvailable(
-        hook,
-        plugins.find((entry) => entry.id === hook.pluginId),
-        chat.uiPlugins?.find((entry) => entry.id === hook.pluginId),
-      ),
-  })
-  const uiTarget = useMemo(() => sessionUiTarget(hostId, session), [hostId, session])
-  const pluginProps = useMemo(() => ({ host, target: uiTarget, snapshot: null }), [host, uiTarget])
   const loadImage = useMessageImageLoader(host.files, session, host.sessions)
   useShortcutHandlers(
     {
@@ -297,7 +234,6 @@ export function SideChatSession({
     fileReferenceAnchors: chat.fileReferenceAnchors,
     onRemoveFileReference: chat.removeFileReference,
     onOpenFileReference,
-    agentPlugins: selection,
     mcp: {
       load: bridge.getMcpCatalog,
       check: bridge.checkMcpService,
@@ -332,24 +268,9 @@ export function SideChatSession({
     onCancelEdit: chat.cancelEdit,
     commands: chat.commands,
     onOpenCommands: chat.refreshCommands,
-    widgetsAbove: (
-      <>
-        <ExtensionWidgets widgets={chat.extensionWidgets} placement="aboveEditor" />
-        <PluginSlot registry={registry} slot="composer" props={pluginProps} />
-      </>
-    ),
-    widgetsBelow: (
-      <>
-        <ExtensionWidgets widgets={chat.extensionWidgets} placement="belowEditor" />
-        <PluginSlot registry={registry} slot="composer-actions" props={pluginProps} />
-      </>
-    ),
-    statusBadges: (
-      <>
-        <ExtensionStatusBadges statuses={chat.extensionStatuses} />
-        <PluginSlot registry={registry} slot="status" props={pluginProps} />
-      </>
-    ),
+    widgetsAbove: <ExtensionWidgets widgets={chat.extensionWidgets} placement="aboveEditor" />,
+    widgetsBelow: <ExtensionWidgets widgets={chat.extensionWidgets} placement="belowEditor" />,
+    statusBadges: <ExtensionStatusBadges statuses={chat.extensionStatuses} />,
     focusVersion: chat.draftFocusVersion,
     onError: chat.setError,
     contextUsage: showContextUsage ? (
@@ -439,41 +360,10 @@ export function SideChatSession({
           )}
         </div>
       )}
-      {(chat.error || chat.extensionError?.message || composerIntegration.availabilityReason) && (
+      {(chat.error || chat.extensionError?.message) && (
         <p role="alert" className="px-3 py-2 text-xs text-destructive">
-          {chat.error || chat.extensionError?.message || composerIntegration.availabilityReason}
+          {chat.error || chat.extensionError?.message}
         </p>
-      )}
-      {composerIntegration.view?.failure && (
-        <div role="alert" className="px-3 py-2 text-xs text-destructive">
-          {composerIntegration.view.failure.title}：{composerIntegration.view.failure.reason}
-          <div className="flex gap-1">
-            <Button size="sm" variant="ghost" onClick={() => void composerIntegration.retry()}>
-              重试
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                const failure = composerIntegration.view?.failure
-                if (!failure) return
-                const signal = composerIntegration.getFailureSignal(failure.attemptId)
-                if (!signal || signal.aborted) return
-                void consent
-                  .request({
-                    pluginId: failure.pluginId,
-                    title: '仅本次跳过发送前处理？',
-                    description: `跳过 ${failure.title}，不改变长期授权。草稿或目标变化后，本次许可失效。`,
-                    signal,
-                  })
-                  .then((accepted) => (accepted ? composerIntegration.skip(failure.attemptId) : undefined))
-                  .catch((cause) => chat.setError(String(cause)))
-              }}
-            >
-              仅本次跳过
-            </Button>
-          </div>
-        </div>
       )}
       {chat.failedDrafts.map((draft, index) => (
         <div key={index} className="flex items-center gap-2 px-3 text-xs">
@@ -494,55 +384,52 @@ export function SideChatSession({
   )
   if (!target) return null
   return createPortal(
-    <PluginRenderers registry={registry} props={pluginProps}>
-      <MessageImageLoaderContext value={loadImage}>
-        <div
-          className="flex h-full min-h-0 flex-1 flex-col"
-          onFocusCapture={() => {
-            setFocused(true)
-            onFocusState(true)
-            registry.setComposerController(composerIntegration.adapter)
-          }}
-          onBlurCapture={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) {
-              setFocused(false)
-              onFocusState(false)
-              onLeaveComposer()
-            }
-          }}
-        >
-          <SideChatPanel
-            hasConversation={hasConversation || view !== 'chat'}
-            conversation={view === 'plan' ? <PlanPanel documents={chat.planDocuments} /> : conversation}
-            composer={view === 'chat' ? input : undefined}
-            closing={closing}
-            closeError={closeError}
-            onRetryClose={onRetryClose}
-            notice={notice}
+    <MessageImageLoaderContext value={loadImage}>
+      <div
+        className="flex h-full min-h-0 flex-1 flex-col"
+        onFocusCapture={() => {
+          setFocused(true)
+          onFocusState(true)
+        }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setFocused(false)
+            onFocusState(false)
+            onLeaveComposer()
+          }
+        }}
+      >
+        <SideChatPanel
+          hasConversation={hasConversation || view !== 'chat'}
+          conversation={view === 'plan' ? <PlanPanel documents={chat.planDocuments} /> : conversation}
+          composer={view === 'chat' ? input : undefined}
+          closing={closing}
+          closeError={closeError}
+          onRetryClose={onRetryClose}
+          notice={notice}
+        />
+        {!locked && interaction && interaction.method !== 'questions' && (
+          <ExtensionDialog
+            key={interaction.id}
+            request={interaction}
+            sourceName={interaction.source?.name}
+            onRespond={chat.answerExtensionDialog}
           />
-          {!locked && interaction && interaction.method !== 'questions' && (
-            <ExtensionDialog
-              key={interaction.id}
-              request={interaction}
-              sourceName={interaction.source?.name}
-              onRespond={chat.answerExtensionDialog}
-            />
-          )}
-          <UndoMessageDialog
-            open={!locked && Boolean(undoTarget)}
-            sessionKey={chat.connection.sessionKey ?? ''}
-            message={undoTarget}
-            running={chat.chat.running}
-            previewUndoMessage={chat.previewUndoMessage}
-            onConfirm={chat.undoMessage}
-            onAfterConfirm={chat.focusDraft}
-            onOpenChange={(open) => {
-              if (!open) setUndoTarget(null)
-            }}
-          />
-        </div>
-      </MessageImageLoaderContext>
-    </PluginRenderers>,
+        )}
+        <UndoMessageDialog
+          open={!locked && Boolean(undoTarget)}
+          sessionKey={chat.connection.sessionKey ?? ''}
+          message={undoTarget}
+          running={chat.chat.running}
+          previewUndoMessage={chat.previewUndoMessage}
+          onConfirm={chat.undoMessage}
+          onAfterConfirm={chat.focusDraft}
+          onOpenChange={(open) => {
+            if (!open) setUndoTarget(null)
+          }}
+        />
+      </div>
+    </MessageImageLoaderContext>,
     target,
   )
 }

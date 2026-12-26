@@ -7,7 +7,7 @@ import type {
   SessionAttention,
   SessionReadObservation,
 } from '@pi-meme/contracts/sessions'
-import type { SessionAttentionStore } from '@pi-meme/workspace/server/session-attention-store'
+import type { SessionAttentionStore } from '@pi-meme/conversation/server/workspace/session-attention-store'
 
 export function sessionCompletionToken(ref: SessionRef, source: PiSessionSummary['completionSource']) {
   return source

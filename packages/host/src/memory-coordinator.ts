@@ -14,7 +14,7 @@ import { readSessionHistory } from '@pi-meme/pi-runtime/session-history'
 import { createDesktopModelRuntime } from '@pi-meme/pi-runtime/sdk/model-runtime'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
-import type { MemoryService } from '@pi-meme/memory/server/service'
+import type { MemoryService } from '@pi-meme/automation/server/memory/service'
 
 type PendingTurn = {
   ticket: MemoryTurnTicket

@@ -11,10 +11,14 @@ import {
 import { ChevronDown, Copy, Download, FolderOpen, RefreshCw, ExternalLink, Search, X } from 'lucide-react'
 import type { FilePreview, SessionRef } from '@pi-meme/contracts/app-host'
 import type { DesktopBridge, ProjectApp } from '@pi-meme/contracts/desktop'
-import { FileFindBar, isMacPlatform } from '@pi-meme/file-directory/ui/file-find-bar'
-import { FileMarkdown } from '@pi-meme/file-directory/ui/file-markdown'
-import { isNotFoundError } from '@pi-meme/file-directory/ui/file-store'
-import { useFileFind, type FileEditorView, type FileFindMode } from '@pi-meme/file-directory/ui/use-file-find'
+import { FileFindBar, isMacPlatform } from '@pi-meme/workbench-tools/ui/file-directory/file-find-bar'
+import { FileMarkdown } from '@pi-meme/workbench-tools/ui/file-directory/file-markdown'
+import { isNotFoundError } from '@pi-meme/workbench-tools/ui/file-directory/file-store'
+import {
+  useFileFind,
+  type FileEditorView,
+  type FileFindMode,
+} from '@pi-meme/workbench-tools/ui/file-directory/use-file-find'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { cn } from '@pi-meme/ui/lib/utils'
@@ -27,7 +31,7 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 
 const FileEditor = lazy(() =>
-  import('@pi-meme/file-directory/ui/file-editor').then((module) => ({ default: module.FileEditor })),
+  import('@pi-meme/workbench-tools/ui/file-directory/file-editor').then((module) => ({ default: module.FileEditor })),
 )
 function noop() {}
 const MAX_LINKED_PREVIEW_CACHE = 16

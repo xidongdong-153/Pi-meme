@@ -1,13 +1,10 @@
 import { useReducer, useState } from 'react'
-import type { UiJsonValue, UiTarget } from '@pi-meme/contracts/plugin-ui-data'
-import { sameUiTarget } from '@pi-meme/contracts/plugin-ui-data'
 import type { SettingsSection } from '../settings/settings-page'
 
 export type AppRoute =
   | { kind: 'chat' }
   | { kind: 'schedules'; taskId?: string }
   | { kind: 'customization'; section?: 'plugins' | 'skills' | 'mcp'; selectedId?: string }
-  | { kind: 'plugin'; pluginId: string; pageId: string; target: UiTarget; params: UiJsonValue }
 export type AppNavigationState = { route: AppRoute; past: AppRoute[]; future: AppRoute[] }
 export type AppNavigationAction =
   | { type: 'open'; route: AppRoute }
@@ -25,14 +22,6 @@ export function appNavigationReducer(state: AppNavigationState, action: AppNavig
   switch (action.type) {
     case 'open':
       if (JSON.stringify(state.route) === JSON.stringify(action.route)) return state
-      if (
-        state.route.kind === 'plugin' &&
-        action.route.kind === 'plugin' &&
-        state.route.pluginId === action.route.pluginId &&
-        state.route.pageId === action.route.pageId &&
-        sameUiTarget(state.route.target, action.route.target)
-      )
-        return { ...state, route: action.route }
       return { route: action.route, past: [...state.past, state.route].slice(-limit), future: [] }
     case 'replace':
       return JSON.stringify(state.route) === JSON.stringify(action.route) ? state : { ...state, route: action.route }

@@ -2,7 +2,7 @@
 description: '技能来源、导入编辑、调用策略、Host RPC 和 Worker 不可变资源快照'
 status: implemented
 paths:
-  - 'packages/resources/**'
+  - 'packages/agent-capabilities/src/**'
   - 'packages/contracts/src/resources.ts'
   - 'packages/contracts/src/skills.ts'
   - 'packages/client/src/resource-client.ts'
@@ -40,24 +40,24 @@ Desktop 和 Web 都通过 Host RPC 管理资源。连接远程 Host 时，所有
 | 通用 (.agents) | `user-agents`    | 当前 Host 用户的 `~/.agents/skills/`。                                                                                             |
 | 插件           | `app-plugin`     | 已启用 App 插件 manifest 的 `resources.skills` 显式声明，名称带插件 ID 前缀。                                                      |
 
-没有 Git 根时，项目来源只查当前目录。用户主目录和文件系统根即使有 `.git` 也不作为项目边界，`~/.agents/skills/` 只归通用来源。这里复用的是**技能文件**，不是原生 Pi 的配置、凭据、扩展或包；在 `settings.json` 中填写 `skills`、`extensions` 或 `packages` 不会增加扫描来源。其他工具的专属技能目录不会自动加入。见[来源根](../packages/resources/src/server/skill-scan-roots.ts)和[技能清单](../packages/resources/src/server/skill-catalog.ts)。
+没有 Git 根时，项目来源只查当前目录。用户主目录和文件系统根即使有 `.git` 也不作为项目边界，`~/.agents/skills/` 只归通用来源。这里复用的是**技能文件**，不是原生 Pi 的配置、凭据、扩展或包；在 `settings.json` 中填写 `skills`、`extensions` 或 `packages` 不会增加扫描来源。其他工具的专属技能目录不会自动加入。见[来源根](../packages/agent-capabilities/src/server/resources/skill-scan-roots.ts)和[技能清单](../packages/agent-capabilities/src/server/resources/skill-catalog.ts)。
 
-| 类型        | 管理内容                              | 执行方式                                            |
-| ----------- | ------------------------------------- | --------------------------------------------------- |
-| AI 模型配置 | 服务商、模型、协议、地址与凭据        | Host 保存配置与凭据，Worker 调用模型                |
-| 技能        | `SKILL.md` 与脚本、引用、素材目录     | 按描述自动选择，或用户显式调用；正文按需读取        |
-| App 插件    | App SDK 3 manifest、构建目录或 `.pim` | 可信/受限 Server 与 Agent、UI、包内技能、主题和素材 |
-| MCP         | 服务配置、授权与连接状态              | 内置 MCP 客户端连接明确授权的服务                   |
+| 类型        | 管理内容                            | 执行方式                                                     |
+| ----------- | ----------------------------------- | ------------------------------------------------------------ |
+| AI 模型配置 | 服务商、模型、协议、地址与凭据      | Host 保存配置与凭据，Worker 调用模型                         |
+| 技能        | `SKILL.md` 与脚本、引用、素材目录   | 按描述自动选择，或用户显式调用；正文按需读取                 |
+| 外部插件    | `package.json#piMeme` 目录或 `.pim` | `definePlugin` / 原生 Pi Headless 扩展、主题、技能与静态资源 |
+| MCP         | 服务配置、授权与连接状态            | 内置 MCP 客户端连接明确授权的服务                            |
 
 模型配置与 MCP 通过各自设置页管理，文件与授权规则见 [配置与安全](configuration.md)。App Server 由 Host 全局管理，不为每个项目另建实例。
 
-资源扫描、冲突与快照由 [ResourceStore](../packages/resources/src/server/resource-store.ts) 管理。系统技能源码在 [pi/skills](../pi/skills/)，目前包括 [skill-creator](../pi/skills/skill-creator/)、[plugin-creator](../pi/skills/plugin-creator/) 和 [visualize](../pi/skills/visualize/)。Desktop 与 Server 构建携带这些目录，Host 启动复制到 `runtime/builtin-skills/`，不改用户技能目录；见 [install-builtin-skills.ts](../packages/resources/src/server/install-builtin-skills.ts)。缺少 Skill Creator 时 Host 拒绝启动。Plugin Creator 还携带初始化模板、SDK 类型和对应平台的构建工具，默认在用户项目中完成源码检查、构建、校验和 `.pim` 打包；内置技能复制与资源快照保留编译器的执行权限。
+资源扫描、冲突与快照由 [ResourceStore](../packages/agent-capabilities/src/server/resources/resource-store.ts) 管理。系统技能源码在 [pi/skills](../pi/skills/)，目前包括 [skill-creator](../pi/skills/skill-creator/)、[plugin-creator](../pi/skills/plugin-creator/) 和 [visualize](../pi/skills/visualize/)。Desktop 与 Server 构建携带这些目录，Host 启动复制到 `runtime/builtin-skills/`，不改用户技能目录；见 [install-builtin-skills.ts](../packages/agent-capabilities/src/server/resources/install-builtin-skills.ts)。缺少 Skill Creator 时 Host 拒绝启动。Plugin Creator 提供 `definePlugin`、原生 Pi Headless 扩展和声明式资源模板，配合轻量 CLI（`pnpm exec tsx plugins/core/src/cli/main.ts validate|pack`）完成校验和 `.pim` 打包。
 
 ## 导入与编辑
 
 Web 从「插件 → 技能与规则 → 添加 → 导入技能文件」上传本机的 `.md` 或自包含 `.zip`。从当前 Host 导入时，在[技能设置](../packages/app-ui/src/settings/skill-page.tsx)点「从设备目录导入」，填写技能文件或含 `SKILL.md` 目录的绝对路径。
 
-App 插件必须从插件页安装构建目录或 `.pim`。ZIP 支持普通存储和 Deflate，不支持加密、软链接、分卷或 ZIP64。导入校验目录与相对路径，不安装依赖、执行脚本或构建。单份技能内容合计最多 32 MiB、10000 个文件，扫描深度最多 64 层。见[导入](../packages/resources/src/server/skill-import.ts)和[资源文件处理](../packages/resources/src/server/resource-files.ts)。
+App 插件必须从插件页安装构建目录或 `.pim`。ZIP 支持普通存储和 Deflate，不支持加密、软链接、分卷或 ZIP64。导入校验目录与相对路径，不安装依赖、执行脚本或构建。单份技能内容合计最多 32 MiB、10000 个文件，扫描深度最多 64 层。见[导入](../packages/agent-capabilities/src/server/resources/skill-import.ts)和[资源文件处理](../packages/agent-capabilities/src/server/resources/resource-files.ts)。
 
 一个技能的可移植形式是：
 
@@ -87,9 +87,9 @@ description: 检查代码修改，列出可复现的问题和对应位置。
 
 Pi 风格的技能根（“我的”、Pi 原生、项目 `.pi/skills/`）也识别顶层有有效描述的单个 `.md`。`.agents/skills/` 忽略顶层散落的 Markdown，可在子目录中发现单文件技能。例如 `.agents/skills/writing/review/SKILL.md` 会以 `review` 出现，`writing` 只是分类；同一分类下的技能各自计算修订和限额。找到 `SKILL.md` 后，该目录下的 `references/`、`scripts/` 等都归此技能，不再把里面的 Markdown 逐个列为新技能。普通技能跳过隐藏目录、`.git` 和 `node_modules`；仅随应用的 Plugin Creator 及从它受控复制的副本保留指定的随包工具链。
 
-散装来源支持来源根、分类目录、技能目录、顶层单文件、`SKILL.md` 以及脚本或资料的链接。入口是链接时，辅助文件仍按它所在的逻辑目录寻找。**项目链接的实际目标仍须在项目边界内**，所有来源均不可指向 Host 私有路径；内置和插件技能不接收软链接。两条不同路径指向同一份资料时可以同时保留，循环分支停止递归。断链、越界或内容超限会提供诊断，其他技能继续显示；未能加载的技能不进入命令列表。规则见[受控遍历](../packages/resources/src/server/skill-walker.ts)。
+散装来源支持来源根、分类目录、技能目录、顶层单文件、`SKILL.md` 以及脚本或资料的链接。入口是链接时，辅助文件仍按它所在的逻辑目录寻找。**项目链接的实际目标仍须在项目边界内**，所有来源均不可指向 Host 私有路径；内置和插件技能不接收软链接。两条不同路径指向同一份资料时可以同时保留，循环分支停止递归。断链、越界或内容超限会提供诊断，其他技能继续显示；未能加载的技能不进入命令列表。规则见[受控遍历](../packages/agent-capabilities/src/server/resources/skill-walker.ts)。
 
-列表和聊天补全显示来源标签，链接项另有链接图标。若“我的”技能是目录链接或入口链接，它仍为只读：可切换策略、复制为实体，或在详情允许卸载时**仅移除链接，不删除目标**。来源根或分类目录本身是链接时，不能借此移除其下的外部条目。断开的受管链接也可解绑；打开确认框后若链接已变成实体或修订不同，Host 拒绝原确认，需刷新。实体技能的卸载会移除本地内容，确认前请核对对象。见[受管文件边界](../packages/resources/src/server/owned-skills.ts)。
+列表和聊天补全显示来源标签，链接项另有链接图标。若“我的”技能是目录链接或入口链接，它仍为只读：可切换策略、复制为实体，或在详情允许卸载时**仅移除链接，不删除目标**。来源根或分类目录本身是链接时，不能借此移除其下的外部条目。断开的受管链接也可解绑；打开确认框后若链接已变成实体或修订不同，Host 拒绝原确认，需刷新。实体技能的卸载会移除本地内容，确认前请核对对象。见[受管文件边界](../packages/agent-capabilities/src/server/resources/owned-skills.ts)。
 
 ## 默认策略与项目覆盖
 
@@ -128,11 +128,11 @@ Pi JSONL 记录本轮资源快照 ID、技能修订。显式展开的技能保�
 
 目录、详情、「重新扫描技能」和休眠会话的命令查询都是只读，不创建 `runtime/snapshots/`、不改变策略或资源代次。休眠会话打开 `$` 或 `/` 会重新核对来源修订，因此能看到外部新增、改名或改动的技能。只有创建执行快照时，Host 才把实际启用、无冲突且未被覆盖的技能内容固定到 `runtime/snapshots/<revision>/`。
 
-活跃 Worker 和继承它的 Swarm 成员继续使用原来的资源修订和插件代次，不因浏览设置、补全或外部修改而中途换版本。资源变更在后续新执行中生效。见[资源存储](../packages/resources/src/server/resource-store.ts)和[Worker 命令读取](../packages/pi-runtime/src/session-pool.ts)。
+活跃 Worker 和继承它的 Swarm 成员继续使用原来的资源修订和插件代次，不因浏览设置、补全或外部修改而中途换版本。资源变更在后续新执行中生效。见[资源存储](../packages/agent-capabilities/src/server/resources/resource-store.ts)和[Worker 命令读取](../packages/pi-runtime/src/session-pool.ts)。
 
 ## Host 接口
 
-类型见 [resources.ts](../packages/contracts/src/resources.ts)，客户端见 [resource-client.ts](../packages/client/src/resource-client.ts)，处理函数见 [entry.ts](../packages/resources/src/server/entry.ts)。以下为内置界面的 `/api/rpc` 方法，不是正式 HostApi 的方法；外部 App 对系统目标的操作使用 [HostApi](host-api.md)。
+类型见 [resources.ts](../packages/contracts/src/resources.ts)，客户端见 [resource-client.ts](../packages/client/src/resource-client.ts)，处理函数见 [entry.ts](../packages/agent-capabilities/src/server/resources/entry.ts)。以下为内置界面的 `/api/rpc` 方法，不是正式 HostApi 的方法；外部 App 对系统目标的操作使用 [HostApi](host-api.md)。
 
 | 方法                   | 参数                                            | 结果                                          |
 | ---------------------- | ----------------------------------------------- | --------------------------------------------- |

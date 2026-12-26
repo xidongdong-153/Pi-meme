@@ -73,7 +73,7 @@ async function jsonBody(request: Request, pluginUpload = false) {
     (!value ||
       typeof value !== 'object' ||
       !('method' in value) ||
-      !['plugins:install-package', 'resources:import'].includes(String(value.method)))
+      !['plugins:install', 'resources:import'].includes(String(value.method)))
   )
     throw new Error('普通请求内容超过 32 MiB')
   return value
@@ -348,18 +348,14 @@ function registerResources(app: Hono<TransportEnv>, { host, remotes }: Transport
     const parts = c.get('url').pathname.slice('/api/plugins/'.length).split('/')
     if (parts.shift() !== host.instanceId) return reply(404, { error: '插件资源已过期，请刷新快照' })
     const id = decodeURIComponent(parts.shift() ?? '')
-    const generation = Number(parts.shift())
     const relative = parts.map((part) => decodeURIComponent(part)).join('/')
-    const descriptor = host.plugins.getGeneration(id, generation)
-    if (
-      !descriptor ||
-      !relative ||
-      relative.split('/').some((part) => !part || part === '..' || part === '.' || part.includes('\\'))
-    )
+    if (!id || !relative) return reply(404, { error: '插件资源不存在' })
+    let target: string
+    try {
+      target = await host.plugins.resolveResourcePath(id, relative)
+    } catch {
       return reply(404, { error: '插件资源不存在' })
-    const root = await realpath(descriptor.directory)
-    const target = await realpath(path.join(root, relative))
-    if (!target.startsWith(`${root}${path.sep}`)) return reply(403, { error: '插件资源路径无效' })
+    }
     return new Response(new Uint8Array(await readFile(target)), {
       headers: {
         'Content-Type': frontendMime[path.extname(target)] ?? 'application/octet-stream',

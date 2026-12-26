@@ -3,7 +3,6 @@ import type { ResourceItem, ResourceOrigin, ResourceSnapshot } from './resources
 import type { QueuedInput, TaskMode } from './plan'
 import type { BranchSkillUsage } from './skills'
 import type { PiUserInputRequest, UserInputAnswer } from './user-input'
-import type { PluginExecutionPolicy } from './plugin-call'
 import type {
   AgentSession,
   JsonAgentSessionEvent,
@@ -34,8 +33,7 @@ export type PiImage = ImageContent & { previewRef?: SessionImageRef }
 export type PiContent = TextContent | ThinkingContent | ImageContent | ToolCall
 export type PiUiSource = {
   ownerId: string
-  generation: number
-  policyHash?: string
+  source?: 'builtin' | 'plugin' | 'pi-extension'
   toolName?: string
   customType?: string
 }
@@ -413,7 +411,6 @@ export type PiState = Pick<
   activeMode?: TaskMode
   skillUsages?: BranchSkillUsage[]
   resourceSnapshot?: ResourceSnapshot
-  pluginPolicy?: PluginExecutionPolicy
   /** 输入框下一步提示。不写入会话 JSONL，只随状态快照恢复。 */
   composerHint?: string
   model?: PiModel

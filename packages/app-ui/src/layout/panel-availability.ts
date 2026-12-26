@@ -1,4 +1,4 @@
-import type { UiPanel, UiPanelRequirement, UiTarget } from '@pi-meme/plugin-sdk/ui'
+import type { UiPanel, UiPanelRequirement, UiTarget } from './panel-types'
 import { panelAvailable } from './panel-layout'
 
 /** value 仅保存当前 owner 最后确认的布尔值；loading/error 不冒充无数据。 */

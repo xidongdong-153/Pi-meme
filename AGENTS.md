@@ -4,7 +4,7 @@
 
 ## 项目
 
-pi-meme 是本地 Pi Coding Agent 的桌面客户端，外加可独立部署的 Host 和浏览器入口。Electron 只做平台壳；应用数据和执行调度在 Node Host。Desktop 与 Web 共用 React `app-ui`，走同一套 HTTP/WebSocket 协议。Pi 负责原生会话与扩展执行，Chord 负责外部插件的服务作用域。
+pi-meme 是本地 Pi Coding Agent 的桌面客户端，外加可独立部署的 Host 和浏览器入口。Electron 只做平台壳；应用数据和执行调度在 Node Host。Desktop 与 Web 共用 React `app-ui`，走同一套 HTTP/WebSocket 协议。Pi 负责原生会话与扩展执行，外部插件由 `plugins/core`（`@pi-meme/plugins`）统一加载为 Headless 能力单元或声明式资源。
 
 项目文档从 [docs/index.md](docs/index.md) 按主题进入。
 
@@ -48,9 +48,9 @@ arm64 应用在 `apps/desktop/out/Pi meme-darwin-arm64/Pi meme.app`。`dist/`、
 - UI 不导入 Server、Agent、Node 或 Electron。Electron main 不实现聊天、配置、会话或插件生命周期。
 - 跨包导入写 `@pi-meme/<包名>/<具体文件>`，不要新增批量导出的 `index.ts`。包内用相对路径。
 
-内置模块由 `packages/host/src/builtin-modules.ts` 静态装配，模块清单与平台选择见[架构](docs/architecture.md#内置能力与系统工具)。内置初始化失败会中止 Host。外部 App 插件由用户安装，走独立启停；恢复失败只隔离相关依赖组。插件源码在 `plugins/`，SDK 在 `packages/plugin-sdk`、`plugin-runtime`、`plugin-devkit`。外部插件使用 SDK 3，Agent/Server 入口分 `trusted` 与 `restricted`，不保留 SDK 2 执行路径。插件可新增自己的活动栏入口、次级菜单和中央业务页，但不能替换内置导航或聊天；工具面板仍只允许 `right`。
+内置模块由 `packages/host/src/builtin-modules.ts` 静态装配，模块清单与平台选择见[架构](docs/architecture.md#内置能力与系统工具)。内置初始化失败会中止 Host。工作区包含 13 个 `packages/*` 包（`contracts`、`ui`、`client`、`pi-runtime`、`host`、`app-ui`、`conversation`、`workbench-tools`、`config`、`agent-capabilities`、`automation`、`browser`、`visualize`）和 `plugins/`（`plugins/core` 作为 `@pi-meme/plugins`）。外部插件支持 `@pi-meme/plugins/sdk/plugin`（`definePlugin` / `defineTool`）、原生 Pi Headless 扩展与声明式资源（`package.json#piMeme.resources` 的 `themes`/`skills`/`assets`），不保留旧版 SDK 2/3、Chord、`trusted`/`restricted` 双路 JS 沙箱或外部浏览器 UI 插槽/面板/业务页。
 
-同一个 Host 是其数据目录的唯一写入者。会话 Worker 按执行会话独立创建，持有固定资源快照和插件代次；JSONL 由 Pi SDK 保存。正式 HostApi 用稳定 `ProjectRef` / `SessionRef` 操作显式目标，不读写界面选择。App 内部 `/api/rpc` 继续服务内置界面。`PlatformAdapter`（`packages/contracts`）承载本机文件选择、Finder/编辑器等平台操作；Electron preload 只连接平台 channel。远程路径不要交给本机文件选择器。
+同一个 Host 是其数据目录的唯一写入者。会话 Worker 按执行会话独立创建，持有固定资源快照；JSONL 由 Pi SDK 保存。正式 HostApi 用稳定 `ProjectRef` / `SessionRef` 操作显式目标，不读写界面选择。App 内部 `/api/rpc` 继续服务内置界面。`PlatformAdapter`（`packages/contracts`）承载本机文件选择、Finder/编辑器等平台操作；Electron preload 只连接平台 channel。远程路径不要交给本机文件选择器。
 
 ## 改代码时容易踩的约定
 
@@ -58,5 +58,4 @@ arm64 应用在 `apps/desktop/out/Pi meme-darwin-arm64/Pi meme.app`。`dist/`、
 - 新增或修改内置系统能力时，按 [Host 内置工具](docs/host-system-tools.md) 接入 Agent 读取与操作；复用 Host 业务服务，登记参数、作用范围和读写权限，客户端操作绑定发起客户端。
 - Pi meme 自有 API（HostApi、HTTP 路由、请求与响应字段、能力名、运行握手及文档）默认不加 `v1`/`v2`、`apiVersion`、`protocolVersion` 等版本标记；演进时优先按具体能力判断。确需版本化时，先说明兼容对象、迁移路径和旧客户端行为。第三方协议、插件 SDK 与持久化格式按各自契约处理。
 - 新功能先判断是内置能力还是可独立安装的 App 插件。业务包按需建 `src/server`、`src/agent`、`src/ui`、`src/shared`，不建空层。
-- 插件的安装、项目启停、会话选择与能力授权分别校验。插件 Agent 与 MCP 仅在完全权限普通任务中加载；Plan、本地只读和工作区修改只装配内置工具，在导入、初始化、工具发现和连接前检查有效权限。独立 Server 与 UI 保留既有授权与隔离。受限 JS 必须在独立进程和 OS 沙箱中运行；UI 与可信 Server 不属于恶意代码沙箱。
-- 插件输入框 API 复用唯一草稿和提交守卫；发送前处理必须显式授权。消息引用使用 Pi 原生 entry ID，不能用时间戳或数组下标代替。插件页目标、执行目标与当前输入框引用不得混用。
+- 外部插件的安装、启停、重载与卸载由 Host 通过 `@pi-meme/plugins` 管理。Headless 适配层对交互/接管型终端 API（`ctx.ui.custom`、`onTerminalInput`、`setEditorComponent`、`addAutocompleteProvider`）立即报错 fail-fast，对被动注册方法默认告警并忽略（`strictHeadless: true` 时在加载阶段报错）。消息引用使用 Pi 原生 entry ID，不能用时间戳或数组下标代替。

@@ -12,7 +12,7 @@ import type { PiImage, ServiceTier, SessionImageRef, SessionThinkingLevel } from
 import type { MessageOptions, PlanDocument, TaskMode } from './plan'
 import type { SessionActivityPhase, SessionHistoryData } from './sessions'
 import type { SkillReference } from './skills'
-import type { UiMessage, UiMessagePage, UiMessagePageInput } from './plugin-ui-data'
+import type { UiMessage, UiMessagePage, UiMessagePageInput } from './session-messages'
 
 export type ProjectRef = { hostId: string; projectId: string }
 export type SessionRef = { hostId: string; sessionId: string }

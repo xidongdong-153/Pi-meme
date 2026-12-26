@@ -3,41 +3,89 @@ import type {
   ExtensionUIContext,
   ExtensionUIDialogOptions,
   RpcExtensionUIRequest,
-  Theme,
 } from '@earendil-works/pi-coding-agent'
-import type { PiExtensionEvent, PiExtensionUIResponse, PiExtensionDialogRequest } from '@pi-meme/contracts/pi'
+import type { PiExtensionDialogRequest, PiExtensionEvent, PiExtensionUIResponse } from '@pi-meme/contracts/pi'
 import { validateUserInputQuestions, type UserInputQuestion, type UserInputResult } from '@pi-meme/contracts/user-input'
+import { createHeadlessUiContext, type HeadlessUiBridge } from '@pi-meme/plugins/pi/tui-filter'
 import { ExtensionDialogs } from '../extension-dialogs'
-
-/** 桌面端不渲染终端样式：返回纯文本，避免扩展往正文里塞 ANSI 转义序列。 */
-const plainTheme = {
-  style: (text: string) => text,
-  fg: (_color: string, text: string) => text,
-  bg: (_color: string, text: string) => text,
-  bold: (text: string) => text,
-  italic: (text: string) => text,
-  underline: (text: string) => text,
-  inverse: (text: string) => text,
-  strikethrough: (text: string) => text,
-  getFgAnsi: () => '',
-  getBgAnsi: () => '',
-  getColorMode: () => 'ansi',
-  getThinkingBorderColor: () => (text: string) => text,
-  getBashModeBorderColor: () => (text: string) => text,
-  appearance: 'dark',
-  colors: {},
-} as unknown as Theme
 
 /**
  * 会话级扩展 UI 桥，等价于 pi 的 RPC 模式实现：
- * 弹窗方法挂起等待宿主响应，其余方法只发事件。
+ * 弹窗方法挂起等待宿主响应，其余可桥接方法发事件。
+ * 所有终端 TUI 能力统一经 @pi-meme/plugins/pi/tui-filter 过滤：
+ * - 阻塞/接管型终端调用（custom、onTerminalInput、setEditorComponent、addAutocompleteProvider）立即抛出 UnsupportedTuiCapabilityError。
+ * - 装饰型终端注册（header/footer/working/toolsExpanded/函数型 setWidget）no-op 并按能力告警一次。
  */
 export class ExtensionUiBridge {
   private readonly dialogs = new ExtensionDialogs((id) => this.timeout(id))
   /** 挂起的弹窗：id 到"用宿主响应完成 Promise"的回调。 */
   private readonly pending = new Map<string, (response: PiExtensionUIResponse) => void>()
 
-  constructor(private readonly emit: (event: PiExtensionEvent) => void) {}
+  readonly bridge: HeadlessUiBridge
+  readonly ui: ExtensionUIContext
+
+  constructor(private readonly emit: (event: PiExtensionEvent) => void) {
+    this.bridge = {
+      select: (title, options, opts) =>
+        this.dialog('select', { title, options }, undefined, this.dialogValue(undefined), opts),
+      confirm: (title, message, opts) =>
+        this.dialog(
+          'confirm',
+          { title, message },
+          false,
+          (response) =>
+            'cancelled' in response && response.cancelled
+              ? false
+              : 'confirmed' in response
+                ? response.confirmed
+                : false,
+          opts,
+        ),
+      input: (title, placeholder, opts) =>
+        this.dialog('input', { title, placeholder }, undefined, this.dialogValue(undefined), opts),
+      editor: (title, prefill) => this.dialog('editor', { title, prefill }, undefined, this.dialogValue(undefined)),
+      notify: (message, type) => {
+        if (message.startsWith('MCP servers need attention:')) {
+          message = message.replace('Run /mcp to fix.', '请前往设置 → Agent → MCP 处理。')
+        }
+        this.emit({ type: 'extension_ui_request', id: randomUUID(), method: 'notify', message, notifyType: type })
+      },
+      setStatus: (key, text) => {
+        this.emit({
+          type: 'extension_ui_request',
+          id: randomUUID(),
+          method: 'setStatus',
+          statusKey: key,
+          statusText: text,
+        })
+      },
+      setTitle: (title) => {
+        this.emit({ type: 'extension_ui_request', id: randomUUID(), method: 'setTitle', title })
+      },
+      setEditorText: (text) => this.setEditorText(text),
+      pasteToEditor: (text) => this.setEditorText(text),
+      setWidget: (key, content, options) => {
+        this.emit({
+          type: 'extension_ui_request',
+          id: randomUUID(),
+          method: 'setWidget',
+          widgetKey: key,
+          widgetLines: content,
+          widgetPlacement: options?.placement,
+        })
+      },
+    }
+
+    this.ui = createHeadlessUiContext(this.bridge, (diag) => {
+      this.emit({
+        type: 'extension_ui_request',
+        id: randomUUID(),
+        method: 'notify',
+        notifyType: diag.level === 'error' ? 'error' : diag.level === 'warning' ? 'warning' : 'info',
+        message: diag.message,
+      })
+    })
+  }
 
   private dialog<T>(
     method: PiExtensionDialogRequest['method'],
@@ -121,89 +169,5 @@ export class ExtensionUiBridge {
 
   private setEditorText = (text: string) => {
     this.emit({ type: 'extension_ui_request', id: randomUUID(), method: 'set_editor_text', text })
-  }
-
-  private unsupported(method: string) {
-    this.emit({
-      type: 'extension_ui_request',
-      id: randomUUID(),
-      method: 'notify',
-      notifyType: 'warning',
-      message: `桌面端不支持扩展 UI 方法 ui.${method}，请通过扩展图形入口提供界面`,
-    })
-  }
-
-  readonly ui: ExtensionUIContext = {
-    select: (title, options, opts) =>
-      this.dialog('select', { title, options }, undefined, this.dialogValue(undefined), opts),
-    confirm: (title, message, opts) =>
-      this.dialog(
-        'confirm',
-        { title, message },
-        false,
-        (response) =>
-          'cancelled' in response && response.cancelled ? false : 'confirmed' in response ? response.confirmed : false,
-        opts,
-      ),
-    input: (title, placeholder, opts) =>
-      this.dialog('input', { title, placeholder }, undefined, this.dialogValue(undefined), opts),
-    notify: (message, type) => {
-      if (message.startsWith('MCP servers need attention:'))
-        message = message.replace('Run /mcp to fix.', '请前往设置 → Agent → MCP 处理。')
-      this.emit({ type: 'extension_ui_request', id: randomUUID(), method: 'notify', message, notifyType: type })
-    },
-    onTerminalInput: () => {
-      this.unsupported('onTerminalInput')
-      return () => {}
-    },
-    setStatus: (key, text) => {
-      this.emit({
-        type: 'extension_ui_request',
-        id: randomUUID(),
-        method: 'setStatus',
-        statusKey: key,
-        statusText: text,
-      })
-    },
-    setWorkingMessage: () => this.unsupported('setWorkingMessage'),
-    setWorkingVisible: () => this.unsupported('setWorkingVisible'),
-    setWorkingIndicator: () => this.unsupported('setWorkingIndicator'),
-    setHiddenThinkingLabel: () => this.unsupported('setHiddenThinkingLabel'),
-    setWidget: (key, content, options) => {
-      if (content !== undefined && !Array.isArray(content)) {
-        this.unsupported('setWidget(组件工厂)')
-        return
-      }
-      this.emit({
-        type: 'extension_ui_request',
-        id: randomUUID(),
-        method: 'setWidget',
-        widgetKey: key,
-        widgetLines: content,
-        widgetPlacement: options?.placement,
-      })
-    },
-    setFooter: () => this.unsupported('setFooter'),
-    setHeader: () => this.unsupported('setHeader'),
-    setTitle: (title) => {
-      this.emit({ type: 'extension_ui_request', id: randomUUID(), method: 'setTitle', title })
-    },
-    custom: (async () => {
-      this.unsupported('custom')
-      return undefined
-    }) as ExtensionUIContext['custom'],
-    pasteToEditor: (text) => this.setEditorText(text),
-    setEditorText: (text) => this.setEditorText(text),
-    getEditorText: () => '',
-    editor: (title, prefill) => this.dialog('editor', { title, prefill }, undefined, this.dialogValue(undefined)),
-    addAutocompleteProvider: () => this.unsupported('addAutocompleteProvider'),
-    setEditorComponent: () => this.unsupported('setEditorComponent'),
-    getEditorComponent: () => undefined,
-    theme: plainTheme,
-    getAllThemes: () => [],
-    getTheme: () => undefined,
-    setTheme: () => ({ success: false, error: '桌面端不支持终端主题切换' }),
-    getToolsExpanded: () => false,
-    setToolsExpanded: () => this.unsupported('setToolsExpanded'),
   }
 }

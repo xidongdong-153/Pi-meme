@@ -11,7 +11,7 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react'
-import { systemSkillIcons } from '@pi-meme/assets/builtin'
+import { systemSkillIcons } from '@pi-meme/ui/assets/builtin'
 import type { ResourceCatalog, ResourceItem, ResourceSnapshot } from '@pi-meme/contracts/resources'
 import type { BranchSkillUsage } from '@pi-meme/contracts/skills'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'

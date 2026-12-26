@@ -1,1 +1,1 @@
-export { FileCredentialStore } from '@pi-meme/pi-adapter/file-credentials'
+export { FileCredentialStore } from './file-credentials'

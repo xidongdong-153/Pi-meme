@@ -2,10 +2,10 @@
 description: '定时任务的创建、执行规则、会话模式与 HostApi 接口'
 status: implemented
 paths:
-  - 'packages/schedules/src/server/service.ts'
-  - 'packages/schedules/src/shared/rules.ts'
-  - 'packages/schedules/src/ui/schedules-page.tsx'
-  - 'packages/schedules/src/ui/task-dialog.tsx'
+  - 'packages/automation/src/server/schedules/service.ts'
+  - 'packages/automation/src/shared/schedules/rules.ts'
+  - 'packages/automation/src/ui/schedules/schedules-page.tsx'
+  - 'packages/automation/src/ui/schedules/task-dialog.tsx'
   - 'packages/contracts/src/schedules.ts'
 ---
 

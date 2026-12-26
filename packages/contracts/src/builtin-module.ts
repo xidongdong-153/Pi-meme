@@ -6,11 +6,10 @@ export type BuiltinModuleDescriptor = {
   name: string
   version: string
   description?: string
-  piMeme: { sdkVersion: 3; server?: string; agent?: string; ui?: string; requires?: string[]; provides?: string[] }
+  piMeme: { requires?: string[]; provides?: string[] }
 }
 export type BuiltinModuleContext = {
   pluginId: string
-  generation: number
   dataDirectory: string
   readonly host: HostApi
   services: { require: <T>(name: string) => T }

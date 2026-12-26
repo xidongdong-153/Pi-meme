@@ -8,27 +8,27 @@ paths:
   - 'packages/pi-runtime/src/sdk/agent-guidance.ts'
   - 'packages/pi-runtime/src/turn-change-store.ts'
   - 'packages/pi-runtime/src/extensions/tool-output.ts'
-  - 'packages/subagents/src/agent/swarm-status.ts'
+  - 'packages/automation/src/agent/subagents/swarm-status.ts'
   - 'packages/pi-runtime/src/agent-conversation.ts'
   - 'packages/pi-runtime/src/safe-session-fork.ts'
   - 'packages/pi-runtime/src/session-thinking.ts'
   - 'packages/contracts/src/pi.ts'
   - 'packages/contracts/src/file-references.ts'
-  - 'packages/models/src/ui/model-picker-popover.tsx'
+  - 'packages/config/src/ui/models/model-picker-popover.tsx'
   - 'packages/app-ui/src/app.tsx'
   - 'packages/app-ui/src/session/side-chat-session.tsx'
   - 'packages/pi-runtime/src/extensions/plan-mode.ts'
-  - 'packages/subagents/**'
+  - 'packages/automation/src/**'
   - 'packages/host/src/collaboration-bridge.ts'
   - 'packages/contracts/src/collaboration.ts'
   - 'packages/contracts/src/plan.ts'
   - 'packages/contracts/src/goal.ts'
-  - 'packages/goals/**'
-  - 'packages/activities/**'
+  - 'packages/automation/src/**'
+  - 'packages/automation/src/**'
   - 'packages/contracts/src/service-activity.ts'
-  - 'packages/chat/src/ui/composer/**'
-  - 'packages/chat/src/ui/conversation/user-message-content.tsx'
-  - 'packages/chat/src/ui/model/swarm-turns.ts'
+  - 'packages/conversation/src/ui/chat/composer/**'
+  - 'packages/conversation/src/ui/chat/conversation/user-message-content.tsx'
+  - 'packages/conversation/src/ui/chat/model/swarm-turns.ts'
   - 'packages/app-ui/src/panels/subagents-panel.tsx'
   - 'packages/app-ui/src/panels/swarm-status.ts'
   - 'packages/app-ui/src/panels/swarm-members.tsx'
@@ -40,15 +40,15 @@ paths:
   - 'packages/app-ui/src/panels/plan-decision.tsx'
   - 'packages/app-ui/src/panels/side-chat-panel.tsx'
   - 'packages/app-ui/src/session/composer-drafts.ts'
-  - 'packages/workspace/**'
-  - 'packages/history/**'
+  - 'packages/conversation/src/**'
+  - 'packages/conversation/src/**'
   - 'packages/host/src/memory-coordinator.ts'
-  - 'packages/memory/src/agent/entry.ts'
+  - 'packages/automation/src/agent/memory/entry.ts'
 ---
 
 # 会话与协作
 
-Desktop 和 Web 使用同一 Host 会话实现。Pi SDK 负责原生 JSONL、恢复、分支与压缩；内置历史模块只索引、查询、导出和展示，不提供任意存储替换。源码入口是 [会话池](../packages/pi-runtime/src/session-pool.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts) 和 [历史模块](../packages/history/src/)。
+Desktop 和 Web 使用同一 Host 会话实现。Pi SDK 负责原生 JSONL、恢复、分支与压缩；内置历史模块只索引、查询、导出和展示，不提供任意存储替换。源码入口是 [会话池](../packages/pi-runtime/src/session-pool.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts) 和 [历史模块](../packages/conversation/src)。
 
 ## 会话与 Worker 生命周期
 
@@ -62,7 +62,7 @@ Desktop 和 Web 使用同一 Host 会话实现。Pi SDK 负责原生 JSONL、恢
 
 首次启用 Host 共享已读时，将当时已有完成回复初始化为已读，因此升级前尚未查看的回复蓝点会清除；已有待答交互保留提醒。初始化只执行一次，重启、接入新设备和清除浏览器数据不会重新初始化。损坏或不可读取的状态文件会报错，不静默重置。会话成功删除时，查看记录随持久清理流程删除。
 
-会话或所属 Swarm 成员等待提问、确认等交互时，侧栏显示“需要用户输入”，提醒显示期间隐藏会话行的置顶按钮。查看实际展示的交互卡片后，各端清除该次侧栏提醒；仍排队未展示的提问和新请求继续提醒。查看记录使用真实来源、执行代次和请求 ID，不会提交或取消交互，聊天中的交互卡片和等待状态继续保留；回答、取消或超时后结束等待。实现见 [Host 查看服务](../packages/host/src/session-attention.ts)、[持久查看记录](../packages/workspace/src/server/session-attention-store.ts) 和 [客户端查看上报](../packages/workspace/src/ui/use-session-attention.ts)。
+会话或所属 Swarm 成员等待提问、确认等交互时，侧栏显示“需要用户输入”，提醒显示期间隐藏会话行的置顶按钮。查看实际展示的交互卡片后，各端清除该次侧栏提醒；仍排队未展示的提问和新请求继续提醒。查看记录使用真实来源、执行代次和请求 ID，不会提交或取消交互，聊天中的交互卡片和等待状态继续保留；回答、取消或超时后结束等待。实现见 [Host 查看服务](../packages/host/src/session-attention.ts)、[持久查看记录](../packages/conversation/src/server/workspace/session-attention-store.ts) 和 [客户端查看上报](../packages/conversation/src/ui/workspace/use-session-attention.ts)。
 
 界面保留最近 20 个会话的视图缓存，切回时先显示已有正文和草稿，定位到最新消息，再校验 Host 快照。新建时立即显示空白草稿并允许输入文字；Host 确认正式身份前禁止发送和配置写入，创建失败保留草稿供重试。切换完成的快照同时返回正式会话身份，界面无需再请求解析一次。
 
@@ -111,7 +111,7 @@ Ultra 鼓励协调者及早通过 Swarm 分派适合并行的工作，再审阅�
 
 主聊天和侧边聊天的模型选择器开放 Ultra；模型默认值、Swarm 成员默认值和定时任务配置仍只接受原生档位。复用模型选择器但未开放 Ultra 的入口，会将已有会话选择映射回原生档位显示。会话策略独立保存在当前 JSONL 分支的检查点中；恢复和分支回退读取该分支状态，启动成员任务时仅继承根会话的原生思考档位。
 
-来源：[档位契约与映射](../packages/contracts/src/pi.ts)、[会话策略与委派提示](../packages/pi-runtime/src/session-thinking.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts)、[模型选择器](../packages/models/src/ui/model-picker-popover.tsx) 和[安全分支](../packages/pi-runtime/src/safe-session-fork.ts)。
+来源：[档位契约与映射](../packages/contracts/src/pi.ts)、[会话策略与委派提示](../packages/pi-runtime/src/session-thinking.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts)、[模型选择器](../packages/config/src/ui/models/model-picker-popover.tsx) 和[安全分支](../packages/pi-runtime/src/safe-session-fork.ts)。
 
 ## GPT 速度
 
@@ -149,7 +149,7 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 运行记录和日志保留在 Host 内存，不在重启后恢复服务。日志尾部有大小上限，不持续发送给模型。受管执行支持 macOS、Linux/WSL 和 Windows 11 x64。Windows 通过随包原生程序在创建进程时加入 Job，禁止 breakaway，控制管道断开或 Job 最后一个句柄关闭时终止关联进程；完全权限服务停止时先尝试 `CTRL_BREAK`，三秒后强制终止。受限服务使用 PSEC，并直接终止其 Job；文件与网络边界见 [Windows 隔离](configuration.md#windows-隔离)。其他平台被强制终止、系统崩溃或程序主动脱离管理时，不保证没有残留进程；应用不会按保存的旧 PID 盲目终止其他进程。
 
-实现见 [活动服务](../packages/activities/src/server/service.ts)、[Agent 工具](../packages/activities/src/agent/entry.ts)、[活动面板](../packages/activities/src/ui/activity-panel.tsx) 和 [活动契约](../packages/contracts/src/service-activity.ts)。
+实现见 [活动服务](../packages/automation/src/server/activities/service.ts)、[Agent 工具](../packages/automation/src/agent/activities/entry.ts)、[活动面板](../packages/automation/src/ui/activities/activity-panel.tsx) 和 [活动契约](../packages/contracts/src/service-activity.ts)。
 
 ## 对话中的正文与活动
 
@@ -161,7 +161,7 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 助手消息的复制和分叉操作只出现在每条用户输入对应的最终回复下方，整轮结束后显示。成员状态行切开的中间正文和正在生成的正文均不显示消息操作。查看后续运行时，历史轮次的最终回复仍保留操作。
 
-父摘要显示累计活动，图标与颜色不随单次工具开始或结束切换，不另加处理状态行。提问工具显示等待回答，失败调用在折叠时保留失败标记。点击含失败的摘要会展开对应工具详情。耗时仍按整轮统计并扣除暂停区间。实现见 [活动分段](../packages/chat/src/ui/model/activity-summary.ts)、[轮次渲染](../packages/chat/src/ui/conversation/assistant-turn.tsx) 和 [活动详情](../packages/chat/src/ui/conversation/activity-group.tsx)。
+父摘要显示累计活动，图标与颜色不随单次工具开始或结束切换，不另加处理状态行。提问工具显示等待回答，失败调用在折叠时保留失败标记。点击含失败的摘要会展开对应工具详情。耗时仍按整轮统计并扣除暂停区间。实现见 [活动分段](../packages/conversation/src/ui/chat/model/activity-summary.ts)、[轮次渲染](../packages/conversation/src/ui/chat/conversation/assistant-turn.tsx) 和 [活动详情](../packages/conversation/src/ui/chat/conversation/activity-group.tsx)。
 
 ## 本轮文件变更
 
@@ -173,7 +173,7 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 ## 输入、插话与队列
 
-每条输入保存自己的 `mode`，包含发送、插话、排队、撤回和失败重试；后续队列项不跟随界面当前的规划开关变化。运行时插话、队列新增与编辑要求使用当前任务模式；旧持久队列的模式若不匹配，暂停并保留原输入，需编辑或移除后继续。空闲会话的插话与后续输入统一经过主发送入口，切换模式前仍检查任务树与后台服务。停止后仅剩暂停标志、没有排队输入或活动子任务时，可以手动切换权限或模式。结构见 [QueuedInput](../packages/contracts/src/plan.ts)，输入实现见 [composer](../packages/chat/src/ui/composer/)。
+每条输入保存自己的 `mode`，包含发送、插话、排队、撤回和失败重试；后续队列项不跟随界面当前的规划开关变化。运行时插话、队列新增与编辑要求使用当前任务模式；旧持久队列的模式若不匹配，暂停并保留原输入，需编辑或移除后继续。空闲会话的插话与后续输入统一经过主发送入口，切换模式前仍检查任务树与后台服务。停止后仅剩暂停标志、没有排队输入或活动子任务时，可以手动切换权限或模式。结构见 [QueuedInput](../packages/contracts/src/plan.ts)，输入实现见 [composer](../packages/conversation/src/ui/chat/composer/)。
 
 正式 API 的投递方式是 `start`、`queue`、`steer`；运行中拒绝 `start`，队列与回执规则见 [HostApi 提交](host-api.md#提交与回执)。网络断线只恢复连接和快照，不自动重发 prompt。Host 重启将未完成提交标记为中断，不重放模型调用。
 
@@ -181,11 +181,11 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 恢复只接受当前分支最新可重试错误的原生 entry ID，通过内部 `pi:recover` 控制接口继续原会话，不新增用户消息、不重发原始任务。Pi `context_edit` 省略尾部失败助手消息，保留此前成功回复和工具结果；聊天隐藏已省略的错误，原始 JSONL 记录保留用于记账。重新打开会话仍采用省略后的上下文。恢复沿用失败轮次的任务模式和当前访问权限，不自动修改输入框的模式选择；若当前模式与失败轮次不同，必须先手动切回对应模式才能恢复。中断中的文本可能重新生成，执行结果不确定的外部操作仍需先核对。
 
-输入框与已发送用户消息共享 6 类行内实体渲染：Skill、Agent Plugin、MCP、`@文件`、`/swarm` 以及文件选中引用（[输入框编辑器](../packages/chat/src/ui/composer/composer-editor.tsx)、[用户消息渲染](../packages/chat/src/ui/conversation/user-message-content.tsx)）。其中 Agent Plugin 提及通过 Pi 自定义条目 `pi-meme.plugin-mentions` 按对应用户消息 `entryId` 独立持久化并参与历史投影与索引，不污染发送给模型的 prompt 文本；乐观发送、刷新恢复、排队/插话与撤销回填全程保持双端一致（[消息投影](../packages/pi-runtime/src/sdk/message-projection.ts)、[插件标签](../packages/chat/src/ui/composer/editor-plugin-tokens.ts)）。
+输入框与已发送用户消息共享 6 类行内实体渲染：Skill、Agent Plugin、MCP、`@文件`、`/swarm` 以及文件选中引用（[输入框编辑器](../packages/conversation/src/ui/chat/composer/composer-editor.tsx)、[用户消息渲染](../packages/conversation/src/ui/chat/conversation/user-message-content.tsx)）。其中 Agent Plugin 提及通过 Pi 自定义条目 `pi-meme.plugin-mentions` 按对应用户消息 `entryId` 独立持久化并参与历史投影与索引，不污染发送给模型的 prompt 文本；乐观发送、刷新恢复、排队/插话与撤销回填全程保持双端一致（[消息投影](../packages/pi-runtime/src/sdk/message-projection.ts)、[插件标签](../packages/conversation/src/ui/chat/composer/editor-plugin-tokens.ts)）。
 
-文件选中多标签引用由 [file-references.ts](../packages/contracts/src/file-references.ts) 定义契约：在文件工作台（代码、Markdown 或 Diff）划词后可将多处选区（单条消息上限 32 条）作为行内标签加入主聊天或侧边聊天输入框，每条引用携带来源工作区 `WorkspaceRef`（隔离跨会话与远程 Host 并支持点击回跳）、相对路径、行号范围或 Markdown 标题锚点及截断后的片段（单条最多 200 行 / 8 KiB）。提交时由 `fileReferencesBlockText` 序列化为固定标题结尾块并附带正文 UTF-16 `offset`：未保存变更（`dirty`）、Diff 选区或不超过 20 行的短选区自动内联片段，较长的已保存代码仅传定位信息供模型按需读取。渲染与撤销回填通过 `parseFileReferencesBlock` 还原为可点击回跳的行内标签，消息复制与摘要使用可读短标签（[文件引用标签](../packages/chat/src/ui/composer/editor-file-ref-tokens.ts)、[撤销回填](../packages/chat/src/ui/composer/restore-user-message.ts)）。与网页批注、附件同时存在时，严格按 `正文 → fileReferences → browserAnnotations → chat-attachments` 顺序序列化（[image-attachment.ts](../packages/chat/src/ui/composer/image-attachment.ts)），并在历史显示、排队编辑和撤销回填时按严格逆序剥离。
+文件选中多标签引用由 [file-references.ts](../packages/contracts/src/file-references.ts) 定义契约：在文件工作台（代码、Markdown 或 Diff）划词后可将多处选区（单条消息上限 32 条）作为行内标签加入主聊天或侧边聊天输入框，每条引用携带来源工作区 `WorkspaceRef`（隔离跨会话与远程 Host 并支持点击回跳）、相对路径、行号范围或 Markdown 标题锚点及截断后的片段（单条最多 200 行 / 8 KiB）。提交时由 `fileReferencesBlockText` 序列化为固定标题结尾块并附带正文 UTF-16 `offset`：未保存变更（`dirty`）、Diff 选区或不超过 20 行的短选区自动内联片段，较长的已保存代码仅传定位信息供模型按需读取。渲染与撤销回填通过 `parseFileReferencesBlock` 还原为可点击回跳的行内标签，消息复制与摘要使用可读短标签（[文件引用标签](../packages/conversation/src/ui/chat/composer/editor-file-ref-tokens.ts)、[撤销回填](../packages/conversation/src/ui/chat/composer/restore-user-message.ts)）。与网页批注、附件同时存在时，严格按 `正文 → fileReferences → browserAnnotations → chat-attachments` 顺序序列化（[image-attachment.ts](../packages/conversation/src/ui/chat/composer/image-attachment.ts)），并在历史显示、排队编辑和撤销回填时按严格逆序剥离。
 
-实现见 [恢复判定](../packages/pi-runtime/src/sdk/recovery.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts) 和 [输入框按钮](../packages/chat/src/ui/composer/composer-toolbar.tsx)。
+实现见 [恢复判定](../packages/pi-runtime/src/sdk/recovery.ts)、[SDK 会话](../packages/pi-runtime/src/sdk/session.ts) 和 [输入框按钮](../packages/conversation/src/ui/chat/composer/composer-toolbar.tsx)。
 
 ## 撤销用户消息
 
@@ -193,7 +193,7 @@ Agent 本轮结束、停止响应、Worker 回收、切换会话、关闭工具�
 
 点击“停止当前任务”后，未执行队列保留。主输入框调整的模型或思考强度先暂存；清空输入后点击“继续当前任务”，按所选配置继续已有对话，保留历史，不回退原用户消息。有草稿时发送新的消息。需要修改并重发历史输入时，使用消息的“撤销到此处”入口回填至底部输入框后再发送。
 
-实现见 [SDK 会话](../packages/pi-runtime/src/sdk/session.ts)、[多轮文件回退](../packages/pi-runtime/src/turn-change-store.ts)、[撤销确认窗口](../packages/chat/src/ui/conversation/undo-message-dialog.tsx) 与 [聊天输入状态](../packages/chat/src/ui/use-chat-session.ts)。
+实现见 [SDK 会话](../packages/pi-runtime/src/sdk/session.ts)、[多轮文件回退](../packages/pi-runtime/src/turn-change-store.ts)、[撤销确认窗口](../packages/conversation/src/ui/chat/conversation/undo-message-dialog.tsx) 与 [聊天输入状态](../packages/conversation/src/ui/chat/use-chat-session.ts)。
 
 ## 上下文窗口
 
@@ -207,7 +207,7 @@ Desktop 和 Web 将文字草稿、已选技能引用、插件提及、文件选�
 
 侧栏搜索可按服务和项目筛选。标题即时匹配，正文输入停顿 250ms 后在所属 Host 检索，只返回命中摘要，不把完整历史传到界面。每次请求最多 100 个会话，每个请求最多并行读取 4 个文件；界面分批请求，结果每次展开 100 条。
 
-正文搜索包含会话文件中保存的用户与助手消息及分支正文，不搜索思考、工具输出和图片。打开结果进入该会话，不自动切换到命中的旧分支。单个 Host 搜索失败时保留其他 Host 的结果并显示错误；关闭搜索或更改查询后不再采用旧响应。入口见 [历史检索](../packages/history/src/server/session-search.ts) 和 [搜索窗口](../packages/workspace/src/ui/sidebar/session-search-dialog.tsx)。
+正文搜索包含会话文件中保存的用户与助手消息及分支正文，不搜索思考、工具输出和图片。打开结果进入该会话，不自动切换到命中的旧分支。单个 Host 搜索失败时保留其他 Host 的结果并显示错误；关闭搜索或更改查询后不再采用旧响应。入口见 [历史检索](../packages/conversation/src/server/history/session-search.ts) 和 [搜索窗口](../packages/conversation/src/ui/workspace/sidebar/session-search-dialog.tsx)。
 
 ## 侧边临时聊天
 
@@ -225,13 +225,13 @@ Desktop 和 Web 将文字草稿、已选技能引用、插件提及、文件选�
 
 协调者是主会话。每位成员有稳定的 `memberId`，派工后绑定独立的 Pi 会话和 Worker，每次执行用 `runId` 识别。团队成员数量和同时运行人数均无固定上限。
 
-显式 `/swarm` 的协调者先按交付结果创建或复用工作组，通常为 1 至 6 个，再在派工时指定组。组名使用用户语言描述交付物，执行和复核写成组内任务。一次检查横跨两个交付时，复核任务挂在其中一组并引用另一组的结果。用户单独要求审计报告等产物时，可为这份交付另设工作组。紧耦合的交付由一人负责，能独立推进的交付可以并行。追加工作优先复用已经结束上一轮的合适成员。普通单项委派可直接添加一名成员。[协调者指引](../packages/subagents/src/agent/entry.ts)
+显式 `/swarm` 的协调者先按交付结果创建或复用工作组，通常为 1 至 6 个，再在派工时指定组。组名使用用户语言描述交付物，执行和复核写成组内任务。一次检查横跨两个交付时，复核任务挂在其中一组并引用另一组的结果。用户单独要求审计报告等产物时，可为这份交付另设工作组。紧耦合的交付由一人负责，能独立推进的交付可以并行。追加工作优先复用已经结束上一轮的合适成员。普通单项委派可直接添加一名成员。[协调者指引](../packages/automation/src/agent/subagents/entry.ts)
 
 概览按各任务的状态统计进度。成员生成结束、任务完成和团队结束由各自的状态表达。协调者关闭团队后，可以在同一聊天的新一轮明确派工，沿用原团队并保留任务、帖子和成员历史。[协作契约](../packages/contracts/src/swarm.ts)
 
 普通聊天先提供 `enable_swarm`，调用后从下一次模型请求起展开协作工具，激活本身不会派工。显式 `/swarm`、Ultra、已派发成员和仍有待处理协作任务的会话自动展开。新一轮按当前任务重新选择。停用 Swarm 后普通会话不注册协作入口，Plan 的保存能力独立保留。
 
-[团队摘要](../packages/subagents/src/agent/swarm-status.ts)默认省略任务说明，对长标题、职责、结果等给出预览。`swarm({action:"status",task_id})` 读取单项任务，`full:true` 读取完整团队详情，帖子仍通过消息板分页。
+[团队摘要](../packages/automation/src/agent/subagents/swarm-status.ts)默认省略任务说明，对长标题、职责、结果等给出预览。`swarm({action:"status",task_id})` 读取单项任务，`full:true` 读取完整团队详情，帖子仍通过消息板分页。
 
 | 模型工具       | 用途                                                                                             |
 | -------------- | ------------------------------------------------------------------------------------------------ |
@@ -240,15 +240,15 @@ Desktop 和 Web 将文字草稿、已选技能引用、插件提及、文件选�
 | `read_board`   | 按帖子游标、编号或条数读取团队板                                                                 |
 | `swarm_wait`   | 等待点名、后续派工或团队停滞提醒，从上次读到的帖号继续                                           |
 
-[Host 协作桥](../packages/host/src/collaboration-bridge.ts) 以已绑定的执行身份校验工具调用。[团队账本](../packages/subagents/src/server/swarm-ledger.ts) 记录每条帖子的稳定号码、作者、引用与发帖当时的收件人。入板、投递和已读各有状态。投递与已读依据成员实际收到的原生输入或工具结果确认，按编号读取可以确认单条帖子，连续已读位置按当前游标之后实际连续读到的帖子推进。
+[Host 协作桥](../packages/host/src/collaboration-bridge.ts) 以已绑定的执行身份校验工具调用。[团队账本](../packages/automation/src/server/subagents/swarm-ledger.ts) 记录每条帖子的稳定号码、作者、引用与发帖当时的收件人。入板、投递和已读各有状态。投递与已读依据成员实际收到的原生输入或工具结果确认，按编号读取可以确认单条帖子，连续已读位置按当前游标之后实际连续读到的帖子推进。
 
-`swarm_wait` 挂起成员的工具请求。若等待中的成员收到后续任务，工具返回 `task_queued` 和新任务 ID。成员先收尾当前任务，Host 再以独立的 `runId` 派发后续任务。若协调者和团队都在等待或已经停下，还有待处理的任务，Host 向正在无限期等待的协调者返回 `stalled` 和相关任务 ID。同一轮相同的板上活动与任务状态只提醒一次。成员在运行、等待用户输入、启动或清理，或有人设置了等待期限时，Host 继续等待相应事件。协调者空闲时，多条非任务待投递帖子会合并为一次唤醒，并跳过已读、重复及团队已收敛的历史补发；无新增面向用户内容时使用 `[SWARM_SILENT]` 静默确认。[工具实现](../packages/subagents/src/agent/swarm-tools.ts) · [等待与派发](../packages/subagents/src/server/swarm-dispatch.ts)
+`swarm_wait` 挂起成员的工具请求。若等待中的成员收到后续任务，工具返回 `task_queued` 和新任务 ID。成员先收尾当前任务，Host 再以独立的 `runId` 派发后续任务。若协调者和团队都在等待或已经停下，还有待处理的任务，Host 向正在无限期等待的协调者返回 `stalled` 和相关任务 ID。同一轮相同的板上活动与任务状态只提醒一次。成员在运行、等待用户输入、启动或清理，或有人设置了等待期限时，Host 继续等待相应事件。协调者空闲时，多条非任务待投递帖子会合并为一次唤醒，并跳过已读、重复及团队已收敛的历史补发；无新增面向用户内容时使用 `[SWARM_SILENT]` 静默确认。[工具实现](../packages/automation/src/agent/subagents/swarm-tools.ts) · [等待与派发](../packages/automation/src/server/subagents/swarm-dispatch.ts)
 
-后台 Swarm 同步轮次在运行时与历史投影中携带 `turnOrigin` 来源标记，与普通用户轮次隔离：不会合并吞并主会话最终交付，静默或纯同步轮次不在主聊天区渲染，也不会刷新会话未读完成时间、任务中断状态、输入框提示或触发记忆学习。主聊天区同时隐去 Swarm 内部工具行与纯 Swarm 成员状态行，也不在输入框上方叠加 Swarm 卡片，仅在涉及 Swarm 的助手回复底部保留「打开 Swarm UI」跳转入口。[来源投影](../packages/pi-runtime/src/sdk/message-projection.ts) · [轮次过滤](../packages/chat/src/ui/model/swarm-turns.ts)
+后台 Swarm 同步轮次在运行时与历史投影中携带 `turnOrigin` 来源标记，与普通用户轮次隔离：不会合并吞并主会话最终交付，静默或纯同步轮次不在主聊天区渲染，也不会刷新会话未读完成时间、任务中断状态、输入框提示或触发记忆学习。主聊天区同时隐去 Swarm 内部工具行与纯 Swarm 成员状态行，也不在输入框上方叠加 Swarm 卡片，仅在涉及 Swarm 的助手回复底部保留「打开 Swarm UI」跳转入口。[来源投影](../packages/pi-runtime/src/sdk/message-projection.ts) · [轮次过滤](../packages/conversation/src/ui/chat/model/swarm-turns.ts)
 
 在「设置 → Agent → Swarm」可配置直属成员的默认模型和原生思考档位。派工时优先采用显式选择。协调者派工时可用 Host 的成员默认值，其余情况沿用派工会话的实际模型和原生档位。成员从 Host 的可用模型目录取模型，继承上级的资源快照与插件租约。任务模式和权限受根会话与上级的有效设置约束。Plan 成员按本地只读权限运行。
 
-成员可沿用上级的工作目录（`inherit`），或从根会话当前 Git HEAD 建立独立副本。`share` 创建共享 Git 对象与引用的分离 HEAD worktree，`branch` 创建独立本地仓库，不配置默认远程。两种副本都从同一已提交基点检出，并保留当前项目子目录。创建副本需要工作区写权限。停止或自然结束会保留工作目录，移除成员时仍有待交接的文件或 Git 记录则保留副本并报告原因。[工作副本](../packages/subagents/src/server/swarm-workspace.ts)
+成员可沿用上级的工作目录（`inherit`），或从根会话当前 Git HEAD 建立独立副本。`share` 创建共享 Git 对象与引用的分离 HEAD worktree，`branch` 创建独立本地仓库，不配置默认远程。两种副本都从同一已提交基点检出，并保留当前项目子目录。创建副本需要工作区写权限。停止或自然结束会保留工作目录，移除成员时仍有待交接的文件或 Git 记录则保留副本并报告原因。[工作副本](../packages/automation/src/server/subagents/swarm-workspace.ts)
 
 ```mermaid
 %%{init: {"theme": "dark"}}%%
@@ -268,7 +268,7 @@ sequenceDiagram
 
 持久会话的团队账本随根会话保存，原生执行正文由 Pi JSONL 保存。正常关闭 Host 时，空闲或已完成且没有活动子任务的根会话保留原状态。Host 重启后可读取板与任务记录，未完成的运行和派发会留下中断或阻塞状态。临时会话（侧边聊天）不支持 Swarm。旧会话的成员运行、邮件与已保存的计划仍可读取，旧的定向邮件保持原有记录和可见范围。[数据目录与存储](storage.md)
 
-点击「继续当前任务」或「恢复当前任务」时，活跃团队的中断成员和任务摘要进入协调者的模型上下文。协调者先核对当前进度，再用 `swarm` 的 `retry` 动作和 `task_id` 向原成员重派一项任务，可用 `description` 更新说明，也可按需调整负责人或取消任务。成员在明确重派前保持中断状态。[协作派发](../packages/subagents/src/server/swarm-dispatch.ts)
+点击「继续当前任务」或「恢复当前任务」时，活跃团队的中断成员和任务摘要进入协调者的模型上下文。协调者先核对当前进度，再用 `swarm` 的 `retry` 动作和 `task_id` 向原成员重派一项任务，可用 `description` 更新说明，也可按需调整负责人或取消任务。成员在明确重派前保持中断状态。[协作派发](../packages/automation/src/server/subagents/swarm-dispatch.ts)
 
 有原负责人的中断任务可从「Swarm → 概览」展开任务所在线程，点击「重试」并确认。重试会为该任务开启一次新运行，并沿用原成员的对话和工作区。也可以点击「复制续派指令」，粘贴到同一会话的聊天中发送。[Swarm 面板](../packages/app-ui/src/panels/swarm-overview.tsx)
 
@@ -376,4 +376,4 @@ flowchart TD
 
 目标元数据保存在数据目录的 `runtime/state/goals.json`，图片与执行正文由 Pi JSONL 保存；首轮输入尚未成功写入原生会话时，目标存储暂存输入，恢复后重试首轮，确认原生记录后移除暂存。用量沿用 Pi 的 `totalTokens`，包括缓存、目标所属 Swarm 成员、上下文压缩和有用量的失败调用；按原生记录去重。服务商未提供有效用量时，标记统计不完整；已知用量继续累计。
 
-实现入口是 [目标服务](../packages/goals/src/server/service.ts)、[目标工具](../packages/goals/src/agent/entry.ts) 和 [目标详情](../packages/goals/src/ui/goal-control.tsx)。
+实现入口是 [目标服务](../packages/automation/src/server/goals/service.ts)、[目标工具](../packages/automation/src/agent/goals/entry.ts) 和 [目标详情](../packages/automation/src/ui/goals/goal-control.tsx)。

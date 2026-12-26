@@ -1,10 +1,9 @@
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import type { ClientService, PlatformAdapter } from '@pi-meme/contracts/host'
 import type { SystemClientRequest } from '@pi-meme/contracts/system-tools'
-import type { ComposerView } from '@pi-meme/plugin-sdk/composer'
-import type { UiPanel } from '@pi-meme/plugin-sdk/ui'
-import type { RegisteredNavigation, RegisteredPage } from '@pi-meme/plugin-sdk/navigation'
+import type { ComposerView } from '@pi-meme/contracts/composer'
 import type { SshCapabilities, SshConnection } from '@pi-meme/contracts/ssh-connections'
+import type { UiPanel } from '../layout/panel-types'
 import { clientReadList, systemMetadataUrl } from '@pi-meme/contracts/system-client-reads'
 import { readText, SystemReadError } from '@pi-meme/contracts/system-read'
 import { SHORTCUT_DEFINITIONS } from '@pi-meme/contracts/keyboard-shortcuts'
@@ -28,9 +27,6 @@ export type SystemUiSources = {
   shortcuts: ShortcutContextValue
   services: readonly ClientService[]
   ssh?: { capabilities: () => Promise<SshCapabilities>; list: () => Promise<SshConnection[]> }
-  pages: readonly RegisteredPage[]
-  navigation: readonly RegisteredNavigation[]
-  messageActions: readonly { id: string; pluginId: string; generation: number; title?: string }[]
 }
 function platform() {
   return (window as Window & { piPlatform?: PlatformAdapter }).piPlatform
@@ -40,8 +36,6 @@ function routeMetadata(route: SystemUiSources['route']) {
     case 'settings':
     case 'customization':
       return { kind: route.kind, section: route.section }
-    case 'plugin':
-      return { kind: route.kind, pluginId: route.pluginId, pageId: route.pageId, target: route.target }
     case 'schedules':
       return { kind: route.kind, taskId: route.taskId }
     default:
@@ -141,12 +135,11 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
       session: { hostId: target.hostId, sessionId: target.sessionId },
       source: live ? 'live' : saved ? 'saved' : 'unavailable',
       layout,
-      panels: source.panels.map(({ id, title, scope, location, generation }) => ({
+      panels: source.panels.map(({ id, title, scope, location }) => ({
         id,
         title,
         scope,
         location,
-        generation,
       })),
     }
   }
@@ -166,7 +159,6 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
         0,
       ),
       hasDraft: view.document.length > 0,
-      processorCount: view.processors.length,
       blocked: Boolean(view.disabledReason),
     }
   }
@@ -187,16 +179,7 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
         ref: view.ref,
         revision: view.revision,
         status: view.submissionState,
-        processors: view.processors,
-        failure: view.failure
-          ? {
-              attemptId: view.failure.attemptId,
-              pluginId: view.failure.pluginId,
-              hookId: view.failure.hookId,
-              title: view.failure.title,
-              code: 'processor-blocked',
-            }
-          : undefined,
+        processors: [],
       }
     if (operation === 'composer.read') {
       const offset = input.offset ?? 0
@@ -308,50 +291,7 @@ export async function readSystemUiSnapshot(source: SystemUiSources, request: Sys
     return { items: (await adapter.getProjectApps()).map(({ id, name }) => ({ id, name })) }
   }
   if (operation === 'client.plugins.ui.list') {
-    const items: Array<Record<string, unknown>> = [
-      ...source.pages.map(({ id, title, scope, pluginId, generation }) => ({
-        kind: 'page',
-        id,
-        title,
-        scope,
-        pluginId,
-        generation,
-      })),
-      ...source.panels
-        .filter((panel) => !panel.id.startsWith('builtin:'))
-        .map(({ id, title, scope, generation }) => ({
-          kind: 'panel',
-          id,
-          title,
-          scope,
-          pluginId: id.split(':')[0],
-          generation,
-        })),
-      ...source.messageActions.map(({ id, pluginId, generation, title }) => ({
-        kind: 'message-action',
-        id,
-        pluginId,
-        generation,
-        title,
-      })),
-    ]
-    for (const navigation of source.navigation) {
-      const { pluginId, generation, title, defaultPageId } = navigation
-      items.push({ kind: 'navigation', pluginId, generation, title, defaultPageId })
-      for (const group of navigation.groups)
-        for (const item of group.items)
-          items.push({
-            kind: 'navigation-item',
-            pluginId,
-            generation,
-            groupId: group.id,
-            groupTitle: group.title,
-            id: item.id,
-            pageId: item.pageId,
-            title: item.title,
-          })
-    }
-    return clientReadList(items, request.args[0], 'client.plugins.ui.list')
+    return clientReadList([], request.args[0], 'client.plugins.ui.list')
   }
   throw new SystemReadError('not-supported', '客户端读取操作不存在')
 }

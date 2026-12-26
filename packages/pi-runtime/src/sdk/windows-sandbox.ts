@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises'
-import { windowsRuntimeReadPaths } from '@pi-meme/windows-native/sandbox'
-import type { WindowsSandboxPolicy } from '@pi-meme/windows-native/process'
+import { windowsRuntimeReadPaths } from '../platform/sandbox'
+import type { WindowsSandboxPolicy } from '../platform/process'
 import type { AccessSandboxOptions } from './access-sandbox'
 import { privateHostPaths } from './private-host-files'
 import { containsCanonicalPath, pathsOverlap, sandboxReadDirectories } from './sandbox-paths'

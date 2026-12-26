@@ -1,14 +1,14 @@
 import type { AppSession, SessionRef } from '@pi-meme/contracts/app-host'
 import { parseAnnotations } from '@pi-meme/contracts/browser-annotations'
 import { messageAttachmentParts } from '@pi-meme/contracts/chat-attachments'
-import { projectUiMessage } from '@pi-meme/contracts/plugin-ui-message'
+import { projectUiMessage } from '@pi-meme/contracts/session-messages'
 import type { ResourceCatalog, ResourceItem, ResourceSnapshot } from '@pi-meme/contracts/resources'
 import type { SessionHistoryData } from '@pi-meme/contracts/sessions'
 import type { InstructionKind, InstructionsSnapshot } from '@pi-meme/contracts/settings'
 import type { SkillUsage } from '@pi-meme/contracts/skills'
 import { readInteger, readRecord, readRevision, systemReadTextByteLimit } from '@pi-meme/contracts/system-read'
 import type { SystemOperation } from '@pi-meme/contracts/system-tools'
-import { redactMemoryText, stripMemoryContext } from '@pi-meme/memory/shared/redact'
+import { redactMemoryText, stripMemoryContext } from '@pi-meme/automation/shared/memory/redact'
 
 const defaultSessions = 12
 const maxSessions = 30

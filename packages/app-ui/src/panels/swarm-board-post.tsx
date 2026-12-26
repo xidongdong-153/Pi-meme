@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Bot, Check, Copy, Ellipsis, Quote, UserRound } from 'lucide-react'
 import type { SwarmDelivery, SwarmGroup, SwarmMember, SwarmMention, SwarmPost } from '@pi-meme/contracts/swarm'
-import { MarkdownContent } from '@pi-meme/chat/ui/content/markdown-content'
+import { MarkdownContent } from '@pi-meme/conversation/ui/chat/content/markdown-content'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@pi-meme/ui/components/ui/collapsible'

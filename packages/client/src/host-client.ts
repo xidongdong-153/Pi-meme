@@ -231,31 +231,10 @@ export class HostClient {
     })
     this.plugins = {
       list: () => this.rpc('plugins:list', [], null),
-      setGrant: (id, update) => this.rpc('plugins:set-grant', [id, update], null),
-      callOperation: async (request, signal) => {
-        const cancel = () => {
-          void this.rpc('plugins:call-cancel', [request.requestId], null).catch(() => {})
-        }
-        signal?.throwIfAborted()
-        signal?.addEventListener('abort', cancel, { once: true })
-        try {
-          return await this.rpc('plugins:call', [request], null, signal)
-        } finally {
-          signal?.removeEventListener('abort', cancel)
-        }
-      },
-      acquireUiLease: (input) => this.rpc('plugins:ui-lease-acquire', [input], null),
-      renewUiLease: (id) => this.rpc('plugins:ui-lease-renew', [id], null),
-      releaseUiLease: (id) => this.rpc('plugins:ui-lease-release', [id], null),
-      listCredentials: (id) => this.rpc('plugins:credential-list', [id], null),
-      setCredential: (id, input) => this.rpc('plugins:credential-set', [id, input], null),
-      removeCredential: (id, credentialId) => this.rpc('plugins:credential-remove', [id, credentialId], null),
-      installDirectory: (path) => this.rpc('plugins:install-directory', [path], null),
-      installPackage: (base64) => this.rpc('plugins:install-package', [base64], null),
-      reload: (id) => this.rpc('plugins:reload', [id], null),
-      enable: (id) => this.rpc('plugins:enable', [id], null),
-      disable: (id) => this.rpc('plugins:disable', [id], null),
-      remove: (id) => this.rpc('plugins:remove', [id], null),
+      install: (request) => this.rpc('plugins:install', [request], null),
+      uninstall: (request) => this.rpc('plugins:uninstall', [request], null),
+      setEnabled: (request) => this.rpc('plugins:set-enabled', [request], null),
+      reload: () => this.rpc('plugins:reload', [], null),
       onChange: (callback) => {
         this.pluginListeners.add(callback)
         return () => {

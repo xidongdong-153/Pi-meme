@@ -5,8 +5,8 @@ import { validateRequestEntry } from '../request-registry'
 import {
   validateCollaborationPlansIndex,
   validateCollaborationRootPartition,
-} from '@pi-meme/subagents/server/collaboration-store'
-import { isValidGoalState } from '@pi-meme/goals/server/service'
+} from '@pi-meme/automation/server/subagents/collaboration-store'
+import { isValidGoalState } from '@pi-meme/automation/server/goals/service'
 import { relocatedMarker, storageOwnerFile } from '../data-root'
 import { optionalStat, physicalPath } from './files'
 import type { HostStoragePaths } from './paths'

@@ -8,7 +8,7 @@ paths:
   - 'apps/desktop/forge.config.ts'
   - 'apps/desktop/src/main/local-host.ts'
   - 'apps/desktop/src/main/user-login-path.ts'
-  - 'packages/permissions/src/ui/agent-access-selector.tsx'
+  - 'packages/agent-capabilities/src/ui/permissions/agent-access-selector.tsx'
   - 'scripts/package-host.mts'
   - 'apps/server/README.md'
   - 'apps/server/Dockerfile'
@@ -229,7 +229,7 @@ Windows 浏览器经 localhost 访问 WSL 的开发界面 `http://127.0.0.1:3181
 
 ### macOS 与 Windows Desktop 开发
 
-Windows 11 x64 源码开发还需要 Rust MSVC 工具链、Visual C++ Build Tools 和 Windows SDK。`pnpm start` 先编译 [Windows 原生程序](../packages/windows-native/native/Cargo.toml)，再启动 Desktop；下载版已包含该程序，不需要安装构建工具。原生构建失败会停止启动，不改用其他进程清理方式。
+Windows 11 x64 源码开发还需要 Rust MSVC 工具链、Visual C++ Build Tools 和 Windows SDK。`pnpm start` 先编译 [Windows 原生程序](../packages/pi-runtime/native/Cargo.toml)，再启动 Desktop；下载版已包含该程序，不需要安装构建工具。原生构建失败会停止启动，不改用其他进程清理方式。
 
 ```bash
 pnpm start
@@ -320,4 +320,4 @@ Server 构建包含 `main.js`、供 SSH 自动准备使用的 `ssh-bootstrap.js`
 | 输入 `/swarm`                      | 填写目标后发送，打开当前会话的 Swarm 协作。手机可从输入框「＋」选择 |
 | 右侧栏「＋」                       | 打开文件、终端、变更、Swarm、计划或插件面板                         |
 
-输入与补全实现在 [composer](../packages/chat/src/ui/composer/)。插话、排队、Swarm 和计划的操作及限制见 [会话与协作](sessions.md)。技能修订与调用策略见 [技能与资源](skills-and-extensions.md)。
+输入与补全实现在 [composer](../packages/conversation/src/ui/chat/composer/)。插话、排队、Swarm 和计划的操作及限制见 [会话与协作](sessions.md)。技能修订与调用策略见 [技能与资源](skills-and-extensions.md)。

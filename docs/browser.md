@@ -9,7 +9,7 @@ paths:
   - apps/desktop/src/main/browser/**
   - apps/desktop/src/preload/browser-guest.ts
   - apps/desktop/src/preload/browser-overlay.ts
-  - packages/pi-adapter/src/browser-run.ts
+  - packages/browser/src/agent/browser-run.ts
   - packages/pi-runtime/src/extensions/browser-disclosure.ts
 ---
 
@@ -21,7 +21,7 @@ paths:
 
 浏览器工具栏提供前进与后退（支持长按或右键打开历史堆栈列表）、刷新与停止切换、加载进度条、协议与本机服务状态图标、只读本标签配置（Profile）标识、地址与联想输入框、书签星标收藏弹窗、悬停链接预览、一键复制网址、缩放重置胶囊、活跃下载指示器与批注；查找、缩放、区域批注、静音、打开 DevTools、书签、后台常驻切换、历史、下载与清理 Agent 临时标签入口在「更多」菜单。网页原生右键菜单（主进程 `context-menu`）在选中文本时提供「引用选中文本到聊天」（以带标题和 URL 来源的引用块追加至当前会话草稿，不自动发送）、复制与搜索，在链接/图片上提供打开、复制与保存，通用项含后退、前进、刷新与检查元素（DevTools）。错误页面显示居中卡片，支持重新加载或转到系统浏览器打开。网页可以与聊天分栏，也可以切换到现有完整视图。
 
-聊天输入框 `@` 补全菜单（[file-suggestions.tsx](../packages/chat/src/ui/composer/file-suggestions.tsx)）在桌面端且存在已打开 `http(s)` 网页标签时，新增「当前会话网页标签」独立分组，选中后插入轻量引用（`tabId`、`title` 与 `url`，不附带截图），不破坏原有文件补全与网页批注解析。
+聊天输入框 `@` 补全菜单（[file-suggestions.tsx](../packages/conversation/src/ui/chat/composer/file-suggestions.tsx)）在桌面端且存在已打开 `http(s)` 网页标签时，新增「当前会话网页标签」独立分组，选中后插入轻量引用（`tabId`、`title` 与 `url`，不附带截图），不破坏原有文件补全与网页批注解析。
 
 网页按 Host 与聊天身份保存。同窗口切换聊天、收起工具区和刷新应用主界面时复用仍存活的网页实例，保留输入和页面状态。普通隐藏标签会先调用 `setVisible(false)` 再从主窗口 `contentView` 移除（防止 Electron 在导航期间给隐藏视图抢占原生焦点）；开启「后台常驻运行」或在 Agent 操作保活窗口期内（`agentKeepAliveUntil`，30 秒滑动窗口，带 `waitFor` 时延长至操作 deadline）的标签会关闭后台节流并停泊到主窗口可视区外的离屏坐标（`-20000, -20000`），在完整视图对话下也能保持动效帧推进。同一台电脑支持全局多配置（Profile）长期自维护独立登录态、Cookie 与密码（不绑定项目，不随远端 Host 切换；不做外部浏览器 Cookie 或密码导入）。Web 可以显示已发送的网页批注，暂不提供原生网页视图。
 
@@ -57,11 +57,11 @@ macOS 上可在网页区域用触控板双指张开或合拢（`setVisualZoomLev
 
 批注记录网址、标题、采集时间、元素摘要、评论和可选截图。页面跳转后，批注仍是采集当时的快照；旧页面标记不会直接应用到新文档。元素截图裁剪到当前可见区域，不是整页长截图。
 
-发送使用已有聊天提交入口。批注转换为结构化文字和 Pi 图片，随原生会话 JSONL 保存，严格按以下顺序序列化（详见 [image-attachment.ts](../packages/chat/src/ui/composer/image-attachment.ts)）：
+发送使用已有聊天提交入口。批注转换为结构化文字和 Pi 图片，随原生会话 JSONL 保存，严格按以下顺序序列化（详见 [image-attachment.ts](../packages/conversation/src/ui/chat/composer/image-attachment.ts)）：
 
 `正文 → fileReferences → browserAnnotations → chat-attachments`
 
-历史回看（[message-text.ts](../packages/chat/src/ui/model/message-text.ts)）、排队消息编辑（[restore-queued-input.ts](../packages/chat/src/ui/composer/restore-queued-input.ts)）与用户消息「撤销到此处」回填（[restore-user-message.ts](../packages/chat/src/ui/composer/restore-user-message.ts) 的 `restoreUserMessageDraft`）严格按逆序剥离：`chat-attachments → browserAnnotations → fileReferences`。远端会话接收图片内容，不接收本机截图路径。单独发送批注且无文字和文件引用时，会补充「请分析所附的网页批注。」作为消息正文。
+历史回看（[message-text.ts](../packages/conversation/src/ui/chat/model/message-text.ts)）、排队消息编辑（[restore-queued-input.ts](../packages/conversation/src/ui/chat/composer/restore-queued-input.ts)）与用户消息「撤销到此处」回填（[restore-user-message.ts](../packages/conversation/src/ui/chat/composer/restore-user-message.ts) 的 `restoreUserMessageDraft`）严格按逆序剥离：`chat-attachments → browserAnnotations → fileReferences`。远端会话接收图片内容，不接收本机截图路径。单独发送批注且无文字和文件引用时，会补充「请分析所附的网页批注。」作为消息正文。
 
 存在尚未保存的浏览器草稿时，窗口关闭、存储维护与受控离开会通过 `browserUnstored` 守卫提示并阻止继续，见 [app.tsx](../packages/app-ui/src/app.tsx)。
 
@@ -112,7 +112,7 @@ Agent 截图默认返回视口或元素的可见部分，按 1:1 CSS 像素输�
 完全权限下支持**双轨编排**与全量交互：
 
 - **轨道 A（增强声明式 `browser.batch`）**：在既有操作上新增 `assert`（失败即 `assertion-failed` 早停）、`extract` 与 `switchToOpenedTab`（切换至前序 `openedTabs` 并转移浮层与共享中止信号，默认第一个 `index: 0`；不含 `screenshot` 子步），客户端写锁升级为会话 `owner` 级。
-- **轨道 B（受控 JS 编排 `browser_run`）**：基于 QuickJS-WASM `CodemodeSandbox`（[browser-run.ts](../packages/pi-adapter/src/browser-run.ts)），经 `enable_browser({ topic: 'script' })` 在完全权限且 `interactive` 下动态激活，提供 `browser`/`page` 高层 API、48 KiB 文本截断与独立原生图片块，遇 `user-takeover`/`handOff` 时宿主在结果返回 VM 前直接强杀 Worker。详见 [Host 内置工具](host-system-tools.md#desktop-网页)。
+- **轨道 B（受控 JS 编排 `browser_run`）**：基于 QuickJS-WASM `CodemodeSandbox`（[browser-run.ts](../packages/browser/src/agent/browser-run.ts)），经 `enable_browser({ topic: 'script' })` 在完全权限且 `interactive` 下动态激活，提供 `browser`/`page` 高层 API、48 KiB 文本截断与独立原生图片块，遇 `user-takeover`/`handOff` 时宿主在结果返回 VM 前直接强杀 Worker。详见 [Host 内置工具](host-system-tools.md#desktop-网页)。
 
 动作 options 与 `batch` 步骤支持可选 `intent`（≤60 字符），优先显示在操作光标、辉光胶囊与右侧标签 Tooltip。Agent 无法通过 `browser.close` 关闭用户手动打开的标签（返回 `permission-denied` + `reason: 'user-tab-protected'`）；任务结束后 Agent 创建的标签默认保留，可通过 `browser.cleanup`（保护 `userTakeover` 与 `agentHandoff` 标签）或右侧面板菜单「清理 Agent 临时标签」清理。
 
@@ -134,7 +134,7 @@ flowchart TD
     UI -->|文字与图片| Target[目标 Host 与 Pi 会话]
 ```
 
-业务包是 [packages/browser](../packages/browser/)（内置模块 ID `@pi-meme/browser`，在 [builtin-modules.ts](../packages/host/src/builtin-modules.ts) 静态装配，在 [reserved.ts](../packages/plugin-sdk/src/reserved.ts) 预留）。平台契约在 [browser.ts](../packages/contracts/src/browser.ts)，Agent 契约在 [browser-agent.ts](../packages/contracts/src/browser-agent.ts)，Electron 接线在 [browser-runtime.ts](../apps/desktop/src/main/browser/browser-runtime.ts)、[browser-debugger.ts](../apps/desktop/src/main/browser/browser-debugger.ts)、[browser-agent-page.ts](../apps/desktop/src/main/browser/browser-agent-page.ts)、[browser-agent-article.ts](../apps/desktop/src/main/browser/browser-agent-article.ts) 与 [browser-vault.ts](../apps/desktop/src/main/browser/browser-vault.ts)；受控脚本工具在 [browser-run.ts](../packages/pi-adapter/src/browser-run.ts)，渐进披露在 [browser-disclosure.ts](../packages/pi-runtime/src/extensions/browser-disclosure.ts)。
+业务包是 [packages/browser](../packages/browser/)（内置模块 ID `@pi-meme/browser`，在 [builtin-modules.ts](../packages/host/src/builtin-modules.ts) 静态装配）。平台契约在 [browser.ts](../packages/contracts/src/browser.ts)，Agent 契约在 [browser-agent.ts](../packages/contracts/src/browser-agent.ts)，Electron 接线在 [browser-runtime.ts](../apps/desktop/src/main/browser/browser-runtime.ts)、[browser-debugger.ts](../apps/desktop/src/main/browser/browser-debugger.ts)、[browser-agent-page.ts](../apps/desktop/src/main/browser/browser-agent-page.ts)、[browser-agent-article.ts](../apps/desktop/src/main/browser/browser-agent-article.ts) 与 [browser-vault.ts](../apps/desktop/src/main/browser/browser-vault.ts)；受控脚本工具在 [browser-run.ts](../packages/browser/src/agent/browser-run.ts)，渐进披露在 [browser-disclosure.ts](../packages/pi-runtime/src/extensions/browser-disclosure.ts)。
 
 本机 Host 是浏览器业务数据的唯一写入者。模块目录 `runtime/state/modules/%40pi-meme%2Fbrowser/` 的 `state.json` 保存配置清单、`activeProfileId`、按 `profileId` 分桶的 `profileData`（权限、历史含访问频次与站点图标、最近曾搜词、下载记录与书签；读旧版扁平存档自动无损迁入 `default`）及全局设置，并按聊天分片保存工作区（`openedBy`、`originTabId`、`profileId` 等）；截图以内容哈希单独保存，原子替换草稿后删除无引用图片。
 

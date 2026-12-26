@@ -1,11 +1,11 @@
-/* 品牌图标在 packages/assets/files/brand。深浅主题文件使用同一透明图案，换图覆盖同名文件。 */
+/* 品牌图标在 packages/ui/src/assets/files/brand。深浅主题文件使用同一透明图案，换图覆盖同名文件。 */
 .brand-mark {
   display: inline-block;
   flex-shrink: 0;
-  background-image: url('../../assets/files/brand/pi-dev-dark-128x128.png');
+  background-image: url('./assets/files/brand/pi-dev-dark-128x128.png');
   background-size: 100% 100%;
 }
 
 [data-appearance='light'] .brand-mark {
-  background-image: url('../../assets/files/brand/pi-dev-light-128x128.png');
+  background-image: url('./assets/files/brand/pi-dev-light-128x128.png');
 }

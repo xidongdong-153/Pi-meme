@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, Copy, Download, Lightbulb, PanelRightOpen } from 'lucide-react'
 import type { PlanDocument } from '@pi-meme/contracts/plan'
-import { MarkdownContent } from '@pi-meme/chat/ui/content/markdown-content'
+import { MarkdownContent } from '@pi-meme/conversation/ui/chat/content/markdown-content'
 import { Button } from '@pi-meme/ui/components/ui/button'
 
 export function downloadPlan(document: PlanDocument) {

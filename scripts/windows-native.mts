@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
 const repo = fileURLToPath(new URL('..', import.meta.url))
-export const windowsNativePath = path.join(repo, 'packages/windows-native/native/target/release/pi-meme-windows.exe')
+export const windowsNativePath = path.join(repo, 'packages/pi-runtime/native/target/release/pi-meme-windows.exe')
 
 export async function prepareWindowsNative(destination?: string) {
   if (process.platform !== 'win32') return
@@ -27,7 +27,7 @@ export async function prepareWindowsNative(destination?: string) {
         '--locked',
         '--release',
         '--manifest-path',
-        path.join(repo, 'packages/windows-native/native/Cargo.toml'),
+        path.join(repo, 'packages/pi-runtime/native/Cargo.toml'),
         '--',
         '-C',
         'target-feature=+crt-static',
@@ -57,7 +57,7 @@ export async function prepareWindowsNative(destination?: string) {
         '--filter-platform',
         'x86_64-pc-windows-msvc',
         '--manifest-path',
-        path.join(repo, 'packages/windows-native/native/Cargo.toml'),
+        path.join(repo, 'packages/pi-runtime/native/Cargo.toml'),
       ],
       { cwd: repo, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
     )
@@ -80,7 +80,7 @@ export async function prepareWindowsNative(destination?: string) {
       const names = (await readdir(directory)).filter((name) => /^LICENSE(?:[-.]|$)|^COPYING(?:[-.]|$)/i.test(name))
       if (!names.length) {
         const name = `${dependency.name}-${dependency.version}.txt`
-        const contents = await readFile(path.join(repo, 'packages/windows-native/native/licenses', name), 'utf8').catch(
+        const contents = await readFile(path.join(repo, 'packages/pi-runtime/native/licenses', name), 'utf8').catch(
           () => {
             throw new Error(`Windows 原生依赖缺少许可文件：${dependency.name}`)
           },

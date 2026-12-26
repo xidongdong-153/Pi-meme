@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { SessionExecutionPhase } from '@pi-meme/contracts/pi'
 import type { FileChangeEvent, HostApi, WorkspaceRef } from '@pi-meme/contracts/app-host'
-import { FilesPanel, type FilesPanelProps } from '@pi-meme/file-directory/ui/files-panel'
+import { FilesPanel, type FilesPanelProps } from '@pi-meme/workbench-tools/ui/file-directory/files-panel'
 
 export type FilesPanelHostProps = FilesPanelProps & {
   host?: HostApi

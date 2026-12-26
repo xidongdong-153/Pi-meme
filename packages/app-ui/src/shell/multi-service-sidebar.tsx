@@ -1,24 +1,24 @@
 import { useId, useState } from 'react'
-import { Clock, FolderPlus, LayoutGrid, Plus, Puzzle, Settings } from 'lucide-react'
+import { Clock, FolderPlus, LayoutGrid, Plus, Settings } from 'lucide-react'
 import type { ClientService } from '@pi-meme/contracts/host'
 import type { SidebarPreferences, SidebarPreferencesPatch } from '@pi-meme/contracts/settings'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { ProjectItem } from '@pi-meme/workspace/ui/sidebar/project-item'
-import { SessionItem } from '@pi-meme/workspace/ui/sidebar/session-item'
-import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
-import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
+import { ProjectItem } from '@pi-meme/conversation/ui/workspace/sidebar/project-item'
+import { SessionItem } from '@pi-meme/conversation/ui/workspace/sidebar/session-item'
+import { formatSessionTitle } from '@pi-meme/conversation/ui/workspace/sidebar/session-title'
+import { SidebarMenus } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-menus'
 import {
   SidebarPreferencesMenu,
   SidebarSection,
   SidebarSortableList,
   type SidebarDragProps,
-} from '@pi-meme/workspace/ui/sidebar/sidebar-controls'
+} from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-controls'
 import type {
   buildSidebarModel,
   SidebarEntry,
   SidebarProjectEntry,
   SidebarSessionEntry,
-} from '@pi-meme/workspace/ui/sidebar/sidebar-model'
+} from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-model'
 import { serviceLabel, servicePaused, serviceStatus, type ServiceController, type ServiceRegistry } from './service-ui'
 import { RemoteProjectDetails } from './remote-project-details'
 
@@ -37,7 +37,6 @@ export function MultiServiceSidebar({
   onSettings,
   onSchedules,
   onPlugins,
-  onPlugin,
 }: {
   services: ClientService[]
   registry: ServiceRegistry
@@ -53,7 +52,6 @@ export function MultiServiceSidebar({
   onSettings: () => void
   onSchedules?: () => void
   onPlugins?: () => void
-  onPlugin?: (pluginId: string) => void
 }) {
   const pauseNoticeId = useId()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
@@ -62,9 +60,7 @@ export function MultiServiceSidebar({
   const [showAllProjects, setShowAllProjects] = useState(false)
   const active = controllers.get(activeId)
   const activeNav = active?.activeNav ?? 'chat'
-  const activePluginId = active?.activePluginId
   const schedulesUnread = active?.schedulesUnread ?? false
-  const pluginNavigation = active?.pluginNavigation ?? []
   const servicesById = new Map(services.map((service) => [service.id, service]))
   const manual = preferences.sortMode === 'manual'
   const activeService = servicesById.get(activeId)
@@ -382,28 +378,6 @@ export function MultiServiceSidebar({
             <span className="min-w-0 flex-1 truncate">插件</span>
           </button>
         )}
-        {pluginNavigation.map((entry) => {
-          const current = activeNav === 'plugin' && activePluginId === entry.pluginId
-          return (
-            <button
-              key={entry.pluginId}
-              type="button"
-              aria-current={current ? 'page' : undefined}
-              onClick={() => onPlugin?.(entry.pluginId)}
-              className={cn(
-                'flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                current
-                  ? 'bg-secondary font-medium text-foreground'
-                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
-              )}
-            >
-              <span className="flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5">
-                {entry.icon ?? <Puzzle className="size-3.5" />}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-            </button>
-          )
-        })}
         {activePaused && (
           <p id={pauseNoticeId} role="status" className="px-2 py-1 text-xs text-muted-foreground">
             连接已暂停，请在「设置 → 远程」中恢复。

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { downloadPlan } from './plan-card'
 import type { PlanDocument } from '@pi-meme/contracts/plan'
-import { MarkdownContent } from '@pi-meme/chat/ui/content/markdown-content'
+import { MarkdownContent } from '@pi-meme/conversation/ui/chat/content/markdown-content'
 import { Button } from '@pi-meme/ui/components/ui/button'
 
 function SavedPlanDocument({ document }: { document: PlanDocument }) {

@@ -214,8 +214,8 @@ export type RuntimePolicy = {
   resourcePaths?: { skills: string[]; prompts: string[] }
   resourceSnapshot?: ResourceSnapshot
   promptTemplates?: PromptTemplate[]
-  agentSources?: import('@pi-meme/plugin-sdk/agent').AgentPluginEntry[]
-  externalTools?: import('./restricted-agent').ExternalToolPolicy
+  enabledPlugins?: import('@pi-meme/contracts/plugins').EnabledPluginRef[]
+  capabilityOwnership?: import('./capability-unit').CapabilityOwnershipTracker
   pluginFailures?: Map<string, string>
   requireRestrictedPolicy?: boolean
   createSandbox?: typeof AccessSandbox.create
@@ -451,6 +451,10 @@ export class SdkSession {
     if (!enabled) this.clearComposerHint()
   }
 
+  getUiBridge(): import('@pi-meme/plugins/pi/tui-filter').HeadlessUiBridge | undefined {
+    return this.bridge?.bridge
+  }
+
   getTaskMode(): TaskMode {
     return this.activeMode ?? this.preparationMode ?? this.mode
   }
@@ -575,24 +579,16 @@ export class SdkSession {
 
   private assertPluginAvailability(mode: TaskMode) {
     if (!canUseExternalAgentTools(this.accessMode, mode)) return
-    for (const entry of this.policy.agentSources ?? []) {
-      const failure = mode === this.runtimeMode ? this.policy.pluginFailures?.get(entry.pluginId) : undefined
-      if (failure) throw new Error(`operation-unavailable-in-runtime: ${entry.pluginId}：${failure}`)
+    for (const plugin of this.policy.enabledPlugins ?? []) {
+      const failure = mode === this.runtimeMode ? this.policy.pluginFailures?.get(plugin.id) : undefined
+      if (failure) throw new Error(`operation-unavailable-in-runtime: ${plugin.id}：${failure}`)
     }
-    for (const entry of this.policy.agentSources ?? [])
-      if (
-        !entry.path &&
-        !entry.restricted &&
-        (mode === 'plan' || this.accessMode !== 'full-access' || !entry.grant?.trusted.agent)
-      )
-        throw new Error(`grant-required: 已选择的插件 ${entry.pluginId} 在当前权限或模式不可用`)
   }
 
   private async createRuntime(sessionFile: string | undefined, seq: number, restore?: ModelRestore) {
     this.policy.pluginFailures?.clear()
     const generation = this.generation
     const runtimeMode = this.preparationMode ?? this.mode
-    const plan = runtimeMode === 'plan'
     const executionAccess = effectiveAgentAccess(this.accessMode, runtimeMode)
     this.runtimeMode = runtimeMode
     const sdk = (this.sdk ??= await loadPiSdk())
@@ -743,20 +739,7 @@ export class SdkSession {
         sdk.createToolSearchExtension(),
         ...(!restricted && this.capabilities.mcpEnabled ? [this.desktopMcpExtension(sdk, cwd)] : []),
         ...this.inlineExtensions.filter(
-          (extension) =>
-            (!restricted ||
-              (!extension.name.startsWith('app-agent:') &&
-                !extension.name.startsWith('restricted-agent:') &&
-                extension.name !== 'pi-meme-mcp')) &&
-            (!extension.name.startsWith('restricted-agent:') ||
-              plan ||
-              restricted ||
-              !this.policy.agentSources?.some(
-                (entry) =>
-                  extension.name === `restricted-agent:${entry.pluginId}:${entry.generation}` &&
-                  entry.trusted &&
-                  entry.grant?.trusted.agent,
-              )),
+          (extension) => !restricted || (!extension.name.startsWith('plugin:') && extension.name !== 'pi-meme-mcp'),
         ),
         ...(!restricted
           ? [
@@ -1145,7 +1128,7 @@ export class SdkSession {
           committed.runIntervals = structuredClone(this.runIntervals)
         }
       }
-      const source = eventUiSource(committed, session, this.policy.agentSources)
+      const source = eventUiSource(committed, this.policy.capabilityOwnership)
       this.handleEvent(
         source
           ? {
@@ -1238,7 +1221,7 @@ export class SdkSession {
         const message = desktopEvent.message
         const before = new Set(session.sessionManager.getEntries().map((entry) => entry.id))
         const captured = customEntries.get(message)
-        const source = eventUiSource(desktopEvent, session, this.policy.agentSources)
+        const source = eventUiSource(desktopEvent, this.policy.capabilityOwnership)
         queueMicrotask(() => {
           if (!current()) return
           if (source) persistMessageSource(session, desktopEvent, source)
@@ -1280,7 +1263,7 @@ export class SdkSession {
             ? (resolveBranchTurnOrigin(session.sessionManager.getEntries(), session.sessionManager.getLeafId()) ??
               this.activeTurnOrigin)
             : undefined
-        const source = eventUiSource(desktopEvent, session, this.policy.agentSources)
+        const source = eventUiSource(desktopEvent, this.policy.capabilityOwnership)
         if (source || turnOrigin) {
           if (source) {
             queueMicrotask(() => {
@@ -1724,38 +1707,7 @@ export class SdkSession {
   }
 
   private toState(state: SessionState): PiState {
-    const mode = this.activeMode ?? this.preparationMode ?? this.mode
-    const effective = (this.policy.agentSources ?? []).filter(
-      (entry) =>
-        canUseExternalAgentTools(this.accessMode, mode) &&
-        !this.policy.pluginFailures?.has(entry.pluginId) &&
-        Boolean(
-          entry.restricted ||
-          (mode !== 'plan' &&
-            this.accessMode === 'full-access' &&
-            (entry.path || (entry.trusted && entry.grant?.trusted.agent))),
-        ),
-    )
-    const capabilities = [...new Set(effective.flatMap((entry) => entry.grant?.restricted.capabilities ?? []))].filter(
-      (capability) => capability !== 'workspace.write' || (mode !== 'plan' && this.accessMode !== 'read-only'),
-    )
     return {
-      pluginPolicy: {
-        policyRevision: (this.policy.agentSources ?? [])
-          .map(
-            (entry) =>
-              `${entry.pluginId}:${entry.generation}:${entry.grant?.revision ?? 0}:${mode}:${this.accessMode}:${this.policy.pluginFailures?.has(entry.pluginId) ? 'unavailable' : 'available'}`,
-          )
-          .join('|'),
-        capabilities,
-        effectivePlugins: effective.map((entry) => ({ id: entry.pluginId, generation: entry.generation })),
-        unavailablePlugins: (this.policy.agentSources ?? [])
-          .filter((entry) => !effective.includes(entry))
-          .map((entry) => ({
-            id: entry.pluginId,
-            reason: this.policy.pluginFailures?.get(entry.pluginId) ?? '当前模式、权限或信任授权不允许此入口',
-          })),
-      },
       model: this.modelSelectionRequired ? this.modelFallback?.previous : toModel(state.model),
       modelSelectionRequired: this.modelSelectionRequired,
       modelFallback: this.modelFallback,
@@ -1978,7 +1930,6 @@ export class SdkSession {
       }
       this.validateMcpMessage(message, normalized.mode)
       message = await this.prepareSkills(message, skills)
-      if (options?.clientProcessingAudit?.length) this.persistClientProcessingAudit(options.clientProcessingAudit)
       this.running = true
       this.pendingSend = true
       this.stopped = false
@@ -2351,24 +2302,6 @@ export class SdkSession {
     })
   }
 
-  private persistClientProcessingAudit(audit: readonly import('@pi-meme/contracts/plan').ClientProcessingAudit[]) {
-    if (
-      audit.length > 64 ||
-      audit.some(
-        (v) =>
-          !v ||
-          ![v.attemptId, v.pluginId, v.hookId].every((id) => typeof id === 'string' && id.length <= 256) ||
-          !Number.isSafeInteger(v.generation) ||
-          !['pass', 'replace', 'block', 'error', 'timeout', 'skipped'].includes(v.outcome),
-      )
-    )
-      throw new Error('客户端处理来源记录无效')
-    this.session.sessionManager.appendCustomEntry('pi-meme-client-processing', {
-      clientDeclared: true,
-      entries: audit.map((v) => ({ ...v, reason: v.reason?.slice(0, 256) })),
-    })
-  }
-
   private queueConfiguration(options?: MessageConfiguration): MessageConfiguration {
     const requested = options?.model
     const native = requested
@@ -2434,7 +2367,6 @@ export class SdkSession {
       images,
       skills,
       pluginMentions: options?.pluginMentions,
-      clientProcessingAudit: options?.clientProcessingAudit,
       visualization: options?.visualization ? structuredClone(options.visualization) : undefined,
     }
     if (
@@ -2453,7 +2385,6 @@ export class SdkSession {
       return
     }
     const prepared = await this.prepareSkills(input.text, skills)
-    if (input.clientProcessingAudit?.length) this.persistClientProcessingAudit(input.clientProcessingAudit)
     this.preparedQueueText.set(input.id, prepared)
     this.nativeQueue[kind].push(input)
     if (input.pluginMentions?.length)
@@ -2588,7 +2519,6 @@ export class SdkSession {
         images,
         skills,
         pluginMentions: options?.pluginMentions,
-        clientProcessingAudit: options?.clientProcessingAudit,
         visualization: options?.visualization ? structuredClone(options.visualization) : undefined,
         editing: undefined,
         deliveryUncertain: undefined,
@@ -2839,7 +2769,6 @@ export class SdkSession {
           sourceClientId: selected.input.sourceClientId,
           mode: selected.input.mode,
           ...selected.input.configuration,
-          clientProcessingAudit: selected.input.clientProcessingAudit,
           pluginMentions: selected.input.pluginMentions,
           visualization: selected.input.visualization,
         },

@@ -561,32 +561,6 @@ export class RemoteServices {
           if (!sessions(envelope.result)) throw new Error('远程会话摘要格式无效')
           if (currentSummary) state.sessions = envelope.result
         }
-        const rewriteDescriptors = (value: unknown) => {
-          if (!Array.isArray(value)) return value
-          return value.map((item: unknown) => {
-            if (!item || typeof item !== 'object') return item
-            const descriptor = item as Record<string, unknown>
-            const result = { ...descriptor }
-            for (const field of ['ui', 'iconUrl']) {
-              const value = descriptor[field]
-              if (typeof value === 'string' && value.startsWith('/api/plugins/'))
-                result[field] = `/api/services/${id}${value}`
-            }
-            return result
-          })
-        }
-        if (rpc.method === 'plugins:list' || rpc.method === 'plugins:session')
-          envelope.result = rewriteDescriptors(envelope.result)
-        if (envelope.result && typeof envelope.result === 'object' && 'uiPlugins' in envelope.result)
-          envelope.result = { ...envelope.result, uiPlugins: rewriteDescriptors(envelope.result.uiPlugins) }
-        if (envelope.result && typeof envelope.result === 'object' && 'snapshot' in envelope.result) {
-          const snapshot = envelope.result.snapshot
-          if (snapshot && typeof snapshot === 'object' && 'uiPlugins' in snapshot)
-            envelope.result = {
-              ...envelope.result,
-              snapshot: { ...snapshot, uiPlugins: rewriteDescriptors(snapshot.uiPlugins) },
-            }
-        }
         if (envelope.result && typeof envelope.result === 'object' && 'themes' in envelope.result) {
           const result = envelope.result as { themes?: Array<{ background?: { url?: string } }> }
           for (const theme of result.themes ?? [])

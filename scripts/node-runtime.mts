@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { nodeVersion, repoRoot, sha256 } from './release.mjs'
+import { nodeVersion, sha256 } from './release.mjs'
 
 async function download(url: string, file: string) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(180000) })
@@ -37,10 +37,6 @@ export async function prepareNodeRuntime(destination: string, platform = process
     await copyFile(path.join(directory, distribution, windows ? 'node.exe' : 'bin/node'), executable)
     if (!windows) await chmod(executable, 0o755)
     await copyFile(path.join(directory, distribution, 'LICENSE'), path.join(destination, 'LICENSE'))
-    await copyFile(
-      path.join(repoRoot, 'packages/plugin-runtime/src/restricted-entry.mjs'),
-      path.join(destination, 'restricted-entry.mjs'),
-    )
     await writeFile(
       path.join(destination, 'runtime.json'),
       JSON.stringify({ nodeVersion, platform, arch, archive: name, sha256: expected }, null, 2),

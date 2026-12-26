@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Copy, Ellipsis, FolderOpen, GitFork, Info, Pencil, Pin, PinOff, Search } from 'lucide-react'
 import type { ProjectApp } from '@pi-meme/contracts/desktop'
 import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
-import { useSidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
+import { useSidebarMenus } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-menus'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import {
   DropdownMenu,

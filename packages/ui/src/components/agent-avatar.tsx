@@ -1,4 +1,4 @@
-import { agentAvatars } from '@pi-meme/assets/builtin'
+import { agentAvatars } from '../assets/builtin'
 import { agentAvatarScenes, type AgentAvatarScene } from '@pi-meme/contracts/collaboration'
 import * as React from 'react'
 import { cn } from '../lib/utils'

@@ -35,9 +35,6 @@ export async function serverOptions(
       developmentFeed: release === undefined ? environment.PI_MEME_UPDATE_FEED : undefined,
     }),
     dataRoot: environment.PI_MEME_HOME,
-    restrictedNode: environment.PI_MEME_PLUGIN_NODE || process.execPath,
-    restrictedEntry:
-      environment.PI_MEME_PLUGIN_ENTRY || (bundled ? path.join(directory, 'restricted-entry.mjs') : undefined),
     testCredentials: environment.PI_MEME_TEST_CREDENTIALS === 'memory',
     hostname: environment.PI_MEME_HOST ?? '127.0.0.1',
     port: hostPort(environment.PI_MEME_PORT),

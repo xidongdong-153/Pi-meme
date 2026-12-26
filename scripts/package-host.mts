@@ -58,13 +58,7 @@ async function main() {
     )
     await prepareNodePty(path.join(server, 'node_modules/node-pty'))
     await cp(path.join(repoRoot, 'apps/web/dist'), path.join(bundle, 'apps/web/dist'), { recursive: true })
-    for (const file of [
-      'main.js',
-      'ssh-bootstrap.js',
-      'session-worker.js',
-      'restricted-entry.mjs',
-      'skills/skill-creator/SKILL.md',
-    ])
+    for (const file of ['main.js', 'ssh-bootstrap.js', 'session-worker.js', 'skills/skill-creator/SKILL.md'])
       await readFile(path.join(server, 'dist', file))
 
     const runtime = path.join(bundle, 'runtime')
@@ -78,9 +72,7 @@ async function main() {
 set -eu
 ROOT=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
 PATH="$ROOT/runtime/bin:$PATH"
-PI_MEME_PLUGIN_NODE="$ROOT/runtime/bin/node"
-PI_MEME_PLUGIN_ENTRY="$ROOT/runtime/restricted-entry.mjs"
-export PATH PI_MEME_PLUGIN_NODE PI_MEME_PLUGIN_ENTRY
+export PATH
 exec "$ROOT/runtime/bin/node" "$ROOT/apps/server/dist/main.js"
 `,
       { mode: 0o755 },

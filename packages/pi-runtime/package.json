@@ -31,20 +31,30 @@
     "./extensions/agent-access": "./src/extensions/agent-access.ts",
     "./extensions/codemode": "./src/extensions/codemode.ts",
     "./sdk/linux-sandbox": "./src/sdk/linux-sandbox.ts",
-    "./sdk/app-agent": "./src/sdk/app-agent.ts",
-    "./sdk/restricted-agent": "./src/sdk/restricted-agent.ts"
+    "./sdk/capability-unit": "./src/sdk/capability-unit.ts",
+    "./platform/process": "./src/platform/process.ts",
+    "./platform/sandbox": "./src/platform/sandbox.ts",
+    "./platform/runtime": "./src/platform/runtime.ts",
+    "./sandbox/macos-agent": "./src/sandbox/macos-agent.ts",
+    "./sandbox/macos-server": "./src/sandbox/macos-server.ts",
+    "./sandbox/linux-agent": "./src/sandbox/linux-agent.ts",
+    "./sandbox/linux-server": "./src/sandbox/linux-server.ts",
+    "./sandbox/windows-agent": "./src/sandbox/windows-agent.ts",
+    "./sandbox/windows-server": "./src/sandbox/windows-server.ts",
+    "./worker/worker-session": "./src/worker/worker-session.ts",
+    "./worker/session-worker": "./src/worker/session-worker.ts"
   },
   "scripts": {
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "build:native": "node --import tsx ../../scripts/windows-native.mts"
   },
   "dependencies": {
-    "@pi-meme/windows-native": "workspace:*",
     "@earendil-works/pi-agent-core": "1.10.0",
     "@earendil-works/pi-codemode": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@pi-meme/contracts": "workspace:*",
     "@earendil-works/pi-ai": "1.10.0",
-    "@pi-meme/plugin-sdk": "workspace:*",
+    "@pi-meme/plugins": "workspace:*",
     "jsonc-parser": "^3.3.1",
     "typebox": "1.3.27"
   },

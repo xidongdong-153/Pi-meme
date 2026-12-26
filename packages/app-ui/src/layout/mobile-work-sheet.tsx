@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Blocks, FileCode2, FileDiff, Lightbulb, Maximize2, Minimize2, Paperclip } from 'lucide-react'
-import { builtinCommandIcons } from '@pi-meme/assets/builtin'
+import { builtinCommandIcons } from '@pi-meme/ui/assets/builtin'
 import { Dialog, DialogContent, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { cn } from '@pi-meme/ui/lib/utils'
 

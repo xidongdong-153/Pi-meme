@@ -12,32 +12,32 @@ paths:
   - 'packages/host/src/ssh-tunnels.ts'
   - 'packages/host/src/connection-credentials.ts'
   - 'packages/contracts/src/ssh-connections.ts'
-  - 'packages/pi-adapter/src/file-credentials.ts'
+  - 'packages/host/src/file-credentials.ts'
   - 'packages/pi-runtime/src/runtime-paths.ts'
   - 'packages/pi-runtime/src/sdk/model-runtime.ts'
   - 'packages/pi-runtime/src/sdk/context-files.ts'
   - 'packages/pi-runtime/src/sdk/settings.ts'
   - 'packages/pi-runtime/src/sdk/access-sandbox.ts'
   - 'packages/pi-runtime/src/sdk/linux-sandbox.ts'
-  - 'packages/settings/**'
+  - 'packages/config/src/**'
   - 'packages/contracts/src/settings.ts'
   - 'packages/contracts/src/keyboard-shortcuts.ts'
   - 'packages/app-ui/src/shortcuts/constants.ts'
   - 'packages/ui/src/lib/syntax-themes.ts'
-  - 'packages/chat/src/ui/composer/composer-snowfall.tsx'
-  - 'packages/file-directory/src/ui/files-panel.tsx'
-  - 'packages/file-directory/src/ui/use-file-find.ts'
-  - 'packages/file-directory/src/ui/file-find-bar.tsx'
+  - 'packages/conversation/src/ui/chat/composer/composer-snowfall.tsx'
+  - 'packages/workbench-tools/src/ui/file-directory/files-panel.tsx'
+  - 'packages/workbench-tools/src/ui/file-directory/use-file-find.ts'
+  - 'packages/workbench-tools/src/ui/file-directory/file-find-bar.tsx'
   - 'packages/contracts/src/memory.ts'
-  - 'packages/memory/src/server/state.ts'
-  - 'packages/models/**'
-  - 'packages/image-generation/**'
-  - 'packages/mcp/**'
-  - 'packages/permissions/**'
-  - 'packages/sandbox-macos/**'
-  - 'packages/sandbox-linux/**'
-  - 'packages/sandbox-windows/**'
-  - 'packages/windows-native/**'
+  - 'packages/automation/src/server/memory/state.ts'
+  - 'packages/config/src/**'
+  - 'packages/agent-capabilities/src/**'
+  - 'packages/agent-capabilities/src/**'
+  - 'packages/agent-capabilities/src/**'
+  - 'packages/pi-runtime/src/sandbox/**'
+  - 'packages/pi-runtime/src/sandbox/**'
+  - 'packages/pi-runtime/src/sandbox/**'
+  - 'packages/pi-runtime/native/**'
   - 'packages/pi-runtime/src/sdk/windows-sandbox.ts'
   - 'packages/host/src/sandbox-platform.ts'
   - 'packages/contracts/src/agent-access.ts'
@@ -55,17 +55,17 @@ paths:
 
 ## 应用设置与模型
 
-根目录的 [app.json](../packages/settings/src/server/store.ts) 保存外观、默认权限、`defaultAgentPlugins` 和记忆偏好；侧栏和固定路径单独写入 `runtime/state/ui-state.json`。根 `settings.json` 专供 Pi SDK 使用。项目 `.pi/settings.json` 可读，桌面适配器不向项目写回，见 [sdk/settings.ts](../packages/pi-runtime/src/sdk/settings.ts)。
+根目录的 [app.json](../packages/config/src/server/settings/store.ts) 保存外观、默认权限、`defaultAgentPlugins` 和记忆偏好；侧栏和固定路径单独写入 `runtime/state/ui-state.json`。根 `settings.json` 专供 Pi SDK 使用。项目 `.pi/settings.json` 可读，桌面适配器不向项目写回，见 [sdk/settings.ts](../packages/pi-runtime/src/sdk/settings.ts)。
 
-名称、用户名、邮箱及头像引用保存在 `profile.json`。上传头像可用 PNG、JPEG、WebP、GIF，最多 8 MiB；`avatarFile` 只接受根目录中对应的 `avatar.*` 实体文件，不接受任意路径或链接。见[个人资料存储](../packages/settings/src/server/user-profile-store.ts)。
+名称、用户名、邮箱及头像引用保存在 `profile.json`。上传头像可用 PNG、JPEG、WebP、GIF，最多 8 MiB；`avatarFile` 只接受根目录中对应的 `avatar.*` 实体文件，不接受任意路径或链接。见[个人资料存储](../packages/config/src/server/settings/user-profile-store.ts)。
 
 升级至 Pi SDK 1.7.0 后，SDK 读取旧 `showCacheMissNotices` 时，将其作为 `notices.cacheMisses`、`notices.cacheWarming`、`notices.compactionCosts` 和 `notices.reasoningDrops` 的初值。已单独设置的通知沿用各自的值。
 
-“设置 → Agent → 模型”管理根 [models.json](../packages/models/src/server/config-store.ts)。服务商和模型两级 `baseUrl`、协议、模型 ID 和参数都能直接查看或手改。设置页保存后，API Key 和 OAuth 凭据仅存在凭据库中；服务商和模型级每个 Header 的值单独写为 `$PI_MEME_SECRET_MODEL_<24位十六进制>`。引用绑定服务商、字段所属层级、Header 名称和目标 origin（协议、主机和端口）。模型级地址须与服务商同源。不要手工构造或在字段间复制引用。协议与字段见 [model-config.ts](../packages/contracts/src/model-config.ts)。
+“设置 → Agent → 模型”管理根 [models.json](../packages/config/src/server/models/config-store.ts)。服务商和模型两级 `baseUrl`、协议、模型 ID 和参数都能直接查看或手改。设置页保存后，API Key 和 OAuth 凭据仅存在凭据库中；服务商和模型级每个 Header 的值单独写为 `$PI_MEME_SECRET_MODEL_<24位十六进制>`。引用绑定服务商、字段所属层级、Header 名称和目标 origin（协议、主机和端口）。模型级地址须与服务商同源。不要手工构造或在字段间复制引用。协议与字段见 [model-config.ts](../packages/contracts/src/model-config.ts)。
 
 同一页可以登录 Pi 自带目录里的服务商。登录或退出后重连 Pi，模型选择器会刷新可用模型。会话正在运行时凭据仍会保存，重连失败时页面会提示稍后再点“重新连接”。通用登录调用 `ModelRuntime.login`，退出调用 `logout`。OpenAI 等登录用的设备标识写在 `runtime/auth/device-id`。
 
-Azure OpenAI 在内置服务商列表使用「配置 Azure」或「更新配置」。依次填写端点或资源名、部署映射和 API Key。多组映射以英文逗号分隔，例如 `gpt-6.2-sol=my-sol,gpt-6.2-astra=my-astra`。部署名称与目录里的模型 ID 相同时可略过映射。三个值一并写入当前 Host 的凭据存储，供模型请求使用。 [内置服务商登录](../packages/models/src/server/builtin-auth.ts)
+Azure OpenAI 在内置服务商列表使用「配置 Azure」或「更新配置」。依次填写端点或资源名、部署映射和 API Key。多组映射以英文逗号分隔，例如 `gpt-6.2-sol=my-sol,gpt-6.2-astra=my-astra`。部署名称与目录里的模型 ID 相同时可略过映射。三个值一并写入当前 Host 的凭据存储，供模型请求使用。 [内置服务商登录](../packages/config/src/server/models/builtin-auth.ts)
 
 默认模型和原生思考强度写入数据根的 `settings.json` 的 `defaultProvider`、`defaultModel`、`defaultThinkingLevel`。原生档位为 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；未设置时 Pi 使用 `medium`。同一文件里的 `modelThinkingLevels` 可按 `provider/modelId` 覆盖该模型的启动强度。新会话优先使用可用的显式默认模型，再按 Pi SDK 的服务商推荐顺序选取可用模型，最后取可用目录的首项。已选定模型的会话沿用自己的配置。对话选择器额外提供的 [Ultra 会话策略](sessions.md#思考强度与-ultra)不属于模型能力或默认原生档位。
 
@@ -135,7 +135,7 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 第一条带凭据的配置自动设为默认，生图与编辑共用默认模型。修改配置后下一次调用生效；删除默认模型后需重新选择。保存不发起生成请求。“生成测试图片”会明确提示可能产生费用，只验证生图能力。
 
-根 `image-generation.json` 保存名称、`baseUrl`、模型、尺寸、质量和默认项。通过设置页保存时仅 API Key 写入凭据库，文件里的 `apiKey` 变为 `$PI_MEME_SECRET_IMG_<24位十六进制>`，绑定图片配置 ID 与目标 origin。换目标或引用无效时不会使用旧 Key；在详情中重填或清除。保存和读取规则见[图片模型配置](../packages/image-generation/src/server/config-store.ts)。
+根 `image-generation.json` 保存名称、`baseUrl`、模型、尺寸、质量和默认项。通过设置页保存时仅 API Key 写入凭据库，文件里的 `apiKey` 变为 `$PI_MEME_SECRET_IMG_<24位十六进制>`，绑定图片配置 ID 与目标 origin。换目标或引用无效时不会使用旧 Key；在详情中重填或清除。保存和读取规则见[图片模型配置](../packages/agent-capabilities/src/server/image-generation/config-store.ts)。
 
 配置完成后，普通任务在“工作区内修改”或“完全权限”下自动获得内置 `image_gen` 工具；规划与只读模式不可使用。参数如下：
 
@@ -160,13 +160,13 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 Host 按全局 `mcp.json`、项目 `.pi/mcp.json`、`runtime/state/workspaces/<cwd-hash>/mcp-overrides.json` 合并。后两者**不展开 Host 凭据占位符**；对已定义全局服务的项目局部覆盖只允许 `enabled`、`exposure` 和 `toolExposure`。启用不是授权：项目来源（含项目覆盖）总是按配置指纹确认；全局服务在要求授权的模式下，或借用服务商账号时也须确认。授权保存在 `runtime/state/mcp-authorizations.json`：`global` 和 `workspace:<cwd-hash>` 各自记录服务名到指纹的映射。把授权字段写进 `mcp.json` 无效，需授权的配置改动后须重新确认。
 
-MCP 只在完全权限的普通任务中装配。连接目标或凭据字段变动后若提示绑定无效，到全局服务详情重填或移除该字段，再授权、检查；不会把旧凭据发给新目标。`auth.provider` 借用模型账号时，实际连接的 URL 也必须与该账号允许的 origin 相符。日志位于 `runtime/logs/mcp.log`；损坏配置保留原文件并报错。见[配置合并](../packages/mcp/src/server/config-loader.ts)、[凭据绑定](../packages/mcp/src/server/private-config.ts)和[运行时连接](../packages/mcp/src/server/runtime-config.ts)。
+MCP 只在完全权限的普通任务中装配。连接目标或凭据字段变动后若提示绑定无效，到全局服务详情重填或移除该字段，再授权、检查；不会把旧凭据发给新目标。`auth.provider` 借用模型账号时，实际连接的 URL 也必须与该账号允许的 origin 相符。日志位于 `runtime/logs/mcp.log`；损坏配置保留原文件并报错。见[配置合并](../packages/agent-capabilities/src/server/mcp/config-loader.ts)、[凭据绑定](../packages/agent-capabilities/src/server/mcp/private-config.ts)和[运行时连接](../packages/agent-capabilities/src/server/mcp/runtime-config.ts)。
 
 ## 指令、资源与主题
 
 Host 从数据根读取 `AGENTS.md`（同目录 `AGENTS.override.md` 优先）、`SYSTEM.md`、`APPEND_SYSTEM.md`。当前项目分别读取根目录 AGENTS 文件和 `.pi/SYSTEM.md`、`.pi/APPEND_SYSTEM.md`；指令不向祖先扫描。目标须为允许范围内的普通文件，越界或指向 Host 私有文件的链接不会被采用，正文不再当成文件名读取。
 
-界面从「插件 → 技能与规则」编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。Host 和项目 AGENTS 可组合，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。管理页只保存 Host 指令，携带读取修订；项目指令只读。具体优先级与写入边界见 [context-files.ts](../packages/pi-runtime/src/sdk/context-files.ts) 和 [instructions.ts](../packages/settings/src/server/instructions.ts)。
+界面从「插件 → 技能与规则」编辑。用户分组对应 AGENTS，系统分组对应 `SYSTEM.md` 与 `APPEND_SYSTEM.md`。Host 和项目 AGENTS 可组合，项目 SYSTEM/APPEND_SYSTEM 存在时使用项目项。管理页只保存 Host 指令，携带读取修订；项目指令只读。具体优先级与写入边界见 [context-files.ts](../packages/pi-runtime/src/sdk/context-files.ts) 和 [instructions.ts](../packages/config/src/server/settings/instructions.ts)。
 
 技能由 Host 从内置、项目 `.pi`、项目 `.agents`、Host 用户、原生 Pi、用户通用 `.agents` 和 App 插件七类来源发现。原生 Pi 和通用资源只读复用，不导入其设置、凭据、包或裸扩展。扫描范围、覆盖与软链接卸载见[七种技能来源](skills-and-extensions.md#七种技能来源)。
 
@@ -182,21 +182,21 @@ Desktop 正常关窗、退出、受控重新加载和存储维护前等待外观
 
 用户主题保存在 根 `themes/`，App 主题由插件的 `resources.themes/assets` 分发。主题保持 JSON，背景图来自包内素材，不执行 JavaScript 或任意 CSS；字段和范围见 [结构化主题](plugins.md#结构化主题)。
 
-内置默认深色主题定义在 [themes.ts](../packages/settings/src/shared/themes.ts)，当前采用沉墨哑光色板（主画布底色 `#08080a` / 顶栏与左栏壳层 `#15151b` / 浮起控件 `#23242b`，边框 `#2a2b33`，正文 `#d4d7dc`，辅助文字 `#858b94`，强调色 `#52a896`；主题背景未指定 `overlay` 时默认回退为 `#08080a`）。首屏与运行时暗色回退统一维护在 [tokens.css](../packages/ui/src/tokens.css)，同时提供暗色细线 `--surface-hairline` 及按明暗模式区分的输入框底色变量 `--composer-background` / `--composer-background-mobile` 供 [composer.tsx](../packages/chat/src/ui/composer/composer.tsx) 使用。调整默认深色色板时需同步更新桌面窗口与壳层回退（[main.ts](../apps/desktop/src/main/main.ts)、[create-window.ts](../apps/desktop/src/main/window/create-window.ts)、[recovery-page.ts](../apps/desktop/src/main/window/recovery-page.ts)；内置网页选取浮层回退在 [browser-guest.ts](../apps/desktop/src/preload/browser-guest.ts)，当前仍保留 `#0e0f11` / `#141619` / `#272b30` / `#52a896`）、Web/PWA 主题色（[index.html](../apps/web/index.html)、[site.webmanifest](../apps/web/public/site.webmanifest)）及终端默认 ANSI 暗色表（[terminal-appearance.ts](../packages/terminal/src/ui/terminal-appearance.ts)）。
+内置默认深色主题定义在 [themes.ts](../packages/config/src/shared/settings/themes.ts)，当前采用沉墨哑光色板（主画布底色 `#08080a` / 顶栏与左栏壳层 `#15151b` / 浮起控件 `#23242b`，边框 `#2a2b33`，正文 `#d4d7dc`，辅助文字 `#858b94`，强调色 `#52a896`；主题背景未指定 `overlay` 时默认回退为 `#08080a`）。首屏与运行时暗色回退统一维护在 [tokens.css](../packages/ui/src/tokens.css)，同时提供暗色细线 `--surface-hairline` 及按明暗模式区分的输入框底色变量 `--composer-background` / `--composer-background-mobile` 供 [composer.tsx](../packages/conversation/src/ui/chat/composer/composer.tsx) 使用。调整默认深色色板时需同步更新桌面窗口与壳层回退（[main.ts](../apps/desktop/src/main/main.ts)、[create-window.ts](../apps/desktop/src/main/window/create-window.ts)、[recovery-page.ts](../apps/desktop/src/main/window/recovery-page.ts)；内置网页选取浮层回退在 [browser-guest.ts](../apps/desktop/src/preload/browser-guest.ts)，当前仍保留 `#0e0f11` / `#141619` / `#272b30` / `#52a896`）、Web/PWA 主题色（[index.html](../apps/web/index.html)、[site.webmanifest](../apps/web/public/site.webmanifest)）及终端默认 ANSI 暗色表（[terminal-appearance.ts](../packages/workbench-tools/src/ui/terminal/terminal-appearance.ts)）。
 
-代码高亮配色通过 `appearance.lightCodeTheme` 与 `appearance.darkCodeTheme` 分别配置浅色和深色模式下的 Shiki 主题，默认浅色为 WCAG AA 校准版 `catppuccin-latte`（Catppuccin Latte）、深色为 `catppuccin-mocha`（Catppuccin Mocha），运行时由 [apply.ts](../packages/settings/src/ui/theme/apply.ts) 写入根节点 `data-code-theme`。外观页提供 10 套内置配色（6 套深色：`catppuccin-mocha`、`everforest-dark`、`one-dark-pro`、`tokyo-night`、`dracula`、`github-dark-default`；4 套浅色：`catppuccin-latte`、`everforest-light`、`one-light`、`github-light-default`），支持跨明暗自由混搭：代码配色与界面同明暗时保持透明底色以兼容主题壁纸，跨明暗混搭时自动注入高可读局部表面底色、前景色与边框变量。定义见 [settings.ts](../packages/contracts/src/settings.ts)、[appearance.ts](../packages/settings/src/shared/appearance.ts) 与 [syntax-themes.ts](../packages/ui/src/lib/syntax-themes.ts)。
+代码高亮配色通过 `appearance.lightCodeTheme` 与 `appearance.darkCodeTheme` 分别配置浅色和深色模式下的 Shiki 主题，默认浅色为 WCAG AA 校准版 `catppuccin-latte`（Catppuccin Latte）、深色为 `catppuccin-mocha`（Catppuccin Mocha），运行时由 [apply.ts](../packages/config/src/ui/settings/theme/apply.ts) 写入根节点 `data-code-theme`。外观页提供 10 套内置配色（6 套深色：`catppuccin-mocha`、`everforest-dark`、`one-dark-pro`、`tokyo-night`、`dracula`、`github-dark-default`；4 套浅色：`catppuccin-latte`、`everforest-light`、`one-light`、`github-light-default`），支持跨明暗自由混搭：代码配色与界面同明暗时保持透明底色以兼容主题壁纸，跨明暗混搭时自动注入高可读局部表面底色、前景色与边框变量。定义见 [settings.ts](../packages/contracts/src/settings.ts)、[appearance.ts](../packages/config/src/shared/settings/appearance.ts) 与 [syntax-themes.ts](../packages/ui/src/lib/syntax-themes.ts)。
 
-外观页另提供输入框「下雪限定」开关（`appearance.snowfall`，默认 `false`，运行时同步到 `data-snowfall`）。手动开启后，在桌面主输入框工作区外框与侧聊输入框上方渲染飘雪积雪，并在输入框内部边角呈现冰霜结晶与霜雾（实现见 [composer-snowfall.tsx](../packages/chat/src/ui/composer/composer-snowfall.tsx) 与 [theme-settings.tsx](../packages/settings/src/ui/theme-settings.tsx)）；页面隐藏或输入框移出视口时自动暂停动画循环。该开关为独立外观效果，当前不随「减少动态效果」（`reducedMotion`）自动关闭。
+外观页另提供输入框「下雪限定」开关（`appearance.snowfall`，默认 `false`，运行时同步到 `data-snowfall`）。手动开启后，在桌面主输入框工作区外框与侧聊输入框上方渲染飘雪积雪，并在输入框内部边角呈现冰霜结晶与霜雾（实现见 [composer-snowfall.tsx](../packages/conversation/src/ui/chat/composer/composer-snowfall.tsx) 与 [theme-settings.tsx](../packages/config/src/ui/settings/theme-settings.tsx)）；页面隐藏或输入框移出视口时自动暂停动画循环。该开关为独立外观效果，当前不随「减少动态效果」（`reducedMotion`）自动关闭。
 
-进入外观页后，三个字体选择器共用字体列表，代码字体优先显示等宽字体。Desktop 后台读取本机 Host 的字体：macOS 通过系统自带的 `osascript` 调用 AppKit；Windows 通过随包原生程序调用 DirectWrite，读取字体族名、字重、斜体和等宽属性，映射为现有四种样式。列表由 Host 进程内存缓存，读取失败可重试；安装或移除字体后需重启 Host 更新列表。其他 Desktop 系统保持默认字体选项。实现见 [fonts.ts](../packages/settings/src/server/fonts.ts)。
+进入外观页后，三个字体选择器共用字体列表，代码字体优先显示等宽字体。Desktop 后台读取本机 Host 的字体：macOS 通过系统自带的 `osascript` 调用 AppKit；Windows 通过随包原生程序调用 DirectWrite，读取字体族名、字重、斜体和等宽属性，映射为现有四种样式。列表由 Host 进程内存缓存，读取失败可重试；安装或移除字体后需重启 Host 更新列表。其他 Desktop 系统保持默认字体选项。实现见 [fonts.ts](../packages/config/src/server/settings/fonts.ts)。
 
 独立 Web 读取浏览器所在设备的字体，不使用远端 Host 的字体目录。常见字体候选先用 canvas 探测浏览器是否可绘制；搜索框也可输入本机字体名称，探测可用后选择或按 Enter 应用。支持 Local Font Access API 的 Chromium 浏览器在 HTTPS 或 localhost 下可点击“读取全部本机字体”请求权限，已授权时进入外观页自动读取；再次点击可重新读取目录。其他浏览器、普通远程 HTTP 或拒绝权限时仍可使用候选列表和名称探测。候选与手动输入的样式允许浏览器合成，完整目录按系统样式名映射四种字形；Web 等宽属性由字符宽度推断。canvas 探测和样式名解析存在浏览器隐私设置、字体别名及语言差异等限制。
 
-两种入口均不读取或传输字体文件。Web 字体目录留在浏览器，只有选中的字体与字形按现有外观保存规则写入外观 Host；目录读取、权限失败或字体暂时不可用不改写已保存的选择，换设备后浏览器可使用 CSS 字体栈回退。实现见 [browser-fonts.ts](../packages/settings/src/ui/browser-fonts.ts)、[use-font-catalog.ts](../packages/settings/src/ui/use-font-catalog.ts) 与 [theme-settings.tsx](../packages/settings/src/ui/theme-settings.tsx)。
+两种入口均不读取或传输字体文件。Web 字体目录留在浏览器，只有选中的字体与字形按现有外观保存规则写入外观 Host；目录读取、权限失败或字体暂时不可用不改写已保存的选择，换设备后浏览器可使用 CSS 字体栈回退。实现见 [browser-fonts.ts](../packages/config/src/ui/settings/browser-fonts.ts)、[use-font-catalog.ts](../packages/config/src/ui/settings/use-font-catalog.ts) 与 [theme-settings.tsx](../packages/config/src/ui/settings/theme-settings.tsx)。
 
 ## 凭据
 
-[FileCredentialStore](../packages/pi-adapter/src/file-credentials.ts) 将模型、MCP、生图和远程访问凭据封装在 `runtime/auth/auth.json` 的 AES-256-GCM 密文中，密钥位于同目录的 `auth.key`。例外是供 SSH 探测的本机 `host:token`：它保存在 `auth.json` 顶层，**整个文件均须保密**。在 POSIX 上，凭据目录为 `0700`，这两份文件为 `0600`。备份或恢复 v3 时应离线保留整个目录及访问权限；不要单独分享配置、密钥、备份或包含它们的日志。
+[FileCredentialStore](../packages/host/src/file-credentials.ts) 将模型、MCP、生图和远程访问凭据封装在 `runtime/auth/auth.json` 的 AES-256-GCM 密文中，密钥位于同目录的 `auth.key`。例外是供 SSH 探测的本机 `host:token`：它保存在 `auth.json` 顶层，**整个文件均须保密**。在 POSIX 上，凭据目录为 `0700`，这两份文件为 `0600`。备份或恢复 v3 时应离线保留整个目录及访问权限；不要单独分享配置、密钥、备份或包含它们的日志。
 
 手工在全局 JSON 写入字面量密钥会使该文件带有明文，Host 不会仅因读取就重写文件。优先用设置页填写；保存对应配置时会把敏感值收回凭据库。随机占位符不是操作系统环境变量，不支持借用其他服务的槽或执行 `!command` 取值；丢失绑定请重填，不从原生 Pi 或旧 macOS 钥匙串恢复。
 
@@ -272,7 +272,7 @@ Windows 11 x64 本机 Host 使用 PSEC 执行受限命令、插件和 Agent 受�
 
 其他位置的硬链接逐个核对：仍有名称位于写入白名单外的文件设为只读，所有名称都在白名单内的文件仍可写。命令运行期间保留共享文件和可写祖先目录的保护句柄，禁止通过改名或删除绕过只读规则；逐文件保护时，其他进程正写入共享文件会拒绝启动。命令及后代退出后释放句柄。连到显式受保护路径的硬链接仍拒绝启动。取消、超时、控制方退出和主进程结束均清理整个 Job。
 
-受限插件只读取固定 Node、插件目录、私有 scratch 与获准的工作区；原始网络、命名管道和派生进程被拒绝。Windows 工作区写入需同时授权 `workspace.read`；缺少该授权时拒绝启动，不扩大读取权限。协议使用标准输入输出，日志走 stderr，关闭或撤权等待进程树退出。实现见 [Windows 原生后端](../packages/windows-native/native/src/sandbox.rs) 与 [权限接线](../packages/pi-runtime/src/sdk/windows-sandbox.ts)。
+受限插件只读取固定 Node、插件目录、私有 scratch 与获准的工作区；原始网络、命名管道和派生进程被拒绝。Windows 工作区写入需同时授权 `workspace.read`；缺少该授权时拒绝启动，不扩大读取权限。协议使用标准输入输出，日志走 stderr，关闭或撤权等待进程树退出。实现见 [Windows 原生后端](../packages/pi-runtime/native/src/sandbox.rs) 与 [权限接线](../packages/pi-runtime/src/sdk/windows-sandbox.ts)。
 
 ### Linux 与 WSL 隔离
 
@@ -288,28 +288,11 @@ WSL 按实际 mountinfo 识别 Windows 驱动器，拒绝用作受限工作区�
 
 Ubuntu 的 AppArmor 或内核策略可能限制 user namespace。应用不关闭 AppArmor、不修改 sysctl；依赖或探测失败时查看 `restrictedAccessReason`，修复后重启 Host，不自动退回完全权限。安装要求见[Linux 与 WSL 环境](getting-started.md#linux-与-wsl-环境)，源码见 [linux-sandbox.ts](../packages/pi-runtime/src/sdk/linux-sandbox.ts)。
 
-### 插件执行与授权
+### 外部插件
 
-SDK 3 将 `agent/server` 分为 `trusted` 与 `restricted`。可信 Server 是 Host Node 代码，可信 Agent 在会话 Worker 中执行，UI 是宿主同源 React；三者分别取得信任授权，不能把它们称为恶意代码沙箱。受限入口运行真正 JS/TS 构建产物，使用独立进程、固定 Node 与 OS 沙箱，不通过 VM 或线程模拟隔离。
+旧版 SDK 2/3、`trusted`/`restricted` 双路 JS 沙箱、Chord 服务作用域及外部 UI 授权已完整移除。当前外部插件由 [plugins/core](../plugins/core/)（`@pi-meme/plugins`）统一校验并加载为 Headless 能力单元（`definePlugin` / 原生 Pi 扩展）或声明式资源（`themes`/`skills`/`assets`）。
 
-| 任务边界             | 受限入口                         | 工作区         | 网络与共享数据      | 可信入口             |
-| -------------------- | -------------------------------- | -------------- | ------------------- | -------------------- |
-| Plan                 | 不加载 Agent 入口                | 不适用         | 不适用              | 不导入               |
-| 普通 read-only       | 不加载 Agent 入口                | 不适用         | 不适用              | 不导入               |
-| 普通 workspace-write | 不加载 Agent 入口                | 不适用         | 不适用              | 不导入               |
-| 普通 full-access     | restricted-only 仍按受限上限运行 | 最多获准工作区 | 受限入口仍走 broker | 仅明确授权的可信入口 |
-
-有效能力取 manifest 申请、用户 grant、项目可用策略、任务 mode/access 与实际运行边界的交集。安装、启用和会话选择不自动授予能力。工具 `effect/capabilities` 是分派检查，不替代 OS 拒写；同一个可写进程内的 read 标签也不提供逐工具 OS 隔离。
-
-[runtime/state/plugins.json 管理](../packages/plugin-runtime/src/manager.ts) 保存 policyHash、grant revision 与可信入口、UI 能力、受限访问、网络、命名共享数据、发送前处理器的授权。代码或申请变化后旧授权不匹配；SDK 2 记录保留为不兼容，不执行旧入口、不删除私有数据。读取损坏文件时保留原文件并报告，不默认扩大授权。
-
-受限启动器见 [plugin-sandbox.ts](../packages/host/src/plugin-sandbox.ts)，协议与生命周期见 [restricted-runner.ts](../packages/plugin-runtime/src/restricted-runner.ts)。Linux 使用 bubblewrap 的 user/pid/ipc/net namespace 与 seccomp；工作区按权限只读或可写，环境使用白名单，不继承模型 key、代理、SSH socket 或 Node 注入变量。macOS 使用单独的 deny-by-default profile；Windows 使用上节的 PSEC 后端，WSL Windows 盘工作区拒绝受限插件。不能把 Host 数据根或其私有目录直接授权为插件工作区，只有明确选中的受管 standalone/worktree 子目录可作为工作区；路径别名先解析 realpath。平台缺少必要能力时拒绝执行，不降级为无沙箱。macOS 签名后 Node/JIT 与沙箱行为需在真实目标产物单独验收，Linux 检查不能代表 macOS 已通过。
-
-独立插件能力探测见 [plugin-sandbox-probe.ts](../packages/host/src/plugin-sandbox-probe.ts)，结果通过连接的 `restrictedPluginRuntimeSupported/restrictedPluginRuntimeReason` 提供，不能用旧 `restrictedAccessSupported` 的 bash 检查代替。探测运行 Node 并检查工作区读写、边界秘密、TCP/Unix socket、子进程与环境白名单；它不代替真实插件协议、取消和目标产物的专项测试。开发态 Node 准备命令见 [受限 Node 运行时](plugins.md#受限-node-运行时)。
-
-原始网络与本机 Host 通道不属于受限接口。HTTPS 走 Host broker，精确校验 origin、method、DNS 地址与重定向；默认不联网、不继承 Cookie、代理或模型认证。插件凭据使用自身 credentialRef，由 Host 注入，不把明文交给 runner。命名共享数据仅包含可信 Server 显式发布并获准读取的 JSON，不自动共享 plugin-data 目录。GET/HEAD 不能保证远端服务没有副作用。
-
-撤销或收窄受限授权需要取消旧调用并重建进程，不能只更新 JS policy。可信代码已发生的外部副作用不能靠撤权回滚；怀疑恶意代码时停用并重启 Host。工作区内用户主动放入的秘密或硬链接、强 CPU/RSS 配额、OS 内核漏洞防护不属于此沙箱保证。更多 API 见 [App 插件](plugins.md)。
+插件的安装、启停、重载和卸载由 Host 管理，结果与诊断通过 [PluginSummary](../packages/contracts/src/plugins.ts) 暴露给设置页。Headless TUI 排除边界（交互/接管型 API fail-fast，被动注册方法默认告警忽略、`strictHeadless: true` 时在加载阶段报错）详见 [插件开发](plugins.md#tui-排除边界)。
 
 ## 键盘快捷键
 
@@ -323,7 +306,7 @@ SDK 3 将 `agent/server` 分为 `trusted` 与 `restricted`。可信 Server 是 H
 - **内置只读／编辑快捷键（不可改绑）**：
   - **聊天输入框**：`Enter` 发送消息（补全展开时优先确认补全）、`Shift+Enter` 换行、`↑ / ↓` 选择补全项、`Tab / Enter` 接受补全或输入预测、`Escape` 关闭补全或取消排队消息编辑（不清空草稿）。
   - **文件面板**：快捷键手册展示的内置项包含 `Mod+S`（保存当前文件修改）与 `Mod+F`（在已打开的文本或 Markdown 标签页呼出文内查找栏，支持大小写、全字、正则与选区查找；焦点位于目录搜索框时全选搜索词，非文本标签页时聚焦目录搜索框，完整视图文件模式下焦点位于页面主体时亦可触发）。
-  - **文件工作台作用域快捷键**：焦点位于文件面板内时，还支持 `Mod+P`（不含 Shift，打开快速打开弹窗）、`Alt+←` / `Alt+→`（浏览历史后退／前进），以及文内查找栏打开时的 `Mod+G` / `Shift+Mod+G`（或 `F3` / `Shift+F3` 跳转上下项）与查找选项切换（macOS 为 `Cmd+Alt+C/W/R/L`，其他平台为 `Alt+C/W/R/L`，依次切换大小写、全字、正则与选区查找）；`Escape` 按优先级依次关闭划词菜单、文内查找栏、窄屏目录抽屉，或在完整视图下切回聊天标签（分栏模式下焦点在面板内时收起右侧栏）。面板刻意不绑定 `Mod+W`，避免与浏览器或 Electron 关闭标签／窗口冲突。实现见 [files-panel.tsx](../packages/file-directory/src/ui/files-panel.tsx)、[use-file-find.ts](../packages/file-directory/src/ui/use-file-find.ts) 与 [file-find-bar.tsx](../packages/file-directory/src/ui/file-find-bar.tsx)，完整交互见 [文件工作台](files.md)。
+  - **文件工作台作用域快捷键**：焦点位于文件面板内时，还支持 `Mod+P`（不含 Shift，打开快速打开弹窗）、`Alt+←` / `Alt+→`（浏览历史后退／前进），以及文内查找栏打开时的 `Mod+G` / `Shift+Mod+G`（或 `F3` / `Shift+F3` 跳转上下项）与查找选项切换（macOS 为 `Cmd+Alt+C/W/R/L`，其他平台为 `Alt+C/W/R/L`，依次切换大小写、全字、正则与选区查找）；`Escape` 按优先级依次关闭划词菜单、文内查找栏、窄屏目录抽屉，或在完整视图下切回聊天标签（分栏模式下焦点在面板内时收起右侧栏）。面板刻意不绑定 `Mod+W`，避免与浏览器或 Electron 关闭标签／窗口冲突。实现见 [files-panel.tsx](../packages/workbench-tools/src/ui/file-directory/files-panel.tsx)、[use-file-find.ts](../packages/workbench-tools/src/ui/file-directory/use-file-find.ts) 与 [file-find-bar.tsx](../packages/workbench-tools/src/ui/file-directory/file-find-bar.tsx)，完整交互见 [文件工作台](files.md)。
 
 ## 内置浏览器
 

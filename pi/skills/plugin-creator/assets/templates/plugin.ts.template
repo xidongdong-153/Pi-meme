@@ -1,0 +1,24 @@
+import { Type } from 'typebox'
+import { definePlugin, defineTool } from '@pi-meme/plugins/sdk/plugin'
+
+export default definePlugin({
+  id: '{{packageName}}',
+  name: '{{displayName}}',
+  description: '{{description}}',
+  setup(ctx) {
+    ctx.registerTool(
+      defineTool({
+        name: '{{toolName}}_time',
+        label: '读取当前时间',
+        description: '返回当前 UTC 时间。',
+        parameters: Type.Object({}),
+        async execute() {
+          return {
+            content: [{ type: 'text', text: new Date().toISOString() }],
+            details: {},
+          }
+        },
+      }),
+    )
+  },
+})

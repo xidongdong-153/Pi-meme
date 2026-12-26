@@ -11,7 +11,7 @@ paths:
   - 'apps/mcp/src/local-client-config.ts'
   - 'packages/host/src/session-cleanup.ts'
   - 'packages/host/src/ssh-connections.ts'
-  - 'packages/memory/src/server/store.ts'
+  - 'packages/automation/src/server/memory/store.ts'
 ---
 
 # 数据目录与存储维护

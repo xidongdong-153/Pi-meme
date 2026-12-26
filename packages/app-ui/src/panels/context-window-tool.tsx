@@ -13,7 +13,7 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { formatAgentName } from '@pi-meme/ui/lib/agent-name'
 import { agentStatusLabel } from './subagents-panel'
-import { ContextWindowPanel } from '@pi-meme/context-window/ui/context-window-panel'
+import { ContextWindowPanel } from '@pi-meme/config/ui/context-window/context-window-panel'
 import type { PanelDataFact } from '../layout/panel-availability'
 import { panelsRetiredEvent } from '../layout/panel-layout'
 

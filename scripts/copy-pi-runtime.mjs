@@ -17,7 +17,6 @@ import { build } from 'esbuild'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { prepareNodePty } from './prepare-node-pty.mjs'
-import { chordPackagePaths } from '../packages/plugin-devkit/src/chord-package-paths.mjs'
 import { modelGuide } from '../packages/pi-runtime/src/sdk/model-guide.mjs'
 import { fileURLToPath } from 'node:url'
 
@@ -44,7 +43,6 @@ function piPackageFilter(source) {
 export async function copyPiRuntime(targetDir) {
   const packages = [
     { name: piPackage, filter: piPackageFilter },
-    ...chordPackagePaths(sourceRoot).map((name) => ({ name, filter: copyFilter })),
     { name: '@earendil-works/pi-agent-core', filter: copyFilter },
     { name: 'jiti', filter: copyFilter },
     { name: 'quickjs-wasi', filter: copyFilter },

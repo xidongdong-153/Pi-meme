@@ -5,11 +5,11 @@ paths:
   - packages/host/src/system-operations.ts
   - packages/host/src/project-audit.ts
   - packages/host/src/system-client-bridge.ts
-  - packages/pi-adapter/src/system-tools.ts
+  - packages/workbench-tools/src/agent/system-tools.ts
   - packages/app-ui/src/session/use-system-client.ts
   - packages/contracts/src/browser-agent.ts
   - packages/host/src/memory-system.ts
-  - packages/pi-adapter/src/browser-run.ts
+  - packages/browser/src/agent/browser-run.ts
   - packages/pi-runtime/src/extensions/browser-disclosure.ts
 ---
 
@@ -170,7 +170,7 @@ Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 
 
 网页属于发起对话的 Desktop 和明确会话。读取、等待、控制台与网络观测复用已加载的标签，默认静默保留前台焦点。能力目录按客户端实际支持报告 `available`，Web 入口的 Desktop 网页操作不可用。Host 通过 [browser-agent.ts](../packages/contracts/src/browser-agent.ts) 中的非版本化能力名协商功能：`browser-interaction`、`browser-ownership`、`browser-handoff-resume`、`browser-batch-extended`、`browser-run`、`browser-profiles`、`browser-daily-chrome`（例如仅在 Host 声明 `browser-ownership` 后才注册 `browser.cleanup`）。浏览器档案只读集合 `browserClientReadNames`（统一带 `group: 'profile'`，支持可选 `profileId` 参数，默认读取全局 `activeProfileId` 并在 `scope.profileId` 回传）定义于 [system-client-reads.ts](../packages/contracts/src/system-client-reads.ts)，绝不暴露本机密文密码库。
 
-写入（含 `browser.evaluate`、`browser.fetch` 与 `browser_run`）需要普通任务和完全权限，默认开启，无需额外浏览器开关；客户端写操作按会话 `owner` 串行排队（`browser.downloads.saveToWorkspace` 免锁）。`browser.*` 操作失败（包括写操作抛出的 `SystemReadError`）会在 [system-tools.ts](../packages/pi-adapter/src/system-tools.ts) 与 [worker-session.ts](../packages/pi-adapter/src/worker-session.ts) 返回结构化 `{code, message, details}`。
+写入（含 `browser.evaluate`、`browser.fetch` 与 `browser_run`）需要普通任务和完全权限，默认开启，无需额外浏览器开关；客户端写操作按会话 `owner` 串行排队（`browser.downloads.saveToWorkspace` 免锁）。`browser.*` 操作失败（包括写操作抛出的 `SystemReadError`）会在 [system-tools.ts](../packages/workbench-tools/src/agent/system-tools.ts) 与 [worker-session.ts](../packages/pi-runtime/src/worker/worker-session.ts) 返回结构化 `{code, message, details}`。
 
 | 操作                                                            | 参数                                                    | 返回与行为                                                                                                                                                                                                                                                                      |
 | --------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -196,7 +196,7 @@ Agent 不通过此目录修改记忆设置或清空整个 Host。管理 HostApi 
 | `browser.evaluate` / `fetch`                                    | `[tabId, documentId, ...]`                              | 完全权限下默认可用。`evaluate` 在主世界执行有界 JS 返回纯 JSON；`fetch` 复用页面登录态发起 HTTP(S)/相对路径请求（`timeoutMs` 100–20000，默认 10000）。已执行过密码自动填充的文档在完整主帧导航前被污点锁拒绝（`permission-denied` + `reason: 'credential-tainted-document'`）。 |
 | `browser.handOff`                                               | `[tabId,{reason,actionHint?,resumeHint?}]`              | 遇到登录、验证码、2FA 或网站权限确认时切出标签、记录幂等 `handoffId` 并发出 `agent-handoff` 提示，立即返回 `{ handedOff: true, tabId, handoffId }`（不阻塞等待用户操作）。                                                                                                      |
 
-**受控 JS 编排工具 `browser_run`**（[browser-run.ts](../packages/pi-adapter/src/browser-run.ts)）：在 [agent-access.ts](../packages/contracts/src/agent-access.ts) 的 `builtinAgentToolRequirements` 登记为 `full-access`。默认不激活，仅在普通任务完全权限且客户端能力为 `interactive` 时，通过 `enable_browser({ topic: 'script' })`（[browser-disclosure.ts](../packages/pi-runtime/src/extensions/browser-disclosure.ts)）调用 `pi.setActiveTools` 动态激活。底层复用 QuickJS-WASM `CodemodeSandbox`（堆上限 `128 MiB`、超时默认 `90s` / 上限 `180s`、单脚本 `maxOps = 40`、每会话最多 1 个在跑 Worker），以冻结 IIFE Prelude 暴露 `browser`（`list`/`open`/`use`/`cleanup`）与 `page`（自动追踪 `documentId` 与 `openedTabs`）API，所有请求经宿主 `__browserOp`（`spread: true`）转发至既有 `systemToolRequest`。一旦操作返回 `user-takeover`/`user-abort` 取消、调用 `page.handOff()` 或超过 `maxOps`，宿主在结果返回 VM 前直接终止 Worker（脚本内 `try/catch` 无法绕过）。文本输出合并截断至 48 KiB 并附操作统计与紧凑 `workspaceSummary`，`image()` 截图作为独立原生图片块返回（单张 ≤ 8 MiB，单脚本最多 4 张）。
+**受控 JS 编排工具 `browser_run`**（[browser-run.ts](../packages/browser/src/agent/browser-run.ts)）：在 [agent-access.ts](../packages/contracts/src/agent-access.ts) 的 `builtinAgentToolRequirements` 登记为 `full-access`。默认不激活，仅在普通任务完全权限且客户端能力为 `interactive` 时，通过 `enable_browser({ topic: 'script' })`（[browser-disclosure.ts](../packages/pi-runtime/src/extensions/browser-disclosure.ts)）调用 `pi.setActiveTools` 动态激活。底层复用 QuickJS-WASM `CodemodeSandbox`（堆上限 `128 MiB`、超时默认 `90s` / 上限 `180s`、单脚本 `maxOps = 40`、每会话最多 1 个在跑 Worker），以冻结 IIFE Prelude 暴露 `browser`（`list`/`open`/`use`/`cleanup`）与 `page`（自动追踪 `documentId` 与 `openedTabs`）API，所有请求经宿主 `__browserOp`（`spread: true`）转发至既有 `systemToolRequest`。一旦操作返回 `user-takeover`/`user-abort` 取消、调用 `page.handOff()` 或超过 `maxOps`，宿主在结果返回 VM 前直接终止 Worker（脚本内 `try/catch` 无法绕过）。文本输出合并截断至 48 KiB 并附操作统计与紧凑 `workspaceSummary`，`image()` 截图作为独立原生图片块返回（单张 ≤ 8 MiB，单脚本最多 4 张）。
 
 Host 的 `browserFiles` 桥接实现在 [service.ts](../packages/host/src/service.ts) 与 [system-operations.ts](../packages/host/src/system-operations.ts)：上传使用 `O_NOFOLLOW` 和 `realpath` 检查，拒绝符号链接越界、非普通文件及 Host 私有路径；下载保存同样校验目标相对路径归属当前工作区。
 

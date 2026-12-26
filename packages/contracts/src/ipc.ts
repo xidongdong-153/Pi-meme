@@ -58,7 +58,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
           'mode',
           'plan',
           'visualization',
-          'clientProcessingAudit',
           'model',
           'thinkingLevel',
           'serviceTier',
@@ -73,7 +72,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     mode,
     plan,
     visualization,
-    clientProcessingAudit,
     model,
     thinkingLevel,
     serviceTier,
@@ -116,28 +114,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
   }
   if (thinkingLevel !== undefined && !sessionThinkingLevels.includes(thinkingLevel)) throw new Error('思考强度无效')
   if (
-    clientProcessingAudit !== undefined &&
-    (!Array.isArray(clientProcessingAudit) ||
-      clientProcessingAudit.length > 64 ||
-      clientProcessingAudit.some(
-        (entry) =>
-          !entry ||
-          typeof entry !== 'object' ||
-          Array.isArray(entry) ||
-          Object.keys(entry).some(
-            (key) =>
-              !['attemptId', 'pluginId', 'generation', 'hookId', 'outcome', 'reason', 'userConfirmedAt'].includes(key),
-          ) ||
-          ![entry.attemptId, entry.pluginId, entry.hookId].every((id) => typeof id === 'string' && id.length <= 256) ||
-          !Number.isSafeInteger(entry.generation) ||
-          !['pass', 'replace', 'block', 'error', 'timeout', 'skipped'].includes(entry.outcome) ||
-          (entry.reason !== undefined && typeof entry.reason !== 'string') ||
-          (entry.userConfirmedAt !== undefined &&
-            (typeof entry.userConfirmedAt !== 'string' || !Number.isFinite(Date.parse(entry.userConfirmedAt)))),
-      ))
-  )
-    throw new Error('客户端处理来源记录无效')
-  if (
     pluginMentions !== undefined &&
     (!Array.isArray(pluginMentions) ||
       pluginMentions.length > 64 ||
@@ -163,7 +139,6 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     ...(accessRevision === undefined ? {} : { accessRevision }),
     ...(plan ? { plan } : {}),
     ...(visualization ? { visualization: structuredClone(visualization) } : {}),
-    ...(clientProcessingAudit === undefined ? {} : { clientProcessingAudit }),
     ...(pluginMentions?.length
       ? {
           pluginMentions: pluginMentions.map((entry) => ({

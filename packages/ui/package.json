@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./assets/builtin": "./src/assets/builtin.ts",
+    "./assets/file-icons": "./src/assets/file-icons.ts",
+    "./assets/file-icons.css": "./src/assets/file-icons.css",
     "./components/file-icon": "./src/components/file-icon.tsx",
     "./components/skill-origin-badge": "./src/components/skill-origin-badge.tsx",
     "./components/session-name-input": "./src/components/session-name-input.tsx",
@@ -55,7 +58,6 @@
     "./components/ui/dropdown-menu": "./src/components/ui/dropdown-menu.tsx",
     "./components/plugin-tool-card": "./src/components/plugin-tool-card.tsx",
     "./components/plugin-message": "./src/components/plugin-message.tsx",
-    "./components/plugin-message-actions": "./src/components/plugin-message-actions.tsx",
     "./components/visualization-renderer": "./src/components/visualization-renderer.tsx",
     "./components/code-block": "./src/components/code-block.tsx",
     "./components/image-viewer": "./src/components/image-viewer.tsx",
@@ -65,7 +67,6 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@pi-meme/assets": "workspace:*",
     "@pi-meme/contracts": "workspace:*",
     "@radix-ui/react-collapsible": "^1.1.20",
     "@radix-ui/react-context-menu": "^2.3.7",

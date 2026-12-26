@@ -98,5 +98,6 @@ apps/server/dist/
 apps/mcp/dist/
 apps/mcp/config.json
 packages/*/dist/
+plugins/core/dist/
 plugins/*/dist/
 pi/skills/plugin-creator/dist/

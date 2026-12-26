@@ -9,7 +9,7 @@ import type {
   SwarmTask,
   SwarmWorkspaceMode,
 } from '@pi-meme/contracts/swarm'
-import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
+import { THINKING_LEVEL_LABELS } from '@pi-meme/config/ui/models/thinking-config'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'

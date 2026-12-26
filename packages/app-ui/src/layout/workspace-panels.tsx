@@ -61,7 +61,7 @@ import {
   type BrowserTab,
   type BrowserTabAgentState,
 } from '@pi-meme/contracts/browser'
-import type { UiContributionProps, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
+import type { UiContributionProps, UiPanel, UiTarget } from './panel-types'
 import { PageHeader, PageHeaderNavigation, PageHeaderSidebar } from './page-header'
 import type { SidebarLayout } from './use-sidebar-layout'
 import {

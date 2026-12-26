@@ -15,8 +15,7 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@pi-meme/contracts": "workspace:*",
-    "@pi-meme/plugin-sdk": "workspace:*"
+    "@pi-meme/contracts": "workspace:*"
   },
   "devDependencies": {
     "vitest": "5.0.5"

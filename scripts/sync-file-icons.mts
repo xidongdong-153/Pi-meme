@@ -10,7 +10,7 @@ import { format, resolveConfig } from 'prettier'
 // 更新时修改固定提交，再运行 pnpm exec tsx scripts/sync-file-icons.mts。
 const commit = 'b6915da9f6889b683a110aa747de96c2820a537d'
 const repo = fileURLToPath(new URL('..', import.meta.url))
-const assets = path.join(repo, 'packages/assets')
+const assets = path.join(repo, 'packages/ui/src/assets')
 const sourceUrl = `https://github.com/catppuccin/vscode-icons/tree/${commit}`
 const temporary = await mkdtemp(path.join(tmpdir(), 'pi-meme-file-icons-'))
 const prettier = await resolveConfig(path.join(repo, 'package.json'))
@@ -105,14 +105,14 @@ try {
     .map(([name, values]) => `export const ${name}: Record<string, string> = ${JSON.stringify(values)}`)
     .join('\n')}`
   await writeFile(
-    path.join(assets, 'src/file-icon-data.ts'),
+    path.join(assets, 'file-icon-data.ts'),
     await format(generated, { ...prettier, parser: 'typescript' }),
   )
   const css = `.pi-file-icon {\n${[...colors]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, value]) => `--file-icon-${name}: light-dark(${value.light}, ${value.dark});`)
     .join('\n')}\n}`
-  await writeFile(path.join(assets, 'src/file-icons.css'), await format(css, { ...prettier, parser: 'css' }))
+  await writeFile(path.join(assets, 'file-icons.css'), await format(css, { ...prettier, parser: 'css' }))
   await writeFile(path.join(destination, 'LICENSE'), await readFile(path.join(source, 'LICENSE')))
   console.log(`已同步 ${names.length} 个 Catppuccin 图标，提交：${commit}`)
 } finally {

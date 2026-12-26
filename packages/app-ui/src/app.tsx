@@ -16,13 +16,13 @@ import {
   type LinkedFileTab,
 } from './panels/linked-file-panel'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
-import { MarkdownLinkContext } from '@pi-meme/chat/ui/content/markdown-link'
+import { MarkdownLinkContext } from '@pi-meme/conversation/ui/chat/content/markdown-link'
 import type { LinkPreview } from '@pi-meme/contracts/link-preview'
-import { ImageGenerationSettings } from '@pi-meme/image-generation/ui/image-generation-settings'
+import { ImageGenerationSettings } from '@pi-meme/agent-capabilities/ui/image-generation/image-generation-settings'
 import { RetainedConversations } from './session/retained-conversations'
 import { HistoryDetails } from './session/history-details'
-import { HistoryMarkdown } from '@pi-meme/history/ui/history-markdown'
-import { MemorySettings } from '@pi-meme/memory/ui/memory-settings'
+import { HistoryMarkdown } from '@pi-meme/conversation/ui/history/history-markdown'
+import { MemorySettings } from '@pi-meme/automation/ui/memory/memory-settings'
 import { resolveModelThinkingLevel, type PiMessage } from '@pi-meme/contracts/pi'
 import { explicitSessionName, sessionPreviewText } from '@pi-meme/contracts/sessions'
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
@@ -36,14 +36,14 @@ import {
 } from '@pi-meme/browser/ui/use-browser'
 import { effectiveAgentAccess } from '@pi-meme/contracts/agent-access'
 import { browserOwnershipFeature } from '@pi-meme/contracts/browser-agent'
-import { annotationAttachment } from '@pi-meme/chat/ui/composer/image-attachment'
+import { annotationAttachment } from '@pi-meme/conversation/ui/chat/composer/image-attachment'
 import { parseAnnotations } from '@pi-meme/contracts/browser-annotations'
-import { useSchedules } from '@pi-meme/schedules/ui/use-schedules'
+import { useSchedules } from '@pi-meme/automation/ui/schedules/use-schedules'
 import { ScheduleLocationSelector } from './shell/schedule-location-selector'
-import { ActivityPanel } from '@pi-meme/activities/ui/activity-panel'
-import { useActivities } from '@pi-meme/activities/ui/activity-store'
-import { GoalControl } from '@pi-meme/goals/ui/goal-control'
-import { GitMenu } from '@pi-meme/git/ui/git-menu'
+import { ActivityPanel } from '@pi-meme/automation/ui/activities/activity-panel'
+import { useActivities } from '@pi-meme/automation/ui/activities/activity-store'
+import { GoalControl } from '@pi-meme/automation/ui/goals/goal-control'
+import { GitMenu } from '@pi-meme/workbench-tools/ui/git/git-menu'
 import { LocationSelector } from './shell/location-selector'
 import { serviceAddress, serviceLabel, serviceStatus, type ServiceUI } from './shell/service-ui'
 import { SwarmPanel } from './panels/subagents-panel'
@@ -51,10 +51,10 @@ import { useSwarmFeed } from './panels/swarm-data'
 import { summarizeSwarmStatus } from './panels/swarm-status'
 import { createResourceClient } from '@pi-meme/client/resource-client'
 import { appendSkillInvocation, invokeSkillInNewSession } from './settings/invoke-skill'
-import { AccessSettings } from '@pi-meme/permissions/ui/access-settings'
-import { GeneralSettings } from '@pi-meme/settings/ui/general-settings'
-import { ModelConfigSettings } from '@pi-meme/models/ui/model-config/model-config-settings'
-import { AgentAccessSelector } from '@pi-meme/permissions/ui/agent-access-selector'
+import { AccessSettings } from '@pi-meme/agent-capabilities/ui/permissions/access-settings'
+import { GeneralSettings } from '@pi-meme/config/ui/settings/general-settings'
+import { ModelConfigSettings } from '@pi-meme/config/ui/models/model-config/model-config-settings'
+import { AgentAccessSelector } from '@pi-meme/agent-capabilities/ui/permissions/agent-access-selector'
 import { AppHeader } from './layout/app-header'
 import { ProjectDialog } from './projects/project-dialog'
 import { ForkNotice } from './layout/fork-notice'
@@ -63,72 +63,61 @@ import { SideChatPanel } from './panels/side-chat-panel'
 import { SideChatSession } from './session/side-chat-session'
 import { useSideChats } from './session/use-side-chats'
 import { SystemErrorStack, SystemErrorToast } from './layout/error-notice'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ComponentProps,
-  type ReactNode,
-} from 'react'
-import { Composer } from '@pi-meme/chat/ui/composer/composer'
-import { ComposerSnowfallCap } from '@pi-meme/chat/ui/composer/composer-snowfall'
-import { UndoMessageDialog } from '@pi-meme/chat/ui/conversation/undo-message-dialog'
-import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/chat/ui/content/message-image'
-import { Sidebar } from '@pi-meme/workspace/ui/sidebar/sidebar'
-import { SidebarMenus } from '@pi-meme/workspace/ui/sidebar/sidebar-menus'
-import { buildSidebarModel } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
-import { SessionSearchDialog } from '@pi-meme/workspace/ui/sidebar/session-search-dialog'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Composer } from '@pi-meme/conversation/ui/chat/composer/composer'
+import { ComposerSnowfallCap } from '@pi-meme/conversation/ui/chat/composer/composer-snowfall'
+import { UndoMessageDialog } from '@pi-meme/conversation/ui/chat/conversation/undo-message-dialog'
+import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/conversation/ui/chat/content/message-image'
+import { Sidebar } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar'
+import { SidebarMenus } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-menus'
+import { buildSidebarModel } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-model'
+import { SessionSearchDialog } from '@pi-meme/conversation/ui/workspace/sidebar/session-search-dialog'
 import { MobileChatShell } from './layout/mobile-chat-shell'
 import type { MobilePrimaryNav } from './layout/mobile-session-drawer'
 import { MobileWorkSheet, type MobileWorkSheetSection, type MobileWorkSheetTab } from './layout/mobile-work-sheet'
 import { useMobileWeb } from './layout/use-mobile-web'
-import { ModelPickerPopover } from '@pi-meme/models/ui/model-picker-popover'
-import { ExtensionWidgets } from '@pi-meme/interaction/ui/extension-widgets'
-import { ExtensionStatusBadges } from '@pi-meme/interaction/ui/extension-statuses'
-import { ExtensionDialog } from '@pi-meme/interaction/ui/extension-dialog'
-import { UserInputPanel } from '@pi-meme/interaction/ui/user-input-panel'
-import { ExtensionNotices } from '@pi-meme/interaction/ui/extension-notices'
-import { GitPanel } from '@pi-meme/git/ui/git-panel'
+import { ModelPickerPopover } from '@pi-meme/config/ui/models/model-picker-popover'
+import { ExtensionWidgets } from '@pi-meme/conversation/ui/interaction/extension-widgets'
+import { ExtensionStatusBadges } from '@pi-meme/conversation/ui/interaction/extension-statuses'
+import { ExtensionDialog } from '@pi-meme/conversation/ui/interaction/extension-dialog'
+import { UserInputPanel } from '@pi-meme/conversation/ui/interaction/user-input-panel'
+import { ExtensionNotices } from '@pi-meme/conversation/ui/interaction/extension-notices'
+import { GitPanel } from '@pi-meme/workbench-tools/ui/git/git-panel'
 import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
-import { FileStore, isNotFoundError, type FileTabState } from '@pi-meme/file-directory/ui/file-store'
+import { FileStore, isNotFoundError, type FileTabState } from '@pi-meme/workbench-tools/ui/file-directory/file-store'
 import { FilesPanelHost } from './panels/files-panel-host'
 import { resolveWorkspaceRelativePath, splitPathHash } from './panels/workspace-file-path'
-import { activate as activateTerminal } from '@pi-meme/terminal/ui/entry'
-import { ProjectSelector } from '@pi-meme/workspace/ui/project-selector'
-import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
+import { activate as activateTerminal } from '@pi-meme/workbench-tools/ui/terminal/entry'
+import { ProjectSelector } from '@pi-meme/conversation/ui/workspace/project-selector'
+import { formatSessionTitle } from '@pi-meme/conversation/ui/workspace/sidebar/session-title'
 import { useAppSession } from './session/use-app-session'
-import { messageText } from '@pi-meme/chat/ui/model/message-text'
-import { LiveTurnChanges } from '@pi-meme/chat/ui/conversation/turn-changes'
+import { messageText } from '@pi-meme/conversation/ui/chat/model/message-text'
+import { LiveTurnChanges } from '@pi-meme/conversation/ui/chat/conversation/turn-changes'
 import { useTurnChanges } from './session/use-turn-changes'
 import { useGitAvailability } from './session/use-git-availability'
 import type { PanelDataFacts } from './layout/panel-availability'
-import { ContextUsageRing, getContextUsageDisplay } from '@pi-meme/models/ui/context-usage-ring'
+import { ContextUsageRing, getContextUsageDisplay } from '@pi-meme/config/ui/models/context-usage-ring'
 import { ContextWindowTool, useContextWindowApi, useSessionContextRequest } from './panels/context-window-tool'
-import { useSettings } from '@pi-meme/settings/ui/use-settings'
-import { AppearanceProvider, useAppearance, useOptionalAppearance } from '@pi-meme/settings/ui/appearance-provider'
+import { useSettings } from '@pi-meme/config/ui/settings/use-settings'
+import {
+  AppearanceProvider,
+  useAppearance,
+  useOptionalAppearance,
+} from '@pi-meme/config/ui/settings/appearance-provider'
 import { PlanPanel } from './panels/plan-panel'
 import { PlanCard } from './panels/plan-card'
 import { PlanDecision } from './panels/plan-decision'
 import { SourcesPanel } from './panels/sources-panel'
 import { collectSources } from './panels/sources-data'
 import type { PluginClient } from '@pi-meme/client/plugin-client'
-import type { UiContributionProps, UiPluginDescriptor, UiPluginSlot, UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
-import { freezeUiValue } from '@pi-meme/contracts/plugin-ui-data'
-import { PluginRenderers } from './plugins/plugin-renderers'
-import { beforeSendHookAvailable, UiPluginRegistry, pluginUiGranted } from './plugins/plugin-registry'
-import { PluginUiConsent, PluginConsentDialog } from './plugins/plugin-ui-consent'
-import { usePluginComposerController } from './plugins/plugin-composer-adapter'
+import type { PluginSummary } from '@pi-meme/contracts/plugins'
+import type { UiContributionProps, UiPanel, UiTarget } from './layout/panel-types'
+import { ConfirmController, ConfirmDialog } from './layout/confirm-dialog'
 import { useAppNavigation } from './layout/use-app-navigation'
 import { useNavigationMotion } from './layout/use-navigation-motion'
-import { PluginWorkspacePage, pluginRouteForEntry, rememberPluginRoute } from './layout/plugin-workspace-page'
-import type { RegisteredNavigation } from '@pi-meme/plugin-sdk/navigation'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
-import { PluginSlot } from './plugins/plugin-slot'
 import { WorkspacePanels } from './layout/workspace-panels'
 import {
   sessionUiTarget,
@@ -137,8 +126,7 @@ import {
   historyPanelsAvailable,
   type PanelLayoutState,
 } from './layout/panel-layout'
-import { useAgentPluginSelection } from './plugins/use-agent-plugin-selection'
-import { builtinCommandIcons } from '@pi-meme/assets/builtin'
+import { builtinCommandIcons } from '@pi-meme/ui/assets/builtin'
 import {
   Activity,
   Blocks,
@@ -160,27 +148,25 @@ import {
 import type { HostApi, AppSession, FilePreview, SessionRef, WorkspaceRef } from '@pi-meme/contracts/app-host'
 import type { PlatformAdapter } from '@pi-meme/contracts/host'
 import type { SystemClientRequest, SystemClientExecutionContext } from '@pi-meme/contracts/system-tools'
-import { CustomizationPage } from './plugins/customization-page'
+import { CustomizationPage } from './settings/customization-page'
 import { PluginPage } from './settings/plugin-page'
 import { resolveMobileSettingsSection, SettingsDialog, type SettingsSection } from './settings/settings-page'
 import { WorkspaceViewSettings } from './settings/workspace-view-settings'
 import { SkillPage } from './settings/skill-page'
 import { useUserProfile } from './settings/user-profile'
-import { loadPluginUI } from './plugins/load-plugin-ui'
 import type { DesktopBridge, ProjectApp, WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
 import { useShortcutHandlers, useShortcuts } from './shortcuts/shortcut-provider'
 import { ShortcutHelpDialog } from './shortcuts/shortcut-help-dialog'
 import { ShortcutSettings } from './shortcuts/shortcut-settings'
 import { HostSettings } from './settings/host-settings'
-import { SubagentDefaultsSettings } from '@pi-meme/subagents/ui/subagent-defaults-settings'
-import { McpSettings, type McpSettingsLocation } from '@pi-meme/mcp/ui/mcp-settings'
-import { BuiltinProviders } from '@pi-meme/models/ui/builtin-providers'
-import { SettingsPage as SettingsContent } from '@pi-meme/settings/ui/settings-page'
-import { InstructionSettings } from '@pi-meme/settings/ui/instruction-settings'
-import { isReservedPluginId } from '@pi-meme/plugin-sdk/reserved'
-import { ProfileSettings } from '@pi-meme/usage/ui/profile-settings'
+import { SubagentDefaultsSettings } from '@pi-meme/automation/ui/subagents/subagent-defaults-settings'
+import { McpSettings, type McpSettingsLocation } from '@pi-meme/agent-capabilities/ui/mcp/mcp-settings'
+import { BuiltinProviders } from '@pi-meme/config/ui/models/builtin-providers'
+import { SettingsPage as SettingsContent } from '@pi-meme/config/ui/settings/settings-page'
+import { InstructionSettings } from '@pi-meme/config/ui/settings/instruction-settings'
+import { ProfileSettings } from '@pi-meme/config/ui/usage/profile-settings'
 import { AccountSettings } from './settings/account-settings'
-import { SchedulesPage } from '@pi-meme/schedules/ui/schedules-page'
+import { SchedulesPage } from '@pi-meme/automation/ui/schedules/schedules-page'
 
 export function App(props: ComponentProps<typeof AppContent>) {
   useScrollbarVisibility()
@@ -244,14 +230,9 @@ function AppContent({
   const [openModelsVersion, setOpenModelsVersion] = useState(0)
   const openShortcutHelp = () => setShortcutHelpOpen(true)
   const resources = useMemo(() => createResourceClient(call, plugins.onChange), [call, plugins])
-  const [registry] = useState(() => new UiPluginRegistry(host, loadPluginUI, plugins))
-  const [pluginConsent] = useState(() => new PluginUiConsent())
-  useSyncExternalStore(registry.subscribe, registry.getVersion, registry.getVersion)
-  useEffect(() => {
-    registry.setConfirmation(pluginConsent.request, (id) => pluginConsent.cancel(id))
-    return () => pluginConsent.cancel()
-  }, [registry, pluginConsent])
-  const [pluginDescriptors, setPluginDescriptors] = useState<UiPluginDescriptor[]>([])
+  const [confirmController] = useState(() => new ConfirmController())
+  useEffect(() => () => confirmController.cancelAll(), [confirmController])
+  const [pluginDescriptors, setPluginDescriptors] = useState<PluginSummary[]>([])
   const fileStore = useMemo(() => new FileStore(host), [host])
   const [exitFullWidthRequest, setExitFullWidthRequest] = useState(0)
   const [expandRightRequest, setExpandRightRequest] = useState<{ width: number; revision: number } | null>(null)
@@ -355,7 +336,6 @@ function AppContent({
             if (!stopped) setTerminalPanel(undefined)
           }
         },
-        open: () => {},
       },
     })
       .then((release) => {
@@ -390,8 +370,7 @@ function AppContent({
     () =>
       pluginDescriptors.map((plugin) => ({
         id: plugin.id,
-        name: plugin.display?.name ?? plugin.id,
-        iconUrl: plugin.iconUrl,
+        name: plugin.name || plugin.id,
       })),
     [pluginDescriptors],
   )
@@ -402,7 +381,7 @@ function AppContent({
     onSwarmStarted: openSwarm,
     resolvePluginName: (id) => {
       const plugin = pluginDescriptors.find((entry) => entry.id === id)
-      return plugin?.display?.name ?? plugin?.id
+      return plugin?.name || plugin?.id
     },
   })
   const navigateSession = (work: () => Promise<boolean>) => (serviceUI ? serviceUI.onNavigate(work) : work())
@@ -443,36 +422,16 @@ function AppContent({
       }),
     [plugins, settings.refresh, appearance.refresh],
   )
-  const pluginPanels = useSyncExternalStore(registry.subscribe, registry.getPanels, registry.getPanels)
-  const panelRequest = useSyncExternalStore(registry.subscribe, registry.getPanelRequest, registry.getPanelRequest)
   const refreshPlugins = useCallback(async () => {
-    setPluginDescriptors(await plugins.list())
-    await chat.refreshUiPlugins()
-  }, [plugins, chat.refreshUiPlugins])
+    const result = await plugins.list()
+    setPluginDescriptors(result.plugins)
+  }, [plugins])
   useEffect(() => {
     const refresh = () => void refreshPlugins().catch((cause) => chat.setError(`无法读取插件列表：${String(cause)}`))
     refresh()
     const off = plugins.onChange(refresh)
     return off
   }, [plugins, refreshPlugins, chat.setError])
-  useEffect(() => {
-    if (chat.navigationBusy) return
-    const installed = new Map(pluginDescriptors.map((plugin) => [plugin.id, plugin]))
-    const descriptors = (chat.uiPlugins ?? pluginDescriptors).map((snapshot) => {
-      const current = installed.get(snapshot.id)
-      if (!current || !current.enabled || current.grantChanging || !current.grant?.trusted.ui)
-        return { ...snapshot, enabled: false }
-      if (current.generation === snapshot.generation) return { ...current, ui: snapshot.ui, enabled: snapshot.enabled }
-      return current
-    })
-    void registry.synchronize(descriptors)
-  }, [registry, pluginDescriptors, chat.uiPlugins, chat.navigationBusy])
-  useEffect(
-    () => () => {
-      void registry.dispose()
-    },
-    [registry],
-  )
   useEffect(
     () =>
       resources.onChange(() => {
@@ -596,21 +555,6 @@ function AppContent({
     })
   }
   const loadConversationImage = useMessageImageLoader(host.files, appSession, host.sessions)
-  const agentPluginSelection = useAgentPluginSelection({
-    host,
-    session: appSession,
-    plugins: pluginDescriptors,
-    resources,
-    cwd,
-    pluginMentions: chat.pluginMentions,
-    onPluginMentions: chat.setPluginMentions,
-    busy: Boolean(chat.busy || chat.chat.paused || chat.chat.queuePaused),
-    accessMode: chat.connection.accessMode,
-    taskMode: chat.mode,
-    onChanged: chat.refreshSnapshot,
-    onError: chat.setError,
-  })
-  const agentPlugins = agentPluginSelection.ids
   const [instructionsDirty, setInstructionsDirty] = useState(false)
   const [instructionsSaving, setInstructionsSaving] = useState(false)
   const [memoryDirty, setMemoryDirty] = useState(false)
@@ -621,24 +565,11 @@ function AppContent({
     setMemoryDiscardVersion((value) => value + 1)
   }, [])
   const [storageMaintaining, setStorageMaintaining] = useState(false)
-  const [dirtyPage, setDirtyPage] = useState<{ pluginId: string; generation: number; routeInstance: string } | null>(
-    null,
-  )
-  const [pluginPageError, setPluginPageError] = useState('')
-  const discardPluginPage = () => {
-    if (dirtyPage)
-      void registry
-        .setPageDirty(dirtyPage.pluginId, dirtyPage.generation, dirtyPage.routeInstance, false)
-        .catch((cause) => chat.setError(String(cause)))
-    setDirtyPage(null)
-    setPluginPageError('')
-  }
   const navigation = useAppNavigation({
-    pageDirty: Boolean(dirtyPage) || instructionsDirty,
+    pageDirty: instructionsDirty,
     settingsDirty: memoryDirty,
     saving: instructionsSaving || memorySaving || storageMaintaining,
     onDiscardPage: () => {
-      discardPluginPage()
       setInstructionsDirty(false)
     },
     onDiscardSettings: discardMemory,
@@ -648,19 +579,16 @@ function AppContent({
     () => (navigation.settings.open ? { kind: 'settings' as const, section: navigation.settings.section } : route),
     [navigation.settings, route],
   )
-  const navigationMotion = useNavigationMotion(
-    route.kind === 'plugin' ? `plugin:${route.pluginId}` : route.kind,
-    active,
-  )
-  useEffect(() => pluginConsent.cancel(), [pluginConsent, route])
+  const navigationMotion = useNavigationMotion(route.kind, active)
+  useEffect(() => confirmController.cancelAll(), [confirmController, route])
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
-      if (dirtyPage || instructionsDirty || instructionsSaving || memoryDirty || memorySaving || storageMaintaining)
+      if (instructionsDirty || instructionsSaving || memoryDirty || memorySaving || storageMaintaining)
         event.preventDefault()
     }
     window.addEventListener('beforeunload', unload)
     return () => window.removeEventListener('beforeunload', unload)
-  }, [dirtyPage, instructionsDirty, instructionsSaving, memoryDirty, memorySaving, storageMaintaining])
+  }, [instructionsDirty, instructionsSaving, memoryDirty, memorySaving, storageMaintaining])
   const settingsOpen = navigation.settings.open
   const customizationOpen = route.kind === 'customization'
   const chatOpen = route.kind === 'chat'
@@ -732,222 +660,26 @@ function AppContent({
         : navigationMotion.current?.querySelector<HTMLElement>('[data-settings-trigger]:not([inert] *)')
     target?.focus({ preventScroll: true })
   }
-  const pluginPages = useSyncExternalStore(registry.subscribe, registry.getPages, registry.getPages)
-  const pluginNavigation = useSyncExternalStore(registry.subscribe, registry.getNavigation, registry.getNavigation)
-  const pluginPageRequest = useSyncExternalStore(registry.subscribe, registry.getPageRequest, registry.getPageRequest)
-  const pluginBackRequest = useSyncExternalStore(registry.subscribe, registry.getBackRequest, registry.getBackRequest)
-  const beforeSendHooks = useSyncExternalStore(
-    registry.subscribe,
-    registry.getBeforeSendHooks,
-    registry.getBeforeSendHooks,
-  )
   const pluginTarget = useMemo(
     () => sessionUiTarget(hostId ?? appSession?.hostId ?? '', appSession),
     [hostId, appSession],
   )
-  const publicPluginTarget = useMemo(() => freezeUiValue(structuredClone(pluginTarget)), [pluginTarget])
   const pluginProps: UiContributionProps = useMemo(
     () => ({
       host,
-      target: publicPluginTarget,
-      // 实时插件快照在实际贡献/面板叶子订阅，避免每次用量更新重绘整个工作台。
-      snapshot: null,
-    }),
-    [host, publicPluginTarget],
-  )
-  const authorizationRevision = JSON.stringify(
-    pluginDescriptors.map((plugin) => [
-      plugin.id,
-      plugin.generation,
-      plugin.grant?.revision,
-      plugin.grantChanging,
-      plugin.policyHash,
-    ]),
-  )
-  const requiredBeforeSendHooks = useMemo(
-    () =>
-      pluginDescriptors.flatMap((plugin) => {
-        const projectPlugin = chat.uiPlugins?.find((entry) => entry.id === plugin.id)
-        if (!plugin.enabled || !projectPlugin?.enabled || !pluginUiGranted(plugin, 'composer.before-send')) return []
-        return (plugin.permissions?.beforeSend ?? [])
-          .filter((id) => plugin.grant?.beforeSend.includes(id))
-          .map((hookId) => ({ pluginId: plugin.id, hookId, generation: plugin.generation }))
-      }),
-    [pluginDescriptors, chat.uiPlugins],
-  )
-  const pluginComposer = usePluginComposerController({
-    chat,
-    hostId,
-    session: appSession,
-    visible: active && chatVisible,
-    agentPlugins: agentPluginSelection,
-    hooks: beforeSendHooks,
-    requiredHooks: requiredBeforeSendHooks,
-    authorizationRevision,
-    canProcess: (hook) =>
-      beforeSendHookAvailable(
-        hook,
-        pluginDescriptors.find((entry) => entry.id === hook.pluginId),
-        chat.uiPlugins?.find((entry) => entry.id === hook.pluginId),
-      ),
-  })
-  const pluginComposerAdapterRef = useRef(pluginComposer.adapter)
-  pluginComposerAdapterRef.current = pluginComposer.adapter
-  const handleSideChatFocusState = useCallback(
-    (sessionKey: string, focused: boolean) => {
-      if (focused) {
-        focusedSideChatKeyRef.current = sessionKey
-        setFocusedSideChatKey(sessionKey)
-      } else if (focusedSideChatKeyRef.current === sessionKey) {
-        focusedSideChatKeyRef.current = null
-        setFocusedSideChatKey(null)
-        registry.setComposerController(pluginComposerAdapterRef.current)
-      }
-    },
-    [registry],
-  )
-  useEffect(() => {
-    registry.setComposerController(pluginComposer.adapter)
-    registry.setChatVisible(active && chatVisible)
-    return () => registry.setComposerController(null)
-  }, [registry, pluginComposer.adapter, active, chatVisible])
-  useEffect(() => registry.dataSource.attach(chat.chatStream), [registry, chat.chatStream])
-  useEffect(() => {
-    registry.dataSource.setEnvironment({
       target: pluginTarget,
-      connection: { status: chat.connection.status },
-      view:
-        route.kind === 'plugin'
-          ? { kind: 'plugin', pluginId: route.pluginId, pageId: route.pageId, target: route.target }
-          : { kind: 'chat' },
-      session:
-        chat.state && appSession
-          ? {
-              status: chat.connection.status,
-              running: chat.chat.running,
-              agentPlugins,
-              selectedPlugins: agentPlugins,
-              effectivePlugins: chat.state.pluginPolicy?.effectivePlugins,
-              unavailablePlugins: chat.state.pluginPolicy?.unavailablePlugins,
-              capabilities: chat.state.pluginPolicy?.capabilities,
-              policyRevision: chat.state.pluginPolicy?.policyRevision,
-              deniedReasons: chat.state.pluginPolicy
-                ? Object.fromEntries(
-                    chat.state.pluginPolicy.unavailablePlugins.map((plugin) => [plugin.id, plugin.reason]),
-                  )
-                : undefined,
-              usage: chat.sessionStats
-                ? {
-                    input: chat.sessionStats.tokens.input,
-                    output: chat.sessionStats.tokens.output,
-                    total: chat.sessionStats.tokens.total,
-                    estimated: false,
-                  }
-                : undefined,
-              requestedMode: chat.mode,
-              effectiveMode: chat.chat.activeMode ?? chat.mode,
-              mode: chat.mode,
-              accessMode: chat.connection.accessMode,
-              requestedAccess: chat.connection.accessMode,
-              effectiveAccess:
-                (chat.chat.activeMode ?? chat.mode) === 'plan' ? 'read-only' : chat.connection.accessMode,
-              model: chat.state.model,
-              thinkingLevel: chat.state.thinkingLevel,
-              queue: { steering: chat.chat.steering.length, followUp: chat.chat.followUp.length },
-              paused: chat.chat.paused,
-              queuePaused: chat.chat.queuePaused,
-            }
-          : null,
-    })
-  }, [
-    registry,
-    pluginTarget,
-    route,
-    chat.connection.status,
-    chat.connection.accessMode,
-    chat.state,
-    appSession,
-    agentPlugins,
-    chat.mode,
-    chat.chat.activeMode,
-    chat.chat.running,
-    chat.chat.paused,
-    chat.chat.queuePaused,
-    chat.chat.steering.length,
-    chat.chat.followUp.length,
-    chat.sessionStats,
-  ])
-  const lastBackRequest = useRef(0)
-  useEffect(() => {
-    if (pluginBackRequest === lastBackRequest.current) return
-    lastBackRequest.current = pluginBackRequest
-    navigation.back()
-  }, [pluginBackRequest])
-  useEffect(() => {
-    if (!pluginPageRequest) return
-    navigation.open({
-      kind: 'plugin',
-      pluginId: pluginPageRequest.pluginId,
-      pageId: pluginPageRequest.pageId,
-      target: pluginPageRequest.target,
-      params: pluginPageRequest.params,
-    })
-    registry.consumePageRequest(pluginPageRequest.revision)
-  }, [pluginPageRequest, registry])
-  useEffect(() => {
-    navigation.prune(
-      (entry) =>
-        entry.kind !== 'plugin' ||
-        pluginPages.some(
-          (page) => page.pluginId === entry.pluginId && page.id === entry.pageId && entry.target.hostId === hostId,
-        ),
-    )
-  }, [pluginPages, hostId])
-  function openPlugin(entry: RegisteredNavigation) {
-    const next = pluginRouteForEntry(entry, pluginPages, pluginProps.target)
-    if (next) navigation.open(next)
-    else chat.setError('插件页面需要对应项目或会话，请先在聊天中选择目标。')
-  }
-  const pluginRoute = route.kind === 'plugin' ? route : undefined
-  const currentPluginPage = pluginRoute
-    ? pluginPages.find((page) => page.pluginId === pluginRoute.pluginId && page.id === pluginRoute.pageId)
-    : undefined
-  const currentPluginNavigation = pluginRoute
-    ? pluginNavigation.find((entry) => entry.pluginId === pluginRoute.pluginId)
-    : undefined
-  const currentPluginHost = useMemo(
-    () =>
-      currentPluginPage
-        ? (signal: AbortSignal) => {
-            const scoped = registry.getPageHost(currentPluginPage, signal)
-            if (!scoped) throw new Error('plugin-retired：插件页面已退役')
-            return scoped
-          }
-        : undefined,
-    [registry, currentPluginPage],
+    }),
+    [host, pluginTarget],
   )
-  const pluginPageInstance =
-    currentPluginPage && pluginRoute
-      ? JSON.stringify([
-          currentPluginPage.pluginId,
-          currentPluginPage.generation,
-          currentPluginPage.id,
-          pluginRoute.target.hostId,
-          pluginRoute.target.project?.projectId,
-          pluginRoute.target.session?.sessionId,
-        ])
-      : ''
-  const currentPluginPageInstance = useRef(pluginPageInstance)
-  currentPluginPageInstance.current = pluginPageInstance
-  useEffect(() => {
-    if (
-      dirtyPage &&
-      !pluginPages.some((page) => page.pluginId === dirtyPage.pluginId && page.generation === dirtyPage.generation)
-    ) {
-      setDirtyPage(null)
-      setPluginPageError('')
+  const handleSideChatFocusState = useCallback((sessionKey: string, focused: boolean) => {
+    if (focused) {
+      focusedSideChatKeyRef.current = sessionKey
+      setFocusedSideChatKey(sessionKey)
+    } else if (focusedSideChatKeyRef.current === sessionKey) {
+      focusedSideChatKeyRef.current = null
+      setFocusedSideChatKey(null)
     }
-  }, [pluginPages, dirtyPage])
+  }, [])
   useEffect(() => {
     if (
       systemRequest &&
@@ -957,15 +689,12 @@ function AppContent({
     )
       setSystemRequest(undefined)
   }, [systemRequest, pluginProps.target])
-  const extra = (slot: UiPluginSlot, props: Record<string, unknown> = {}) => (
-    <PluginSlot registry={registry} slot={slot} props={{ ...pluginProps, ...props }} />
-  )
   const workspacePickerReturnFocus = useRef<HTMLElement | null>(null)
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const creatingSkillSession = useRef(false)
   const assertRestartAllowed = () => {
-    if (fileStore.hasDirty() || instructionsDirty || instructionsSaving || memoryDirty || memorySaving || dirtyPage)
+    if (fileStore.hasDirty() || instructionsDirty || instructionsSaving || memoryDirty || memorySaving)
       throw new Error('仍有未保存的文件、设置或页面，请先保存后再维护存储')
     if (browserUnstored.current()) throw new Error('浏览器草稿尚未保存，请先重试保存后再维护存储')
     if (chat.hasDraftInput()) throw new Error('仍有未发送的草稿或附件，请先处理后再维护存储')
@@ -983,20 +712,18 @@ function AppContent({
       return false
     }
     const filesDirty = options?.switchingHost !== false && fileStore.hasDirty()
-    if (!dirtyPage && !instructionsDirty && !memoryDirty && !filesDirty) return true
-    const hasOtherDirty = Boolean(dirtyPage || instructionsDirty || memoryDirty)
-    const accepted = await pluginConsent.request({
-      pluginId: dirtyPage?.pluginId ?? (filesDirty && !hasOtherDirty ? '文件工作台' : '应用设置'),
+    if (!instructionsDirty && !memoryDirty && !filesDirty) return true
+    const hasOtherDirty = Boolean(instructionsDirty || memoryDirty)
+    const accepted = await confirmController.request({
       title: filesDirty && !hasOtherDirty ? '切换前存在未保存的文件' : '切换前放弃未保存的更改？',
       description:
         filesDirty && !hasOtherDirty
           ? '当前服务存在未保存的文件修改。切换服务后这些修改不会自动保存，是否继续切换？'
           : filesDirty
-            ? '当前有未保存的文件修改、页面或设置更改。切换后页面与设置修改将丢弃，文件修改也不会自动保存。'
-            : '当前页面或设置有未保存更改。切换会话或服务后，这些修改不会自动恢复。',
+            ? '当前有未保存的文件修改或设置更改。切换后设置修改将丢弃，文件修改也不会自动保存。'
+            : '当前设置有未保存更改。切换会话或服务后，这些修改不会自动恢复。',
     })
     if (accepted) {
-      discardPluginPage()
       setInstructionsDirty(false)
       discardMemory()
     }
@@ -1035,8 +762,7 @@ function AppContent({
       .map((tab) => tab.path)
       .join('、')
     const suffix = dirtyTabs.length > 3 ? ` 等 ${dirtyTabs.length} 个文件` : ''
-    return pluginConsent.request({
-      pluginId: '文件工作台',
+    return confirmController.request({
       title: '删除包含未保存文件的会话？',
       description: `该会话仍有未保存的文件修改（${previewNames}${suffix}）。确认删除将同时丢弃这些未保存的修改。`,
     })
@@ -1070,16 +796,10 @@ function AppContent({
     serviceUI?.onController(serviceUI.serviceId, {
       ...chat,
       activeNav: route.kind,
-      activePluginId: route.kind === 'plugin' ? route.pluginId : undefined,
       schedulesUnread: scheduleState.tasks.some((task) => task.unreadCount > 0),
-      pluginNavigation,
       openSettings: () => openSettings('general'),
       openSchedules: () => navigation.open({ kind: 'schedules' }),
       openPlugins: () => navigation.open({ kind: 'customization' }),
-      openPluginPage: (pluginId: string) => {
-        const entry = pluginNavigation.find((item) => item.pluginId === pluginId)
-        if (entry) openPlugin(entry)
-      },
       openChat: navigation.home,
       assertRestartAllowed,
       assertRemoveAllowed: () => {
@@ -1092,8 +812,8 @@ function AppContent({
           chat.sendingAttachments.length
         )
           throw new Error('正在保存、提交或切换，请完成后再移除连接')
-        if (fileStore.hasDirty() || instructionsDirty || memoryDirty || dirtyPage)
-          throw new Error('仍有未保存的文件、设置或插件页面，请先保存或放弃修改后再移除连接')
+        if (fileStore.hasDirty() || instructionsDirty || memoryDirty)
+          throw new Error('仍有未保存的文件或设置，请先保存或放弃修改后再移除连接')
         if (chat.hasDraftInput()) throw new Error('仍有未发送的草稿或附件，请先处理后再移除连接')
       },
       openProjectDialog: () => setCreatingProject(true),
@@ -1436,54 +1156,6 @@ function AppContent({
   const cannotRestoreDraft = Boolean(chat.draft || chat.fileReferences.length || chat.attachments.length)
   const pluginComposerStatus = (
     <div className="space-y-2 text-xs text-muted-foreground">
-      {pluginComposer.availabilityReason && <p role="status">{pluginComposer.availabilityReason}</p>}
-      {Boolean(pluginComposer.view?.processors.length) && (
-        <p role="status">
-          发送前处理：{pluginComposer.view?.processors.map((processor) => processor.title).join('、')}
-          {pluginComposer.view?.submissionState === 'preparing' ? ' · 正在处理…' : ''}
-        </p>
-      )}
-      {pluginComposer.view?.failure && (
-        <div role="alert" className="rounded-lg border border-border p-2">
-          <p>
-            {pluginComposer.view.failure.title}：{pluginComposer.view.failure.reason}
-          </p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void pluginComposer.retry().catch((cause) => chat.setError(String(cause)))}
-            >
-              重试
-            </Button>
-            <Button size="sm" variant="ghost" onClick={chat.focusDraft}>
-              查看草稿
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                const view = pluginComposer.view
-                const failure = view?.failure
-                if (!view || !failure) return
-                const signal = pluginComposer.getFailureSignal(failure.attemptId)
-                if (!signal || signal.aborted) return
-                void pluginConsent
-                  .request({
-                    pluginId: failure.pluginId,
-                    title: '仅本次跳过发送前处理？',
-                    description: `跳过 ${failure.title}，不改变长期授权。目标：${JSON.stringify({ target: view.ref.target, session: view.ref.session, context: view.ref.context })}。草稿或目标变化后，本次许可失效。`,
-                    signal,
-                  })
-                  .then((accepted) => (accepted ? pluginComposer.skip(failure.attemptId) : undefined))
-                  .catch((cause) => chat.setError(String(cause)))
-              }}
-            >
-              仅本次跳过
-            </Button>
-          </div>
-        </div>
-      )}
       {chat.failedDrafts.length > 0 && cannotRestoreDraft && (
         <p role="status">请先处理当前草稿，再恢复发送失败的草稿。</p>
       )}
@@ -1732,7 +1404,6 @@ function AppContent({
     fileReferenceAnchors: chat.fileReferenceAnchors,
     onRemoveFileReference: chat.removeFileReference,
     onOpenFileReference: (ref: FileCodeReference) => void openFileReference(ref),
-    agentPlugins: agentPluginSelection,
     mcp: {
       load: bridge.getMcpCatalog,
       check: bridge.checkMcpService,
@@ -1797,21 +1468,10 @@ function AppContent({
         )}
         <ExtensionWidgets {...{ widgets: chat.extensionWidgets, placement: 'aboveEditor' }} />
         {pluginComposerStatus}
-        {extra('composer')}
       </>
     ),
-    widgetsBelow: (
-      <>
-        <ExtensionWidgets {...{ widgets: chat.extensionWidgets, placement: 'belowEditor' }} />
-        {extra('composer-actions')}
-      </>
-    ),
-    statusBadges: (
-      <>
-        <ExtensionStatusBadges {...{ statuses: chat.extensionStatuses }} />
-        {extra('status')}
-      </>
-    ),
+    widgetsBelow: <ExtensionWidgets {...{ widgets: chat.extensionWidgets, placement: 'belowEditor' }} />,
+    statusBadges: <ExtensionStatusBadges {...{ statuses: chat.extensionStatuses }} />,
     focusVersion: chat.draftFocusVersion,
     onError: chat.setError,
     contextUsage:
@@ -2082,9 +1742,7 @@ function AppContent({
         activeSessionPath: chat.sessions?.activeSessionPath,
         switchingToPath: chat.switchingToPath,
         activeNav: route.kind,
-        activePluginId: route.kind === 'plugin' ? route.pluginId : undefined,
         schedulesUnread: scheduleState.tasks.some((task) => task.unreadCount > 0),
-        pluginNavigation,
         onDirectory: () => setCreatingProject(true),
         onNewSession: () => {
           void newSession().then((ok) => {
@@ -2103,10 +1761,6 @@ function AppContent({
         },
         onSchedules: () => navigation.open({ kind: 'schedules' }),
         onPlugins: () => navigation.open({ kind: 'customization' }),
-        onPlugin: (pluginId: string) => {
-          const entry = pluginNavigation.find((item) => item.pluginId === pluginId)
-          if (entry) openPlugin(entry)
-        },
         onTogglePin: (targetPath) => void chat.togglePin(targetPath),
         onMarkUnread: (sessionPath) => {
           const snapshot = chat.sessions
@@ -2941,7 +2595,6 @@ function AppContent({
           </MessageImageLoaderContext>
         ) : null,
     },
-    ...pluginPanels,
   ]
   const [visualizationClientSupport, setVisualizationClientSupport] = useState<{ host: HostApi; hostId: string }>()
   const [browserOwnershipSupport, setBrowserOwnershipSupport] = useState<{ host: HostApi; hostId: string }>()
@@ -2985,17 +2638,14 @@ function AppContent({
           route: view,
           canBack: settingsOpen || navigation.canBack,
           canForward: !settingsOpen && navigation.canForward,
-          dirty: instructionsDirty || memoryDirty || Boolean(dirtyPage) || fileStore.hasDirty(),
+          dirty: instructionsDirty || memoryDirty || fileStore.hasDirty(),
           saving: instructionsSaving || memorySaving || storageMaintaining,
-          composer: registry.getComposerSnapshot,
+          composer: () => null,
           panels,
           panelSnapshot: systemPanelSnapshot.current,
           shortcuts,
           services: serviceUI?.services ?? [],
           ssh: serviceUI?.clientReads?.ssh,
-          pages: pluginPages,
-          navigation: pluginNavigation,
-          messageActions: registry.getMessageActions(),
         },
         request,
       ),
@@ -3466,25 +3116,18 @@ function AppContent({
 
   if (!active) return null
 
-  const pluginPageIds = new Set(pluginNavigation.map((entry) => entry.pluginId))
   const renderCustomizationHub = () => (
     <CustomizationPage
       initialSection={route.kind === 'customization' ? (route.section ?? 'plugins') : 'plugins'}
-      pluginsCount={pluginDescriptors.filter((plugin) => !plugin.builtin && !isReservedPluginId(plugin.id)).length}
+      pluginsCount={pluginDescriptors.length}
       skillsCount={chat.commands.filter((command) => command.source === 'skill').length}
       renderPlugins={(searchQuery) => (
         <PluginPage
           client={plugins}
           plugins={pluginDescriptors}
-          errors={registry.errors()}
           view="settings"
           embedded
           searchQuery={searchQuery}
-          pluginPageIds={pluginPageIds}
-          onOpenPluginPage={(pluginId) => {
-            const entry = pluginNavigation.find((item) => item.pluginId === pluginId)
-            if (entry) openPlugin(entry)
-          }}
           onChanged={async () => {
             await refreshPlugins()
             await chat.refreshSnapshot()
@@ -3496,18 +3139,19 @@ function AppContent({
                   navigation.home()
                   setSystemRequest({
                     id:
-                      id === '@pi-meme/git'
-                        ? 'builtin:git'
-                        : id === '@pi-meme/file-directory'
-                          ? 'builtin:files'
-                          : 'builtin:terminal',
+                      id === '@pi-meme/visualize'
+                        ? 'builtin:visualize'
+                        : id === '@pi-meme/git'
+                          ? 'builtin:git'
+                          : id === '@pi-meme/file-directory'
+                            ? 'builtin:files'
+                            : 'builtin:terminal',
                     revision: Date.now(),
                     target: pluginProps.target,
                   })
                 }
               : undefined
           }
-          renderSettings={(id) => <PluginSlot registry={registry} pluginId={id} slot="settings" props={pluginProps} />}
         />
       )}
       renderSkillsAndRules={(searchQuery) => (
@@ -3685,13 +3329,7 @@ function AppContent({
         </section>
       }
     >
-      <div
-        className="contents"
-        onFocusCapture={() => {
-          clearSideChatFocus()
-          registry.setComposerController(pluginComposer.adapter)
-        }}
-      >
+      <div className="contents" onFocusCapture={clearSideChatFocus}>
         {conversation}
       </div>
     </MobileChatShell>
@@ -3725,12 +3363,12 @@ function AppContent({
                 model: chat.state?.model ?? chat.models[0] ?? { provider: '', id: '' },
                 thinkingLevel: resolveModelThinkingLevel(chat.state?.model, chat.state?.thinkingLevel ?? 'medium'),
                 accessMode: settings.snapshot?.settings.defaultAccessMode ?? 'workspace-write',
-                agentPlugins: [...agentPlugins],
+                agentPlugins: [],
                 mode: 'default',
               }}
               plugins={pluginDescriptors
-                .filter((plugin) => plugin.enabled && plugin.capabilities?.agent)
-                .map((plugin) => ({ id: plugin.id, name: plugin.display?.name ?? plugin.id }))}
+                .filter((plugin) => plugin.enabled && plugin.hasEntry)
+                .map((plugin) => ({ id: plugin.id, name: plugin.name || plugin.id }))}
               renderAccessSelector={(configuration, onChange) => (
                 <AgentAccessSelector
                   mobile
@@ -3801,111 +3439,109 @@ function AppContent({
         : renderMobileShell({ activeNav: 'chat' })
 
   const mobileContent = mobileWeb ? (
-    <PluginRenderers registry={registry} props={pluginProps}>
-      <main
-        data-active-service={serviceUI?.serviceId ?? 'local'}
-        className="theme-app flex h-dvh w-dvw flex-col overflow-hidden bg-background text-foreground select-none"
-      >
-        {mobileShellBody}
+    <main
+      data-active-service={serviceUI?.serviceId ?? 'local'}
+      className="theme-app flex h-dvh w-dvw flex-col overflow-hidden bg-background text-foreground select-none"
+    >
+      {mobileShellBody}
 
-        {scheduleState.notice && (
-          <div
-            role="status"
-            className="fixed inset-x-4 bottom-20 z-50 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
-          >
-            <button
-              type="button"
-              className="min-w-0 flex-1 truncate text-left"
-              onClick={() => {
-                navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
-                scheduleState.dismissNotice()
-              }}
-            >
-              {scheduleState.notice.text}
-            </button>
-            <button
-              type="button"
-              aria-label="关闭任务提醒"
-              className="shrink-0 text-xs text-muted-foreground active:text-foreground"
-              onClick={scheduleState.dismissNotice}
-            >
-              关闭
-            </button>
-          </div>
-        )}
-
-        <MobileWorkSheet
-          open={mobileWorkSheetOpen}
-          onOpenChange={setMobileWorkSheetOpen}
-          onCloseAutoFocus={(event) => {
-            if (!mobileSwarmDraftFocus.current) return
-            mobileSwarmDraftFocus.current = false
-            event.preventDefault()
-            chat.focusDraft()
-          }}
-          activeTab={mobileWorkSheetTab}
-          onTabChange={setMobileWorkSheetTab}
-          sections={mobileWorkSections}
-        />
-
-        <PluginConsentDialog consent={pluginConsent} />
-
-        <Dialog
-          open={navigation.confirmation}
-          onOpenChange={(open) => {
-            if (!open) navigation.cancelLeave()
-          }}
+      {scheduleState.notice && (
+        <div
+          role="status"
+          className="fixed inset-x-4 bottom-20 z-50 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
         >
-          <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-5">
-            <DialogTitle>放弃未保存的更改？</DialogTitle>
-            <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={navigation.cancelLeave}>
-                继续编辑
-              </Button>
-              <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-
-        {/* 扩展交互请求弹窗（如权限审批/确认框） */}
-        {interaction && interaction.method !== 'questions' && (
-          <ExtensionDialog
-            key={interaction.id}
-            {...{
-              request: interaction,
-              sourceName: interactionSourceName,
-              onRespond: chat.answerExtensionDialog,
+          <button
+            type="button"
+            className="min-w-0 flex-1 truncate text-left"
+            onClick={() => {
+              navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
+              scheduleState.dismissNotice()
             }}
-          />
-        )}
+          >
+            {scheduleState.notice.text}
+          </button>
+          <button
+            type="button"
+            aria-label="关闭任务提醒"
+            className="shrink-0 text-xs text-muted-foreground active:text-foreground"
+            onClick={scheduleState.dismissNotice}
+          >
+            关闭
+          </button>
+        </div>
+      )}
 
-        {!serviceUI && (
-          <SessionSearchDialog
-            searchHistory={mobileSearchHistory}
-            open={sessionSearchOpen}
-            onOpenChange={setSessionSearchOpen}
-            entries={mobileDrawerModel.sessions}
-            onSelect={(entry) => {
-              setSessionSearchOpen(false)
-              void switchSession(entry.session.path)
-            }}
-          />
-        )}
-        <UndoMessageDialog
-          open={Boolean(undoTarget)}
-          sessionKey={chat.connection.sessionKey ?? ''}
-          message={undoTarget}
-          running={chat.chat.running}
-          previewUndoMessage={chat.previewUndoMessage}
-          onConfirm={chat.undoMessage}
-          onAfterConfirm={chat.focusDraft}
-          onOpenChange={(open) => {
-            if (!open) setUndoTarget(null)
+      <MobileWorkSheet
+        open={mobileWorkSheetOpen}
+        onOpenChange={setMobileWorkSheetOpen}
+        onCloseAutoFocus={(event) => {
+          if (!mobileSwarmDraftFocus.current) return
+          mobileSwarmDraftFocus.current = false
+          event.preventDefault()
+          chat.focusDraft()
+        }}
+        activeTab={mobileWorkSheetTab}
+        onTabChange={setMobileWorkSheetTab}
+        sections={mobileWorkSections}
+      />
+
+      <ConfirmDialog controller={confirmController} />
+
+      <Dialog
+        open={navigation.confirmation}
+        onOpenChange={(open) => {
+          if (!open) navigation.cancelLeave()
+        }}
+      >
+        <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-5">
+          <DialogTitle>放弃未保存的更改？</DialogTitle>
+          <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={navigation.cancelLeave}>
+              继续编辑
+            </Button>
+            <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* 扩展交互请求弹窗（如权限审批/确认框） */}
+      {interaction && interaction.method !== 'questions' && (
+        <ExtensionDialog
+          key={interaction.id}
+          {...{
+            request: interaction,
+            sourceName: interactionSourceName,
+            onRespond: chat.answerExtensionDialog,
           }}
         />
-      </main>
-    </PluginRenderers>
+      )}
+
+      {!serviceUI && (
+        <SessionSearchDialog
+          searchHistory={mobileSearchHistory}
+          open={sessionSearchOpen}
+          onOpenChange={setSessionSearchOpen}
+          entries={mobileDrawerModel.sessions}
+          onSelect={(entry) => {
+            setSessionSearchOpen(false)
+            void switchSession(entry.session.path)
+          }}
+        />
+      )}
+      <UndoMessageDialog
+        open={Boolean(undoTarget)}
+        sessionKey={chat.connection.sessionKey ?? ''}
+        message={undoTarget}
+        running={chat.chat.running}
+        previewUndoMessage={chat.previewUndoMessage}
+        onConfirm={chat.undoMessage}
+        onAfterConfirm={chat.focusDraft}
+        onOpenChange={(open) => {
+          if (!open) setUndoTarget(null)
+        }}
+      />
+    </main>
   ) : null
 
   const desktopSubpageHeader =
@@ -3913,10 +3549,6 @@ function AppContent({
       <span className="text-sm font-medium text-foreground">定时任务</span>
     ) : customizationOpen ? (
       <span className="text-sm font-medium text-foreground">插件</span>
-    ) : pluginRoute ? (
-      <span className="truncate text-sm font-medium text-foreground">
-        {currentPluginNavigation?.title ?? '插件页面'}
-      </span>
     ) : undefined
 
   const desktopSubpage =
@@ -3941,12 +3573,12 @@ function AppContent({
           model: chat.state?.model ?? chat.models[0] ?? { provider: '', id: '' },
           thinkingLevel: resolveModelThinkingLevel(chat.state?.model, chat.state?.thinkingLevel ?? 'medium'),
           accessMode: settings.snapshot?.settings.defaultAccessMode ?? 'workspace-write',
-          agentPlugins: [...agentPlugins],
+          agentPlugins: [],
           mode: 'default',
         }}
         plugins={pluginDescriptors
-          .filter((plugin) => plugin.enabled && plugin.capabilities?.agent)
-          .map((plugin) => ({ id: plugin.id, name: plugin.display?.name ?? plugin.id }))}
+          .filter((plugin) => plugin.enabled && plugin.hasEntry)
+          .map((plugin) => ({ id: plugin.id, name: plugin.name || plugin.id }))}
         renderAccessSelector={(configuration, onChange) => (
           <AgentAccessSelector
             mode={configuration.accessMode}
@@ -4005,395 +3637,344 @@ function AppContent({
       />
     ) : customizationOpen ? (
       renderCustomizationHub()
-    ) : pluginRoute && currentPluginPage && currentPluginNavigation && currentPluginHost ? (
-      <PluginWorkspacePage
-        route={pluginRoute}
-        page={currentPluginPage}
-        navigation={currentPluginNavigation}
-        pages={pluginPages}
-        host={currentPluginHost}
-        onOpen={navigation.open}
-        onParams={(params) => {
-          const next = { ...pluginRoute, params }
-          rememberPluginRoute(next)
-          navigation.replace(next)
-        }}
-        onDirty={(dirty) => {
-          if (dirty)
-            setDirtyPage({
-              pluginId: currentPluginPage.pluginId,
-              generation: currentPluginPage.generation,
-              routeInstance: pluginPageInstance,
-            })
-          else {
-            setDirtyPage((value) => (value?.routeInstance === pluginPageInstance ? null : value))
-            if (currentPluginPageInstance.current === pluginPageInstance) setPluginPageError('')
-          }
-          void registry
-            .setPageDirty(currentPluginPage.pluginId, currentPluginPage.generation, pluginPageInstance, dirty)
-            .catch((cause) => {
-              if (currentPluginPageInstance.current === pluginPageInstance) setPluginPageError(String(cause))
-            })
-        }}
-        onManage={() => navigation.open({ kind: 'customization', section: 'plugins' })}
-        unavailableReason={pluginPageError || registry.getEditingError(currentPluginPage.pluginId)}
-      />
     ) : undefined
 
   const content = mobileContent ?? (
-    <PluginRenderers registry={registry} props={pluginProps}>
-      <main
-        ref={navigationMotion}
-        onFocusCapture={(event) => {
-          if (!navigation.confirmation && event.target instanceof HTMLElement)
-            confirmationReturnFocus.current = event.target
-        }}
-        data-active-service={serviceUI?.serviceId ?? 'local'}
-        className="theme-app flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground select-none"
-      >
-        <div className="flex flex-1 min-h-0 flex-col" inert={settingsOpen}>
-          {sideChats.sessions.map((entry) => {
-            const sessionKey = entry.sessionKey!
-            const scopedBridge = sideChats.getBridge(sessionKey)
-            if (!scopedBridge) return null
-            const isCurrentSideChat = entry.scopeKey === currentSideChat?.scopeKey
-            return (
-              <SideChatSession
-                key={sessionKey}
-                bridge={scopedBridge}
-                host={host}
-                hostId={hostId ?? hostAddress ?? 'local'}
-                target={active && chatOpen && sideChatVisible && isCurrentSideChat ? sideChatTarget : null}
-                resources={resources}
-                registry={registry}
-                consent={pluginConsent}
-                plugins={pluginDescriptors}
-                hooks={beforeSendHooks}
-                authorizationRevision={authorizationRevision}
-                initialDraft={entry.draft}
-                initialReferences={entry.references}
-                appendDraft={entry.appendDraft}
-                onOpenFileReference={(ref) => void openFileReference(ref)}
-                showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
-                showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
-                snowfall={snowfallEnabled}
-                closing={entry.closing}
-                closeError={entry.closeError}
-                onOpenMcpSettings={openMcpSettings}
-                onRetryClose={() => void sideChats.close(entry.scopeKey)}
-                onLeaveComposer={() => {}}
-                onFocusState={(focused) => handleSideChatFocusState(sessionKey, focused)}
+    <main
+      ref={navigationMotion}
+      onFocusCapture={(event) => {
+        if (!navigation.confirmation && event.target instanceof HTMLElement)
+          confirmationReturnFocus.current = event.target
+      }}
+      data-active-service={serviceUI?.serviceId ?? 'local'}
+      className="theme-app flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground select-none"
+    >
+      <div className="flex flex-1 min-h-0 flex-col" inert={settingsOpen}>
+        {sideChats.sessions.map((entry) => {
+          const sessionKey = entry.sessionKey!
+          const scopedBridge = sideChats.getBridge(sessionKey)
+          if (!scopedBridge) return null
+          const isCurrentSideChat = entry.scopeKey === currentSideChat?.scopeKey
+          return (
+            <SideChatSession
+              key={sessionKey}
+              bridge={scopedBridge}
+              host={host}
+              hostId={hostId ?? hostAddress ?? 'local'}
+              target={active && chatOpen && sideChatVisible && isCurrentSideChat ? sideChatTarget : null}
+              plugins={pluginDescriptors}
+              initialDraft={entry.draft}
+              initialReferences={entry.references}
+              appendDraft={entry.appendDraft}
+              onOpenFileReference={(ref) => void openFileReference(ref)}
+              showComposerHint={settings.snapshot?.settings.showComposerHint !== false}
+              showContextUsage={settings.snapshot?.settings.showContextUsage !== false}
+              snowfall={snowfallEnabled}
+              closing={entry.closing}
+              closeError={entry.closeError}
+              onOpenMcpSettings={openMcpSettings}
+              onRetryClose={() => void sideChats.close(entry.scopeKey)}
+              onLeaveComposer={() => {}}
+              onFocusState={(focused) => handleSideChatFocusState(sessionKey, focused)}
+            />
+          )
+        })}
+        <WorkspacePanels
+          sessionTitle={title}
+          chatAnnotationCount={chat.attachments.filter((item) => Boolean(item.browserAnnotation)).length}
+          chatFileReferenceCount={chat.fileReferences.length}
+          dataFacts={dataFacts}
+          onDataRetry={retryPanelData}
+          onToolsVisibilityChange={setToolsVisible}
+          onSystemSnapshot={receiveSystemPanelSnapshot}
+          onOpenWebPage={
+            browserPlatform && browser.ready
+              ? (url: string, profileId?: string) => void browser.create(url, profileId)
+              : undefined
+          }
+          browserPlatform={browserPlatform}
+          browserTabs={browser.tabs}
+          browserAgentStates={browser.agentStates}
+          onCleanupAgentTabs={cleanupAgentBrowserTabs}
+          onBrowserSettings={(section = 'general') => openSettings('browser', section)}
+          browserPanelIds={browser.tabs.map((tab) => `builtin:browser:${tab.id}`)}
+          onClosePanel={(id) => {
+            if (id.startsWith('builtin:file:')) {
+              const closing = fileTabsRef.current.find((tab) => tab.id === id)
+              if (closing) evictLinkedPreviewCache(linkedPreviewCacheKey(closing.session, closing.path))
+              setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
+            }
+            if (id === sideChatTabId) return sideChats.close(currentSideChat?.scopeKey ?? currentWorkspaceSession)
+            if (id.startsWith('builtin:browser:')) {
+              void browser.close(id.slice(16))
+              return
+            }
+            if (id === 'builtin:files') {
+              const ref: WorkspaceRef | undefined = pluginProps.target.session ?? pluginProps.target.project
+              if (!ref || !fileStore.hasDirty(ref)) return true
+              const dirtyTabs = fileStore.getDirtyTabs(ref)
+              if (dirtyTabs.length === 0) return true
+              if (closeFilesGuardRef.current) return false
+              return new Promise<boolean>((resolve) => {
+                setCloseFilesGuard({ ref, dirtyTabs, saving: false, error: '', resolve })
+              })
+            }
+          }}
+          sideChatActive={Boolean(currentSideChat?.open)}
+          sideChat={
+            currentSideChatBridge ? (
+              <></>
+            ) : (
+              <SideChatPanel
+                closing={Boolean(currentSideChat?.closing)}
+                closeError={currentSideChat?.closeError ?? ''}
+                onRetryClose={() => void sideChats.close(currentSideChat?.scopeKey ?? currentWorkspaceSession)}
+                notice={
+                  currentSideChat?.creationError ? (
+                    <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-destructive">
+                      <span className="min-w-0 flex-1">{currentSideChat.creationError}</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => sideChats.open(currentSideChat.scopeKey, runtimeSessionKey)}
+                      >
+                        重试
+                      </Button>
+                    </div>
+                  ) : undefined
+                }
+                composer={
+                  <textarea
+                    aria-label="侧边聊天草稿"
+                    autoFocus
+                    placeholder="输入消息…"
+                    value={currentSideChat?.draft ?? ''}
+                    disabled={Boolean(currentSideChat?.closing) || Boolean(currentSideChat?.closeError)}
+                    onChange={(event) => sideChats.setDraft(event.target.value, currentSideChat?.scopeKey)}
+                    className="composer-surface min-h-20 w-full resize-none rounded-xl border border-border/75 p-3 text-sm outline-none shadow-xs"
+                  />
+                }
               />
             )
-          })}
-          <WorkspacePanels
-            sessionTitle={title}
-            chatAnnotationCount={chat.attachments.filter((item) => Boolean(item.browserAnnotation)).length}
-            chatFileReferenceCount={chat.fileReferences.length}
-            dataFacts={dataFacts}
-            onDataRetry={retryPanelData}
-            onToolsVisibilityChange={setToolsVisible}
-            onSystemSnapshot={receiveSystemPanelSnapshot}
-            onOpenWebPage={
-              browserPlatform && browser.ready
-                ? (url: string, profileId?: string) => void browser.create(url, profileId)
-                : undefined
-            }
-            browserPlatform={browserPlatform}
-            browserTabs={browser.tabs}
-            browserAgentStates={browser.agentStates}
-            onCleanupAgentTabs={cleanupAgentBrowserTabs}
-            onBrowserSettings={(section = 'general') => openSettings('browser', section)}
-            browserPanelIds={browser.tabs.map((tab) => `builtin:browser:${tab.id}`)}
-            onClosePanel={(id) => {
-              if (id.startsWith('builtin:file:')) {
-                const closing = fileTabsRef.current.find((tab) => tab.id === id)
-                if (closing) evictLinkedPreviewCache(linkedPreviewCacheKey(closing.session, closing.path))
-                setFileTabs((tabs) => tabs.filter((tab) => tab.id !== id))
-              }
-              if (id === sideChatTabId) return sideChats.close(currentSideChat?.scopeKey ?? currentWorkspaceSession)
-              if (id.startsWith('builtin:browser:')) {
-                void browser.close(id.slice(16))
-                return
-              }
-              if (id === 'builtin:files') {
-                const ref: WorkspaceRef | undefined = pluginProps.target.session ?? pluginProps.target.project
-                if (!ref || !fileStore.hasDirty(ref)) return true
-                const dirtyTabs = fileStore.getDirtyTabs(ref)
-                if (dirtyTabs.length === 0) return true
-                if (closeFilesGuardRef.current) return false
-                return new Promise<boolean>((resolve) => {
-                  setCloseFilesGuard({ ref, dirtyTabs, saving: false, error: '', resolve })
-                })
-              }
-            }}
-            sideChatActive={Boolean(currentSideChat?.open)}
-            sideChat={
-              currentSideChatBridge ? (
-                <></>
-              ) : (
-                <SideChatPanel
-                  closing={Boolean(currentSideChat?.closing)}
-                  closeError={currentSideChat?.closeError ?? ''}
-                  onRetryClose={() => void sideChats.close(currentSideChat?.scopeKey ?? currentWorkspaceSession)}
-                  notice={
-                    currentSideChat?.creationError ? (
-                      <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-destructive">
-                        <span className="min-w-0 flex-1">{currentSideChat.creationError}</span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => sideChats.open(currentSideChat.scopeKey, runtimeSessionKey)}
-                        >
-                          重试
-                        </Button>
-                      </div>
-                    ) : undefined
-                  }
-                  composer={
-                    <textarea
-                      aria-label="侧边聊天草稿"
-                      autoFocus
-                      placeholder="输入消息…"
-                      value={currentSideChat?.draft ?? ''}
-                      disabled={Boolean(currentSideChat?.closing) || Boolean(currentSideChat?.closeError)}
-                      onChange={(event) => sideChats.setDraft(event.target.value, currentSideChat?.scopeKey)}
-                      className="composer-surface min-h-20 w-full resize-none rounded-xl border border-border/75 p-3 text-sm outline-none shadow-xs"
-                    />
-                  }
-                />
-              )
-            }
-            onOpenSideChat={() =>
-              sideChats.open(currentSideChat?.scopeKey ?? currentWorkspaceSession, runtimeSessionKey)
-            }
-            onSideChatContainer={setSideChatTarget}
-            onSideChatVisibilityChange={setSideChatVisible}
-            closingPanelIds={currentSideChat?.closing ? [sideChatTabId] : undefined}
-            focusComposerRequest={composerFocusRequest}
-            onFocusComposer={
-              !sideChatFocused && !chat.inputDisabled ? () => chat.composerStore.editor?.focus() : undefined
-            }
-            shortcutEnabled={chatVisible && chatShortcutsAvailable}
-            panels={panels}
-            swarmStatus={
-              swarmStatus.active
-                ? {
-                    active: true,
-                    runningCount: swarmStatus.runningCount,
-                    allTasksDone: swarmStatus.allTasksDone,
-                  }
-                : undefined
-            }
-            activity={{
-              count: activities.count,
-              known:
-                activities.state.known &&
-                activities.state.connected &&
-                !activities.state.loading &&
-                !activities.state.error,
-            }}
-            errors={registry.errors()}
-            props={{ ...pluginProps, visible: active }}
-            session={currentWorkspaceSession}
-            terminalCwd={appSession?.cwd ?? cwd}
-            sidebar={sidebar}
-            sidebarLayout={sidebarLayout}
-            visible={active && !settingsOpen}
-            activeView={chatOpen ? 'chat' : 'subpage'}
-            subpage={desktopSubpage}
-            subpageHeader={desktopSubpageHeader}
-            nativeWindow={nativeWindow}
-            back={{ label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack }}
-            forward={{ label: '前进到下一页', onClick: navigation.forward, disabled: !navigation.canForward }}
-            onSearch={serviceUI?.onSearch ?? (() => setSessionSearchOpen(true))}
-            requestPanel={systemRequest ?? panelRequest}
-            onPanelRequestHandled={(revision) => {
-              if (systemRequest) setSystemRequest(undefined)
-              else registry.consumePanelRequest(revision)
-            }}
-            requestRight={planRequest && planRequest.sessionKey === runtimeSessionKey ? 'builtin:plan' : undefined}
-            requestRightToken={planRequest ? `${planRequest.id}:${planRequest.revision}` : undefined}
-            onRightRequestHandled={() => setPlanRequest(undefined)}
-            workspaceView={workspaceView}
-            exitFullWidthRequest={exitFullWidthRequest}
-            expandRightRequest={expandRightRequest}
-            closePanelRequest={closePanelRequests[0] ?? null}
-            onClosePanelRequestHandled={(revision) => {
-              setClosePanelRequests((prev) => prev.filter((item) => item.revision !== revision))
-            }}
-            onChatVisibilityChange={setChatPaneVisible}
-            onNewSession={() => void newSession()}
-            onPlugins={() => navigation.open({ kind: 'customization' })}
-            header={(sidebarState, workspaceTabs) => (
-              <SidebarMenus
-                bridge={guardedMenuBridge}
-                pinnedPaths={chat.sessions?.pinnedPaths ?? []}
-                onNewSession={(cwd) => void newSession(cwd)}
-                onTogglePin={(path) => void chat.togglePin(path)}
-                onChanged={chat.refreshMenu}
-                onDeleted={handleMenuDeleted}
+          }
+          onOpenSideChat={() => sideChats.open(currentSideChat?.scopeKey ?? currentWorkspaceSession, runtimeSessionKey)}
+          onSideChatContainer={setSideChatTarget}
+          onSideChatVisibilityChange={setSideChatVisible}
+          closingPanelIds={currentSideChat?.closing ? [sideChatTabId] : undefined}
+          focusComposerRequest={composerFocusRequest}
+          onFocusComposer={
+            !sideChatFocused && !chat.inputDisabled ? () => chat.composerStore.editor?.focus() : undefined
+          }
+          shortcutEnabled={chatVisible && chatShortcutsAvailable}
+          panels={panels}
+          swarmStatus={
+            swarmStatus.active
+              ? {
+                  active: true,
+                  runningCount: swarmStatus.runningCount,
+                  allTasksDone: swarmStatus.allTasksDone,
+                }
+              : undefined
+          }
+          activity={{
+            count: activities.count,
+            known:
+              activities.state.known &&
+              activities.state.connected &&
+              !activities.state.loading &&
+              !activities.state.error,
+          }}
+          errors={{}}
+          props={{ ...pluginProps, visible: active }}
+          session={currentWorkspaceSession}
+          terminalCwd={appSession?.cwd ?? cwd}
+          sidebar={sidebar}
+          sidebarLayout={sidebarLayout}
+          visible={active && !settingsOpen}
+          activeView={chatOpen ? 'chat' : 'subpage'}
+          subpage={desktopSubpage}
+          subpageHeader={desktopSubpageHeader}
+          nativeWindow={nativeWindow}
+          back={{ label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack }}
+          forward={{ label: '前进到下一页', onClick: navigation.forward, disabled: !navigation.canForward }}
+          onSearch={serviceUI?.onSearch ?? (() => setSessionSearchOpen(true))}
+          requestPanel={systemRequest}
+          onPanelRequestHandled={() => setSystemRequest(undefined)}
+          requestRight={planRequest && planRequest.sessionKey === runtimeSessionKey ? 'builtin:plan' : undefined}
+          requestRightToken={planRequest ? `${planRequest.id}:${planRequest.revision}` : undefined}
+          onRightRequestHandled={() => setPlanRequest(undefined)}
+          workspaceView={workspaceView}
+          exitFullWidthRequest={exitFullWidthRequest}
+          expandRightRequest={expandRightRequest}
+          closePanelRequest={closePanelRequests[0] ?? null}
+          onClosePanelRequestHandled={(revision) => {
+            setClosePanelRequests((prev) => prev.filter((item) => item.revision !== revision))
+          }}
+          onChatVisibilityChange={setChatPaneVisible}
+          onNewSession={() => void newSession()}
+          onPlugins={() => navigation.open({ kind: 'customization' })}
+          header={(sidebarState, workspaceTabs) => (
+            <SidebarMenus
+              bridge={guardedMenuBridge}
+              pinnedPaths={chat.sessions?.pinnedPaths ?? []}
+              onNewSession={(cwd) => void newSession(cwd)}
+              onTogglePin={(path) => void chat.togglePin(path)}
+              onChanged={chat.refreshMenu}
+              onDeleted={handleMenuDeleted}
+              canOpenProject={localPlatform}
+              disabledReason={remoteOffline ? '远程未连接，请先恢复连接' : undefined}
+            >
+              <AppHeader
+                workspaceTabs={workspaceTabs}
+                nativeWindow={nativeWindow}
+                back={{ label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack }}
+                forward={{ label: '前进到下一页', onClick: navigation.forward, disabled: !navigation.canForward }}
+                onSearch={serviceUI?.onSearch ?? (() => setSessionSearchOpen(true))}
                 canOpenProject={localPlatform}
-                disabledReason={remoteOffline ? '远程未连接，请先恢复连接' : undefined}
-              >
-                <AppHeader
-                  workspaceTabs={workspaceTabs}
-                  nativeWindow={nativeWindow}
-                  back={{ label: '返回上一页', onClick: navigation.back, disabled: !navigation.canBack }}
-                  forward={{ label: '前进到下一页', onClick: navigation.forward, disabled: !navigation.canForward }}
-                  onSearch={serviceUI?.onSearch ?? (() => setSessionSearchOpen(true))}
-                  canOpenProject={localPlatform}
-                  loadProjectApps={bridge.getProjectApps}
-                  sidebar={sidebarState}
-                  busy={Boolean(chat.workspaceDisabledReason)}
-                  cwd={chat.connection.cwd}
-                  directoryDisabledReason={chat.workspaceDisabledReason}
-                  onDirectory={(trigger) => {
-                    workspacePickerReturnFocus.current = trigger ?? null
-                    setWorkspacePickerOpen(true)
-                  }}
-                  project={project}
-                  title={title}
-                  sessionName={sessionName}
-                  session={activeSummary}
-                  canRenameSession={ready && !chat.workspaceDisabledReason}
-                  onOpenProject={(app) => void bridge.openProject(app).catch((cause) => chat.setError(String(cause)))}
-                  preferredApp={preferredApp}
-                  onPreferredApp={(app) => {
-                    setPreferredApp(app)
-                    void bridge.setPreferredProjectApp(app).catch((cause) => chat.setError(String(cause)))
-                  }}
-                  forkedFrom={forkedFrom}
-                  onOpenForkSource={(path) => void chat.openForkSource(path)}
-                />
-              </SidebarMenus>
-            )}
-          >
-            <div
-              className="contents"
-              onFocusCapture={() => {
-                clearSideChatFocus()
-                registry.setComposerController(pluginComposer.adapter)
-              }}
-            >
-              {conversation}
-            </div>
-          </WorkspacePanels>
-        </div>
-
-        {scheduleState.notice && (
-          <div
-            role="status"
-            className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
-          >
-            <button
-              type="button"
-              className="min-w-0 truncate text-left"
-              onClick={() => {
-                navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
-                scheduleState.dismissNotice()
-              }}
-            >
-              {scheduleState.notice.text}
-            </button>
-            <button
-              type="button"
-              aria-label="关闭任务提醒"
-              className="text-muted-foreground hover:text-foreground"
-              onClick={scheduleState.dismissNotice}
-            >
-              关闭
-            </button>
+                loadProjectApps={bridge.getProjectApps}
+                sidebar={sidebarState}
+                busy={Boolean(chat.workspaceDisabledReason)}
+                cwd={chat.connection.cwd}
+                directoryDisabledReason={chat.workspaceDisabledReason}
+                onDirectory={(trigger) => {
+                  workspacePickerReturnFocus.current = trigger ?? null
+                  setWorkspacePickerOpen(true)
+                }}
+                project={project}
+                title={title}
+                sessionName={sessionName}
+                session={activeSummary}
+                canRenameSession={ready && !chat.workspaceDisabledReason}
+                onOpenProject={(app) => void bridge.openProject(app).catch((cause) => chat.setError(String(cause)))}
+                preferredApp={preferredApp}
+                onPreferredApp={(app) => {
+                  setPreferredApp(app)
+                  void bridge.setPreferredProjectApp(app).catch((cause) => chat.setError(String(cause)))
+                }}
+                forkedFrom={forkedFrom}
+                onOpenForkSource={(path) => void chat.openForkSource(path)}
+              />
+            </SidebarMenus>
+          )}
+        >
+          <div className="contents" onFocusCapture={clearSideChatFocus}>
+            {conversation}
           </div>
-        )}
+        </WorkspacePanels>
+      </div>
 
-        <SettingsDialog
-          open={settingsOpen}
-          sectionId={navigation.settings.section}
-          saving={instructionsSaving || memorySaving || storageMaintaining}
-          onDismiss={navigation.closeSettings}
-          onReturnFocus={returnFromSettings}
-          onNavigate={openSettings}
-          renderContent={renderSettingsContent}
-        />
+      {scheduleState.notice && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-xl"
+        >
+          <button
+            type="button"
+            className="min-w-0 truncate text-left"
+            onClick={() => {
+              navigation.open({ kind: 'schedules', taskId: scheduleState.notice!.taskId })
+              scheduleState.dismissNotice()
+            }}
+          >
+            {scheduleState.notice.text}
+          </button>
+          <button
+            type="button"
+            aria-label="关闭任务提醒"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={scheduleState.dismissNotice}
+          >
+            关闭
+          </button>
+        </div>
+      )}
 
-        <ShortcutHelpDialog
-          open={shortcutHelpOpen}
-          onOpenChange={setShortcutHelpOpen}
-          onEdit={() => openSettings('shortcuts')}
-        />
-        <PluginConsentDialog consent={pluginConsent} />
-        <Dialog
-          open={navigation.confirmation}
-          onOpenChange={(open) => {
-            if (!open) navigation.cancelLeave()
+      <SettingsDialog
+        open={settingsOpen}
+        sectionId={navigation.settings.section}
+        saving={instructionsSaving || memorySaving || storageMaintaining}
+        onDismiss={navigation.closeSettings}
+        onReturnFocus={returnFromSettings}
+        onNavigate={openSettings}
+        renderContent={renderSettingsContent}
+      />
+
+      <ShortcutHelpDialog
+        open={shortcutHelpOpen}
+        onOpenChange={setShortcutHelpOpen}
+        onEdit={() => openSettings('shortcuts')}
+      />
+      <ConfirmDialog controller={confirmController} />
+      <Dialog
+        open={navigation.confirmation}
+        onOpenChange={(open) => {
+          if (!open) navigation.cancelLeave()
+        }}
+      >
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            const opener = confirmationReturnFocus.current
+            if (
+              opener?.isConnected &&
+              opener.getClientRects().length &&
+              !opener.closest('[role="dialog"][data-state="closed"], [inert]')
+            ) {
+              opener.focus({ preventScroll: true })
+            } else if (settingsOpen) {
+              document.getElementById('settings-content')?.focus({ preventScroll: true })
+            }
           }}
         >
-          <DialogContent
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              const opener = confirmationReturnFocus.current
-              if (
-                opener?.isConnected &&
-                opener.getClientRects().length &&
-                !opener.closest('[role="dialog"][data-state="closed"], [inert]')
-              ) {
-                opener.focus({ preventScroll: true })
-              } else if (settingsOpen) {
-                document.getElementById('settings-content')?.focus({ preventScroll: true })
-              }
-            }}
-          >
-            <DialogTitle>放弃未保存的更改？</DialogTitle>
-            <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={navigation.cancelLeave}>
-                继续编辑
-              </Button>
-              <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+          <DialogTitle>放弃未保存的更改？</DialogTitle>
+          <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={navigation.cancelLeave}>
+              继续编辑
+            </Button>
+            <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-        {/* 扩展交互请求弹窗 */}
-        {interaction && interaction.method !== 'questions' && (
-          <ExtensionDialog
-            key={interaction.id}
-            {...{
-              request: interaction,
-              sourceName: interactionSourceName,
-              onRespond: chat.answerExtensionDialog,
-            }}
-          />
-        )}
-
-        {creatingProject && (
-          <ProjectDialog
-            pickDirectory={bridge.pickProjectDirectory}
-            onDismiss={() => setCreatingProject(false)}
-            onCreate={async (input) => {
-              const registered = await host.projects.register(input, { idempotencyKey: window.crypto.randomUUID() })
-              void chat.refreshMenu().catch(() => {})
-              void chat.selectWorkspace({ kind: 'project', cwd: registered.cwd }).catch((cause) => {
-                chat.setError(`项目已创建，切换失败：${String(cause)}`)
-              })
-            }}
-          />
-        )}
-        <UndoMessageDialog
-          open={Boolean(undoTarget)}
-          sessionKey={chat.connection.sessionKey ?? ''}
-          message={undoTarget}
-          running={chat.chat.running}
-          previewUndoMessage={chat.previewUndoMessage}
-          onConfirm={chat.undoMessage}
-          onAfterConfirm={chat.focusDraft}
-          onOpenChange={(open) => {
-            if (!open) setUndoTarget(null)
+      {/* 扩展交互请求弹窗 */}
+      {interaction && interaction.method !== 'questions' && (
+        <ExtensionDialog
+          key={interaction.id}
+          {...{
+            request: interaction,
+            sourceName: interactionSourceName,
+            onRespond: chat.answerExtensionDialog,
           }}
         />
-      </main>
-    </PluginRenderers>
+      )}
+
+      {creatingProject && (
+        <ProjectDialog
+          pickDirectory={bridge.pickProjectDirectory}
+          onDismiss={() => setCreatingProject(false)}
+          onCreate={async (input) => {
+            const registered = await host.projects.register(input, { idempotencyKey: window.crypto.randomUUID() })
+            void chat.refreshMenu().catch(() => {})
+            void chat.selectWorkspace({ kind: 'project', cwd: registered.cwd }).catch((cause) => {
+              chat.setError(`项目已创建，切换失败：${String(cause)}`)
+            })
+          }}
+        />
+      )}
+      <UndoMessageDialog
+        open={Boolean(undoTarget)}
+        sessionKey={chat.connection.sessionKey ?? ''}
+        message={undoTarget}
+        running={chat.chat.running}
+        previewUndoMessage={chat.previewUndoMessage}
+        onConfirm={chat.undoMessage}
+        onAfterConfirm={chat.focusDraft}
+        onOpenChange={(open) => {
+          if (!open) setUndoTarget(null)
+        }}
+      />
+    </main>
   )
   const dismissCloseFilesGuard = (allow: boolean) => {
     const current = closeFilesGuardRef.current

@@ -1,7 +1,7 @@
 import type { ChatBranchAttachment } from '@pi-meme/contracts/chat-attachments'
 import { messageAttachmentParts } from '@pi-meme/contracts/chat-attachments'
 import type { QueuedInput } from '@pi-meme/contracts/plan'
-import type { ComposerAttachment } from '@pi-meme/chat/ui/composer/image-attachment'
+import type { ComposerAttachment } from '@pi-meme/conversation/ui/chat/composer/image-attachment'
 import type { PiImage } from '@pi-meme/contracts/pi'
 
 export type SourceItem = {

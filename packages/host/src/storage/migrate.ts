@@ -5,7 +5,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { StorageProgress } from '@pi-meme/contracts/storage'
 import { storageLayoutRelativePaths as layout } from '@pi-meme/contracts/storage-paths'
-import { runGit } from '@pi-meme/git/server/git-service'
+import { runGit } from '@pi-meme/workbench-tools/server/git/git-service'
 import {
   acquireStorageLock,
   assertActiveDataRoot,

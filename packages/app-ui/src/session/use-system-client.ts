@@ -10,11 +10,11 @@ import {
   type BrowserWaitObservation,
   type BrowserWaitResult,
 } from '@pi-meme/contracts/browser-agent'
-import { migrateAppearance, resolvedMode, resolveTheme } from '@pi-meme/settings/shared/appearance'
+import { migrateAppearance, resolvedMode, resolveTheme } from '@pi-meme/config/shared/settings/appearance'
 import { clientReadDefinitions, clientReadList, systemMetadataUrl } from '@pi-meme/contracts/system-client-reads'
 import type { SystemClientRequest, SystemClientExecutionContext } from '@pi-meme/contracts/system-tools'
 import type { Theme, AppearancePatch } from '@pi-meme/contracts/settings'
-import type { AppearanceController } from '@pi-meme/settings/ui/appearance-provider'
+import type { AppearanceController } from '@pi-meme/config/ui/settings/appearance-provider'
 import {
   readRevision,
   SystemReadError,

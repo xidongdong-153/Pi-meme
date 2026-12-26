@@ -1,0 +1,70 @@
+{
+  "name": "@pi-meme/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "应用配置与模型用量：设置、模型配置、Token 用量与上下文窗口。",
+  "exports": {
+    "./agent/context-window/entry": "./src/agent/context-window/entry.ts",
+    "./server/context-window/entry": "./src/server/context-window/entry.ts",
+    "./server/context-window/store": "./src/server/context-window/store.ts",
+    "./server/models/config-store": "./src/server/models/config-store.ts",
+    "./server/models/discovery": "./src/server/models/discovery.ts",
+    "./server/models/entry": "./src/server/models/entry.ts",
+    "./server/models/handlers": "./src/server/models/handlers.ts",
+    "./server/models/model-service": "./src/server/models/model-service.ts",
+    "./server/settings/entry": "./src/server/settings/entry.ts",
+    "./server/settings/handlers": "./src/server/settings/handlers.ts",
+    "./server/settings/instructions": "./src/server/settings/instructions.ts",
+    "./server/settings/plugin-themes": "./src/server/settings/plugin-themes.ts",
+    "./server/settings/store": "./src/server/settings/store.ts",
+    "./server/usage/background-usage": "./src/server/usage/background-usage.ts",
+    "./server/usage/entry": "./src/server/usage/entry.ts",
+    "./server/usage/usage-service": "./src/server/usage/usage-service.ts",
+    "./shared/context-window/prompt": "./src/shared/context-window/prompt.ts",
+    "./shared/settings/appearance": "./src/shared/settings/appearance.ts",
+    "./shared/settings/appearance-update": "./src/shared/settings/appearance-update.ts",
+    "./shared/settings/themes": "./src/shared/settings/themes.ts",
+    "./shared/settings/user-profile": "./src/shared/settings/user-profile.ts",
+    "./ui/context-window/context-window-panel": "./src/ui/context-window/context-window-panel.tsx",
+    "./ui/models/builtin-providers": "./src/ui/models/builtin-providers.tsx",
+    "./ui/models/context-usage-ring": "./src/ui/models/context-usage-ring.tsx",
+    "./ui/models/generation-metrics": "./src/ui/models/generation-metrics.tsx",
+    "./ui/models/model-config/model-config-form": "./src/ui/models/model-config/model-config-form.tsx",
+    "./ui/models/model-config/model-config-settings": "./src/ui/models/model-config/model-config-settings.tsx",
+    "./ui/models/model-picker-popover": "./src/ui/models/model-picker-popover.tsx",
+    "./ui/models/model-select": "./src/ui/models/model-select.tsx",
+    "./ui/models/thinking-config": "./src/ui/models/thinking-config.ts",
+    "./ui/settings/appearance-provider": "./src/ui/settings/appearance-provider.tsx",
+    "./ui/settings/general-settings": "./src/ui/settings/general-settings.tsx",
+    "./ui/settings/instruction-settings": "./src/ui/settings/instruction-settings.tsx",
+    "./ui/settings/settings-page": "./src/ui/settings/settings-page.tsx",
+    "./ui/settings/storage-settings": "./src/ui/settings/storage-settings.tsx",
+    "./ui/settings/theme-settings": "./src/ui/settings/theme-settings.tsx",
+    "./ui/settings/theme/apply": "./src/ui/settings/theme/apply.ts",
+    "./ui/settings/use-settings": "./src/ui/settings/use-settings.ts",
+    "./ui/usage/profile-settings": "./src/ui/usage/profile-settings.tsx",
+    "./ui/usage/profile-skeleton": "./src/ui/usage/profile-skeleton.tsx",
+    "./ui/usage/token-activity": "./src/ui/usage/token-activity.tsx",
+    "./ui/usage/usage-chart-model": "./src/ui/usage/usage-chart-model.ts"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@pi-meme/contracts": "workspace:*",
+    "@pi-meme/pi-runtime": "workspace:*",
+    "@pi-meme/ui": "workspace:*",
+    "jsonc-parser": "^3.3.1",
+    "lucide-react": "^1.48.0"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0"
+  },
+  "devDependencies": {
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "vitest": "5.0.5"
+  }
+}

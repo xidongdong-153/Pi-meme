@@ -8,9 +8,10 @@ runs:
         path: |
           apps/*/*.tsbuildinfo
           packages/*/*.tsbuildinfo
+          plugins/core/*.tsbuildinfo
           tsconfig.tests.tsbuildinfo
-        key: types-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', 'apps/*/tsconfig*.json', 'packages/*/tsconfig*.json', 'plugins/*/tsconfig*.json') }}-${{ github.sha }}
+        key: types-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', 'apps/*/tsconfig*.json', 'packages/*/tsconfig*.json', 'plugins/core/tsconfig*.json') }}-${{ github.sha }}
         restore-keys: |
-          types-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', 'apps/*/tsconfig*.json', 'packages/*/tsconfig*.json', 'plugins/*/tsconfig*.json') }}-
+          types-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', 'apps/*/tsconfig*.json', 'packages/*/tsconfig*.json', 'plugins/core/tsconfig*.json') }}-
     - shell: bash
       run: pnpm check

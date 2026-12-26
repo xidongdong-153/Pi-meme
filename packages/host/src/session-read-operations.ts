@@ -3,7 +3,7 @@ import type { AppSession, SessionRef } from '@pi-meme/contracts/app-host'
 import type { Snapshot } from '@pi-meme/contracts/desktop'
 import type { SessionHistoryData } from '@pi-meme/contracts/sessions'
 import type { SystemOperation } from '@pi-meme/contracts/system-tools'
-import { projectUiMessage } from '@pi-meme/contracts/plugin-ui-message'
+import { projectUiMessage } from '@pi-meme/contracts/session-messages'
 import { projectTaskProgress } from '@pi-meme/contracts/task-progress'
 import {
   readInteger,
@@ -314,7 +314,6 @@ function publicAgent(value: unknown): PublicRecord {
 }
 function publicState(value: unknown): PublicRecord {
   const state = object(value)
-  const policy = object(state.pluginPolicy)
   const fallback = object(state.modelFallback)
   const { model, modelServiceTiers } = state as Partial<PiState>
   const tier = modelServiceTier(model, modelServiceTiers)
@@ -368,24 +367,6 @@ function publicState(value: unknown): PublicRecord {
       state.resourceSnapshot === undefined
         ? undefined
         : scalars(object(state.resourceSnapshot), ['id', 'generation', 'cwd']),
-    pluginPolicy:
-      state.pluginPolicy === undefined
-        ? undefined
-        : {
-            ...scalars(policy, ['policyRevision']),
-            capabilities: Array.isArray(policy.capabilities)
-              ? policy.capabilities.filter((item) => typeof item === 'string')
-              : [],
-            effectivePlugins: Array.isArray(policy.effectivePlugins)
-              ? policy.effectivePlugins.map((item) => scalars(object(item), ['id', 'generation']))
-              : [],
-            unavailablePlugins: Array.isArray(policy.unavailablePlugins)
-              ? policy.unavailablePlugins.map((item) => ({
-                  ...scalars(object(item), ['id']),
-                  reason: { code: 'not-available' },
-                }))
-              : [],
-          },
   }
 }
 function publicConnection(value: unknown): PublicRecord {
@@ -400,13 +381,10 @@ function publicConnection(value: unknown): PublicRecord {
       'accessMode',
       'accessChanging',
       'restrictedAccessSupported',
-      'restrictedPluginRuntimeSupported',
       'piVersion',
     ]),
     error: connection.error === undefined ? undefined : { code: 'connection-failed' },
     restrictedAccessReason: connection.restrictedAccessReason === undefined ? undefined : { code: 'not-supported' },
-    restrictedPluginRuntimeReason:
-      connection.restrictedPluginRuntimeReason === undefined ? undefined : { code: 'not-supported' },
   }
 }
 function publicAppSession(value: unknown): PublicRecord {

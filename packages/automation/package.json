@@ -1,0 +1,59 @@
+{
+  "name": "@pi-meme/automation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "自动化与协同模块：子代理与 Swarm、目标、定时任务、后台活动与记忆。",
+  "exports": {
+    "./agent/activities/entry": "./src/agent/activities/entry.ts",
+    "./agent/goals/entry": "./src/agent/goals/entry.ts",
+    "./agent/memory/entry": "./src/agent/memory/entry.ts",
+    "./agent/subagents/entry": "./src/agent/subagents/entry.ts",
+    "./server/activities/service": "./src/server/activities/service.ts",
+    "./server/goals/entry": "./src/server/goals/entry.ts",
+    "./server/goals/service": "./src/server/goals/service.ts",
+    "./server/memory/entry": "./src/server/memory/entry.ts",
+    "./server/memory/service": "./src/server/memory/service.ts",
+    "./server/schedules/entry": "./src/server/schedules/entry.ts",
+    "./server/schedules/service": "./src/server/schedules/service.ts",
+    "./server/subagents/catalog": "./src/server/subagents/catalog.ts",
+    "./server/subagents/collaboration-store": "./src/server/subagents/collaboration-store.ts",
+    "./server/subagents/coordinator": "./src/server/subagents/coordinator.ts",
+    "./server/subagents/entry": "./src/server/subagents/entry.ts",
+    "./shared/memory/redact": "./src/shared/memory/redact.ts",
+    "./shared/memory/validation": "./src/shared/memory/validation.ts",
+    "./shared/schedules/rules": "./src/shared/schedules/rules.ts",
+    "./ui/activities/activity-panel": "./src/ui/activities/activity-panel.tsx",
+    "./ui/activities/activity-store": "./src/ui/activities/activity-store.ts",
+    "./ui/goals/goal-control": "./src/ui/goals/goal-control.tsx",
+    "./ui/memory/memory-settings": "./src/ui/memory/memory-settings.tsx",
+    "./ui/memory/use-memory-settings": "./src/ui/memory/use-memory-settings.ts",
+    "./ui/schedules/schedules-page": "./src/ui/schedules/schedules-page.tsx",
+    "./ui/schedules/use-schedules": "./src/ui/schedules/use-schedules.ts",
+    "./ui/subagents/subagent-defaults-settings": "./src/ui/subagents/subagent-defaults-settings.tsx",
+    "./ui/subagents/subagents-settings": "./src/ui/subagents/subagents-settings.tsx"
+  },
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@pi-meme/contracts": "workspace:*",
+    "@pi-meme/pi-runtime": "workspace:*",
+    "@pi-meme/ui": "workspace:*",
+    "lucide-react": "^1.48.0",
+    "typebox": "1.3.27"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.8",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "vitest": "5.0.5"
+  }
+}

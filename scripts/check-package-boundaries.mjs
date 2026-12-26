@@ -6,29 +6,21 @@ import ts from 'typescript'
 
 const root = path.resolve(import.meta.dirname, '..')
 const areas = ['apps', 'packages', 'plugins']
-const foundations = new Set([
-  'packages/pi-runtime',
-  'packages/pi-adapter',
-  'packages/plugin-runtime',
-  'packages/plugin-sdk',
-  'packages/plugin-devkit',
-  'packages/client',
-  'packages/ui',
-  'packages/assets',
-  'packages/windows-native',
-])
+const roots = ['apps', 'packages', 'plugins']
+const foundations = new Set(['packages/pi-runtime', 'packages/client', 'packages/ui', 'plugins/core'])
 
 function layer(directory) {
   if (directory.startsWith('apps/')) return 'app'
+  if (foundations.has(directory)) return 'foundation'
   if (directory.startsWith('plugins/')) return 'plugin'
   if (directory === 'packages/contracts') return 'contracts'
   if (directory === 'packages/host' || directory === 'packages/app-ui') return 'composition'
-  return foundations.has(directory) ? 'foundation' : 'business'
+  return 'business'
 }
 
 function readManifests() {
   const manifests = new Map()
-  for (const area of areas) {
+  for (const area of roots) {
     const folder = path.join(root, area)
     if (!fs.existsSync(folder)) continue
     for (const name of fs.readdirSync(folder)) {
@@ -115,21 +107,18 @@ export function createPackageBoundaryChecker() {
           return fail(`浏览器代码不得导入 Server、Agent 或主进程实现。${browserGuidance}`)
         if (
           browser &&
-          [
-            'packages/host',
-            'packages/pi-runtime',
-            'packages/pi-adapter',
-            'packages/plugin-runtime',
-            'packages/windows-native',
-          ].includes(target.directory)
+          target.directory === 'plugins/core' &&
+          /^@pi-meme\/plugins\/(?:pi|runtime|cli)(?:\/|$)/.test(value)
         )
+          fail(`浏览器代码不得导入插件运行时、CLI 或 Pi 适配器。${browserGuidance}`)
+        if (browser && ['packages/host', 'packages/pi-runtime'].includes(target.directory))
           return fail(`浏览器代码不得导入 Host 运行时。${browserGuidance}`)
       }
       if (
         (base === 'react' || base === 'react-dom') &&
         (file.includes('/src/server/') ||
           file.includes('/src/main/') ||
-          ['packages/contracts', 'packages/pi-runtime', 'packages/pi-adapter', 'packages/host'].includes(owner))
+          ['packages/contracts', 'packages/pi-runtime', 'packages/host'].includes(owner))
       )
         return fail('服务或基础契约不得导入 React。请把渲染移至 UI，数据放入 contracts。')
       if (manifest && !Object.hasOwn(manifest.deps, base)) fail('请在当前包的 package.json 中声明依赖。')

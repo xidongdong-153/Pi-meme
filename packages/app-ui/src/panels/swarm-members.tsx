@@ -9,7 +9,7 @@ import type {
   SwarmTeam,
   SwarmWorkspaceMode,
 } from '@pi-meme/contracts/swarm'
-import { THINKING_LEVEL_LABELS } from '@pi-meme/models/ui/thinking-config'
+import { THINKING_LEVEL_LABELS } from '@pi-meme/config/ui/models/thinking-config'
 import { AgentAvatar } from '@pi-meme/ui/components/agent-avatar'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@pi-meme/ui/components/ui/collapsible'

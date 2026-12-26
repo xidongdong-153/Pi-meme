@@ -9,19 +9,15 @@ import type {
   SshConnection,
 } from '@pi-meme/contracts/ssh-connections'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
-import type { buildSidebarModel } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
-import type { RegisteredNavigation } from '@pi-meme/plugin-sdk/navigation'
+import type { buildSidebarModel } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-model'
 import type { useAppSession } from '../session/use-app-session'
 
 export type ServiceController = ReturnType<typeof useAppSession> & {
-  activeNav?: 'chat' | 'schedules' | 'customization' | 'plugin'
-  activePluginId?: string
+  activeNav?: 'chat' | 'schedules' | 'customization'
   schedulesUnread?: boolean
-  pluginNavigation?: readonly RegisteredNavigation[]
   openSettings: () => void
   openSchedules: () => void
   openPlugins?: () => void
-  openPluginPage?: (pluginId: string) => void
   openChat?: () => void
   assertRestartAllowed: () => void
   assertRemoveAllowed?: () => void

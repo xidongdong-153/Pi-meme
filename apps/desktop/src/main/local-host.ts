@@ -165,12 +165,6 @@ export function acquireDesktopHost(options: { entry: string; env: NodeJS.Process
       ...(await prepareDesktopHostEnv(options.env)),
       PI_MEME_PORT: String(listenPort),
       PI_MEME_HOME: options.dataRoot,
-      PI_MEME_PLUGIN_NODE: app.isPackaged
-        ? path.join(process.resourcesPath, 'runtime/bin', process.platform === 'win32' ? 'node.exe' : 'node')
-        : (options.env.PI_MEME_PLUGIN_NODE ?? ''),
-      PI_MEME_PLUGIN_ENTRY: app.isPackaged
-        ? path.join(process.resourcesPath, 'runtime/restricted-entry.mjs')
-        : (options.env.PI_MEME_PLUGIN_ENTRY ?? ''),
       ...(app.isPackaged && process.platform === 'win32'
         ? { PI_MEME_WINDOWS_NATIVE: path.join(process.resourcesPath, 'runtime/bin/pi-meme-windows.exe') }
         : {}),

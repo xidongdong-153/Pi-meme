@@ -1,6 +1,6 @@
 import https from 'node:https'
 import { isIP } from 'node:net'
-import { resolveNetworkAddresses, type NetworkAddress } from './plugin-http-broker'
+import { resolveNetworkAddresses, type NetworkAddress } from './safe-http'
 
 /** 仅在系统 DNS 返回代理的 Fake-IP 时使用；连接仍由 broker 校验并固定到公开地址。 */
 export async function resolveLinkPreviewAddresses(hostname: string, signal: AbortSignal): Promise<NetworkAddress[]> {

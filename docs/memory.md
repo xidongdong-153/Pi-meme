@@ -2,18 +2,18 @@
 description: '内置记忆的启停、项目与通用条目、自动学习、来源、用量、存储和 Agent 接口'
 status: implemented
 paths:
-  - 'packages/memory/**'
+  - 'packages/automation/src/**'
   - 'packages/contracts/src/memory.ts'
   - 'packages/host/src/memory-coordinator.ts'
   - 'packages/host/src/memory-system.ts'
   - 'packages/host/src/system-operations.ts'
-  - 'packages/usage/src/server/background-usage.ts'
-  - 'packages/usage/src/server/usage-service.ts'
+  - 'packages/config/src/server/usage/background-usage.ts'
+  - 'packages/config/src/server/usage/usage-service.ts'
 ---
 
 # 记忆
 
-入口是“设置 → Agent → 记忆”，管理所选执行 Host 的记忆。页面提供启停、搜索、项目范围筛选、新建、编辑、删除、来源查看和清空全部，也能查看近期学习任务。入口接线见 [设置导航](../packages/app-ui/src/settings/settings-page.tsx) 和 [记忆页面](../packages/memory/src/ui/memory-settings.tsx)。
+入口是“设置 → Agent → 记忆”，管理所选执行 Host 的记忆。页面提供启停、搜索、项目范围筛选、新建、编辑、删除、来源查看和清空全部，也能查看近期学习任务。入口接线见 [设置导航](../packages/app-ui/src/settings/settings-page.tsx) 和 [记忆页面](../packages/automation/src/ui/memory/memory-settings.tsx)。
 
 ## 两个开关
 
@@ -23,7 +23,7 @@ paths:
 | `autoLearn` | 自动学习 | `true`  | 受主开关约束；关闭只停止自动学习，已存记忆仍可用于后续请求。                        |
 | `model`     | 提炼模型 | `null`  | 跟随来源轮次的会话模型；可指定已有可用模型，不会在失败后自动换模型。                |
 
-开启主开关后，默认允许自动学习；如果只想使用手工条目，可以关闭“自动学习”。配置带独立 `revision`，提交时检查冲突。这三项偏好保存在 Host 根目录的 `app.json` → `memory`，不写入 SDK 或项目设置。旧配置里的 `dailyTokenBudget` 会被忽略，不影响已存记忆。通过界面保存时只更新本次补丁，保留其他偏好。若 Host 启动时无法读取 `app.json`，记忆服务会提示先修复并重新读取设置：它不会把读取失败当成用户关闭记忆，不会用默认值覆盖账本或据此取消学习任务。见[设置存储](../packages/settings/src/server/store.ts)和[记忆配置契约](../packages/contracts/src/memory.ts)。
+开启主开关后，默认允许自动学习；如果只想使用手工条目，可以关闭“自动学习”。配置带独立 `revision`，提交时检查冲突。这三项偏好保存在 Host 根目录的 `app.json` → `memory`，不写入 SDK 或项目设置。旧配置里的 `dailyTokenBudget` 会被忽略，不影响已存记忆。通过界面保存时只更新本次补丁，保留其他偏好。若 Host 启动时无法读取 `app.json`，记忆服务会提示先修复并重新读取设置：它不会把读取失败当成用户关闭记忆，不会用默认值覆盖账本或据此取消学习任务。见[设置存储](../packages/config/src/server/settings/store.ts)和[记忆配置契约](../packages/contracts/src/memory.ts)。
 
 关闭、删除和清空阻止尚未获准的新请求继续使用相关记忆，并使旧学习任务不能回写。已经获准并发给模型的请求无法撤回，已有聊天回复、模型上下文及上游保留的内容不会因此擦除。清空保留聊天和用量记录，不扫描已有消息重新学习；清空之后的新合格轮次仍可产生新记忆。
 
@@ -35,7 +35,7 @@ paths:
 
 每条记忆包含标题、正文、范围、来源、条目 `revision` 和时间。Host 不限制保存的记忆条数；每条标题最多 80 字符、正文最多 2000 字符。设置中的搜索匹配标题和正文。
 
-保存数量不等于每次发给模型的数量。请求上下文中的记忆快照与当前用户问题无关，在当前项目和通用范围内按手工锁定优先、项目范围优先于通用、更新时间倒序与稳定条目 ID 选出最多 30 条，单条正文超过 240 字符时截断并标记 `truncated: true`，最终序列化正文不超过 7900 字节。选中后按稳定条目 ID 规范排序输出，并在开头提示模型如需完整正文或更多记忆，通过 `system_read` 调用 `memory.search`、`memory.list` 或 `memory.get` 按需检索。记忆是参考信息，不能提升权限或覆盖用户当前要求。实现见 [MemoryService](../packages/memory/src/server/service.ts)。
+保存数量不等于每次发给模型的数量。请求上下文中的记忆快照与当前用户问题无关，在当前项目和通用范围内按手工锁定优先、项目范围优先于通用、更新时间倒序与稳定条目 ID 选出最多 30 条，单条正文超过 240 字符时截断并标记 `truncated: true`，最终序列化正文不超过 7900 字节。选中后按稳定条目 ID 规范排序输出，并在开头提示模型如需完整正文或更多记忆，通过 `system_read` 调用 `memory.search`、`memory.list` 或 `memory.get` 按需检索。记忆是参考信息，不能提升权限或覆盖用户当前要求。实现见 [MemoryService](../packages/automation/src/server/memory/service.ts)。
 
 删除单条记忆会撤销关联旧来源及当时未完成的学习任务。它不删除原始会话，也不能保证未来的新消息永远不会再次表达、并学习到同义信息。清空作用于所选 Host 的全部通用与项目条目，而非仅清空当前筛选结果。
 
@@ -55,9 +55,9 @@ Host 在轮次开始时保存授权票据和原生条目基线，在真实根任
 
 Host 不为自动学习设置每日 Token 预算或每日调用次数上限。提炼与整合仍分别记录用量，模型服务商的限流与计费照常适用。调用前先持久化调用标识；服务商缺报用量、返回零值或不一致的用量，以及超时或重启后用量无法确认时，均标为 `unknown`，不按零费用处理。
 
-用量通过 `usageOutbox` 投递到 `runtime/state/usage/background-usage.jsonl` 的独立 [后台用量日志](../packages/usage/src/server/background-usage.ts)，持久确认后才移除待投递记录，按 `attemptId` 去重。用途区分 `memory.extract` 与 `memory.consolidate`。连续投递失败 8 次后保留记录并停止后续自动调用，需要修复存储后重启 Host；不丢弃账单记录换取继续学习。
+用量通过 `usageOutbox` 投递到 `runtime/state/usage/background-usage.jsonl` 的独立 [后台用量日志](../packages/config/src/server/usage/background-usage.ts)，持久确认后才移除待投递记录，按 `attemptId` 去重。用途区分 `memory.extract` 与 `memory.consolidate`。连续投递失败 8 次后保留记录并停止后续自动调用，需要修复存储后重启 Host；不丢弃账单记录换取继续学习。
 
-用量页将已知记忆 Token 加入日统计，并单独提供 `memoryTotalTokens`、`memoryCalls`、`memoryUnknownCalls`、`memoryKnownCost`、`memoryUnknownCostCalls`。未知次数与未知费用保留提示，不把目录估价当作上游真实账单。关闭或清空记忆后，已发生调用仍可补记用量；取消本地等待不能保证上游停止计费。字段见 [usage.ts](../packages/contracts/src/usage.ts)，聚合见 [UsageService](../packages/usage/src/server/usage-service.ts)。
+用量页将已知记忆 Token 加入日统计，并单独提供 `memoryTotalTokens`、`memoryCalls`、`memoryUnknownCalls`、`memoryKnownCost`、`memoryUnknownCostCalls`。未知次数与未知费用保留提示，不把目录估价当作上游真实账单。关闭或清空记忆后，已发生调用仍可补记用量；取消本地等待不能保证上游停止计费。字段见 [usage.ts](../packages/contracts/src/usage.ts)，聚合见 [UsageService](../packages/config/src/server/usage/usage-service.ts)。
 
 ## 来源、删除与恢复
 
@@ -71,7 +71,7 @@ Host 重启先恢复删除意向与来源撤销，再启动调度。已处于模
 
 运行账本 `runtime/state/modules/%40pi-meme%2Fmemory/memory-state.json` 保存条目、任务、来源处理记录、待投递用量及偏好的修订和指纹，不保存第二份偏好。保存记忆偏好时，Host 先校验并暂存新账本，再写入 `app.json`，最后发布账本。两份文件不是一次原子写入；若中途退出，下次启动会核对已保存的偏好和账本指纹。只有影响学习资格的设置确实改变时，才因这项变更作废旧任务。
 
-结构化条目是记忆事实源；原始 Pi JSONL、`AGENTS.md`、`SYSTEM.md` 和项目文件不因记忆生成而改写。Host 不设记忆账本大小上限，实际可保存的规模取决于可用磁盘与内存。账本由单 Host 串行提交，临时文件权限为 `0600`，同步后原子替换。文件损坏、被外部修改、路径为符号链接或提交结果不确定时停止写入并保留原文件；修复后重启重新读取，不能用默认空文件覆盖。Windows 不执行父目录 `fsync`，不承诺所有文件系统的断电行为。实现见 [MemoryStore](../packages/memory/src/server/store.ts)，数据根规则见 [存储](storage.md)。
+结构化条目是记忆事实源；原始 Pi JSONL、`AGENTS.md`、`SYSTEM.md` 和项目文件不因记忆生成而改写。Host 不设记忆账本大小上限，实际可保存的规模取决于可用磁盘与内存。账本由单 Host 串行提交，临时文件权限为 `0600`，同步后原子替换。文件损坏、被外部修改、路径为符号链接或提交结果不确定时停止写入并保留原文件；修复后重启重新读取，不能用默认空文件覆盖。Windows 不执行父目录 `fsync`，不承诺所有文件系统的断电行为。实现见 [MemoryStore](../packages/automation/src/server/memory/store.ts)，数据根规则见 [存储](storage.md)。
 
 ## HostApi 与 Agent 工具
 
@@ -109,7 +109,7 @@ Worker 在每个会话或压缩窗口首次请求模型时，向执行 Host 获�
 
 Worker 在内存中按原生会话 ID 与完整 `<app_memory>` 文本块的 SHA-256 摘要索引准入元数据（`epoch`、已注入条目的 `{ id, revision }` 列表与 `hasMemory`），最多保留最近 64 个不同快照，重复使用会刷新保留顺序；关闭、空快照、读取失败、会话重置、压缩或准入拒绝会清除记录。
 
-发送给模型前，Worker 仍会核验实际请求体。校验只识别完整的 `<app_memory>\n...\n</app_memory>` 独立文本块，通过索引取得对应的准入元数据并向 Host 确认。空快照、摘要调用等不含记忆块的请求按 `hasMemory: false` 放行。如果索引未知，或记忆在组装后又失效，Worker 会中止这次请求并解除锁定，防止旧内容发出。重试和预热也按各自的请求体校验。缓存预热复用上次请求的上下文，锁定的非空快照无法通过预检时，Worker 会停止预热。实现见 [Agent 扩展](../packages/memory/src/agent/entry.ts)。
+发送给模型前，Worker 仍会核验实际请求体。校验只识别完整的 `<app_memory>\n...\n</app_memory>` 独立文本块，通过索引取得对应的准入元数据并向 Host 确认。空快照、摘要调用等不含记忆块的请求按 `hasMemory: false` 放行。如果索引未知，或记忆在组装后又失效，Worker 会中止这次请求并解除锁定，防止旧内容发出。重试和预热也按各自的请求体校验。缓存预热复用上次请求的上下文，锁定的非空快照无法通过预检时，Worker 会停止预热。实现见 [Agent 扩展](../packages/automation/src/agent/memory/entry.ts)。
 
 准入校验只核对主开关、存储状态、项目可用性、记忆代次，以及当前快照中**已注入条目**的 ID 与修订号是否仍在可见范围内且完全一致；会话中途新增、修改或删除不在当前快照中的无关记忆，以及修改自动学习开关、提炼模型或其他项目的记忆，既不会改动已锁定前缀，也会通过准入放行。关闭主开关、清空全部记忆、项目不可用，或修改、删除、撤销来源导致已注入的任意条目变化或失效时，准入校验会准确拦截。临时暂停来源后恢复，如果已注入条目的可见性与修订完全恢复且 Worker 仍保留该快照，可以重新通过准入；永久撤销会修改条目修订或删除条目。
 

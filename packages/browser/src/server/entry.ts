@@ -5,7 +5,7 @@ import { BrowserStore } from './store'
 export const manifest: BuiltinModuleDescriptor = {
   name: '@pi-meme/browser',
   version: '0.0.0',
-  piMeme: { sdkVersion: 3 },
+  piMeme: {},
 }
 export async function create(context: BuiltinModuleContext) {
   const store = new BrowserStore(context.dataDirectory)

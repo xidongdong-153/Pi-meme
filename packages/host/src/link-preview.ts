@@ -1,6 +1,5 @@
 import type { LinkPreview } from '@pi-meme/contracts/link-preview'
-import { emptyPluginGrant } from '@pi-meme/plugin-sdk/permissions'
-import { PluginHttpBroker } from './plugin-http-broker'
+import { createSafeHttpClient } from './safe-http'
 import { resolveLinkPreviewAddresses } from './link-preview-network'
 import { htmlHeadEnd } from './html-head'
 
@@ -64,9 +63,9 @@ export function parseLinkPreview(html: string, url: string): LinkPreview {
 
 /** 只读取有界 HTML 头部；每次跳转仍校验公开地址并固定 DNS，不携带用户凭据。 */
 export function createLinkPreviewLoader() {
-  const broker = new PluginHttpBroker(() => undefined, {
+  const client = createSafeHttpClient({
     htmlHeadOnly: true,
-    followRedirects: false,
+    allowMethods: ['GET', 'HEAD'],
     resolveAddresses: resolveLinkPreviewAddresses,
   })
   const cache = new Map<string, { expires: number; result: Promise<LinkPreview> }>()
@@ -82,13 +81,7 @@ export function createLinkPreviewLoader() {
       const signal = AbortSignal.timeout(12000)
       let target = url
       for (let redirects = 0; redirects <= 3; redirects++) {
-        const grant = emptyPluginGrant('builtin-link-preview')
-        grant.restricted.capabilities = ['http.request']
-        grant.restricted.network = [{ id: 'preview', origin: target.origin, methods: ['GET'] }]
-        const response = await broker.request(
-          'builtin-link-preview',
-          grant,
-          'plan',
+        const response = await client.request(
           { url: target.href, method: 'GET', headers: { accept: 'text/html', 'user-agent': 'Pi-meme-Link-Preview' } },
           signal,
         )

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HostApi, SessionRef } from '@pi-meme/contracts/app-host'
 import type { TurnChangeSummary } from '@pi-meme/contracts/turn-changes'
 import type { DesktopBridge } from '@pi-meme/contracts/desktop'
-import type { ChatState } from '@pi-meme/chat/ui/model/types'
+import type { ChatState } from '@pi-meme/conversation/ui/chat/model/types'
 
 export function useTurnChanges(
   host: HostApi,

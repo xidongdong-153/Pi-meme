@@ -1,11 +1,14 @@
 import type { BrowserPlatform } from '@pi-meme/contracts/browser'
 import type { PlatformAdapter } from '@pi-meme/contracts/host'
-import { AppearanceProvider } from '@pi-meme/settings/ui/appearance-provider'
+import { AppearanceProvider } from '@pi-meme/config/ui/settings/appearance-provider'
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
-import { buildSidebarModel, sidebarManualOrders } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
-import { SessionSearchDialog } from '@pi-meme/workspace/ui/sidebar/session-search-dialog'
-import { useSidebarManualOrders, useSidebarPreferences } from '@pi-meme/workspace/ui/sidebar/use-sidebar-preferences'
+import { buildSidebarModel, sidebarManualOrders } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-model'
+import { SessionSearchDialog } from '@pi-meme/conversation/ui/workspace/sidebar/session-search-dialog'
+import {
+  useSidebarManualOrders,
+  useSidebarPreferences,
+} from '@pi-meme/conversation/ui/workspace/sidebar/use-sidebar-preferences'
 import { App } from '../app'
 import { ErrorNotice } from '../layout/error-notice'
 import { useSidebarLayout } from '../layout/use-sidebar-layout'
@@ -73,9 +76,7 @@ export function ServicesApp({
       previous?.connection !== controller.connection ||
       previous?.switchingToPath !== controller.switchingToPath ||
       previous?.activeNav !== controller.activeNav ||
-      previous?.activePluginId !== controller.activePluginId ||
-      previous?.schedulesUnread !== controller.schedulesUnread ||
-      previous?.pluginNavigation !== controller.pluginNavigation
+      previous?.schedulesUnread !== controller.schedulesUnread
     )
       setRevision((value) => value + 1)
   }, [])
@@ -221,7 +222,6 @@ export function ServicesApp({
       onActivate={activate}
       onSchedules={() => controllers.current.get(activeId)?.openSchedules()}
       onPlugins={() => controllers.current.get(activeId)?.openPlugins?.()}
-      onPlugin={(pluginId) => controllers.current.get(activeId)?.openPluginPage?.(pluginId)}
       onSettings={() => controllers.current.get(activeId)?.openSettings()}
     />
   )

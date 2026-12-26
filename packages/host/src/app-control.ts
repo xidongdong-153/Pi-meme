@@ -13,8 +13,8 @@ import { readSessionOperation } from './session-read-operations'
 import { auditHistoryBytes, readProjectAudit, type ProjectAuditInput } from './project-audit'
 import { readPage, readString, SystemReadError, type ReadQuery } from '@pi-meme/contracts/system-read'
 import { parseSwarmCommand, type SwarmChange, type SwarmCreateInput } from '@pi-meme/contracts/swarm'
-import type { GoalService } from '@pi-meme/goals/server/service'
-import type { ActivityService } from '@pi-meme/activities/server/service'
+import type { GoalService } from '@pi-meme/automation/server/goals/service'
+import type { ActivityService } from '@pi-meme/automation/server/activities/service'
 import { isLiveServiceActivity } from '@pi-meme/contracts/service-activity'
 import { agentAccessRank, isAgentAccessMode } from '@pi-meme/contracts/agent-access'
 import {
@@ -36,7 +36,7 @@ import {
 import { randomUUID, createHash } from 'node:crypto'
 import path from 'node:path'
 import { realpath, stat } from 'node:fs/promises'
-import { projectUiMessage } from '@pi-meme/contracts/plugin-ui-message'
+import { projectUiMessage } from '@pi-meme/contracts/session-messages'
 import {
   hostControlMutations,
   projectConfigurationModel,
@@ -59,8 +59,8 @@ import {
 import type { HostEvent } from '@pi-meme/contracts/host'
 import type { SessionWindow } from '@pi-meme/contracts/sessions'
 import type { PiSessionPool, ClientView } from '@pi-meme/pi-runtime/session-pool'
-import type { ProjectStore } from '@pi-meme/workspace/server/project-store'
-import type { SessionService } from '@pi-meme/workspace/server/session-service'
+import type { ProjectStore } from '@pi-meme/conversation/server/workspace/project-store'
+import type { SessionService } from '@pi-meme/conversation/server/workspace/session-service'
 import {
   readSessionHistory,
   readSessionBranchMessage,
@@ -78,9 +78,9 @@ import {
   getGitEnvironment,
   getGitSnapshot,
   getGitWorkspaceAvailability,
-} from '@pi-meme/git/server/git-service'
+} from '@pi-meme/workbench-tools/server/git/git-service'
 import type { GitAvailability, GitTurnAvailability } from '@pi-meme/contracts/git-availability'
-import { getGitReview, getGitReviewFile, getGitReviewOptions } from '@pi-meme/git/server/git-review'
+import { getGitReview, getGitReviewFile, getGitReviewOptions } from '@pi-meme/workbench-tools/server/git/git-review'
 import type { CollaborationBridge } from '@pi-meme/contracts/collaboration'
 import type { HostCollaborationBridge } from './collaboration-bridge'
 import { createHostStoragePaths, type HostStoragePaths } from './storage/paths'
@@ -96,7 +96,7 @@ type Options = {
   visualizations?: (sessionKey: string) => import('@pi-meme/visualize/server/store').VisualizationStore
   models?: import('@pi-meme/contracts/model-config').ModelsReadonlyApi
   imageGeneration?: import('@pi-meme/contracts/image-generation').ImageGenerationApi
-  schedules?: import('@pi-meme/schedules/server/service').ScheduleService
+  schedules?: import('@pi-meme/automation/server/schedules/service').ScheduleService
   goals: GoalService
   activities?: Pick<ActivityService, 'list' | 'logs' | 'stop'>
   hostId: string
@@ -990,7 +990,6 @@ export async function createAppControl(options: Options) {
                 model: input.model,
                 thinkingLevel: input.thinkingLevel,
                 serviceTier: input.serviceTier,
-                clientProcessingAudit: input.clientProcessingAudit,
                 pluginMentions: input.pluginMentions,
                 promptRequestId: input.promptRequestId,
               }),
@@ -1062,7 +1061,6 @@ export async function createAppControl(options: Options) {
         model: input.model,
         thinkingLevel: input.thinkingLevel,
         serviceTier: input.serviceTier,
-        clientProcessingAudit: input.clientProcessingAudit,
       })
       if (input.delivery !== 'start') throw new Error('计划操作只能在空闲会话直接开始')
       await options.bindRoot(key, { hostId, sessionId: session.sessionId })

@@ -1,29 +1,79 @@
-# Agent 与 Server
+# Headless 插件与原生 Pi 扩展
 
-在本技能 `dist/toolchain/node_modules/@pi-meme/plugin-sdk/src/` 中，可信 Agent 读取 `agent.d.ts`，可信 Server 读取 `server.d.ts`，受限入口读取 `restricted.d.ts`。同插件调用类型见 `rpc.d.ts`，授权声明见 `permissions.d.ts`。
+所有代码插件均由 `plugins/core`（`@pi-meme/plugins`）统一加载为 `CapabilityUnit`，不再区分 `trusted` / `restricted` 双路 JS 沙箱，也不再提供独立的 Chord Server 或浏览器 UI 入口。
 
-Agent 导出 `activate(context)`，Server 导出 `create(context)`。仅使用一侧入口时不要调用不存在的另一侧。Agent 工具返回 `{ text, data? }`，`data` 是 JSON；不要返回任意类实例或文件句柄。
+## 方式一：`definePlugin`（推荐）
 
-## Server 操作
+从 `@pi-meme/plugins/sdk/plugin` 导入 `definePlugin` 和 `defineTool`，默认导出插件定义：
 
-通过 `registerOperations` 声明局部操作名、inputSchema、outputSchema、audience、effect、capabilities 和 execute。输入输出使用 JSON Schema；TypeScript 泛型不能代替运行时校验。
+```ts
+import { Type } from 'typebox'
+import { definePlugin, defineTool } from '@pi-meme/plugins/sdk/plugin'
 
-Agent 与 UI 通过 `context.server.call('operation', input, { signal, target? })` 调用同插件、同代次操作。operation 不加插件前缀。可信 Agent 调可信 Server，受限 Agent 调受限 Server；UI 只调获准的可信 Server。缺少对应入口时不回退另一种执行路径。
+export default definePlugin({
+  id: '@example/my-plugin',
+  name: '示例插件',
+  setup(ctx) {
+    ctx.registerTool(
+      defineTool({
+        name: 'echo_text',
+        label: '回显文本',
+        description: '返回传入文本。',
+        parameters: Type.Object({ text: Type.String() }),
+        async execute(_toolCallId, params) {
+          return {
+            content: [{ type: 'text', text: params.text }],
+            details: {},
+          }
+        },
+      }),
+    )
 
-可信 Server 可使用 `context.host` 的显式 ProjectRef/SessionRef 接口、自己的 dataDirectory、声明过的外部插件服务，以及 `onDispose`。不要访问应用私有 Store、当前界面选择或内置装配服务。类型与运行时辅助函数 `defineServerOperation`、`defineOperation` 都在随附 SDK 中。
+    ctx.registerCommand('hello', {
+      description: '示例命令',
+      async handler(args, cmdCtx) {
+        cmdCtx.ui.notify(`收到：${args}`, 'info')
+      },
+    })
+  },
+})
+```
 
-## 受限入口
+`PluginSetupContext` 提供 Headless 能力（剔除了 TUI 专属注册方法）：
 
-工具和命令必须明确 effect 与 capabilities；manifest 的 restricted 权限是上限，安装不会自动授权。所有插件 Agent 仅在完全权限普通任务中加载；Plan、本地只读和工作区修改只装配内置工具。完全权限任务中的受限插件仍受原上限约束。
+- 工具、命令与标志：`registerTool`、`registerCommand`、`registerFlag`、`getFlag`、`getActiveTools`、`getAllTools`、`setActiveTools`、`getCommands`
+- 事件与会话：`on`、`events`、`sendMessage`、`sendUserMessage`、`appendEntry`、`appendUsage`、`setSessionName`、`getSessionName`、`setLabel`、`exec`、`getSettings`
+- 模型与服务：`setModel`、`getThinkingLevel`、`setThinkingLevel`、`registerProvider`、`unregisterProvider`、`registerMcpServer`、`unregisterMcpServer`、`getMcpServers`、`registerVirtualModel`、`unregisterVirtualModel`
+- 命名空间：`registerPendingNamespace`、`getPendingNamespaces`
 
-受限代码由应用在独立进程和 OS 沙箱中运行。不要生成另一套 runner、携带 Node 二进制，或退回 Host 导入、VM、Worker 线程。沙箱不可用时报告 sandbox-unavailable 并停止。
+类型定义见 [plugin.ts](../../../../plugins/core/src/sdk/plugin.ts) 与 [capability.ts](../../../../plugins/core/src/sdk/capability.ts)。
 
-网络请求使用 `context.http.request`，manifest 精确声明 HTTPS origin、method 和规则 ID。Plan 不加载插件 Agent，不提供插件网络入口；方法名不保证远端无副作用。凭据使用插件专属 credentialRef，不读取或复制 Host、模型、MCP 密钥。
+## 方式二：原生 Pi Headless 扩展
 
-受限入口读取可信 Server 显式发布的 sharedData 需要授权；不共享整个数据目录。共享数据是 Host 内存中的有修订 JSON，重启后需要重新发布，不是持久数据库。
+直接默认导出符合 Pi `ExtensionFactory` 签名的函数 `(pi: ExtensionAPI) => void | Promise<void>`：
 
-## 释放与验证
+```ts
+import { Type } from 'typebox'
+import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
 
-通过返回的释放函数或 `onDispose` 关闭订阅、计时器、连接和文件句柄。写操作不自动重试；取消与断线后结果可能不确定。
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: 'echo_text',
+    label: '回显文本',
+    description: '返回传入文本。',
+    parameters: Type.Object({ text: Type.String() }),
+    async execute(_toolCallId, params) {
+      return {
+        content: [{ type: 'text', text: params.text }],
+        details: {},
+      }
+    },
+  })
+}
+```
 
-用临时数据验证实际输入输出、错误和取消。测试受限能力时保留应用授权与沙箱边界，不能因直接在 Node 中导入成功就声称通过受限运行验证。
+适配器 [adapter.ts](../../../../plugins/core/src/pi/adapter.ts) 会：
+
+- 自动剥离工具定义中的终端渲染字段 `renderShell`、`renderCall`、`renderResult` 并记录 `info` 诊断 `tool-renderers-stripped`。
+- 使用 `wrapHeadlessContext` 包装每次事件、命令、工具和虚拟模型路由的 `ctx.ui`。
+- 按 TUI 排除策略处理终端注册方法（详见 [ui.md](ui.md)）。

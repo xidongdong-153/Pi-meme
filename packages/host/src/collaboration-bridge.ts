@@ -1,1 +1,4 @@
-export { createHostCollaborationBridge, HostCollaborationBridge } from '@pi-meme/subagents/server/coordinator'
+export {
+  createHostCollaborationBridge,
+  HostCollaborationBridge,
+} from '@pi-meme/automation/server/subagents/coordinator'

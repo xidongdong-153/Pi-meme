@@ -1,8 +1,8 @@
 import type { DesktopBridge, DesktopEvent, Snapshot } from '@pi-meme/contracts/desktop'
 import { activeAgentStatuses, type AgentSummary } from '@pi-meme/contracts/collaboration'
 import { isTaskContinuation } from '@pi-meme/contracts/task-progress'
-import { applyEvent, emptyChat, restoreSnapshot } from '@pi-meme/chat/ui/model/state'
-import type { ChatState } from '@pi-meme/chat/ui/model/types'
+import { applyEvent, emptyChat, restoreSnapshot } from '@pi-meme/conversation/ui/chat/model/state'
+import type { ChatState } from '@pi-meme/conversation/ui/chat/model/types'
 
 type AgentView = { chat: ChatState; agent?: AgentSummary; loading: boolean; error: string }
 

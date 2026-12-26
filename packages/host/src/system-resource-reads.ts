@@ -1,6 +1,6 @@
 import { resourceOrigins, type ResourceItem } from '@pi-meme/contracts/resources'
 import type { SystemOperation } from '@pi-meme/contracts/system-tools'
-import type { ResourceStore } from '@pi-meme/resources/server/resource-store'
+import type { ResourceStore } from '@pi-meme/agent-capabilities/server/resources/resource-store'
 import {
   readPage,
   readRecord,

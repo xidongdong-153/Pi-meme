@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, open, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { HostRpcRequest, HostRpcResponse } from '@pi-meme/contracts/host'
-import { pluginFailure } from '@pi-meme/contracts/plugin-call'
+import { pluginErrorCode } from '@pi-meme/contracts/plugins'
 
 export type RequestJournalEntry = {
   k: string // sha256 of the client/request identity
@@ -172,7 +172,7 @@ export class RequestRegistry {
       })
       .catch((cause: unknown) => {
         const failure = request.method.startsWith('plugins:')
-          ? pluginFailure(cause)
+          ? pluginErrorCode(cause)
           : { code: 'operation-failed', message: cause instanceof Error ? cause.message : String(cause) }
         return error(failure.code, failure.message)
       })

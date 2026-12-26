@@ -13,42 +13,42 @@ import type {
 } from '@pi-meme/contracts/system-tools'
 import { MemoryCoordinator, memoryModelCompletion } from './memory-coordinator'
 import { memorySystem } from './memory-system'
-import type { MemoryService } from '@pi-meme/memory/server/service'
-import { BackgroundUsageJournal } from '@pi-meme/usage/server/background-usage'
+import type { MemoryService } from '@pi-meme/automation/server/memory/service'
+import { BackgroundUsageJournal } from '@pi-meme/config/server/usage/background-usage'
 import { SystemClientBridge } from './system-client-bridge'
-import { ContextWindowStore } from '@pi-meme/context-window/server/store'
+import { ContextWindowStore } from '@pi-meme/config/server/context-window/store'
 import type { ContextWindowAgent } from '@pi-meme/contracts/context-window'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import { projectBranchVisualizations } from '@pi-meme/contracts/visualize'
 import { VisualizationStore } from '@pi-meme/visualize/server/store'
-import { ImageConfigStore } from '@pi-meme/image-generation/server/config-store'
-import { ImageGenerationService } from '@pi-meme/image-generation/server/service'
+import { ImageConfigStore } from '@pi-meme/agent-capabilities/server/image-generation/config-store'
+import { ImageGenerationService } from '@pi-meme/agent-capabilities/server/image-generation/service'
 import { Readable } from 'node:stream'
-import { GoalService } from '@pi-meme/goals/server/service'
-import { ActivityService } from '@pi-meme/activities/server/service'
+import { GoalService } from '@pi-meme/automation/server/goals/service'
+import { ActivityService } from '@pi-meme/automation/server/activities/service'
 import { createActivityBridge } from './activity-bridge'
-import { createPluginCallBridge } from './plugin-call-bridge'
-import { PluginHttpBroker, type PluginCredentialValue } from './plugin-http-broker'
-import { probePluginSandbox } from './plugin-sandbox-probe'
-import type { PluginCallRequest, PluginCallContext } from '@pi-meme/plugin-sdk/rpc'
-import type { PluginGrantUpdate } from '@pi-meme/plugin-sdk/permissions'
 import { isLiveServiceActivity } from '@pi-meme/contracts/service-activity'
 import { parseGoalCommand, type GoalRun } from '@pi-meme/contracts/goal'
 import { messageOptions as parseMessageOptions } from '@pi-meme/contracts/ipc'
 import type { PromptReceipt } from '@pi-meme/contracts/plan'
+import type {
+  EnabledPluginRef,
+  PluginInstallRequest,
+  PluginSetEnabledRequest,
+  PluginSummary,
+  PluginUninstallRequest,
+} from '@pi-meme/contracts/plugins'
 import { parseSwarmCommand } from '@pi-meme/contracts/swarm'
-import { PluginManager, type PluginDescriptor } from '@pi-meme/plugin-runtime/manager'
+import { PluginRegistry, type RegisteredPluginInfo } from '@pi-meme/plugins/runtime/registry'
 import { fileURLToPath } from 'node:url'
 import { createHostCollaborationBridge } from './collaboration-bridge'
 import { createAppControl } from './app-control'
 import { createWorkspaceFiles } from './workspace-files'
 import { projectSessionImages } from './session-images'
 import { storeChatAttachment } from './chat-attachments'
-import { systemPlugins } from '@pi-meme/plugin-sdk/system-plugins'
 import { TerminalService } from './terminal-service'
 import { createBuiltinModules } from './builtin-modules'
 import { readPiPrompts } from './prompt-templates'
-import { assertExternalPluginId } from '@pi-meme/plugin-sdk/reserved'
 import { assertPublicHostPath } from '@pi-meme/pi-runtime/sdk/private-host-files'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -89,29 +89,34 @@ import {
   createTemporaryRuntimePaths,
   type PiRuntimePaths,
 } from '@pi-meme/pi-runtime/runtime-paths'
-import { createWorkerSession } from '@pi-meme/pi-adapter/worker-session'
+import { createWorkerSession } from '@pi-meme/pi-runtime/worker/worker-session'
 import type { SecureCredentialStorage } from '@pi-meme/contracts/secure-storage'
 import { MemoryCredentialStorage } from '@pi-meme/pi-runtime/secure-store'
-import { FileCredentialStore } from '@pi-meme/pi-adapter/file-credentials'
+import { FileCredentialStore } from './file-credentials'
 import {
   ModelConfigStore,
   readConfiguredModelDefaults,
   readConfiguredModelAuth,
-} from '@pi-meme/models/server/config-store'
-import { ModelService } from '@pi-meme/models/server/model-service'
-import { SettingsStore } from '@pi-meme/settings/server/store'
-import { InstructionsStore, parseSaveInstruction } from '@pi-meme/settings/server/instructions'
-import { parseTheme } from '@pi-meme/settings/shared/themes'
-import { loadPluginThemes } from '@pi-meme/settings/server/plugin-themes'
-import { getGitEnvironment, resolveGitBase, runGit, switchGitBranch } from '@pi-meme/git/server/git-service'
-import type { WorkspaceHandlerContext } from '@pi-meme/workspace/server/handlers'
-import { ProjectStore } from '@pi-meme/workspace/server/project-store'
-import { SessionService } from '@pi-meme/workspace/server/session-service'
-import { SessionAttentionStore } from '@pi-meme/workspace/server/session-attention-store'
-import { mergeRuntimeSessions } from '@pi-meme/workspace/server/session-groups'
+} from '@pi-meme/config/server/models/config-store'
+import { ModelService } from '@pi-meme/config/server/models/model-service'
+import { SettingsStore } from '@pi-meme/config/server/settings/store'
+import { InstructionsStore, parseSaveInstruction } from '@pi-meme/config/server/settings/instructions'
+import { parseTheme } from '@pi-meme/config/shared/settings/themes'
+import { loadPluginThemes } from '@pi-meme/config/server/settings/plugin-themes'
+import {
+  getGitEnvironment,
+  resolveGitBase,
+  runGit,
+  switchGitBranch,
+} from '@pi-meme/workbench-tools/server/git/git-service'
+import type { WorkspaceHandlerContext } from '@pi-meme/conversation/server/workspace/handlers'
+import { ProjectStore } from '@pi-meme/conversation/server/workspace/project-store'
+import { SessionService } from '@pi-meme/conversation/server/workspace/session-service'
+import { SessionAttentionStore } from '@pi-meme/conversation/server/workspace/session-attention-store'
+import { mergeRuntimeSessions } from '@pi-meme/conversation/server/workspace/session-groups'
 import { SessionAttentionService } from './session-attention'
-import { McpConfigStore } from '@pi-meme/mcp/server/config-store'
-import { createMcpRefreshLocks } from '@pi-meme/mcp/server/runtime-config'
+import { McpConfigStore } from '@pi-meme/agent-capabilities/server/mcp/config-store'
+import { createMcpRefreshLocks } from '@pi-meme/agent-capabilities/server/mcp/runtime-config'
 import { optionalRuntimeExtensions } from './runtime-extensions'
 import { RequestRegistry } from './request-registry'
 import { ConnectionCredentialStore } from './connection-credentials'
@@ -120,8 +125,8 @@ import { createHostStoragePaths } from './storage/paths'
 import { ensureHostIdentity } from './storage/host-identity'
 import { cleanupTemporaryFiles } from './storage/cleanup-temporary-files'
 import { SessionCleanupService } from './session-cleanup'
-import { installBuiltinSkills } from '@pi-meme/resources/server/install-builtin-skills'
-import { ResourceStore } from '@pi-meme/resources/server/resource-store'
+import { installBuiltinSkills } from '@pi-meme/agent-capabilities/server/resources/install-builtin-skills'
+import { ResourceStore } from '@pi-meme/agent-capabilities/server/resources/resource-store'
 import type { ResourceSnapshot } from '@pi-meme/contracts/resources'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 
@@ -129,8 +134,6 @@ export type HostOptions = {
   appUpdate?: import('./app-update').AppUpdateService
   dataRoot?: string
   workerPath?: string
-  restrictedNode?: string
-  restrictedEntry?: string
   builtinSkillsSource?: string
   clientGraceMs?: number
   credentials?: SecureCredentialStorage & { flush?: () => Promise<void> }
@@ -212,8 +215,6 @@ const reads = new Set([
   'host:directories',
   'host:storage-info',
   'plugins:list',
-  'plugins:session',
-  'plugins:diagnostics',
   'host:modules',
   'settings:theme-directories',
   'session:history',
@@ -328,12 +329,10 @@ export async function createHost(options: HostOptions = {}) {
       'pi:steer',
       'pi:follow-up',
       'pi:clear-queue',
-      'plugins:install-directory',
-      'plugins:install-package',
+      'plugins:install',
+      'plugins:uninstall',
+      'plugins:set-enabled',
       'plugins:reload',
-      'plugins:enable',
-      'plugins:disable',
-      'plugins:remove',
       'resources:import',
       'resources:remove',
       'resources:save-skill',
@@ -634,7 +633,21 @@ export async function createHost(options: HostOptions = {}) {
       timer.unref()
       clientTimers.set(clientId, timer)
     }
-    let plugins: PluginManager
+    let plugins: PluginRegistry
+    let notifyPluginsChanged: () => Promise<void> = async () => {}
+    const pluginResourcePackages = () =>
+      (plugins?.list() ?? []).map((info) => ({
+        id: info.id,
+        version: info.version,
+        directory: info.installPath,
+        enabled: info.enabled,
+        display: { name: info.name, description: info.description },
+        resources: {
+          themes: info.manifest.resources.themes,
+          skills: info.manifest.resources.skills,
+          assets: info.manifest.resources.assets,
+        },
+      }))
     let sessionCleanup: SessionCleanupService
     let closing = false
     const activityBridge = createActivityBridge({
@@ -705,7 +718,7 @@ export async function createHost(options: HostOptions = {}) {
     >()
     const resources = new ResourceStore(root, {
       hostId,
-      getAppPackages: () => plugins?.resourcePackages() ?? [],
+      getAppPackages: () => pluginResourcePackages(),
       onChange: (generation) => {
         publishResourcesChanged(generation)
         if (!builtins || closing) return
@@ -722,31 +735,45 @@ export async function createHost(options: HostOptions = {}) {
       },
     })
     await resources.init()
-    const workerPlugins = new Map<string, PluginDescriptor[]>()
-    const workerPluginIds = new Map<string, Set<string>>()
-    const pluginNode =
-      options.restrictedNode ?? process.env.PI_MEME_PLUGIN_NODE ?? (process.versions.electron ? '' : process.execPath)
-    const pluginSandboxCapability = await probePluginSandbox(pluginNode)
+    const toPluginSummary = (info: RegisteredPluginInfo): PluginSummary => {
+      const unit = plugins.getEnabledUnits().find((item) => item.id === info.id)
+      return {
+        id: info.id,
+        name: info.name,
+        version: info.version,
+        ...(info.description ? { description: info.description } : {}),
+        enabled: info.enabled,
+        installPath: info.installPath,
+        installedAt: info.installedAt,
+        hasEntry: Boolean(info.manifest.entry),
+        tools: unit ? unit.tools.map((tool) => tool.name) : [],
+        commands: unit ? unit.commands.map((command) => command.name) : [],
+        resources: {
+          themes: [...info.manifest.resources.themes],
+          skills: [...info.manifest.resources.skills],
+          assets: [...info.manifest.resources.assets],
+        },
+        diagnostics: info.diagnostics.flatMap((diag) =>
+          diag.level === 'warning' || diag.level === 'error'
+            ? [
+                {
+                  level: diag.level,
+                  code: diag.code,
+                  message: diag.message,
+                  ...(diag.capability ? { capability: diag.capability } : {}),
+                },
+              ]
+            : [],
+        ),
+        ...(info.error ? { error: info.error } : {}),
+      }
+    }
+    const listPluginSummaries = (): PluginSummary[] => plugins.list().map(toPluginSummary)
+    const workerPlugins = new Map<string, EnabledPluginRef[]>()
     const workers = new Map<string, RuntimeSdkSession>()
     settings.setComposerHintObserver(async (enabled) => {
       await Promise.all([...workers.values()].map((session) => session.configureComposerHint(enabled)))
     })
-    const workerPluginBridges = new Map<string, ReturnType<typeof createPluginCallBridge>>()
-    const pluginCredentialPrefix = (id: string) => `plugin:${encodeURIComponent(id)}:http:`
-    const credentialKey = (id: string, ref: string) => {
-      if (!/^[\w.-]{1,128}$/.test(ref)) throw new Error('invalid-input: 凭据引用无效')
-      return pluginCredentialPrefix(id) + ref
-    }
-    const pluginHttp = new PluginHttpBroker((id, ref) => {
-      const value = credentials.get(credentialKey(id, ref))
-      if (!value) return undefined
-      try {
-        return JSON.parse(value) as PluginCredentialValue
-      } catch {
-        return undefined
-      }
-    })
-    const pluginCalls = new Map<string, { pluginId: string; controller: AbortController }>()
     const mcpConfigurationChanged = (cwd?: string) => {
       void pi
         .retireSessions((key) => {
@@ -791,54 +818,23 @@ export async function createHost(options: HostOptions = {}) {
       const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode) => {
         const contextCaptureTargets = new Map<string, { ref: SessionRef; agent?: ContextWindowAgent }>()
         let contextCaptureClosed = false
-        let snapshot =
+        const snapshot =
           (parentSessionKey && workerSnapshots.get(parentSessionKey)) || (await resources.snapshotForExecution(cwd))
-        let lease: ReturnType<PluginManager['acquire']> | undefined
-        if (!canUseExternalAgentTools(access, taskMode)) {
-          lease = plugins.acquire(() => false)
-        } else if (parentSessionKey && workerPlugins.has(parentSessionKey)) {
-          lease = plugins.acquire(undefined, workerPlugins.get(parentSessionKey))
-        } else {
-          for (let attempt = 0; attempt < 3; attempt++) {
-            const disabled = new Set(
-              (snapshot.appPlugins ?? []).filter((item) => !item.enabled).map((item) => item.owner.id),
-            )
-            const selectedAgents =
-              agentSelections.get(parentSessionKey ?? sessionKey) ??
-              appControl?.selectedAgentPlugins(parentSessionKey ?? sessionKey) ??
-              settings.settings.defaultAgentPlugins ??
-              []
-            const catalog = plugins.list()
-            const byId = new Map(catalog.map((item) => [item.id, item]))
-            for (const id of selectedAgents) {
-              const entry = byId.get(id)
-              const reason = !entry
-                ? '插件已卸载或不存在'
-                : !entry.enabled
-                  ? '插件已停用'
-                  : disabled.has(id)
-                    ? '当前项目已禁用此插件'
-                    : entry.status === 'failed'
-                      ? (entry.error ?? '插件加载失败')
-                      : !entry.agent
-                        ? '未提供可用的 Agent 入口'
-                        : undefined
-              if (reason) throw new Error(`operation-unavailable-in-runtime: 已选择的插件 ${id} 不可用：${reason}`)
-            }
-            const agentIds = new Set(catalog.filter((item) => item.agent).map((item) => item.id))
-            const candidate = plugins.acquire(
-              (id) => !disabled.has(id) && (!agentIds.has(id) || selectedAgents.includes(id)),
-            )
-            const generations = new Map(snapshot.appPlugins?.map((item) => [item.owner.id, item.owner.generation]))
-            if (candidate.descriptors.every((item) => generations.get(item.id) === item.generation)) {
-              lease = candidate
-              break
-            }
-            await candidate.release()
-            snapshot = await resources.snapshotForExecution(cwd)
-          }
-          if (!lease) throw new Error('插件在资源扫描期间更新，请重试当前任务')
-        }
+        const disabled = new Set(
+          (snapshot.appPlugins ?? []).filter((item) => !item.enabled).map((item) => item.owner.id),
+        )
+        const enabledPlugins: EnabledPluginRef[] = !canUseExternalAgentTools(access, taskMode)
+          ? []
+          : parentSessionKey && workerPlugins.has(parentSessionKey)
+            ? workerPlugins.get(parentSessionKey)!
+            : plugins
+                .list()
+                .filter((info) => info.enabled && Boolean(info.manifest.entry) && !info.error && !disabled.has(info.id))
+                .map((info) => ({
+                  id: info.id,
+                  rootDir: info.installPath,
+                  ...(info.manifest.strictHeadless ? { strictHeadless: true } : {}),
+                }))
         const releaseResource = resources.acquire(snapshot)
         workerSnapshots.set(sessionKey, snapshot)
         workerReadSnapshots.set(sessionKey, {
@@ -850,42 +846,8 @@ export async function createHost(options: HostOptions = {}) {
           },
           instructions: await instructions.snapshot(cwd),
         })
-        workerPlugins.set(sessionKey, lease.descriptors)
-        workerPluginIds.set(sessionKey, new Set(lease.retainedIds))
+        workerPlugins.set(sessionKey, enabledPlugins)
         workers.set(sessionKey, session)
-        const pluginBridge = createPluginCallBridge({
-          lease,
-          manager: plugins,
-          actor: () => ({
-            ...collaboration.goalCaller(session),
-            accessMode: session.getAccessMode(),
-            mode: session.getTaskMode(),
-          }),
-          sessionRef: () => appControl!.sessionForRuntime(collaboration.goalCaller(session).rootSessionKey),
-          node: pluginNode,
-          runnerEntry: options.restrictedEntry ?? (process.env.PI_MEME_PLUGIN_ENTRY || undefined),
-          dataRoot: root,
-          http: pluginHttp,
-          sandboxCapability: pluginSandboxCapability,
-          ui: async (input, signal) => {
-            const target = session as unknown as {
-              pluginUi: (input: unknown) => Promise<unknown>
-              pluginUiCancel: (scopeId: string) => Promise<void>
-            }
-            const scopeId = randomUUID()
-            const cancel = () => {
-              void target.pluginUiCancel(scopeId).catch(() => {})
-            }
-            signal.throwIfAborted()
-            signal.addEventListener('abort', cancel, { once: true })
-            try {
-              return await target.pluginUi({ ...input, scopeId })
-            } finally {
-              signal.removeEventListener('abort', cancel)
-            }
-          },
-        })
-        workerPluginBridges.set(sessionKey, pluginBridge)
         return {
           credentials,
           acquireMcpRefreshLock,
@@ -896,7 +858,7 @@ export async function createHost(options: HostOptions = {}) {
           notifyMcpCredential,
           dataRoot: root,
           settings: isTemporary ? { ...settings.settings, subagentsEnabled: false } : settings.settings,
-          agentEntries: lease.agentEntries,
+          enabledPlugins,
           resourceSnapshot: snapshot,
           promptTemplates: await readPiPrompts(root),
           workerPath: options.workerPath ?? fileURLToPath(new URL('./session-worker.ts', import.meta.url)),
@@ -1063,7 +1025,6 @@ export async function createHost(options: HostOptions = {}) {
               if (capture.phase !== 'payload') contextCaptureTargets.delete(capture.id)
             }
           },
-          plugin: (request, signal) => pluginBridge.dispatch(request, signal),
           visualize: async (request, signal) => {
             signal.throwIfAborted()
             const { entries, leafId } = await session.getEntries()
@@ -1149,8 +1110,11 @@ export async function createHost(options: HostOptions = {}) {
               imageGeneration: () => imageGeneration.config.snapshot(),
               subagents: async () =>
                 (await optionalRuntimeExtensions(settings.settings, storagePaths.subagentsDirectory)).catalog,
-              plugins: () => plugins.list(),
-              pluginDiagnostics: () => plugins.diagnostics(),
+              plugins: () => listPluginSummaries(),
+              pluginDiagnostics: () =>
+                listPluginSummaries().flatMap((item) =>
+                  item.diagnostics.map((diag) => ({ id: item.id, code: diag.code, status: diag.level })),
+                ),
               sessionPlugins: () => workerPlugins.get(actor.rootSessionKey) ?? [],
               mcp: () => mcp.snapshot(),
               mcpCatalog: () =>
@@ -1580,22 +1544,15 @@ export async function createHost(options: HostOptions = {}) {
               await memoryCoordinator
                 .cancel(sessionKey)
                 .catch((cause) => emit('error', { generation: 0, message: `释放记忆轮次失败：${String(cause)}` }))
-              try {
-                await pluginBridge.close()
-              } finally {
-                await lease.release()
-              }
             } finally {
               await Promise.allSettled(
                 [...contextCaptureTargets].map(([id, { ref }]) => contextWindows.abortPending(ref.sessionId, id)),
               )
               contextCaptureTargets.clear()
               releaseResource()
-              workerPluginBridges.delete(sessionKey)
               workerSnapshots.delete(sessionKey)
               workerReadSnapshots.delete(sessionKey)
               workerPlugins.delete(sessionKey)
-              workerPluginIds.delete(sessionKey)
               workers.delete(sessionKey)
               publishResourcesChanged()
             }
@@ -1826,7 +1783,6 @@ export async function createHost(options: HostOptions = {}) {
             temporaryPathsBySessionKey.delete(key)
             agentSelections.delete(key)
             workerPlugins.delete(key)
-            workerPluginIds.delete(key)
             workerSnapshots.delete(key)
           }
         }
@@ -1861,12 +1817,12 @@ export async function createHost(options: HostOptions = {}) {
     cleanup = async () => {
       await (
         builtins?.services['host.schedules.runtime'] as
-          import('@pi-meme/schedules/server/service').ScheduleService | undefined
+          import('@pi-meme/automation/server/schedules/service').ScheduleService | undefined
       )?.beginShutdown()
       await collaboration?.stopAndWait()
       await pi.stopAndWait()
       await activities.dispose()
-      await plugins?.dispose()
+      plugins?.dispose()
       await builtins?.dispose()
       await resources.waitForIdle()
       await (credentials as SecureCredentialStorage & { flush?: () => Promise<void> }).flush?.()
@@ -1887,50 +1843,10 @@ export async function createHost(options: HostOptions = {}) {
     mcp = new McpConfigStore(root, credentials, (provider, origin) =>
       modelService.providerAllowsOrigin(provider, origin),
     )
-    const uiDescriptors = (descriptors: PluginDescriptor[]) =>
-      descriptors.map((descriptor) => ({
-        ...descriptor,
-        iconUrl: descriptor.display?.icon
-          ? `/api/plugins/${instanceId}/${encodeURIComponent(descriptor.id)}/${descriptor.generation}/${descriptor.display.icon}`
-          : undefined,
-        ui: descriptor.ui
-          ? `/api/plugins/${instanceId}/${encodeURIComponent(descriptor.id)}/${descriptor.generation}/${descriptor.ui}`
-          : undefined,
-      }))
-    const sessionDescriptors = async (sessionId?: string) => {
-      const cwd = (sessionId && workerSnapshots.get(sessionId)?.cwd) || pi.cwd
-      const disabled = await resources.disabledAppPluginIds(cwd)
-      const current = new Map(plugins.list().map((entry) => [entry.id, entry]))
-      if (sessionId && workerPlugins.has(sessionId)) {
-        const retained = workerPlugins.get(sessionId)!
-        // 未进入 Worker 的插件仍可提供 UI；Agent 工具和技能继续由 Worker 快照决定。
-        for (const entry of current.values())
-          if (
-            !entry.ui &&
-            (entry.agent || entry.resources?.skills?.length) &&
-            !retained.some((old) => old.id === entry.id)
-          )
-            current.delete(entry.id)
-        for (const entry of retained) {
-          const latest = current.get(entry.id)
-          current.set(
-            entry.id,
-            latest && latest.policyHash === entry.policyHash
-              ? { ...entry, grant: latest.grant, grantChanging: latest.grantChanging }
-              : entry,
-          )
-        }
-      }
-      const retainedIds = new Set(sessionId ? workerPlugins.get(sessionId)?.map((item) => item.id) : [])
-      return uiDescriptors([...current.values()].filter((item) => retainedIds.has(item.id) || !disabled.has(item.id)))
-    }
     const enrichSnapshot = async (value: Snapshot, window?: SessionWindow) => {
       const key = value.connection.sessionKey
       const binding = key ? pi.readSessionBinding(key) : undefined
-      const [uiPlugins] = await Promise.all([
-        sessionDescriptors(key),
-        binding ? collaboration.bindRoot(binding) : undefined,
-      ])
+      if (binding) await collaboration.bindRoot(binding)
       const savedMode = key ? await collaboration.getSessionMode(key) : undefined
       if (key && binding && savedMode)
         pi.restoreSessionMode(key, savedMode, { mode: binding.state.mode, revision: binding.modeRevision })
@@ -1952,8 +1868,6 @@ export async function createHost(options: HostOptions = {}) {
           ...value.connection,
           ...policy?.executionPolicy,
           sourceProjectCwd: projects.sourceProjectCwd(value.connection.cwd),
-          restrictedPluginRuntimeSupported: pluginSandboxCapability.supported,
-          restrictedPluginRuntimeReason: pluginSandboxCapability.reason,
         },
         state: {
           ...value.state,
@@ -1961,7 +1875,6 @@ export async function createHost(options: HostOptions = {}) {
           resourceSnapshot: key ? workerSnapshots.get(key) : undefined,
         },
         ...coordinated,
-        uiPlugins,
       }
     }
     const snapshot = async (window?: SessionWindow) => enrichSnapshot(await pi.snapshot(window), window)
@@ -2146,7 +2059,9 @@ export async function createHost(options: HostOptions = {}) {
         getRuntimeSessions: () => pi.getRuntimeSessions(),
         getSessionTasks: async () => {
           const tasks = await (
-            builtins!.services['host.schedules.runtime'] as import('@pi-meme/schedules/server/service').ScheduleService
+            builtins!.services[
+              'host.schedules.runtime'
+            ] as import('@pi-meme/automation/server/schedules/service').ScheduleService
           ).sessionTasks()
           const sources = new Map<string, NonNullable<PiSessionSummary['scheduledTask']>>()
           if (!tasks.size) return sources
@@ -2357,9 +2272,8 @@ export async function createHost(options: HostOptions = {}) {
     )
     pi.configureResourceDiscovery(true)
     const parseId = (value: unknown) => {
-      if (typeof value !== 'string') throw new Error('插件 ID 参数无效')
-      assertExternalPluginId(value)
-      return value
+      if (typeof value !== 'string' || !value.trim()) throw new Error('插件参数无效')
+      return value.trim()
     }
     const handlers: Record<string, Action> = {
       'pi:sessions': async () =>
@@ -2383,8 +2297,7 @@ export async function createHost(options: HostOptions = {}) {
       },
       'pi:agent-snapshot': async (id) => {
         if (typeof id !== 'string') throw new Error('Agent ID 参数无效')
-        const value = await collaboration.getAgentSnapshot(id)
-        return { ...value, uiPlugins: await sessionDescriptors(value.connection.sessionKey) }
+        return collaboration.getAgentSnapshot(id)
       },
       'pi:interrupt-agent': (id) => {
         if (typeof id !== 'string') throw new Error('Agent ID 参数无效')
@@ -2670,96 +2583,37 @@ export async function createHost(options: HostOptions = {}) {
         }
       },
 
-      'plugins:diagnostics': () => plugins.diagnostics(),
       'host:modules': () => builtins!.diagnostics(),
-      'plugins:list': () => [...systemPlugins, ...uiDescriptors(plugins.list())],
-      'plugins:session': (key) => sessionDescriptors(typeof key === 'string' ? key : pi.connection().sessionKey),
-      'plugins:install-directory': (value) => plugins.loadDirectory(parseId(value)),
-      'plugins:install-package': (value) => {
-        if (typeof value !== 'string' || value.length > 48 * 1024 * 1024) throw new Error('插件包内容无效')
-        return plugins.installPackage(Buffer.from(value, 'base64'))
+      'plugins:list': () => ({ plugins: listPluginSummaries() }),
+      'plugins:install': async (input) => {
+        const request = input as Partial<PluginInstallRequest> | undefined
+        const sourcePath = parseId(request?.sourcePath)
+        const info = await stat(sourcePath)
+        const installed = info.isDirectory()
+          ? await plugins.installFromDirectory(sourcePath)
+          : await plugins.installFromArchive(sourcePath)
+        await notifyPluginsChanged()
+        return { plugin: toPluginSummary(installed) }
       },
-      'plugins:enable': (value) => plugins.enable(parseId(value)),
-      'plugins:disable': (value) => plugins.disable(parseId(value)),
-      'plugins:remove': (value) => plugins.remove(parseId(value)),
-      'plugins:reload': (value) => plugins.reload(parseId(value)),
-      'plugins:set-grant': async (id, update) => {
-        for (const call of pluginCalls.values()) if (call.pluginId === id) call.controller.abort()
-        return plugins.setGrant(parseId(id), update as PluginGrantUpdate)
+      'plugins:uninstall': async (input) => {
+        const request = input as Partial<PluginUninstallRequest> | undefined
+        const id = parseId(request?.id)
+        await plugins.uninstall(id)
+        await notifyPluginsChanged()
+        return { ok: true as const }
       },
-      'plugins:credential-list': (id) =>
-        credentials
-          .entries()
-          .filter(([key]) => key.startsWith(pluginCredentialPrefix(parseId(id))))
-          .flatMap(([key, value]) => {
-            try {
-              const { origin, header } = JSON.parse(value) as PluginCredentialValue
-              return [{ id: key.slice(pluginCredentialPrefix(String(id)).length), origin, header }]
-            } catch {
-              return []
-            }
-          }),
-      'plugins:credential-set': async (id, input) => {
-        const pluginId = parseId(id)
-        const data = input as PluginCredentialValue & { id: string }
-        const plugin = plugins.list().find((p) => p.id === pluginId)
-        if (
-          !plugin?.permissions?.restricted?.network?.some((r) => r.origin === data.origin) ||
-          !['Authorization', 'X-Api-Key'].includes(data.header) ||
-          typeof data.value !== 'string' ||
-          !data.value ||
-          data.value.length > 8192 ||
-          /[\r\n]/.test(data.value)
-        )
-          throw new Error('permission-denied: 凭据目标或内容无效')
-        credentials.set(
-          credentialKey(pluginId, data.id),
-          JSON.stringify({ origin: data.origin, header: data.header, value: data.value }),
-        )
-        await (credentials as SecureCredentialStorage & { flush?: () => Promise<void> }).flush?.()
+      'plugins:set-enabled': async (input) => {
+        const request = input as Partial<PluginSetEnabledRequest> | undefined
+        const id = parseId(request?.id)
+        if (typeof request?.enabled !== 'boolean') throw new Error('插件启停参数无效')
+        const updated = await plugins.setEnabled(id, request.enabled)
+        await notifyPluginsChanged()
+        return { plugin: toPluginSummary(updated) }
       },
-      'plugins:credential-remove': async (id, ref) => {
-        credentials.delete(credentialKey(parseId(id), parseId(ref)))
-        await (credentials as SecureCredentialStorage & { flush?: () => Promise<void> }).flush?.()
-      },
-      'plugins:call-cancel': (id) => {
-        pluginCalls.get(`${pluginClient.getStore()}:${String(id)}`)?.controller.abort()
-      },
-      'plugins:ui-lease-acquire': (input) =>
-        plugins.acquireUiLease(
-          pluginClient.getStore()!,
-          input as { pluginId: string; generation: number; routeInstance: string },
-        ),
-      'plugins:ui-lease-renew': (id) => plugins.renewUiLease(pluginClient.getStore()!, parseId(id)),
-      'plugins:ui-lease-release': (id) => plugins.releaseUiLease(pluginClient.getStore()!, parseId(id)),
-      'plugins:call': async (input) => {
-        const request = input as PluginCallRequest
-        const owner = pluginClient.getStore()!
-        const target = request.target ?? { hostId }
-        if (target.hostId !== hostId) throw new Error('permission-denied: 插件目标不属于当前服务')
-        if (target.session) await appControl!.api.sessions.get(target.session)
-        if (target.project) await appControl!.api.projects.get(target.project)
-        const key = `${owner}:${request.requestId}`
-        if (pluginCalls.has(key)) throw new Error('invalid-input: 调用标识重复')
-        const controller = new AbortController()
-        pluginCalls.set(key, { pluginId: request.pluginId, controller })
-        try {
-          const grant = plugins.getGeneration(request.pluginId, request.generation)?.grant
-          const context: PluginCallContext = {
-            pluginId: request.pluginId,
-            generation: request.generation,
-            origin: 'ui',
-            target,
-            mode: 'default',
-            accessMode: 'full-access',
-            capabilities: grant?.restricted.capabilities ?? [],
-            signal: controller.signal,
-            requestId: request.requestId,
-          }
-          return await plugins.callUi(owner, request, context)
-        } finally {
-          pluginCalls.delete(key)
-        }
+      'plugins:reload': async () => {
+        await plugins.restore()
+        await notifyPluginsChanged()
+        return { plugins: listPluginSummaries() }
       },
     }
     terminal = new TerminalService({
@@ -2773,14 +2627,15 @@ export async function createHost(options: HostOptions = {}) {
         ids.some(
           (id) =>
             typeof id !== 'string' ||
-            (!restore && !plugins.list().some((item) => item.id === id && item.agent && item.enabled)),
+            (!restore &&
+              !plugins.list().some((item) => item.id === id && Boolean(item.manifest.entry) && item.enabled)),
         )
       )
         throw new Error('Agent 插件选择无效')
     }
     const schedules = builtins.services[
       'host.schedules.runtime'
-    ] as import('@pi-meme/schedules/server/service').ScheduleService
+    ] as import('@pi-meme/automation/server/schedules/service').ScheduleService
     sessionAttention = new SessionAttentionService(
       attentionStore,
       async () => ({
@@ -2855,7 +2710,7 @@ export async function createHost(options: HostOptions = {}) {
       defaultAgentPlugins: {
         getDefaultAgentPlugins: async () =>
           (settings.settings.defaultAgentPlugins ?? []).filter((id) =>
-            plugins?.list().some((item) => item.id === id && item.agent && item.enabled),
+            plugins?.list().some((item) => item.id === id && Boolean(item.manifest.entry) && item.enabled),
           ),
         setDefaultAgentPlugins: async (ids) => {
           validateAgentIds(ids)
@@ -2937,94 +2792,38 @@ export async function createHost(options: HostOptions = {}) {
     await sessionCleanup.recoverPending()
     await appControl.restoreManagedDrafts()
     memory.start()
-    let pluginsRestored = false
     const refreshPluginThemes = async () => {
       const themes = await loadPluginThemes(
-        plugins.resourcePackages(),
+        pluginResourcePackages(),
         (pkg, relative) =>
-          `/api/plugins/${instanceId}/${encodeURIComponent(pkg.id)}/${pkg.generation}/${relative.split('/').map(encodeURIComponent).join('/')}`,
+          `/api/plugins/${instanceId}/${encodeURIComponent(pkg.id)}/${relative.split('/').map(encodeURIComponent).join('/')}`,
       )
       await settings.setPluginThemes(themes)
       if (!closing) emit('plugins-changed')
     }
-    plugins = new PluginManager({
-      hostApi: appControl.api,
-      hostApiForPlugin: (id) => {
-        const api = appControl!.apiFor(`plugin:${id}`)
-        return {
-          ...api,
-          terminal: {
-            ...api.terminal,
-            open: (ref, input, opts) =>
-              appControl!.store.mutate(`plugin:${id}`, opts.idempotencyKey, 'terminal.open', [ref, input], () =>
-                terminal.openOwned(ref, input, id),
-              ),
-          },
-        }
-      },
-      disposePluginHost: (id) => terminal.closeOwner(id),
-      validateResources: async (pkg) => {
-        await loadPluginThemes([pkg], () => '')
-      },
-      directory: storagePaths.pluginPackagesDirectory,
-      dataDirectory: storagePaths.pluginDataDirectory,
-      stateFile: storagePaths.pluginsFile,
-      reservedHandlers: [...Object.keys(builtins.handlers), ...Object.keys(handlers)],
-      revoke: async (ids) => {
-        for (const call of pluginCalls.values()) if (ids.includes(call.pluginId)) call.controller.abort()
-        const keys = [...workerPluginIds]
-          .filter(([, retained]) => ids.some((id) => retained.has(id)))
-          .map(([key]) => key)
-        await Promise.all(
-          keys.map(async (key) => {
-            await workerPluginBridges.get(key)?.close(undefined, true)
-            await workers.get(key)?.stopAndWait()
-          }),
+    notifyPluginsChanged = async () => {
+      if (!closing) {
+        await refreshPluginThemes().catch((cause) =>
+          emit('error', { generation: 0, message: `刷新插件主题失败：${String(cause)}` }),
         )
-      },
-      drain: async (ids) =>
-        retireWorkers(
-          [...workerPluginIds]
-            .filter(([, retained]) => [...retained].some((id) => ids.includes(id)))
-            .map(([key]) => key),
-        ),
-      onChange: () => {
-        emit('plugins-changed')
-        if (pluginsRestored && !closing)
-          void refreshPluginThemes().catch((cause) =>
-            emit('error', { generation: 0, message: `刷新插件主题失败：${String(cause)}` }),
-          )
-        if (builtins && !closing)
-          void resources
+        if (builtins) {
+          await resources
             .refresh()
             .catch((cause: unknown) => emit('error', { generation: 0, message: `刷新插件资源失败：${String(cause)}` }))
-        for (const [key, previous] of workerPlugins) {
-          const selected = agentSelections.get(key) ?? settings.settings.defaultAgentPlugins ?? []
-          const agents = plugins
-            .list()
-            .filter(
-              (entry) => selected.includes(entry.id) && entry.agent && entry.enabled && entry.status !== 'pending',
-            )
-          if (
-            agents.some(
-              (current) => !previous.some((old) => old.id === current.id && old.generation === current.generation),
-            ) ||
-            previous.some((old) => {
-              const current = plugins.list().find((entry) => entry.id === old.id)
-              return (
-                !current || !current.enabled || (current.generation !== old.generation && current.status !== 'pending')
-              )
-            })
-          ) {
-            void retireWorkers([key]).catch((cause: unknown) =>
-              emit('error', { generation: 0, sessionKey: key, message: String(cause) }),
-            )
-          }
         }
-      },
+        const activeKeys = [...workerPlugins.keys()]
+        if (activeKeys.length) {
+          void retireWorkers(activeKeys).catch((cause: unknown) =>
+            emit('error', { generation: 0, message: `刷新会话插件失败：${String(cause)}` }),
+          )
+        }
+      }
+    }
+    plugins = new PluginRegistry({
+      pluginsDir: storagePaths.pluginPackagesDirectory,
+      stateFile: storagePaths.pluginsFile,
     })
     await plugins.restore()
-    pluginsRestored = true
     await schedules.start(appControl.apiFor('host-schedules'), (taskId) =>
       appControl!.publish({ type: 'schedule', value: { taskId } }),
     )
@@ -3112,7 +2911,6 @@ export async function createHost(options: HostOptions = {}) {
         collaboration.assertCheckoutIdle(() => true)
         terminal.assertIdle()
         activityBridge.assertIdle()
-        plugins.assertIdle()
         appControl!.prepareMaintenance()
         schedules.prepareMaintenance()
         closing = true
@@ -3318,7 +3116,7 @@ export async function createHost(options: HostOptions = {}) {
             const action =
               request.method === 'pi:prompt-result'
                 ? () => readPromptResult(request)
-                : (handlers[request.method] ?? builtins!.handlers[request.method] ?? plugins.handlers()[request.method])
+                : (handlers[request.method] ?? builtins!.handlers[request.method])
             if (!action) throw new Error(`服务方法不存在：${request.method}`)
             if (sessionWrites.has(request.method) && (!request.sessionId || request.args[0] !== request.sessionId))
               throw new Error('会话写操作必须携带匹配的 sessionId')
@@ -3621,7 +3419,7 @@ export async function createHost(options: HostOptions = {}) {
           await sessions.flush()
           await attentionStore.flush()
           await terminal.dispose()
-          await plugins.dispose()
+          plugins.dispose()
           await builtins!.dispose()
           await resources.waitForIdle()
           try {

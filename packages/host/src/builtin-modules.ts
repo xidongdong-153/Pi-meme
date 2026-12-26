@@ -1,34 +1,34 @@
-import * as memory from '@pi-meme/memory/server/entry'
+import * as memory from '@pi-meme/automation/server/memory/entry'
 import * as visualize from '@pi-meme/visualize/server/entry'
-import * as contextWindow from '@pi-meme/context-window/server/entry'
+import * as contextWindow from '@pi-meme/config/server/context-window/entry'
 import * as browser from '@pi-meme/browser/server/entry'
-import * as schedules from '@pi-meme/schedules/server/entry'
-import * as goals from '@pi-meme/goals/server/entry'
+import * as schedules from '@pi-meme/automation/server/schedules/entry'
+import * as goals from '@pi-meme/automation/server/goals/entry'
 import path from 'node:path'
 import { mkdir } from 'node:fs/promises'
-import * as chat from '@pi-meme/chat/server/entry'
-import * as workspace from '@pi-meme/workspace/server/entry'
-import * as git from '@pi-meme/git/server/entry'
-import * as imageGeneration from '@pi-meme/image-generation/server/entry'
-import * as models from '@pi-meme/models/server/entry'
-import * as settings from '@pi-meme/settings/server/entry'
-import * as interaction from '@pi-meme/interaction/server/entry'
-import * as mcp from '@pi-meme/mcp/server/entry'
-import * as history from '@pi-meme/history/server/entry'
-import * as usage from '@pi-meme/usage/server/entry'
-import * as resources from '@pi-meme/resources/server/entry'
-import * as sandboxMacos from '@pi-meme/sandbox-macos/server/entry'
-import * as sandboxLinux from '@pi-meme/sandbox-linux/server/entry'
-import * as sandboxWindows from '@pi-meme/sandbox-windows/server/entry'
+import * as chat from '@pi-meme/conversation/server/chat/entry'
+import * as workspace from '@pi-meme/conversation/server/workspace/entry'
+import * as git from '@pi-meme/workbench-tools/server/git/entry'
+import * as imageGeneration from '@pi-meme/agent-capabilities/server/image-generation/entry'
+import * as models from '@pi-meme/config/server/models/entry'
+import * as settings from '@pi-meme/config/server/settings/entry'
+import * as interaction from '@pi-meme/conversation/server/interaction/entry'
+import * as mcp from '@pi-meme/agent-capabilities/server/mcp/entry'
+import * as history from '@pi-meme/conversation/server/history/entry'
+import * as usage from '@pi-meme/config/server/usage/entry'
+import * as resources from '@pi-meme/agent-capabilities/server/resources/entry'
+import * as sandboxMacos from '@pi-meme/pi-runtime/sandbox/macos-server'
+import * as sandboxLinux from '@pi-meme/pi-runtime/sandbox/linux-server'
+import * as sandboxWindows from '@pi-meme/pi-runtime/sandbox/windows-server'
 import { sandboxPluginId } from './sandbox-platform'
-import * as permissions from '@pi-meme/permissions/server/entry'
-import * as codemode from '@pi-meme/codemode/server/entry'
-import * as subagents from '@pi-meme/subagents/server/entry'
+import * as permissions from '@pi-meme/agent-capabilities/server/permissions/entry'
+import * as codemode from '@pi-meme/agent-capabilities/server/codemode/entry'
+import * as subagents from '@pi-meme/automation/server/subagents/entry'
 import type {
   BuiltinHandlers as PluginHandlers,
   BuiltinModule as ServerPluginModule,
 } from '@pi-meme/contracts/builtin-module'
-import { PluginScope } from '@pi-meme/plugin-sdk/scope'
+import { DisposableScope } from '@pi-meme/contracts/disposable-scope'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import type { MemoryServiceOptions } from '@pi-meme/contracts/memory'
 
@@ -67,7 +67,7 @@ export async function createBuiltinModules(
 ) {
   const services = { ...contexts }
   const handlers: PluginHandlers = {}
-  const scope = new PluginScope()
+  const scope = new DisposableScope()
   try {
     for (const module of modules) {
       const { manifest } = module
@@ -83,7 +83,6 @@ export async function createBuiltinModules(
           return hostApi()
         },
         pluginId: manifest.name,
-        generation: 1,
         dataDirectory,
         services: {
           require: <T>(name: string) => {

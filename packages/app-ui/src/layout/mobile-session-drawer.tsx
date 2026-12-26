@@ -41,10 +41,14 @@ import {
 } from '@pi-meme/ui/components/ui/dropdown-menu'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { cn } from '@pi-meme/ui/lib/utils'
-import type { buildSidebarModel, SidebarEntry, SidebarProjectEntry } from '@pi-meme/workspace/ui/sidebar/sidebar-model'
-import { formatSessionTitle } from '@pi-meme/workspace/ui/sidebar/session-title'
-import { SessionUnreadDot } from '@pi-meme/workspace/ui/sidebar/session-unread-dot'
-import { ProjectDetails } from '@pi-meme/workspace/ui/sidebar/project-details'
+import type {
+  buildSidebarModel,
+  SidebarEntry,
+  SidebarProjectEntry,
+} from '@pi-meme/conversation/ui/workspace/sidebar/sidebar-model'
+import { formatSessionTitle } from '@pi-meme/conversation/ui/workspace/sidebar/session-title'
+import { SessionUnreadDot } from '@pi-meme/conversation/ui/workspace/sidebar/session-unread-dot'
+import { ProjectDetails } from '@pi-meme/conversation/ui/workspace/sidebar/project-details'
 import { SettingsDirectory, type SettingsSection } from '../settings/settings-page'
 import type { UserProfile } from '../settings/user-profile'
 

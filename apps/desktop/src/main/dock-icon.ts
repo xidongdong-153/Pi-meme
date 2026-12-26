@@ -11,7 +11,7 @@ export function syncDockIcon() {
   if (process.platform !== 'darwin' || !app.dock) return
   const directory = app.isPackaged
     ? path.join(process.resourcesPath, 'dock')
-    : path.resolve(app.getAppPath(), '../../packages/assets/files/desktop/dock')
+    : path.resolve(app.getAppPath(), '../../packages/ui/src/assets/files/desktop/dock')
   const appearance = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
   app.dock.setIcon(nativeImage.createFromPath(path.join(directory, files[appearance])))
 }

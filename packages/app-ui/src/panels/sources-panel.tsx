@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PiImage } from '@pi-meme/contracts/pi'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
-import { isImageLink, MessageImage } from '@pi-meme/chat/ui/content/message-image'
-import { ImageViewer, imageSource } from '@pi-meme/chat/ui/content/image-viewer'
+import { isImageLink, MessageImage } from '@pi-meme/conversation/ui/chat/content/message-image'
+import { ImageViewer, imageSource } from '@pi-meme/conversation/ui/chat/content/image-viewer'
 import type { SourceItem } from './sources-data'
 
 function LocalImageThumbnail({ src, alt }: { src: string; alt: string }) {

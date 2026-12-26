@@ -1,9 +1,9 @@
 import type { MessageConfiguration, PlanDocument, TaskMode } from '@pi-meme/contracts/plan'
 import type { HostApi, SessionRef, SubmissionInput } from '@pi-meme/contracts/app-host'
-import { projectVisiblePlan } from '@pi-meme/chat/ui/model/plan-view'
+import { projectVisiblePlan } from '@pi-meme/conversation/ui/chat/model/plan-view'
 import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
-import { transferDraft } from '@pi-meme/chat/ui/composer/transfer-draft'
+import { transferDraft } from '@pi-meme/conversation/ui/chat/composer/transfer-draft'
 import type { AgentAccessEvent, AgentAccessMode } from '@pi-meme/contracts/agent-access'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
@@ -31,16 +31,15 @@ import {
   resolveModelThinkingLevel,
   resolveSessionThinkingLevel,
 } from '@pi-meme/contracts/pi'
-import { applyEvent as reduceEvent, emptyChat, fromSnapshot } from '@pi-meme/chat/ui/model/state'
-import type { ChatState } from '@pi-meme/chat/ui/model/types'
-import { useChatSession, type ComposerSnapshot } from '@pi-meme/chat/ui/use-chat-session'
-import { useExtensionUI } from '@pi-meme/interaction/ui/use-extension-ui'
-import { useSessions } from '@pi-meme/workspace/ui/use-sessions'
-import { useSessionAttention } from '@pi-meme/workspace/ui/use-session-attention'
+import { applyEvent as reduceEvent, emptyChat, fromSnapshot } from '@pi-meme/conversation/ui/chat/model/state'
+import type { ChatState } from '@pi-meme/conversation/ui/chat/model/types'
+import { useChatSession, type ComposerSnapshot } from '@pi-meme/conversation/ui/chat/use-chat-session'
+import { useExtensionUI } from '@pi-meme/conversation/ui/interaction/use-extension-ui'
+import { useSessions } from '@pi-meme/conversation/ui/workspace/use-sessions'
+import { useSessionAttention } from '@pi-meme/conversation/ui/workspace/use-session-attention'
 import { SessionSelection, type SelectionTransaction } from './session-selection'
 import { SessionStreamEvents } from './stream-events'
 import { SnapshotSync } from './snapshot-sync'
-import { PluginSnapshotSync } from './plugin-snapshot-sync'
 import { ComposerDrafts, newChatDraftKey } from './composer-drafts'
 
 type ExecutionPolicyProjection = Pick<Connection, 'accessMode' | 'taskMode' | 'accessRevision'>
@@ -142,7 +141,6 @@ export function useAppSession(
       active = false
     }
   }, [swarmEnabled, host, connected, foreground])
-  const [uiPlugins, setUiPlugins] = useState<Snapshot['uiPlugins']>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [workspaceNotice, setWorkspaceNotice] = useState('')
@@ -214,7 +212,6 @@ export function useAppSession(
   )
   const failedCreationDrafts = useRef(new Map<string, string>())
   const synchronization = useRef(new SnapshotSync())
-  const pluginSynchronization = useRef(new PluginSnapshotSync())
   const streamEvents = useRef<SessionStreamEvents | null>(null)
   const views = useRef(new Map<string, { snapshot: Snapshot; chat: ChatState; sequence: number }>())
   const synced = useRef<{ generation: number; sessionKey?: string; status?: string } | undefined>(undefined)
@@ -284,7 +281,7 @@ export function useAppSession(
   }, [])
 
   const commitSnapshot = useCallback(
-    (snapshot: Snapshot, events: DesktopEvent[] | null, pluginRevision: number, modeRevision?: number) => {
+    (snapshot: Snapshot, events: DesktopEvent[] | null, modeRevision?: number) => {
       streamEvents.current?.flush()
       for (const record of events ?? []) {
         if (
@@ -383,8 +380,6 @@ export function useAppSession(
         status: snapshot.connection.status,
       }
       setState(snapshot.state)
-      if (pluginSynchronization.current.commit(pluginRevision, snapshot, current.current.sessionKey))
-        setUiPlugins(snapshot.uiPlugins)
       setModels(snapshot.models)
       setThinkingLevels(snapshot.thinkingLevels ?? [])
       statsRequest.current++
@@ -461,7 +456,6 @@ export function useAppSession(
     const modeRevision = chatRef.current?.captureModeRevision()
     const read = synchronization.current.begin(current.current)
     const ownsRead = () => mounted.current && synchronization.current.owns(read, current.current)
-    const pluginRevision = pluginSynchronization.current.begin()
     void refreshCommands()
     try {
       const snapshot = await bridge.getSnapshot(snapshotWindow(read.connection.sessionKey))
@@ -471,7 +465,7 @@ export function useAppSession(
         snapshot.connection.sessionKey !== current.current.sessionKey
       )
         return
-      commitSnapshot(snapshot, read.events, pluginRevision, modeRevision)
+      commitSnapshot(snapshot, read.events, modeRevision)
     } catch (cause) {
       // 读取失败时清掉已提交标记，下一次 ready/idle 连接事件可以重试。
       synced.current = undefined
@@ -491,34 +485,6 @@ export function useAppSession(
       synchronization.current.finish(read)
     }
   }, [bridge, commitSnapshot, refreshCommands, snapshotWindow])
-
-  const refreshUiPlugins = useCallback(async () => {
-    const connection = current.current
-    const pluginRevision = pluginSynchronization.current.begin()
-    let snapshot: Snapshot
-    try {
-      snapshot = await bridge.getSnapshot(snapshotWindow(connection.sessionKey))
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause)
-      // 删除当前会话时，插件变更会按旧会话再读一次快照。这次作废，不能冒泡成「无法读取插件列表」。
-      if (
-        !mounted.current ||
-        connection.sessionKey !== current.current.sessionKey ||
-        message.includes('当前查看的会话已更换')
-      )
-        return
-      throw cause
-    }
-    if (
-      mounted.current &&
-      !selection.current.current &&
-      connection.sessionKey === current.current.sessionKey &&
-      snapshot.connection.sessionKey === current.current.sessionKey &&
-      snapshot.connection.generation >= current.current.generation &&
-      pluginSynchronization.current.commit(pluginRevision, snapshot, current.current.sessionKey)
-    )
-      setUiPlugins(snapshot.uiPlugins)
-  }, [bridge, snapshotWindow])
 
   const loadOlderMessages = async () => {
     const expected = current.current
@@ -1096,7 +1062,6 @@ export function useAppSession(
     let transferredMode: TaskMode | undefined
     const replacing = selection.current.current !== null
     const transaction = selection.current.begin(target, replaceable)
-    const pluginRevision = pluginSynchronization.current.begin()
     const modeRevision = chatRef.current?.captureModeRevision()
     const owns = () => mounted.current && selection.current.owns(transaction)
     const previousMode = chatRef.current?.mode
@@ -1197,7 +1162,6 @@ export function useAppSession(
       setAppSession(next.appSession)
       setState(nextState)
       setSessionStats(next.stats ?? null)
-      setUiPlugins(next.uiPlugins)
       setCommands([])
       extensionsRef.current?.reset()
       chatRef.current?.loadSnapshot(next, null)
@@ -1243,7 +1207,7 @@ export function useAppSession(
           const snapshot = await bridge.getSnapshot(snapshotWindow(current.current.sessionKey))
           if (!owns()) return
           preview.current = null
-          commitSnapshot(snapshot, transaction.events, pluginRevision, modeRevision)
+          commitSnapshot(snapshot, transaction.events, modeRevision)
           if (previousComposer) chatRef.current?.restoreComposer(previousComposer)
           setActiveSession(previousPath, previous.sessionKey)
           return
@@ -1276,7 +1240,7 @@ export function useAppSession(
           )
         }
         preview.current = null
-        commitSnapshot(result.snapshot, transaction.events, pluginRevision, modeRevision)
+        commitSnapshot(result.snapshot, transaction.events, modeRevision)
         if (draft) chatRef.current?.restoreComposer(draft)
         else if (!draft) chatRef.current?.clearComposer()
         if (previewInput && newChatView.current) transferredMode = newChatView.current.mode
@@ -1343,11 +1307,11 @@ export function useAppSession(
           if (current.current.sessionKey !== previous.sessionKey && previousPath) {
             const restored = await bridge.switchSession(previousPath)
             if (!owns()) return
-            if (!restored.cancelled) commitSnapshot(restored.snapshot, transaction.events, pluginRevision, modeRevision)
+            if (!restored.cancelled) commitSnapshot(restored.snapshot, transaction.events, modeRevision)
           } else {
             const snapshot = await bridge.getSnapshot(snapshotWindow(current.current.sessionKey))
             if (!owns()) return
-            commitSnapshot(snapshot, transaction.events, pluginRevision, modeRevision)
+            commitSnapshot(snapshot, transaction.events, modeRevision)
           }
           if (previousComposer) chatRef.current?.restoreComposer(previousComposer)
           setActiveSession(previousPath, previous.sessionKey)
@@ -1360,7 +1324,7 @@ export function useAppSession(
             if (!owns()) return
             if (previousComposer && previousView && !previousView.chat.messages.length)
               chatRef.current?.restoreComposer(previousComposer)
-            commitSnapshot(snapshot, transaction.events, pluginRevision, modeRevision)
+            commitSnapshot(snapshot, transaction.events, modeRevision)
           } catch (restoreCause) {
             if (owns()) setError(`${String(cause)}；无法恢复会话：${String(restoreCause)}`)
             return
@@ -1941,10 +1905,8 @@ export function useAppSession(
     refreshModelDefaults,
     resetModelDefaults,
     commands: supportedCommands,
-    uiPlugins,
     refreshSnapshot: refresh,
     refreshCommands,
-    refreshUiPlugins,
     sessions: attentionSessions,
     setReadVisible,
     sessionsLoading,
@@ -2071,7 +2033,6 @@ export function useAppSession(
     composerStore: chat.composerStore,
     composerFiles: chat.composerFiles,
     canSubmitComposer: chat.canSubmitComposer,
-    setSubmissionIntegration: chat.setSubmissionIntegration,
     dispatchPreparedComposer: chat.dispatchPreparedComposer,
     submitPlan: chat.submitPlan,
     submitVisualization: chat.submitVisualization,

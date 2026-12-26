@@ -91,7 +91,6 @@ export type ResourcePolicyInput = {
 export type ResourceAppPackage = {
   id: string
   version: string
-  generation: number
   directory: string
   enabled: boolean
   display?: { name?: string; description?: string }

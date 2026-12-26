@@ -1,4 +1,4 @@
-import type { ComposerSnapshot } from '@pi-meme/chat/ui/use-chat-session'
+import type { ComposerSnapshot } from '@pi-meme/conversation/ui/chat/use-chat-session'
 import {
   compactFileReferencesForStorage,
   isValidFileCodeReference,

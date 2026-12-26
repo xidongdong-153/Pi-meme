@@ -11,15 +11,6 @@ import {
 import type { SkillReference } from './skills'
 
 export type TaskMode = 'default' | 'plan'
-export type ClientProcessingAudit = {
-  attemptId: string
-  pluginId: string
-  generation: number
-  hookId: string
-  outcome: 'pass' | 'replace' | 'block' | 'error' | 'timeout' | 'skipped'
-  reason?: string
-  userConfirmedAt?: string
-}
 export type PromptReceipt = { entryId: string | null }
 export type MessageOptions = MessageConfiguration & {
   /** 发起窗口用于核对本次普通发送的 RPC 请求 ID。 */
@@ -31,7 +22,6 @@ export type MessageOptions = MessageConfiguration & {
   accessRevision?: number
   mode?: TaskMode
   plan?: PlanAction
-  clientProcessingAudit?: readonly ClientProcessingAudit[]
   pluginMentions?: readonly PiPluginMention[]
 }
 export type MessageConfiguration = { model?: PiModel; thinkingLevel?: SessionThinkingLevel; serviceTier?: ServiceTier }
@@ -79,7 +69,6 @@ export type QueuedInput = {
   text: string
   mode: TaskMode
   configuration?: MessageConfiguration
-  clientProcessingAudit?: readonly ClientProcessingAudit[]
   images?: PiImage[]
   skills?: SkillReference[]
   pluginMentions?: readonly PiPluginMention[]
@@ -93,7 +82,6 @@ const queuedInputKeys: readonly (keyof QueuedInput)[] = [
   'images',
   'skills',
   'pluginMentions',
-  'clientProcessingAudit',
   'visualization',
   'editing',
   'submitted',

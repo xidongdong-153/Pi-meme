@@ -3,8 +3,8 @@ import { mkdir, open, readFile, readdir, rename, rm, rmdir, stat } from 'node:fs
 import path from 'node:path'
 import type { WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
 import type { AgentAccessStore } from '@pi-meme/pi-runtime/access-store'
-import type { HostCollaborationBridge } from '@pi-meme/subagents/server/coordinator'
-import type { GoalService } from '@pi-meme/goals/server/service'
+import type { HostCollaborationBridge } from '@pi-meme/automation/server/subagents/coordinator'
+import type { GoalService } from '@pi-meme/automation/server/goals/service'
 
 export type PendingCleanupRecord = {
   version: 1

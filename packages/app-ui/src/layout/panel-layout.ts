@@ -1,4 +1,4 @@
-import type { UiPanel, UiTarget } from '@pi-meme/plugin-sdk/ui'
+import type { UiPanel, UiTarget } from './panel-types'
 import type { AppSession } from '@pi-meme/contracts/app-host'
 import type { Snapshot } from '@pi-meme/contracts/desktop'
 
@@ -37,7 +37,7 @@ export const sideChatTabId = 'builtin:side-chat'
 export const panelsRetiredEvent = 'pi-meme:panels-retired'
 export type PanelsRetiredDetail = {
   hostId: string
-  panels: Array<{ id: string; generation?: number }>
+  panels: Array<{ id: string }>
 }
 
 const retiredPanelIds = new Set(['builtin:session-tree'])

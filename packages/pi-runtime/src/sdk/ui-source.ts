@@ -1,25 +1,12 @@
 import type { AgentSession, SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { PiEvent, PiMessage, PiNestedInteraction, PiUiSource } from '@pi-meme/contracts/pi'
 import { nestedInteractionEntry, readNestedInteractionEntry } from '../extensions/nested-interactions'
+import type { CapabilityOwnershipTracker } from './capability-unit'
 
 export const uiSourceEntry = 'pi-meme.ui-source'
-type AgentSource = { pluginId: string; generation: number; path?: string; grant?: { policyHash: string } }
 
-export function eventUiSource(
-  event: PiEvent,
-  session: AgentSession,
-  agents: AgentSource[] = [],
-): PiUiSource | undefined {
-  const owner = (file: string): Pick<PiUiSource, 'ownerId' | 'generation' | 'policyHash'> | undefined => {
-    const inline = agents.find(
-      (item) =>
-        file === `<inline:app-agent:${item.pluginId}:${item.generation}>` ||
-        file === `<inline:restricted-agent:${item.pluginId}:${item.generation}>`,
-    )
-    if (inline?.grant?.policyHash)
-      return { ownerId: inline.pluginId, generation: inline.generation, policyHash: inline.grant.policyHash }
-    return undefined
-  }
+export function eventUiSource(event: PiEvent, tracker?: CapabilityOwnershipTracker): PiUiSource | undefined {
+  if (!tracker) return undefined
   const toolName =
     'toolName' in event
       ? event.toolName
@@ -27,22 +14,18 @@ export function eventUiSource(
         ? event.message.toolName
         : undefined
   if (toolName) {
-    const tool = session.extensionRunner.getAllRegisteredTools().find((item) => item.definition.name === toolName)
-    const source = tool ? owner(tool.sourceInfo.path) : undefined
-    return source ? { ...source, toolName } : undefined
+    const owner = tracker.tools.get(toolName)
+    return owner ? { ownerId: owner.ownerId, source: owner.source, toolName } : undefined
   }
   if (!('message' in event) || event.message.role !== 'custom') return undefined
   const customType = event.message.customType
-  const renderer = session.extensionRunner.getMessageRenderer(customType)
-  if (!renderer) return undefined
-  const extensions = session.resourceLoader.getExtensions().extensions
-  const extension = extensions.find((item) => item.messageRenderers.get(customType) === renderer)
-  const source = extension ? owner(extension.sourceInfo.path) : undefined
-  return source
+  const owner = tracker.customMessages.get(customType)
+  return owner
     ? {
-        ...source,
-        customType: customType.startsWith(`${source.ownerId}:`)
-          ? customType.slice(source.ownerId.length + 1)
+        ownerId: owner.ownerId,
+        source: owner.source,
+        customType: customType.startsWith(`${owner.ownerId}:`)
+          ? customType.slice(owner.ownerId.length + 1)
           : customType,
       }
     : undefined
@@ -91,19 +74,18 @@ export function projectMessageSources(
     }
     if (entry.type !== 'custom' || entry.customType !== uiSourceEntry) continue
     const data = entry.data as { key?: unknown; entryId?: string; source?: Partial<PiUiSource> } | undefined
-    if (
-      typeof data?.key === 'string' &&
-      typeof data.source?.ownerId === 'string' &&
-      typeof data.source.generation === 'number'
-    ) {
-      sources.set(data.key, data.source as PiUiSource)
-      if (data.entryId) sourcesByEntry.set(data.entryId, data.source as PiUiSource)
+    if (typeof data?.key === 'string' && typeof data.source?.ownerId === 'string') {
+      const normalized: PiUiSource = {
+        ownerId: data.source.ownerId,
+        ...(data.source.source ? { source: data.source.source } : {}),
+        ...(data.source.toolName ? { toolName: data.source.toolName } : {}),
+        ...(data.source.customType ? { customType: data.source.customType } : {}),
+      }
+      sources.set(data.key, normalized)
+      if (data.entryId) sourcesByEntry.set(data.entryId, normalized)
       const original = data.entryId ? byId.get(data.entryId) : undefined
       if (original?.type === 'custom_message')
-        sources.set(
-          `custom:${original.customType}:${new Date(original.timestamp).getTime()}`,
-          data.source as PiUiSource,
-        )
+        sources.set(`custom:${original.customType}:${new Date(original.timestamp).getTime()}`, normalized)
     }
   }
   return messages.map((message) => {

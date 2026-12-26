@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Writable } from 'node:stream'
-import { spawnWindowsProcess } from '@pi-meme/windows-native/process'
+import { spawnWindowsProcess } from '../platform/process'
 
 export type ManagedProcessExit = { exitCode: number | null; signal: string | null }
 export type ManagedProcess = {

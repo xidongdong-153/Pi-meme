@@ -41,7 +41,7 @@ export type Theme = {
   fontStyles?: Partial<Record<FontRole, FontStyle>>
   tokens?: ThemeTokens
   background?: ThemeBackground
-  plugin?: { id: string; generation: number }
+  plugin?: { id: string }
 }
 export type ThemeTokens = { spacing: number; radius: number; surfaceOpacity: number }
 export type ThemeBackground = {

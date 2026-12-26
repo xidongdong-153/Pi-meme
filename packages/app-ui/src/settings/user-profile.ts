@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { defaultUserAvatar } from '@pi-meme/assets/builtin'
+import { defaultUserAvatar } from '@pi-meme/ui/assets/builtin'
 import type { SettingsBridge } from '@pi-meme/contracts/desktop'
-import { DEFAULT_USER_PROFILE } from '@pi-meme/settings/shared/user-profile'
+import { DEFAULT_USER_PROFILE } from '@pi-meme/config/shared/settings/user-profile'
 
 export type UserProfile = {
   name: string

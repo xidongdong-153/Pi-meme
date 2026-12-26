@@ -6,7 +6,6 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses'
 import { copyFile } from 'node:fs/promises'
 import path from 'node:path'
 import { copyPiRuntime } from '../../scripts/copy-pi-runtime.mjs'
-import { preparePluginSkill } from '../../scripts/copy-builtin-skills.mjs'
 import { prepareNodeRuntime } from '../../scripts/node-runtime.mjs'
 import { prepareWindowsNative } from '../../scripts/windows-native.mjs'
 import { desktopResources, releaseResourceFiles, writeReleaseResources } from '../../scripts/release.mjs'
@@ -23,8 +22,8 @@ const config: ForgeConfig = {
   packagerConfig: {
     appBundleId: 'io.github.xidongdong153.pi-meme',
     asar: { unpackDir: 'node_modules/{@esbuild,node-pty}' },
-    // 不带扩展名，@electron/packager 按平台补 .icns / .ico。文件在 packages/assets/files/desktop/icons。
-    icon: path.join(__dirname, '../../packages/assets/files/desktop/icons/pi-dev-dark'),
+    // 不带扩展名，@electron/packager 按平台补 .icns / .ico。文件在 packages/ui/src/assets/files/desktop/icons。
+    icon: path.join(__dirname, '../../packages/ui/src/assets/files/desktop/icons/pi-dev-dark'),
     // 本地包使用 ad-hoc 签名；正式证书通过 PI_DESKTOP_SIGNING_IDENTITY 指定。
     osxSign: signingIdentity
       ? { identity: signingIdentity }
@@ -39,7 +38,7 @@ const config: ForgeConfig = {
     },
     // Vite 插件只把 .vite 打进 asar。目录名 dock 会变成 Resources/dock。
     extraResource: [
-      path.join(__dirname, '../../packages/assets/files/desktop/dock'),
+      path.join(__dirname, '../../packages/ui/src/assets/files/desktop/dock'),
       path.join(desktopResources, 'runtime'),
       ...releaseResourceFiles.map((name) => path.join(desktopResources, name)),
     ],
@@ -47,10 +46,6 @@ const config: ForgeConfig = {
   rebuildConfig: {},
   makers: [new MakerZIP({}, ['darwin', 'win32'])],
   hooks: {
-    // 工具链准备失败时在 Vite watcher 启动前报错，避免 writeBundle 失败后一直显示 Building。
-    generateAssets: async () => {
-      await preparePluginSkill()
-    },
     prePackage: async (_config, platform, arch) => {
       if (platform !== process.platform || arch !== process.arch)
         throw new Error('Desktop 必须在目标平台与架构的原生环境中构建')

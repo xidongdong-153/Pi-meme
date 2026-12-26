@@ -1,6 +1,6 @@
 import type { MutationOptions, SessionRef } from '@pi-meme/contracts/app-host'
 import type { MemoryEntry, MemoryEntryInput, MemoryQuery, MemoryScope } from '@pi-meme/contracts/memory'
-import type { MemoryService } from '@pi-meme/memory/server/service'
+import type { MemoryService } from '@pi-meme/automation/server/memory/service'
 import {
   readInteger,
   readPage,

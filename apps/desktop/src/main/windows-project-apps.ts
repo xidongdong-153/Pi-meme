@@ -1,6 +1,6 @@
 import { glob, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { queryWindowsNative } from '@pi-meme/windows-native/runtime'
+import { queryWindowsNative } from '@pi-meme/pi-runtime/platform/runtime'
 import type { ProjectApp } from '@pi-meme/contracts/desktop'
 
 const executables: Record<Exclude<ProjectApp['id'], 'finder'>, string> = {

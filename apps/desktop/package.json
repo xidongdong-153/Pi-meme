@@ -24,10 +24,6 @@
     "@electron-forge/plugin-vite": "^7.11.2",
     "@electron-forge/shared-types": "^7.11.2",
     "@electron/fuses": "^1.8.0",
-    "@pi-meme/chat": "workspace:*",
-    "@pi-meme/models": "workspace:*",
-    "@pi-meme/pi-runtime": "workspace:*",
-    "@pi-meme/plugin-sdk": "workspace:*",
     "@playwright/test": "1.64.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/react": "^19.3.0",
@@ -43,7 +39,7 @@
     "@pi-meme/client": "workspace:*",
     "@pi-meme/contracts": "workspace:*",
     "@pi-meme/host": "workspace:*",
-    "@pi-meme/windows-native": "workspace:*",
+    "@pi-meme/pi-runtime": "workspace:*",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   }

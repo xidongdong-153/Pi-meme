@@ -101,8 +101,6 @@ export type Connection = {
   accessChanging?: boolean
   restrictedAccessSupported?: boolean
   restrictedAccessReason?: string
-  restrictedPluginRuntimeSupported?: boolean
-  restrictedPluginRuntimeReason?: string
   /** 内置 Pi 运行时版本，由应用随包分发。 */
   piVersion?: string
 }
@@ -169,15 +167,6 @@ export type DesktopError = {
   message: string
   extension?: { path: string; event: string; code?: never } | MemoryAdmissionError
 }
-export type SessionPluginDescriptor = {
-  id: string
-  version: string
-  generation: number
-  ui?: string
-  enabled: boolean
-  status: 'active' | 'disabled' | 'pending' | 'failed'
-  error?: string
-}
 export type Snapshot = {
   promptReceiptsSupported?: boolean
   sessionAttention?: import('./sessions').SessionAttention
@@ -195,7 +184,6 @@ export type Snapshot = {
   planCheckpoints?: PlanCheckpoint[]
   pendingInteractions?: PendingInteraction[]
   agentMessages?: AgentMailboxMessage[]
-  uiPlugins?: SessionPluginDescriptor[]
   extensionError?: DesktopError
   connection: Connection
   state: PiState

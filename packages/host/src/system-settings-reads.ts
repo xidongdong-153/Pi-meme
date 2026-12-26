@@ -788,18 +788,9 @@ export function createSettingsReads(context: SettingsReadContext) {
               ...page(
                 rows(captured).map((entry) => {
                   const latest = current.find((item) => item.id === entry.id)
-                  const changed = latest && latest.policyHash !== entry.policyHash
                   return {
-                    ...pluginSummary(entry),
-                    executionGeneration: number(entry.generation),
-                    installedGeneration: number(latest?.generation),
-                    pendingReload: latest ? latest.generation !== entry.generation : true,
-                    authorization: changed ? 'policy-changed' : latest ? 'current-policy' : 'not-installed',
-                    grant: permissionsProjection(changed || !latest ? entry.grant : latest.grant),
-                    effectiveAllowed:
-                      prohibited || !latest || changed || latest.enabled === false || latest.grantChanging
-                        ? false
-                        : 'unknown',
+                    ...pluginSummary(latest ?? entry),
+                    effectiveAllowed: !(prohibited || !latest || latest.enabled === false),
                   }
                 }),
                 query(args[0]),

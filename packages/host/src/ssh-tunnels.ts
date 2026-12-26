@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { promisify } from 'node:util'
-import { WindowsCommandProcess, spawnWindowsProcess } from '@pi-meme/windows-native/process'
+import { WindowsCommandProcess, spawnWindowsProcess } from '@pi-meme/pi-runtime/platform/process'
 import { access, stat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { createConnection, createServer } from 'node:net'

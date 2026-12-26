@@ -7,10 +7,10 @@ import { resolvePotentialFile } from './private-host-files'
 import { assertSandboxWorkspace, containsCanonicalPath, pathsOverlap, sandboxReadDirectories } from './sandbox-paths'
 import { serviceProcessEnvironment, spawnManagedProcess, type ManagedProcess } from './managed-process'
 import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
-import { spawnWindowsProcess, type WindowsSandboxPolicy } from '@pi-meme/windows-native/process'
-import { requireWindowsSandbox, windowsSandboxEnvironment } from '@pi-meme/windows-native/sandbox'
+import { spawnWindowsProcess, type WindowsSandboxPolicy } from '../platform/process'
+import { requireWindowsSandbox, windowsSandboxEnvironment } from '../platform/sandbox'
 import { windowsSandboxPolicy } from './windows-sandbox'
-import { windowsNodeExecutable } from '@pi-meme/windows-native/runtime'
+import { windowsNodeExecutable } from '../platform/runtime'
 
 export type AccessSandboxOptions = {
   mode: Exclude<AgentAccessMode, 'full-access'>
