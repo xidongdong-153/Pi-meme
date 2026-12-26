@@ -7,7 +7,10 @@ const navigationButtonClassName =
 
 export function PageHeader({ children }: { children: ReactNode }) {
   return (
-    <header className="workspace-topbar window-drag relative z-30 flex h-10 shrink-0 select-none bg-transparent pr-2">
+    <header
+      data-reveal-stage="buttons"
+      className="workspace-topbar window-drag relative z-30 flex h-10 shrink-0 select-none bg-transparent pr-2"
+    >
       {children}
     </header>
   )

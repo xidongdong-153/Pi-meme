@@ -424,7 +424,7 @@ body {
 }
 
 .startup-splash.is-exiting {
-  animation: startup-splash-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: startup-splash-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
 }
 
@@ -443,6 +443,35 @@ body {
   line-height: 1.2;
 }
 
+.startup-splash-spinner {
+  width: 20px;
+  height: 20px;
+  color: var(--muted-foreground);
+  animation: startup-spinner-spin 0.8s steps(12) infinite;
+}
+
+.startup-splash-spinner line {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.startup-splash-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@keyframes startup-spinner-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes startup-splash-out {
   from {
     opacity: 1;
@@ -452,9 +481,89 @@ body {
   }
 }
 
+:root[data-reduced-motion='true'] .startup-splash.is-exiting {
+  animation: none !important;
+}
+
+:root[data-reduced-motion='true'] .startup-splash-spinner {
+  animation: none !important;
+  opacity: 0.72;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion]) .startup-splash.is-exiting {
     animation-duration: 0.01ms !important;
+  }
+
+  :root:not([data-reduced-motion]) .startup-splash-spinner {
+    animation: none !important;
+    opacity: 0.72;
+  }
+}
+
+/* 冷启动四段仪式感淡入：sidebar → buttons → content → input，仅在首次启动期间挂载属性。 */
+:root[data-startup-reveal='hidden'] [data-reveal-stage] {
+  opacity: 0;
+}
+
+@keyframes startup-reveal-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes startup-reveal-rise-sm {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes startup-reveal-rise-md {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+:root[data-startup-reveal='revealing'] [data-reveal-stage='sidebar'] {
+  animation: startup-reveal-fade 260ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+:root[data-startup-reveal='revealing'] [data-reveal-stage='buttons'] {
+  animation: startup-reveal-fade 260ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both;
+}
+
+:root[data-startup-reveal='revealing'] [data-reveal-stage='content'] {
+  animation: startup-reveal-rise-sm 320ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+}
+
+:root[data-startup-reveal='revealing'] [data-reveal-stage='input'] {
+  animation: startup-reveal-rise-md 320ms cubic-bezier(0.22, 1, 0.36, 1) 340ms both;
+}
+
+:root[data-reduced-motion='true'] [data-reveal-stage] {
+  opacity: 1 !important;
+  transform: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion]) [data-reveal-stage] {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
   }
 }
 

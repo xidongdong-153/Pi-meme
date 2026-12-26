@@ -142,6 +142,7 @@ export function WorkspaceSidebar({
     >
       <aside
         id={contentId}
+        data-reveal-stage={docked ? 'sidebar' : undefined}
         aria-label={label}
         className={cn(
           'appearance-sidebar flex min-h-0 w-full flex-1 flex-col overflow-hidden',

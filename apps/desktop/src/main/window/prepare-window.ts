@@ -36,6 +36,7 @@ class WindowPreparation {
   constructor(
     private window: BrowserWindow,
     private trustedOrigin: () => string,
+    private launchUrl?: string,
   ) {
     const contents = (this.contents = window.webContents)
     window.on('close', (event) => {
@@ -139,7 +140,7 @@ class WindowPreparation {
       throw new RendererUnavailableError(rendererUnavailable, { cause })
     }
     if (!frame) throw new RendererUnavailableError(rendererUnavailable)
-    if (!url || url === 'about:blank' || url === recoveryUrl) return
+    if (!url || url === 'about:blank' || url === recoveryUrl || (this.launchUrl && url === this.launchUrl)) return
     if (new URL(url).origin !== this.trustedOrigin()) throw new Error('当前界面来源不可信，保存尚未确认')
 
     const request: PlatformPrepareRequest = {
@@ -215,8 +216,8 @@ class WindowPreparation {
   }
 }
 
-export function attachWindowPreparation(window: BrowserWindow, trustedOrigin: () => string) {
-  coordinators.set(window, new WindowPreparation(window, trustedOrigin))
+export function attachWindowPreparation(window: BrowserWindow, trustedOrigin: () => string, launchUrl?: string) {
+  coordinators.set(window, new WindowPreparation(window, trustedOrigin, launchUrl))
 }
 
 export function replyWindowPreparation(window: BrowserWindow, value: unknown) {

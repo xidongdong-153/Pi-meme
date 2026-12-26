@@ -7,6 +7,7 @@ import { useSidebarLayout } from '@pi-meme/app-ui/sidebar-layout'
 import { useScrollbarVisibility } from '@pi-meme/app-ui/scrollbar-visibility'
 import { useWorkspaceView } from '@pi-meme/app-ui/workspace-view'
 import { StartupSplash, useStartupSplash } from '@pi-meme/app-ui/startup-splash'
+import { useStartupReveal } from '@pi-meme/app-ui/startup-reveal'
 import { HostDirectoryDialog } from '@pi-meme/app-ui/host-directory-dialog'
 import { HostClient } from '@pi-meme/client/host-client'
 import { createAppHostClient } from '@pi-meme/client/app-host-client'
@@ -136,7 +137,8 @@ function ConnectedWebApp() {
   const [error, setError] = useState('')
   const [connecting, setConnecting] = useState(true)
   const [chatReady, setChatReady] = useState(false)
-  const splashPhase = useStartupSplash(Boolean(client) && chatReady)
+  const splash = useStartupSplash(Boolean(client) && chatReady, Boolean(client))
+  useStartupReveal(splash.revealReady || (!client && !connecting))
   const markBootComplete = useCallback(() => setChatReady(true), [])
   const [token, setToken] = useState('')
   const clientRef = useRef<HostClient | undefined>(undefined)
@@ -217,7 +219,7 @@ function ConnectedWebApp() {
     await connect({ url: window.location.origin, token, hostId: '', local: Boolean(platform) })
   }
 
-  const showSplash = splashPhase !== 'done' && (connecting || Boolean(client))
+  const showSplash = (splash.phase === 'visible' || splash.phase === 'exiting') && (connecting || Boolean(client))
 
   return (
     <>
@@ -273,7 +275,13 @@ function ConnectedWebApp() {
           </form>
         </main>
       ) : null}
-      {showSplash && <StartupSplash exiting={splashPhase === 'exiting'} />}
+      {showSplash && (
+        <StartupSplash
+          exiting={splash.phase === 'exiting'}
+          stalled={splash.stalled}
+          onRetry={() => void connect().catch((cause: unknown) => setError(String(cause)))}
+        />
+      )}
       {directory && (
         <HostDirectoryDialog
           load={directory.load}

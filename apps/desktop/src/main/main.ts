@@ -1,7 +1,7 @@
 import { registerBrowserRuntime } from './browser/browser-runtime'
 import { app, dialog, nativeTheme, type BrowserWindow } from 'electron'
 import path from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import type { HostConnection, HostConnectionError, SavedHostConnection } from '@pi-meme/contracts/host'
 import type { ShortcutPreferences } from '@pi-meme/contracts/keyboard-shortcuts'
@@ -14,6 +14,8 @@ import { startFrontendServer } from '@pi-meme/host/frontend-server'
 import { desktopRelaunchExitCode, forgeDesktopSwitch } from '../../dev/lifecycle.mjs'
 import { syncDockIcon } from './dock-icon'
 import { createWindow } from './window/create-window'
+import { createLaunchPageUrl } from './window/launch-page'
+import { readLaunchWindowColors } from './window/launch-theme'
 import { registerPlatformIpc } from './ipc/register'
 import { recoveryUrl } from './window/recovery-page'
 import { retryHostPage } from './window/load-host-page'
@@ -39,10 +41,10 @@ if (isolatedTest) {
   app.setPath('userData', cache)
 }
 
-if (
+const hasPendingStorageMaintenance =
   process.env.PI_MEME_HOME === undefined &&
-  pendingStorageJob(path.join(app.getPath('userData'), 'storage-location.json'))
-) {
+  Boolean(pendingStorageJob(path.join(app.getPath('userData'), 'storage-location.json')))
+if (hasPendingStorageMaintenance) {
   const maintenanceSession = path.join(app.getPath('userData'), 'storage-maintenance-session')
   mkdirSync(maintenanceSession, { recursive: true, mode: 0o700 })
   app.setPath('sessionData', maintenanceSession)
@@ -53,6 +55,7 @@ let localHost: Awaited<ReturnType<typeof acquireDesktopHost>> | undefined
 let hostClient: NodeHostClient | undefined
 let frontend: Awaited<ReturnType<typeof startFrontendServer>> | undefined
 let uiUrl = ''
+let launchUrl = ''
 let starting: Promise<void> | undefined
 let lastConnectionError: HostConnectionError | null = null
 let switching = false
@@ -210,28 +213,56 @@ async function setConnection(value: { url: string; token: string } | null) {
     switching = false
   }
 }
+function resolveLaunchDataRoot() {
+  if (process.env.PI_MEME_HOME === undefined) {
+    try {
+      const raw = JSON.parse(readFileSync(path.join(app.getPath('userData'), 'storage-location.json'), 'utf8')) as {
+        dataRoot?: unknown
+      }
+      if (typeof raw?.dataRoot === 'string' && path.isAbsolute(raw.dataRoot)) return raw.dataRoot
+    } catch {
+      /* 定位文件缺失或损坏时回退 storage.root。 */
+    }
+  }
+  return storage.root
+}
 async function open(failed = false) {
   if (stopping || window) return
-  window = createWindow(nativeTheme.shouldUseDarkColors ? '#08080a' : '#faf9f5', trustedOrigin)
+  const colors = readLaunchWindowColors(resolveLaunchDataRoot(), nativeTheme.shouldUseDarkColors)
+  const nextLaunchUrl = createLaunchPageUrl(colors)
+  launchUrl = nextLaunchUrl
+  window = createWindow(colors, trustedOrigin, nextLaunchUrl)
   const target = window
   target.on('closed', () => {
     if (window === target) window = null
   })
   if (failed) await target.loadURL(recoveryUrl)
-  else await retryConnection().catch((cause: unknown) => console.error(String(cause)))
+  else if (uiUrl) await retryConnection().catch((cause: unknown) => console.error(String(cause)))
+  else await target.loadURL(nextLaunchUrl)
+}
+async function bootHost() {
+  let failed = false
+  try {
+    await startHost()
+  } catch (cause) {
+    failed = true
+    lastConnectionError = { local: true, message: cause instanceof Error ? cause.message : String(cause) }
+    console.error(`服务初始化失败：${String(cause)}`)
+  }
+  if (!failed && !stopping && process.env.PI_MEME_REMOTE_HOST) {
+    try {
+      await setConnection({ url: process.env.PI_MEME_REMOTE_HOST, token: process.env.PI_MEME_TOKEN ?? '' })
+    } catch (cause) {
+      lastConnectionError = { local: false, message: cause instanceof Error ? cause.message : String(cause) }
+      console.error(`启动远程服务登记失败：${lastConnectionError.message}`)
+    }
+  }
+  return failed
 }
 app
   .whenReady()
   .then(async () => {
     syncDockIcon()
-    let failed = false
-    try {
-      await startHost()
-    } catch (cause) {
-      failed = true
-      lastConnectionError = { local: true, message: cause instanceof Error ? cause.message : String(cause) }
-      console.error(`服务初始化失败：${String(cause)}`)
-    }
     registerBrowserRuntime({ getWindow: () => window, origin: trustedOrigin, rpc })
     registerPlatformIpc(
       () => window,
@@ -269,18 +300,25 @@ app
         },
       },
     )
-    if (!failed && !stopping && process.env.PI_MEME_REMOTE_HOST) {
-      try {
-        await setConnection({ url: process.env.PI_MEME_REMOTE_HOST, token: process.env.PI_MEME_TOKEN ?? '' })
-      } catch (cause) {
-        lastConnectionError = { local: false, message: cause instanceof Error ? cause.message : String(cause) }
-        console.error(`启动远程服务登记失败：${lastConnectionError.message}`)
-      }
-    }
-    await open(failed)
     app.on('activate', () => {
-      if (!window && !stopping) void open().catch((cause: unknown) => console.error(String(cause)))
+      if (!window && !stopping)
+        void open(Boolean(lastConnectionError?.local && !starting && !uiUrl)).catch((cause: unknown) =>
+          console.error(String(cause)),
+        )
     })
+    if (hasPendingStorageMaintenance) {
+      const failed = await bootHost()
+      await open(failed)
+      return
+    }
+    const hostReady = bootHost()
+    await open(false)
+    const failed = await hostReady
+    const target = window
+    if (!stopping && target && !target.isDestroyed()) {
+      if (failed) await target.loadURL(recoveryUrl)
+      else await retryConnection().catch((cause: unknown) => console.error(String(cause)))
+    }
   })
   .catch((cause: unknown) => {
     console.error(`桌面初始化失败：${String(cause)}`)
@@ -346,5 +384,10 @@ app.on('before-quit', (event) => {
       stopping = false
       if (showRecovery && !window && app.isReady())
         void open(true).catch((cause: unknown) => console.error(String(cause)))
+      else if (window && !window.isDestroyed() && launchUrl && window.webContents.getURL() === launchUrl && !starting) {
+        if (uiUrl) void retryConnection().catch((cause: unknown) => console.error(String(cause)))
+        else if (lastConnectionError?.local)
+          void window.loadURL(recoveryUrl).catch((cause: unknown) => console.error(String(cause)))
+      }
     })
 })

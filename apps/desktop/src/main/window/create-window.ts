@@ -1,29 +1,30 @@
 import { BrowserWindow, shell } from 'electron'
 import path from 'node:path'
 import { recoveryUrl } from './recovery-page'
+import type { LaunchWindowColors } from './launch-theme'
 import { configurePreparedApplicationMenu, configureWindowsMenu } from './desktop-window'
 import { attachWindowPreparation } from './prepare-window'
 
-export function createWindow(backgroundColor: string, trustedOrigin: () => string) {
-  const lightWindow = backgroundColor.toLowerCase() === '#faf9f5'
+export function createWindow(colors: LaunchWindowColors, trustedOrigin: () => string, launchUrl?: string) {
   const window = new BrowserWindow({
     width: 1100,
     height: 760,
     minWidth: 720,
     minHeight: 500,
+    show: false,
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
       : process.platform === 'win32'
         ? {
             titleBarStyle: 'hidden' as const,
             titleBarOverlay: {
-              color: lightWindow ? '#f2f0e9' : '#15151b',
-              symbolColor: lightWindow ? '#1d201e' : '#d4d7dc',
+              color: colors.surface,
+              symbolColor: colors.text,
               height: 36,
             },
           }
         : {}),
-    backgroundColor,
+    backgroundColor: colors.background,
     webPreferences: {
       // Cookie 仅在本次运行中保留，避免磁盘 Cookie 加密触发系统钥匙串。
       partition: 'pi-meme-app',
@@ -33,7 +34,24 @@ export function createWindow(backgroundColor: string, trustedOrigin: () => strin
       sandbox: true,
     },
   })
-  attachWindowPreparation(window, trustedOrigin)
+  let shown = false
+  let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+  const clearFallback = () => {
+    if (fallbackTimer !== undefined) {
+      clearTimeout(fallbackTimer)
+      fallbackTimer = undefined
+    }
+  }
+  const show = () => {
+    clearFallback()
+    if (shown || window.isDestroyed()) return
+    shown = true
+    window.show()
+  }
+  fallbackTimer = setTimeout(show, 300)
+  window.once('ready-to-show', show)
+  window.once('closed', clearFallback)
+  attachWindowPreparation(window, trustedOrigin, launchUrl)
   if (process.platform === 'win32') configureWindowsMenu(window)
   else configurePreparedApplicationMenu(window)
   window.webContents.on('will-navigate', (event, url) => {

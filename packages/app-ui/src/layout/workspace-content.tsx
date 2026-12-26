@@ -104,7 +104,11 @@ export function WorkspaceContent({
   return (
     <section className="relative flex flex-1 min-h-0 min-w-0 flex-col bg-background" aria-label="工作区">
       {notice}
-      <div className="relative flex flex-1 min-h-0 min-w-0 flex-col" aria-busy={switching || synchronizing}>
+      <div
+        data-reveal-stage="content"
+        className="relative flex flex-1 min-h-0 min-w-0 flex-col"
+        aria-busy={switching || synchronizing}
+      >
         {!isNewChat && (synchronizing || retrySwitch) && (
           <div className="absolute right-3 top-2 z-10 text-xs text-muted-foreground" role="status">
             {retrySwitch ? (
@@ -243,6 +247,7 @@ export function WorkspaceContent({
       {/* 固定在底部的输入区 Dock（空态与对话态位置一致，避免切换跳动） */}
       {showComposerDock && (
         <div
+          data-reveal-stage="input"
           className={
             mobile
               ? 'chat-surface w-full shrink-0 px-4 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]'

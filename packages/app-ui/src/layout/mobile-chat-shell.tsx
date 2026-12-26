@@ -187,6 +187,7 @@ export function MobileChatShell({
     >
       {/* 52px 无硬边移动顶栏（滚动穿过时显露细底线） */}
       <header
+        data-reveal-stage="buttons"
         className={cn(
           'flex min-h-[52px] shrink-0 items-center justify-between gap-2 bg-background/92 px-2 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur-xs transition-[border-color] duration-150',
           scrolled ? 'border-b border-[var(--surface-hairline)]' : 'border-b border-transparent',

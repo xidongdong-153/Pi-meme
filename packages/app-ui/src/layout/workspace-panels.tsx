@@ -1345,6 +1345,7 @@ export function WorkspacePanels({
             )}
             <aside
               id="workspace-right-sidebar"
+              data-reveal-stage="content"
               aria-label="右侧栏"
               aria-hidden={unified ? !showTool : !layout.open}
               inert={unified ? !showTool : !layout.open}

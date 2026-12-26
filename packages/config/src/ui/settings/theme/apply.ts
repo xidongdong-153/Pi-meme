@@ -1,5 +1,7 @@
 import type { Theme } from '@pi-meme/contracts/settings'
 
+export const LAUNCH_THEME_STORAGE_KEY = 'pi-meme:launch-theme:v1'
+
 export function applyTheme(theme: Theme) {
   const root = document.documentElement
   root.style.colorScheme = theme.appearance
@@ -41,13 +43,27 @@ export function applyAppearance(
     root.style.setProperty(`--font-${role}-weight`, style.includes('bold') ? '700' : '400')
     root.style.setProperty(`--font-${role}-style`, style.includes('italic') ? 'italic' : 'normal')
   }
-  root.dataset.reducedMotion = String(
-    value.reducedMotion === 'on' || (value.reducedMotion === 'system' && systemMotion),
-  )
+  const reducedMotion = value.reducedMotion === 'on' || (value.reducedMotion === 'system' && systemMotion)
+  root.dataset.reducedMotion = String(reducedMotion)
   root.dataset.translucentSidebar = String(value.translucentSidebar)
   root.dataset.snowfall = String(Boolean(value.snowfall))
   root.dataset.codeTheme =
     theme.appearance === 'light'
       ? (value.lightCodeTheme ?? 'catppuccin-latte')
       : (value.darkCodeTheme ?? 'catppuccin-mocha')
+  try {
+    localStorage.setItem(
+      LAUNCH_THEME_STORAGE_KEY,
+      JSON.stringify({
+        appearance: theme.appearance,
+        background: theme.colors.background,
+        surface: theme.colors.surface,
+        text: theme.colors.text,
+        muted: theme.colors.muted,
+        reducedMotion,
+      }),
+    )
+  } catch {
+    /* 存储不可用时不阻断外观应用。 */
+  }
 }
