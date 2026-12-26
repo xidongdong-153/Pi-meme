@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react'
-import { ChevronDown, Copy, ExternalLink, FolderInput, FolderSearch, SquareSplitHorizontal, X } from 'lucide-react'
+import {
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  FolderInput,
+  FolderSearch,
+  PanelLeft,
+  SquareSplitHorizontal,
+  X,
+} from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import {
@@ -72,6 +81,9 @@ export type FileTabBarProps = {
   activePath: string
   hasAbsolutePath: boolean
   mobile?: boolean
+  showTreeToggle?: boolean
+  treeToggleLabel?: string
+  onToggleTree?: () => void
   /** 当前已拆分为左右两组。 */
   splitActive?: boolean
   /** 当前组在左右分组中的位置（用于文案「移至左侧/右侧」）。 */
@@ -94,6 +106,9 @@ export function FileTabBar({
   activePath,
   hasAbsolutePath,
   mobile = false,
+  showTreeToggle = false,
+  treeToggleLabel,
+  onToggleTree,
   splitActive = false,
   groupSide = 'left',
   canSplitRight = false,
@@ -206,9 +221,24 @@ export function FileTabBar({
 
   return (
     <div
-      className="file-tab-bar flex shrink-0 items-stretch border-b border-border/70 bg-card/40"
+      className={cn(
+        'file-tab-bar flex shrink-0 items-center gap-1 bg-background px-2',
+        mobile ? 'min-h-11 py-1' : 'h-9',
+      )}
       data-editor-group-bar={groupSide}
     >
+      {showTreeToggle && onToggleTree && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={treeToggleLabel ?? '展开文件目录'}
+          title={treeToggleLabel ?? '展开文件目录'}
+          onClick={onToggleTree}
+          className={cn('shrink-0 text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
+        >
+          <PanelLeft className="size-3.5" />
+        </Button>
+      )}
       <div
         ref={scrollerRef}
         role="tablist"
@@ -217,7 +247,7 @@ export function FileTabBar({
         data-fade-right={overflow.right ? 'true' : undefined}
         onWheel={handleWheel}
         onScroll={updateOverflow}
-        className="file-tab-scroller relative flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        className="file-tab-scroller relative flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto"
       >
         {renderedTabs.map((tab, index) => {
           const active = tab.path === activePath
@@ -290,19 +320,13 @@ export function FileTabBar({
                     }
                   }}
                   className={cn(
-                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1 border-r border-border/50 px-3 text-xs transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
-                    mobile ? 'min-h-10 py-2' : 'h-9',
+                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1 rounded-md px-2 text-xs transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    mobile ? 'min-h-9 py-1' : 'h-7',
                     active
-                      ? 'bg-background text-foreground'
+                      ? 'bg-secondary/80 font-medium text-foreground'
                       : 'text-muted-foreground hover:bg-secondary/45 hover:text-foreground',
                   )}
                 >
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-primary"
-                    />
-                  )}
                   <FileIcon path={name} className="size-3.5 shrink-0" />
                   <span
                     className={cn('max-w-[11rem] truncate', tab.deletedOnDisk && 'line-through text-muted-foreground')}
@@ -423,7 +447,7 @@ export function FileTabBar({
         {reorder.announcement}
       </div>
 
-      <div className="flex shrink-0 items-center border-l border-border/60 px-1">
+      <div className="flex shrink-0 items-center gap-1">
         {showSplitButton && (
           <Button
             variant="ghost"
@@ -443,7 +467,10 @@ export function FileTabBar({
                 variant="ghost"
                 size="sm"
                 aria-label={`已打开文件（${tabs.length}）`}
-                className={cn('gap-1 px-2 text-[11px] text-muted-foreground', mobile ? 'min-h-9 min-w-9' : 'h-7')}
+                className={cn(
+                  'gap-1 px-2 text-xs text-muted-foreground hover:text-foreground',
+                  mobile ? 'min-h-9 min-w-9' : 'h-7',
+                )}
               >
                 <span>{tabs.length}</span>
                 <ChevronDown className="size-3" />

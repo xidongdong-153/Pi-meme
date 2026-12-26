@@ -13,7 +13,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
-import { AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ExternalLink, PanelLeft, RefreshCw } from 'lucide-react'
 import type { EditorView } from '@codemirror/view'
 import type { WorkspaceRef } from '@pi-meme/contracts/app-host'
 import { sameWorkspaceRoot, type FileCodeReference, type FileSelectionInput } from '@pi-meme/contracts/file-references'
@@ -178,7 +178,7 @@ const GroupTextContent = memo(
     if (activeMarkdown && effectiveMode === 'split') {
       return (
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-border/70">
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-r border-[var(--surface-hairline)]">
             {!compactFind && renderFindBar()}
             <Suspense
               fallback={
@@ -233,6 +233,7 @@ export type FileGroupPaneProps = {
   root: WorkspaceRef
   groupId: GroupId
   splitActive: boolean
+  splitCollapsed?: boolean
   isActiveGroup: boolean
   panelVisible: boolean
   mobile: boolean
@@ -264,6 +265,7 @@ export const FileGroupPane = memo(
     root,
     groupId,
     splitActive,
+    splitCollapsed = false,
     isActiveGroup,
     panelVisible,
     mobile,
@@ -561,6 +563,13 @@ export const FileGroupPane = memo(
     )
 
     const canSplitRight = !mobile
+    const showTabBar = groupTabs.length > 0 || splitActive
+    const showTreeToggle = (groupId === 'left' || (splitCollapsed && groupId === 'right')) && (treeHidden || narrowTree)
+    const treeToggleLabel = narrowTree ? '打开文件目录' : '展开文件目录'
+    const handleToggleTree = () => {
+      if (narrowTree) onRequestOpenTree()
+      else store.setTreeHidden(root, !store.state(root).treeHidden)
+    }
 
     return (
       <div
@@ -573,78 +582,95 @@ export const FileGroupPane = memo(
           if (!isActiveGroup) onFocusGroup()
         }}
       >
-        <FileTabBar
-          tabs={groupTabs}
-          activePath={activePath}
-          hasAbsolutePath={Boolean(cwd)}
-          mobile={mobile}
-          splitActive={splitActive}
-          groupSide={groupId}
-          canSplitRight={canSplitRight}
-          onSplitRight={canSplitRight ? () => onRequestSplitRight(activePath || undefined) : undefined}
-          onMoveTabToOtherGroup={canSplitRight ? handleMoveToOtherGroup : undefined}
-          onCopyTabToOtherGroup={canSplitRight ? handleCopyToOtherGroup : undefined}
-          onRequestCloseGroup={groupId === 'right' ? () => onRequestCloseGroup('right') : undefined}
-          onActivate={(path) => store.activateTab(root, path, groupId)}
-          onRequestClose={(paths) => onRequestCloseTabs(groupId, paths)}
-          onRevealInTree={onRevealInTree}
-          onCopyPath={(path, format) => void copyPath(path, format)}
-          onReorder={(sourcePath, targetIndex) => store.reorderTab(root, sourcePath, targetIndex, { groupId })}
-          onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
-        />
+        {showTabBar ? (
+          <FileTabBar
+            tabs={groupTabs}
+            activePath={activePath}
+            hasAbsolutePath={Boolean(cwd)}
+            mobile={mobile}
+            showTreeToggle={showTreeToggle}
+            treeToggleLabel={treeToggleLabel}
+            onToggleTree={handleToggleTree}
+            splitActive={splitActive}
+            groupSide={groupId}
+            canSplitRight={canSplitRight}
+            onSplitRight={canSplitRight ? () => onRequestSplitRight(activePath || undefined) : undefined}
+            onMoveTabToOtherGroup={canSplitRight ? handleMoveToOtherGroup : undefined}
+            onCopyTabToOtherGroup={canSplitRight ? handleCopyToOtherGroup : undefined}
+            onRequestCloseGroup={groupId === 'right' ? () => onRequestCloseGroup('right') : undefined}
+            onActivate={(path) => store.activateTab(root, path, groupId)}
+            onRequestClose={(paths) => onRequestCloseTabs(groupId, paths)}
+            onRevealInTree={onRevealInTree}
+            onCopyPath={(path, format) => void copyPath(path, format)}
+            onReorder={(sourcePath, targetIndex) => store.reorderTab(root, sourcePath, targetIndex, { groupId })}
+            onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
+          />
+        ) : (
+          showTreeToggle && (
+            <div className={cn('flex shrink-0 items-center px-2', mobile ? 'min-h-11 py-1' : 'h-9')}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={treeToggleLabel}
+                title={treeToggleLabel}
+                onClick={handleToggleTree}
+                className={cn('shrink-0 text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
+              >
+                <PanelLeft className="size-3.5" />
+              </Button>
+            </div>
+          )
+        )}
 
-        <FileBreadcrumb
-          tab={activeTab}
-          canWrite={activeCanWrite}
-          hasAbsolutePath={Boolean(cwd)}
-          treeHidden={treeHidden}
-          narrowTree={narrowTree}
-          mobile={mobile}
-          wideOutline={wideOutline}
-          outlineOpen={outlineOpen}
-          headings={activeHeadings}
-          activeHeadingId={activeHeadingId}
-          canGoBack={store.canGoBack(store.state(root), groupId)}
-          canGoForward={store.canGoForward(store.state(root), groupId)}
-          onGoBack={() => void store.goBack(root, groupId)}
-          onGoForward={() => void store.goForward(root, groupId)}
-          onToggleTree={() => {
-            if (narrowTree) onRequestOpenTree()
-            else store.setTreeHidden(root, !store.state(root).treeHidden)
-          }}
-          onToggleMode={handleToggleMode}
-          onToggleOutlineSidebar={() => setOutlineOpen((open) => !open)}
-          onNavigateHeading={handleNavigateHeading}
-          findOpen={fileFind.open}
-          onOpenFind={isTextTab ? openFind : undefined}
-          onReload={() => {
-            if (activeTab) void store.reloadTab(root, activeTab.path)
-          }}
-          onSave={() => {
-            if (activeTab) void store.saveTab(root, activeTab.path)
-          }}
-          onCopyPath={(path, format) => void copyPath(path, format)}
-          onQuoteDocument={
-            activeTab && !activeTab.deletedOnDisk && onQuoteToComposer
-              ? () => onQuoteToComposer(buildWholeDocumentReference())
-              : undefined
-          }
-          onAskSideChatDocument={
-            activeTab && !activeTab.deletedOnDisk && onAskSideChat
-              ? () => onAskSideChat(buildWholeDocumentReference())
-              : undefined
-          }
-          onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
-          allowDocSplit={!splitActive}
-          groupSide={groupId}
-          splitActive={splitActive}
-          canSplitRight={canSplitRight}
-          onSplitRight={canSplitRight ? () => onRequestSplitRight(activePath || undefined) : undefined}
-          onMoveToOtherGroup={canSplitRight ? handleMoveToOtherGroup : undefined}
-          onCopyToOtherGroup={canSplitRight ? handleCopyToOtherGroup : undefined}
-          onMergeIntoLeft={groupId === 'right' ? () => store.mergeRightIntoLeft(root) : undefined}
-          onCloseGroup={groupId === 'right' ? () => onRequestCloseGroup('right') : undefined}
-        />
+        {activeTab && (
+          <FileBreadcrumb
+            tab={activeTab}
+            canWrite={activeCanWrite}
+            hasAbsolutePath={Boolean(cwd)}
+            narrowTree={narrowTree}
+            mobile={mobile}
+            wideOutline={wideOutline}
+            outlineOpen={outlineOpen}
+            headings={activeHeadings}
+            activeHeadingId={activeHeadingId}
+            canGoBack={store.canGoBack(store.state(root), groupId)}
+            canGoForward={store.canGoForward(store.state(root), groupId)}
+            onGoBack={() => void store.goBack(root, groupId)}
+            onGoForward={() => void store.goForward(root, groupId)}
+            onToggleMode={handleToggleMode}
+            onToggleOutlineSidebar={() => setOutlineOpen((open) => !open)}
+            onNavigateHeading={handleNavigateHeading}
+            findOpen={fileFind.open}
+            onOpenFind={isTextTab ? openFind : undefined}
+            onReload={() => {
+              if (activeTab) void store.reloadTab(root, activeTab.path)
+            }}
+            onSave={() => {
+              if (activeTab) void store.saveTab(root, activeTab.path)
+            }}
+            onCopyPath={(path, format) => void copyPath(path, format)}
+            onQuoteDocument={
+              activeTab && !activeTab.deletedOnDisk && onQuoteToComposer
+                ? () => onQuoteToComposer(buildWholeDocumentReference())
+                : undefined
+            }
+            onAskSideChatDocument={
+              activeTab && !activeTab.deletedOnDisk && onAskSideChat
+                ? () => onAskSideChat(buildWholeDocumentReference())
+                : undefined
+            }
+            onOpenExternalFile={onOpenExternalFile ? handleOpenExternal : undefined}
+            allowDocSplit={!splitActive}
+            groupSide={groupId}
+            splitActive={splitActive}
+            canSplitRight={canSplitRight}
+            onSplitRight={canSplitRight ? () => onRequestSplitRight(activePath || undefined) : undefined}
+            onMoveToOtherGroup={canSplitRight ? handleMoveToOtherGroup : undefined}
+            onCopyToOtherGroup={canSplitRight ? handleCopyToOtherGroup : undefined}
+            onMergeIntoLeft={groupId === 'right' ? () => store.mergeRightIntoLeft(root) : undefined}
+            onCloseGroup={groupId === 'right' ? () => onRequestCloseGroup('right') : undefined}
+          />
+        )}
 
         {compactFind && (
           <FileFindBar
@@ -668,7 +694,7 @@ export const FileGroupPane = memo(
         {activeTab?.externalConflict && (
           <div
             role="status"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/60 px-3 py-2 text-xs"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-secondary/60 px-3 py-2 text-xs"
           >
             <span className="flex items-center gap-1 text-foreground">
               <AlertTriangle className="size-3.5 shrink-0 text-primary" />
@@ -708,7 +734,7 @@ export const FileGroupPane = memo(
         {activeTab?.preview && activeTab.error && (
           <div
             role="alert"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             <span className="min-w-0 flex-1 break-words">{activeTab.error}</span>
             {activeDirty && activeCanWrite && (
@@ -903,14 +929,14 @@ function GroupEmptyPane({
           <div className="flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground">
             <span>最近打开</span>
           </div>
-          <ul className="divide-y divide-border/40 rounded-lg border border-border/60 bg-card/40">
+          <ul className="rounded-xl bg-card/45 p-1">
             {recentPaths.slice(0, 8).map((path) => (
               <li key={path}>
                 <button
                   type="button"
                   onClick={() => onOpenRecent(path)}
                   className={cn(
-                    'flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    'flex w-full items-center gap-2 rounded-lg px-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                     mobile ? 'min-h-11 py-2' : 'py-2',
                   )}
                 >

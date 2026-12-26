@@ -17,7 +17,7 @@
 .file-editor .cm-gutters {
   background: color-mix(in srgb, var(--card) 55%, transparent);
   color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
-  border-right: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-right: 1px solid var(--surface-hairline);
 }
 .file-editor .cm-lineNumbers .cm-gutterElement {
   font-variant-numeric: tabular-nums;
@@ -182,10 +182,6 @@
 
 .file-tab-scroller[data-fade-right='true']:not([data-fade-left='true']) {
   mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
-}
-
-.file-tab[data-tab-dragging='true'] {
-  border-right-color: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

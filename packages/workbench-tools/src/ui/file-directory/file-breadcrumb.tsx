@@ -9,7 +9,6 @@ import {
   ListTree,
   MessagesSquare,
   MoreHorizontal,
-  PanelLeft,
   Quote,
   RefreshCw,
   Save,
@@ -35,7 +34,6 @@ export type FileBreadcrumbProps = {
   tab?: FileTabState
   canWrite: boolean
   hasAbsolutePath: boolean
-  treeHidden: boolean
   narrowTree: boolean
   mobile?: boolean
   wideOutline: boolean
@@ -46,7 +44,6 @@ export type FileBreadcrumbProps = {
   canGoForward: boolean
   onGoBack: () => void
   onGoForward: () => void
-  onToggleTree: () => void
   onToggleMode: (mode: FileTabMode) => void
   onToggleOutlineSidebar: () => void
   onNavigateHeading: (id: string) => void
@@ -74,7 +71,6 @@ export function FileBreadcrumb({
   tab,
   canWrite,
   hasAbsolutePath,
-  treeHidden,
   narrowTree,
   mobile = false,
   wideOutline,
@@ -85,7 +81,6 @@ export function FileBreadcrumb({
   canGoForward,
   onGoBack,
   onGoForward,
-  onToggleTree,
   onToggleMode,
   onToggleOutlineSidebar,
   onNavigateHeading,
@@ -118,25 +113,10 @@ export function FileBreadcrumb({
   const isPreviewMode = effectiveMode === 'preview'
   const showOutlineControl = Boolean(tab && isText && markdown && isPreviewMode && headings.length > 0)
   const iconBtnClass = mobile ? 'size-9' : 'size-6'
-  const textBtnClass = mobile ? 'h-9 px-3 text-xs' : 'h-6 px-2 text-[11px]'
+  const textBtnClass = mobile ? 'h-9 px-3 text-xs' : 'h-6 px-2 text-xs'
 
   return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-2',
-        mobile ? 'min-h-11 py-1' : 'min-h-7 py-1',
-      )}
-    >
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label={narrowTree ? '打开文件目录' : treeHidden ? '展开文件目录' : '收起文件目录'}
-        onClick={onToggleTree}
-        className={cn(iconBtnClass, 'shrink-0 text-muted-foreground hover:text-foreground')}
-      >
-        <PanelLeft className="size-3.5" />
-      </Button>
-
+    <div className={cn('flex shrink-0 items-center gap-1 bg-background px-3', mobile ? 'min-h-10 py-1' : 'h-7')}>
       {!mobile && (
         <div className="flex shrink-0 items-center">
           <Button
@@ -145,7 +125,7 @@ export function FileBreadcrumb({
             aria-label="后退（Alt+←）"
             disabled={!canGoBack}
             onClick={onGoBack}
-            className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-35"
+            className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-25"
           >
             <ArrowLeft className="size-3.5" />
           </Button>
@@ -155,7 +135,7 @@ export function FileBreadcrumb({
             aria-label="前进（Alt+→）"
             disabled={!canGoForward}
             onClick={onGoForward}
-            className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-35"
+            className="size-6 text-muted-foreground hover:text-foreground disabled:opacity-25"
           >
             <ArrowRight className="size-3.5" />
           </Button>
@@ -164,7 +144,7 @@ export function FileBreadcrumb({
 
       <nav
         aria-label="文件路径"
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[11px] text-muted-foreground"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs text-muted-foreground/80"
       >
         {segments.length ? (
           <ol className="flex min-w-0 items-center gap-1 overflow-hidden" title={path}>
@@ -172,8 +152,10 @@ export function FileBreadcrumb({
               const isLast = index === segments.length - 1
               return (
                 <Fragment key={`${index}-${segment}`}>
-                  {index > 0 && <ChevronRight className="size-3 shrink-0 opacity-55" />}
-                  <li className={cn('truncate', isLast ? 'font-medium text-foreground' : 'min-w-[2ch] max-w-[10rem]')}>
+                  {index > 0 && <ChevronRight className="size-3 shrink-0 opacity-50" />}
+                  <li
+                    className={cn('truncate', isLast ? 'font-medium text-foreground/90' : 'min-w-[2ch] max-w-[10rem]')}
+                  >
                     {segment}
                   </li>
                 </Fragment>
@@ -187,14 +169,14 @@ export function FileBreadcrumb({
 
       <div className="flex shrink-0 items-center gap-1">
         {tab && isText && markdown && allowSplit ? (
-          <div role="group" aria-label="视图模式" className="flex items-center rounded-md bg-secondary/50 p-1">
+          <div role="group" aria-label="视图模式" className="flex items-center rounded-md bg-secondary/45">
             <Button
               size="sm"
               variant="ghost"
               aria-pressed={effectiveMode === 'preview'}
               onClick={() => onToggleMode('preview')}
               className={cn(
-                'h-5 px-2 text-[11px]',
+                'h-6 rounded-md px-2 text-xs',
                 effectiveMode === 'preview'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -208,7 +190,7 @@ export function FileBreadcrumb({
               aria-pressed={effectiveMode === 'split'}
               onClick={() => onToggleMode('split')}
               className={cn(
-                'h-5 gap-1 px-2 text-[11px]',
+                'h-6 gap-1 rounded-md px-2 text-xs',
                 effectiveMode === 'split'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -222,7 +204,7 @@ export function FileBreadcrumb({
               aria-pressed={effectiveMode === 'edit'}
               onClick={() => onToggleMode('edit')}
               className={cn(
-                'h-5 px-2 text-[11px]',
+                'h-6 rounded-md px-2 text-xs',
                 effectiveMode === 'edit'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',

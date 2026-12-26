@@ -16,6 +16,9 @@ import {
   FilePlus,
   FolderPlus,
   LocateFixed,
+  MoreHorizontal,
+  PanelLeft,
+  Plus,
   RefreshCw,
   Search,
   X,
@@ -23,6 +26,13 @@ import {
 import type { FileEntry, ProjectRef, SessionRef, WorkspaceRef } from '@pi-meme/contracts/app-host'
 import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@pi-meme/ui/components/ui/dropdown-menu'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
@@ -288,6 +298,7 @@ function Browser({
 
   const [containerWidth, setContainerWidth] = useState(0)
   const [resizing, setResizing] = useState(false)
+  const [splitCollapsed, setSplitCollapsed] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
@@ -1022,71 +1033,84 @@ function Browser({
   const canDelete = store.canDelete()
 
   const treeContent = (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-r border-border/70 bg-background">
-      <div
-        className={cn(
-          'flex shrink-0 items-center justify-between gap-1 border-b border-border/70 px-2',
-          mobile ? 'min-h-10 py-1' : 'h-9',
-        )}
-      >
-        <span className="min-w-0 truncate pl-1 text-xs font-medium text-muted-foreground">目录</span>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="在目录中定位当前文件"
-            title="在目录中定位当前文件"
-            disabled={!state.activePath}
-            onClick={() => handleRevealInTree(state.activePath)}
-            className={cn(mobile ? 'size-9' : 'size-6')}
-          >
-            <LocateFixed className="size-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="折叠全部目录"
-            title="折叠全部目录"
-            disabled={!state.expanded.length}
-            onClick={() => store.collapseAllDirectories(root)}
-            className={cn(mobile ? 'size-9' : 'size-6')}
-          >
-            <ChevronsDownUp className="size-3.5" />
-          </Button>
-          {canCreate && (
-            <>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="新建文件"
-                title="新建文件"
-                onClick={() => openCreateDialog('file', '')}
-                className={cn(mobile ? 'size-9' : 'size-6')}
-              >
-                <FilePlus className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="新建文件夹"
-                title="新建文件夹"
-                onClick={() => openCreateDialog('directory', '')}
-                className={cn(mobile ? 'size-9' : 'size-6')}
-              >
-                <FolderPlus className="size-3.5" />
-              </Button>
-            </>
+    <div
+      className={cn(
+        'flex min-h-0 flex-1 flex-col overflow-hidden',
+        narrowTree ? 'bg-card' : 'border-r border-[var(--surface-hairline)] bg-card/45',
+      )}
+    >
+      <div className={cn('flex shrink-0 items-center justify-between gap-1 px-2', mobile ? 'min-h-10 py-1' : 'h-9')}>
+        <div className="flex min-w-0 items-center gap-1">
+          {!narrowTree && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="收起文件目录"
+              title="收起文件目录"
+              onClick={() => store.setTreeHidden(root, true)}
+              className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <PanelLeft className="size-3.5" />
+            </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="刷新文件目录"
-            title="刷新文件目录"
-            onClick={() => void store.refresh(root)}
-            className={cn(mobile ? 'size-9' : 'size-6')}
-          >
-            <RefreshCw className="size-3.5" />
-          </Button>
+          <span className={cn('min-w-0 truncate text-xs font-medium text-muted-foreground', narrowTree && 'pl-1')}>
+            目录
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {canCreate && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="新建"
+                  title="新建"
+                  className={cn('text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
+                >
+                  <Plus className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="bottom">
+                <DropdownMenuItem onSelect={() => openCreateDialog('file', '')}>
+                  <FilePlus className="size-3.5" />
+                  新建文件
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => openCreateDialog('directory', '')}>
+                  <FolderPlus className="size-3.5" />
+                  新建文件夹
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="更多目录操作"
+                title="更多目录操作"
+                className={cn('text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="bottom">
+              <DropdownMenuItem disabled={!state.activePath} onSelect={() => handleRevealInTree(state.activePath)}>
+                <LocateFixed className="size-3.5" />
+                在目录中定位当前文件
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!state.expanded.length} onSelect={() => store.collapseAllDirectories(root)}>
+                <ChevronsDownUp className="size-3.5" />
+                折叠全部目录
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void store.refresh(root)}>
+                <RefreshCw className="size-3.5" />
+                刷新文件目录
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {narrowTree && (
             <Button
               variant="ghost"
@@ -1094,14 +1118,14 @@ function Browser({
               aria-label="关闭文件目录"
               title="关闭文件目录"
               onClick={() => setDrawerOpen(false)}
-              className={cn(mobile ? 'size-9' : 'size-6')}
+              className={cn('text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
             >
               <X className="size-4" />
             </Button>
           )}
         </div>
       </div>
-      <div className="shrink-0 border-b border-border/60 px-2 py-2">
+      <div className="shrink-0 px-2 pb-2">
         <div className="relative min-w-0">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -1112,7 +1136,10 @@ function Browser({
             value={state.query}
             disabled={!store.capabilities?.fileOperations?.includes('search')}
             onChange={(event) => store.update(root, { query: event.target.value })}
-            className={cn('w-full rounded-lg bg-secondary/40 pl-7', mobile ? 'h-10 text-base' : 'h-7 text-xs')}
+            className={cn(
+              'w-full rounded-md border-transparent bg-secondary/45 pl-7 shadow-none enabled:hover:border-transparent enabled:hover:bg-secondary/65 focus-visible:border-ring focus-visible:bg-background focus-visible:ring-1 focus-visible:ring-ring/60',
+              mobile ? 'h-10 text-base' : 'h-7 text-xs',
+            )}
           />
         </div>
       </div>
@@ -1133,7 +1160,7 @@ function Browser({
         onOpenInOtherGroup={!mobile ? handleOpenInOtherGroupFromMenu : undefined}
       >
         {isSearching ? (
-          <div>
+          <div className="px-2">
             {state.matches.map((entry) => {
               const isActive = decoration.activePath === entry.relativePath
               const isOpen = decoration.openPathSet.has(entry.relativePath)
@@ -1172,17 +1199,13 @@ function Browser({
                     }
                   }}
                   className={cn(
-                    'file-tree-row relative flex w-full items-center gap-2 px-3 text-left transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    'file-tree-row relative flex w-full items-center gap-2 rounded-md px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                     mobile ? 'min-h-11 py-2' : 'py-2',
-                    isActive && 'bg-primary/15 font-medium text-foreground',
+                    isActive
+                      ? 'bg-secondary/80 font-medium text-foreground'
+                      : 'text-foreground/85 hover:bg-secondary/45',
                   )}
                 >
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-primary"
-                    />
-                  )}
                   <FileIcon path={entry.name} className="shrink-0" />
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <span className={cn('block', isDeleted && 'line-through text-muted-foreground')}>{entry.name}</span>
@@ -1240,6 +1263,7 @@ function Browser({
       root={root}
       groupId={id}
       splitActive={splitActive}
+      splitCollapsed={splitCollapsed}
       isActiveGroup={state.activeGroupId === id}
       panelVisible={visible}
       mobile={mobile}
@@ -1300,7 +1324,7 @@ function Browser({
                 aria-valuemax={MAX_TREE_WIDTH}
                 aria-valuenow={state.treeWidth}
                 tabIndex={0}
-                className="absolute inset-y-0 right-0 z-10 w-2 translate-x-1/2 touch-none cursor-col-resize hover:bg-primary/20 focus-visible:bg-primary/20 focus-visible:outline-none"
+                className="group absolute inset-y-0 right-0 z-10 w-2 translate-x-1/2 touch-none cursor-col-resize focus-visible:outline-none"
                 onPointerDown={(event) => {
                   if (event.button !== 0) return
                   event.preventDefault()
@@ -1338,7 +1362,15 @@ function Browser({
                   )
                   store.setTreeWidth(root, next)
                 }}
-              />
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none mx-auto block h-full w-[2px] bg-transparent transition-colors group-hover:bg-primary/45 group-focus-visible:bg-primary/60',
+                    resizing && 'bg-primary/60',
+                  )}
+                />
+              </div>
             )}
           </aside>
         )}
@@ -1379,7 +1411,7 @@ function Browser({
           {actionError && (
             <div
               role="alert"
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
               <span className="min-w-0 flex-1 break-words">{actionError}</span>
               <Button
@@ -1398,7 +1430,7 @@ function Browser({
             <div
               role="status"
               aria-live="polite"
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary/70 px-3 py-2 text-xs text-foreground"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-secondary/70 px-3 py-2 text-xs text-foreground"
             >
               <span className="min-w-0 flex-1 break-words">{notice}</span>
               <Button
@@ -1414,7 +1446,10 @@ function Browser({
           )}
 
           {state.error && (
-            <p role="alert" className="shrink-0 break-words border-b border-border px-3 py-2 text-destructive">
+            <p
+              role="alert"
+              className="shrink-0 break-words border-b border-[var(--surface-hairline)] px-3 py-2 text-destructive"
+            >
               {state.error}
             </p>
           )}
@@ -1426,6 +1461,7 @@ function Browser({
             mobile={mobile}
             activeGroupId={state.activeGroupId}
             onActiveGroupFallback={(id) => store.setActiveGroup(root, id)}
+            onCollapsedChange={setSplitCollapsed}
             renderLeft={() => renderGroup('left')}
             renderRight={() => renderGroup('right')}
           />
@@ -1706,14 +1742,11 @@ const Entry = memo(
           }}
           style={{ paddingLeft: 8 + depth * 12 }}
           className={cn(
-            'file-tree-row relative flex w-full items-center gap-1 pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+            'file-tree-row relative flex w-full items-center gap-1 rounded-md pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
             mobile ? 'min-h-11 py-2' : 'h-8',
-            isActive ? 'bg-primary/15 font-medium text-foreground' : 'hover:bg-secondary/50',
+            isActive ? 'bg-secondary/80 font-medium text-foreground' : 'text-foreground/85 hover:bg-secondary/45',
           )}
         >
-          {isActive && (
-            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-primary" />
-          )}
           {directory ? (
             <ChevronRight
               className={cn(
@@ -1802,7 +1835,7 @@ function Directory({
   }, [store, root, path])
   if (!entries) return <p className="ui-loading-delayed px-3 py-2 text-muted-foreground">正在读取目录…</p>
   return (
-    <ul>
+    <ul className={depth === 0 ? 'px-2' : undefined}>
       {entries.map((entry) => {
         const isDir = entry.kind === 'directory'
         const expanded = isDir && decoration.expandedSet.has(entry.relativePath)

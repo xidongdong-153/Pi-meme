@@ -73,10 +73,10 @@ export function FileOutlineSidebar({
   return (
     <aside
       aria-label="文档大纲"
-      className="file-outline-sidebar flex w-52 shrink-0 flex-col border-l border-border/60 bg-background/60"
+      className="file-outline-sidebar flex w-52 shrink-0 flex-col border-l border-[var(--surface-hairline)] bg-card/30"
     >
-      <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-3 py-2">
-        <span className="text-[11px] font-medium text-muted-foreground">大纲</span>
+      <div className="flex shrink-0 items-center justify-between px-3 py-2">
+        <span className="text-xs font-medium text-muted-foreground">大纲</span>
         <Button
           variant="ghost"
           size="icon-sm"
