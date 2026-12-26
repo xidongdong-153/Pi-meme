@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrandMark } from '@pi-meme/ui/components/brand-mark'
-import { FadeContent } from '@pi-meme/ui/components/fade-content'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { isReducedMotionActive } from './startup-reveal'
@@ -169,7 +168,7 @@ export function StartupSplash({
       aria-busy={!exiting}
       data-testid="startup-splash"
     >
-      <FadeContent className="startup-splash-card no-drag">
+      <div className="startup-splash-card no-drag">
         <BrandMark size={64} />
         <div className="startup-splash-name">Pi meme</div>
         <svg className="startup-splash-spinner" viewBox="0 0 24 24" aria-hidden="true">
@@ -191,7 +190,7 @@ export function StartupSplash({
         ) : (
           <span className="sr-only">正在启动 Pi meme…</span>
         )}
-      </FadeContent>
+      </div>
     </div>
   )
 }

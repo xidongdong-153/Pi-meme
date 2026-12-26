@@ -433,6 +433,18 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 16px;
+  animation: startup-splash-card-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes startup-splash-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .startup-splash-name {
@@ -485,6 +497,10 @@ body {
   animation: none !important;
 }
 
+:root[data-reduced-motion='true'] .startup-splash-card {
+  animation: none !important;
+}
+
 :root[data-reduced-motion='true'] .startup-splash-spinner {
   animation: none !important;
   opacity: 0.72;
@@ -493,6 +509,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion]) .startup-splash.is-exiting {
     animation-duration: 0.01ms !important;
+  }
+
+  :root:not([data-reduced-motion]) .startup-splash-card {
+    animation: none !important;
   }
 
   :root:not([data-reduced-motion]) .startup-splash-spinner {
@@ -504,6 +524,45 @@ body {
 /* 冷启动四段仪式感淡入：sidebar → buttons → content → input，仅在首次启动期间挂载属性。 */
 :root[data-startup-reveal='hidden'] [data-reveal-stage] {
   opacity: 0;
+}
+
+:root[data-startup-reveal='hidden']:not([data-theme-background='app']) .workspace-panes {
+  background-color: var(--background);
+}
+
+:root[data-startup-reveal='hidden'] .content-frame {
+  border-color: transparent;
+}
+
+:root[data-startup-reveal='hidden'] .workspace-panes .right-pane {
+  border-left-color: transparent;
+}
+
+@keyframes startup-reveal-surface {
+  from {
+    background-color: var(--background);
+  }
+  to {
+    background-color: var(--color-surface);
+  }
+}
+
+@keyframes startup-reveal-frame-border {
+  from {
+    border-color: transparent;
+  }
+  to {
+    border-color: var(--content-frame-border);
+  }
+}
+
+@keyframes startup-reveal-right-border {
+  from {
+    border-left-color: transparent;
+  }
+  to {
+    border-left-color: var(--surface-hairline);
+  }
 }
 
 @keyframes startup-reveal-fade {
@@ -537,6 +596,18 @@ body {
   }
 }
 
+:root[data-startup-reveal='revealing']:not([data-theme-background='app']) .workspace-panes {
+  animation: startup-reveal-surface 280ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
+}
+
+:root[data-startup-reveal='revealing'] .content-frame {
+  animation: startup-reveal-frame-border 320ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+}
+
+:root[data-startup-reveal='revealing'] .workspace-panes .right-pane {
+  animation: startup-reveal-right-border 320ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+}
+
 :root[data-startup-reveal='revealing'] [data-reveal-stage='sidebar'] {
   animation: startup-reveal-fade 260ms cubic-bezier(0.22, 1, 0.36, 1) 0ms both;
 }
@@ -559,10 +630,40 @@ body {
   animation: none !important;
 }
 
+:root[data-reduced-motion='true'][data-startup-reveal]:not([data-theme-background='app']) .workspace-panes {
+  background-color: var(--color-surface);
+  animation: none !important;
+}
+
+:root[data-reduced-motion='true'][data-startup-reveal] .content-frame {
+  border-color: var(--content-frame-border);
+  animation: none !important;
+}
+
+:root[data-reduced-motion='true'][data-startup-reveal] .workspace-panes .right-pane {
+  border-left-color: var(--surface-hairline);
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion]) [data-reveal-stage] {
     opacity: 1 !important;
     transform: none !important;
+    animation: none !important;
+  }
+
+  :root:not([data-reduced-motion])[data-startup-reveal]:not([data-theme-background='app']) .workspace-panes {
+    background-color: var(--color-surface);
+    animation: none !important;
+  }
+
+  :root:not([data-reduced-motion])[data-startup-reveal] .content-frame {
+    border-color: var(--content-frame-border);
+    animation: none !important;
+  }
+
+  :root:not([data-reduced-motion])[data-startup-reveal] .workspace-panes .right-pane {
+    border-left-color: var(--surface-hairline);
     animation: none !important;
   }
 }
