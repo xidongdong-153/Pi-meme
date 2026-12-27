@@ -42,24 +42,26 @@ export function ErrorLine({
   const preview = summary ?? errorPreview(detail)
 
   return (
-    <div data-error-line="" className={cn('min-w-0 text-sm leading-relaxed', className)}>
+    <div data-error-line="" role="status" className={cn('min-w-0 text-sm leading-relaxed', className)}>
       <div className="flex min-w-0 items-start gap-2">
         <CollapsibleSection
           className="min-w-0 flex-1"
-          variant="inline"
-          triggerClassName="gap-1.5 rounded-md px-1 py-0.5 text-sm"
-          contentClassName="p-1 pl-6"
+          variant="plain"
+          triggerClassName="pr-1"
+          contentClassName="pl-[calc(1.4em+0.5rem)]"
           defaultOpen={defaultOpen}
           onOpenChange={onOpenChange}
           title={
-            <span role="status" className="flex min-w-0 flex-1 items-center gap-1.5">
-              <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="flex min-w-0 items-center gap-2">
+              <span aria-hidden="true" className="inline-flex size-[1.4em] shrink-0 items-center justify-center">
+                <CircleAlert className="size-[1.15em]" />
+              </span>
               <span className="min-w-0 truncate text-foreground">{preview}</span>
               {suffix && <span className="shrink-0 whitespace-nowrap text-muted-foreground">{suffix}</span>}
             </span>
           }
         >
-          <pre className="mt-1 max-h-56 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs leading-relaxed text-muted-foreground select-text">
+          <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs leading-relaxed text-muted-foreground select-text">
             {detail}
           </pre>
         </CollapsibleSection>
@@ -69,7 +71,7 @@ export function ErrorLine({
             type="button"
             aria-label="关闭错误提示"
             onClick={onDismiss}
-            className="shrink-0 cursor-pointer rounded-sm py-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X aria-hidden="true" className="size-3.5" />
           </button>

@@ -70,12 +70,12 @@ export function SystemErrorCard({
           {expandable && (
             <CollapsibleSection
               title="详情"
-              variant="inline"
+              variant="plain"
               className="mt-1"
-              triggerClassName="rounded-md px-0 py-1 text-muted-foreground"
+              triggerClassName="pr-1 text-xs"
               contentClassName="px-0 pb-1"
             >
-              <pre className="mt-1 max-h-56 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono leading-relaxed text-muted-foreground select-text">
+              <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono leading-relaxed text-muted-foreground select-text">
                 {detail}
               </pre>
             </CollapsibleSection>

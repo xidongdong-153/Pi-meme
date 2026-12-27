@@ -1,6 +1,6 @@
 import * as CollapsiblePrimitive from '@radix-ui/react-collapsible'
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 export const Collapsible = CollapsiblePrimitive.Root
@@ -24,7 +24,7 @@ export function CollapsibleSection({
 }: {
   title: ReactNode
   description?: string
-  variant?: 'panel' | 'inline'
+  variant?: 'panel' | 'inline' | 'plain'
   className?: string
   triggerClassName?: string
   contentClassName?: string
@@ -47,6 +47,7 @@ export function CollapsibleSection({
     if (controlledOpen === undefined) setLocalOpen(nextOpen)
     onOpenChange?.(nextOpen)
   }
+  const plain = variant === 'plain'
   const trigger = (
     <CollapsibleTrigger
       ref={triggerRef}
@@ -55,23 +56,47 @@ export function CollapsibleSection({
       aria-label={typeof title === 'string' ? title : undefined}
       aria-controls={contentId}
       className={cn(
-        'ui-disclosure-trigger flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl text-left text-foreground transition-colors duration-200 hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none',
-        variant === 'panel'
-          ? cn('py-2 text-sm', actions ? 'pl-4 pr-2' : 'px-4')
-          : cn('py-2 text-xs', actions ? 'pl-2 pr-1' : 'px-2'),
+        plain
+          ? 'ui-disclosure-trigger flex min-h-6 w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm text-left text-muted-foreground transition-colors duration-200 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none'
+          : cn(
+              'ui-disclosure-trigger flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl text-left text-foreground transition-colors duration-200 hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none',
+              variant === 'panel'
+                ? cn('py-2 text-sm', actions ? 'pl-4 pr-2' : 'px-4')
+                : cn('py-2 text-xs', actions ? 'pl-2 pr-1' : 'px-2'),
+            ),
         triggerClassName,
       )}
     >
-      <span className="min-w-0 flex-1">
-        <span className="block break-words font-medium [overflow-wrap:anywhere]">{title}</span>
-        {description && <span className="mt-1 block truncate text-xs text-muted-foreground">{description}</span>}
-      </span>
-      <span className="ui-disclosure-icon flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary/50 text-muted-foreground transition-colors duration-200 group-data-[state=open]/disclosure:bg-primary/10 group-data-[state=open]/disclosure:text-primary motion-reduce:transition-none">
-        <ChevronRight
-          aria-hidden="true"
-          className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[state=open]/disclosure:rotate-90 motion-reduce:transition-none"
-        />
-      </span>
+      {plain ? (
+        <>
+          <span className="min-w-0">
+            <span className="block break-words [overflow-wrap:anywhere]">{title}</span>
+            {description && <span className="mt-1 block truncate text-xs text-muted-foreground">{description}</span>}
+          </span>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'inline-flex size-[1.4em] shrink-0 items-center justify-center text-muted-foreground/70 transition-[rotate] duration-200 ease-out motion-reduce:transition-none',
+              !open && '-rotate-90',
+            )}
+          >
+            <ChevronDown className="size-3.5" />
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1">
+            <span className="block break-words font-medium [overflow-wrap:anywhere]">{title}</span>
+            {description && <span className="mt-1 block truncate text-xs text-muted-foreground">{description}</span>}
+          </span>
+          <span className="ui-disclosure-icon flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary/50 text-muted-foreground transition-colors duration-200 group-data-[state=open]/disclosure:bg-primary/10 group-data-[state=open]/disclosure:text-primary motion-reduce:transition-none">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[state=open]/disclosure:rotate-90 motion-reduce:transition-none"
+            />
+          </span>
+        </>
+      )}
     </CollapsibleTrigger>
   )
   return (
@@ -100,7 +125,8 @@ export function CollapsibleSection({
         }
       }}
       className={cn(
-        'ui-disclosure group/disclosure min-w-0 rounded-xl',
+        'ui-disclosure group/disclosure min-w-0',
+        !plain && 'rounded-xl',
         variant === 'panel' && 'border border-border/70 bg-secondary/15',
         className,
       )}
@@ -108,8 +134,8 @@ export function CollapsibleSection({
       {actions ? (
         <div
           className={cn(
-            'ui-disclosure-heading flex min-w-0 items-center pr-2',
-            variant === 'panel' ? 'gap-0' : 'gap-1',
+            'ui-disclosure-heading flex min-w-0 items-center',
+            plain ? 'gap-1' : variant === 'panel' ? 'gap-0 pr-2' : 'gap-1 pr-2',
           )}
         >
           {trigger}
@@ -131,8 +157,8 @@ export function CollapsibleSection({
         <div className="min-h-0 overflow-hidden">
           <div
             className={cn(
-              'ui-disclosure-body flex min-w-0 flex-col gap-4',
-              variant === 'panel' ? 'px-4 pb-4 pt-0' : 'px-2 pb-2 pt-0',
+              'ui-disclosure-body flex min-w-0 flex-col',
+              plain ? 'gap-2 py-1' : variant === 'panel' ? 'gap-4 px-4 pb-4 pt-0' : 'gap-4 px-2 pb-2 pt-0',
               contentClassName,
             )}
           >
