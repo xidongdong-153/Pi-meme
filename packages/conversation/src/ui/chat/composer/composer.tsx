@@ -3,8 +3,9 @@ import * as React from 'react'
 import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
 import { Lightbulb, Undo2, X } from 'lucide-react'
 import {
+  fileReferenceBasename,
+  fileReferenceLocationLabel,
   formatFileReferenceFullLabel,
-  formatFileReferenceLabel,
   type FileCodeReference,
 } from '@pi-meme/contracts/file-references'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
@@ -366,34 +367,47 @@ export function Composer({
                 <X className="size-3 shrink-0 text-muted-foreground" />
               </button>
             ))}
-            {fileReferences.map((ref) => (
-              <span
-                key={ref.id}
-                className="composer-file-ref-pill max-w-full py-1"
-                title={formatFileReferenceFullLabel(ref)}
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenFileReference?.(ref)}
-                  aria-label={`打开代码引用：${formatFileReferenceFullLabel(ref)}`}
-                  className="inline-flex min-w-0 items-center gap-1"
+            {fileReferences.map((ref) => {
+              const location = fileReferenceLocationLabel(ref)
+              const isHeadingLocation = ref.startLine === undefined && Boolean(ref.headingId)
+              return (
+                <span
+                  key={ref.id}
+                  className="composer-file-ref-pill composer-file-ref-pill-stacked"
+                  title={formatFileReferenceFullLabel(ref)}
                 >
-                  <FileIcon path={ref.path} className="size-3.5 shrink-0" />
-                  <span className="truncate">{formatFileReferenceLabel(ref)}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() =>
-                    composerStore ? composerStore.removeFileReference(ref.id) : onRemoveFileReference?.(ref.id)
-                  }
-                  aria-label={`移除代码引用：${formatFileReferenceFullLabel(ref)}`}
-                  className="inline-flex size-4 shrink-0 items-center justify-center rounded-full opacity-75 active:opacity-100"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              </span>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => onOpenFileReference?.(ref)}
+                    aria-label={`打开代码引用：${formatFileReferenceFullLabel(ref)}`}
+                    className="inline-flex min-w-0 flex-initial items-center gap-1 overflow-hidden"
+                  >
+                    <FileIcon path={ref.path} className="size-3.5 shrink-0" />
+                    <span className="composer-file-ref-text">
+                      <span className="composer-file-ref-name">{fileReferenceBasename(ref.path)}</span>
+                      {location && (
+                        <span
+                          className={cn('composer-file-ref-loc', isHeadingLocation && 'composer-file-ref-loc-heading')}
+                        >
+                          {location}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
+                      composerStore ? composerStore.removeFileReference(ref.id) : onRemoveFileReference?.(ref.id)
+                    }
+                    aria-label={`移除代码引用：${formatFileReferenceFullLabel(ref)}`}
+                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-full opacity-75 active:opacity-100"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                </span>
+              )
+            })}
           </div>
         )}
         <ComposerAttachments

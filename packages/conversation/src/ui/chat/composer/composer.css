@@ -167,12 +167,13 @@
 
 .composer-file-ref-pill {
   display: inline-flex;
-  max-width: min(100%, 18rem);
+  max-width: min(calc(100% - 5px), 22rem);
   align-items: center;
   gap: 4px;
   margin-inline: 1px 4px;
   margin-block: 1px;
   padding: 1px 6px;
+  overflow: hidden;
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--chat-token-resource) 24%, transparent);
   background-color: color-mix(in srgb, var(--chat-token-resource) 11%, transparent);
@@ -189,6 +190,12 @@
     box-shadow 180ms ease;
 }
 
+.composer-file-ref-pill-stacked {
+  max-width: 100%;
+  margin-inline: 0;
+  padding-block: 4px;
+}
+
 .composer-file-ref-pill:hover {
   background-color: color-mix(in srgb, var(--chat-token-resource) 18%, transparent);
   border-color: color-mix(in srgb, var(--chat-token-resource) 38%, transparent);
@@ -197,6 +204,31 @@
 .composer-file-ref-pill[data-file-ref-flash='true'] {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--chat-token-resource) 55%, transparent);
   background-color: color-mix(in srgb, var(--chat-token-resource) 22%, transparent);
+}
+
+.composer-file-ref-text {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.composer-file-ref-text:has(.composer-file-ref-loc-heading) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-file-ref-text:has(.composer-file-ref-loc-heading) .composer-file-ref-name,
+.composer-file-ref-text:has(.composer-file-ref-loc-heading) .composer-file-ref-loc-heading {
+  display: inline;
+}
+
+.composer-file-ref-text:has(.composer-file-ref-loc-heading) .composer-file-ref-loc-heading {
+  margin-left: 4px;
 }
 
 .composer-file-ref-name {

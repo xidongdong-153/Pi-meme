@@ -36,18 +36,21 @@ export function createFileRefEditorToken(ref: FileCodeReference, options?: { fla
   use.setAttribute('href', fileRefIconHref(ref.path))
   svg.append(use)
 
+  const text = document.createElement('span')
+  text.className = 'composer-file-ref-text'
+
   const name = document.createElement('span')
   name.className = 'composer-file-ref-name'
   name.textContent = fileReferenceBasename(ref.path)
-
-  token.append(svg, name)
+  text.append(name)
 
   const location = fileReferenceLocationLabel(ref)
   if (location) {
     const loc = document.createElement('span')
-    loc.className = 'composer-file-ref-loc'
+    const isHeadingLocation = ref.startLine === undefined && Boolean(ref.headingId)
+    loc.className = isHeadingLocation ? 'composer-file-ref-loc composer-file-ref-loc-heading' : 'composer-file-ref-loc'
     loc.textContent = location
-    token.append(loc)
+    text.append(loc)
   }
 
   const remove = document.createElement('span')
@@ -55,7 +58,7 @@ export function createFileRefEditorToken(ref: FileCodeReference, options?: { fla
   remove.setAttribute('aria-hidden', 'true')
   remove.className = 'composer-file-ref-remove'
   remove.textContent = '×'
-  token.append(remove)
+  token.append(svg, text, remove)
 
   return token
 }

@@ -37,6 +37,7 @@ function FileReferencePill({ reference }: { reference: FileCodeReference }) {
   const { openFile, openFileReference } = useContext(MarkdownLinkContext)
   const fullLabel = formatFileReferenceFullLabel(reference)
   const location = fileReferenceLocationLabel(reference)
+  const isHeadingLocation = reference.startLine === undefined && Boolean(reference.headingId)
   const canOpen = Boolean(openFileReference || openFile)
   const handleClick = (event: ReactMouseEvent) => {
     const targetGroup = event.altKey ? 'other' : undefined
@@ -66,8 +67,14 @@ function FileReferencePill({ reference }: { reference: FileCodeReference }) {
       )}
     >
       <FileIcon path={reference.path} className="size-3.5 shrink-0" />
-      <span className="composer-file-ref-name">{fileReferenceBasename(reference.path)}</span>
-      {location && <span className="composer-file-ref-loc">{location}</span>}
+      <span className="composer-file-ref-text">
+        <span className="composer-file-ref-name">{fileReferenceBasename(reference.path)}</span>
+        {location && (
+          <span className={cn('composer-file-ref-loc', isHeadingLocation && 'composer-file-ref-loc-heading')}>
+            {location}
+          </span>
+        )}
+      </span>
     </button>
   )
 }
