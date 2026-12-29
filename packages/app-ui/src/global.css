@@ -19,6 +19,8 @@
   --text-sm: var(--chat-body-size);
   --conversation-line-height: 1.62;
   --conversation-block-gap: 0.85em;
+  /* 会话末尾与底部输入坞的独立阅读缓冲（不随 --theme-space-scale 与字号缩放，脱离 L0=32px 常规上限） */
+  --conversation-composer-gap: 72px;
   font-family: var(--font-content);
   font-weight: var(--font-content-weight);
   font-style: var(--font-content-style);
@@ -64,6 +66,10 @@
   width: min(48rem, calc(100cqw - clamp(2rem, 8cqw, 6rem)));
   max-width: 100%;
   margin-inline: auto;
+}
+
+.conversation-composer-buffer {
+  padding-bottom: var(--conversation-composer-gap, 72px);
 }
 
 .chat-surface .conversation-event,
@@ -780,6 +786,10 @@ body {
 /* Mobile Web 精简模式作用域样式（仅独立 Web < 768px 挂载，不影响 Electron Desktop） */
 [data-mobile-web] {
   overscroll-behavior: none;
+}
+
+[data-mobile-web] .chat-surface {
+  --conversation-composer-gap: 48px;
 }
 
 [data-mobile-web] .chat-content-column {

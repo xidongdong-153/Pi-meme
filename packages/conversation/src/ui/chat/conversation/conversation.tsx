@@ -482,8 +482,8 @@ export const Conversation = React.memo(
             data-overflow-top={showScrollTop}
             className={
               mobile
-                ? 'scroll-fade flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain py-4 text-sm select-text [overflow-anchor:none]'
-                : 'scroll-fade flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto py-6 text-sm select-text [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]'
+                ? `scroll-fade flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain ${agentOnly ? 'py-4' : 'pt-4 conversation-composer-buffer'} text-sm select-text [overflow-anchor:none]`
+                : `scroll-fade flex-1 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto ${agentOnly ? 'py-6' : 'pt-6 conversation-composer-buffer'} text-sm select-text [overflow-anchor:none] [scrollbar-gutter:stable_both-edges]`
             }
             aria-label="对话消息流"
             tabIndex={0}
