@@ -1,6 +1,6 @@
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { InlineExtension, ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { effectiveAgentAccess, isBuiltinAgentToolAllowed, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { isBuiltinAgentToolAllowed, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import type { TaskMode } from '@pi-meme/contracts/plan'
 import {
   systemCapabilitiesParameters,
@@ -44,8 +44,8 @@ function systemToolResult(write: boolean, value: unknown, image?: SystemImage): 
 
 export function createSystemTools(
   request: (input: SystemToolRequest, signal?: AbortSignal) => Promise<unknown>,
-  mode: () => TaskMode,
-  access: () => AgentAccessMode,
+  _mode: () => TaskMode,
+  access: () => PermissionPreset,
 ): InlineExtension {
   return {
     name: 'pi-meme-system',
@@ -68,10 +68,8 @@ export function createSystemTools(
             additionalProperties: false,
           } as ToolDefinition['parameters'],
           execute: async (callId, parameters, signal) => {
-            if (
-              !isBuiltinAgentToolAllowed(write ? 'system_write' : 'system_read', effectiveAgentAccess(access(), mode()))
-            )
-              throw new Error('工作台写操作需要普通模式和完全权限')
+            if (!isBuiltinAgentToolAllowed(write ? 'system_write' : 'system_read', access()))
+              throw new Error('工作台写操作需要极速（turbo）权限')
             const input = parameters as { operation: string; args: unknown[] }
             const browser = typeof input.operation === 'string' && input.operation.startsWith('browser.')
             let result: unknown
@@ -121,14 +119,9 @@ export function createSystemTools(
           ...new Set([
             ...pi
               .getActiveTools()
-              .filter(
-                (name) =>
-                  name !== 'system_write' || isBuiltinAgentToolAllowed(name, effectiveAgentAccess(access(), mode())),
-              ),
+              .filter((name) => name !== 'system_write' || isBuiltinAgentToolAllowed(name, access())),
             'system_read',
-            ...(isBuiltinAgentToolAllowed('system_write', effectiveAgentAccess(access(), mode()))
-              ? ['system_write']
-              : []),
+            ...(isBuiltinAgentToolAllowed('system_write', access()) ? ['system_write'] : []),
           ]),
         ]),
       )

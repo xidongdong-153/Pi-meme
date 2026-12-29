@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { PermissionPreset } from '@pi-meme/contracts/permissions'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import type { AgentRunRef } from '@pi-meme/contracts/collaboration'
 import {
@@ -24,7 +24,7 @@ import {
 export type ActivityCaller = {
   session: SessionRef
   cwd: string
-  accessMode: AgentAccessMode
+  accessMode: PermissionPreset
   sourceAgentId?: string
   sourceRun?: AgentRunRef
   sourceName: string
@@ -151,14 +151,14 @@ export class ActivityService {
     const activity = record.activity
     try {
       const [workspace, cwd] = await Promise.all([realpath(caller.cwd), realpath(activity.cwd)])
-      if (caller.accessMode !== 'full-access' && !pathWithin(workspace, cwd))
+      if (caller.accessMode !== 'turbo' && !pathWithin(workspace, cwd))
         throw new Error('当前权限不允许在工作区外启动服务')
       activity.cwd = cwd
       record.temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'pi-activity-')))
       const onData = (chunk: Buffer) => this.output(record, chunk)
       const command = await shellCommand(activity.command)
       const child =
-        caller.accessMode === 'full-access'
+        caller.accessMode === 'turbo'
           ? () =>
               spawnManagedProcess(command.executable, command.args, {
                 cwd,

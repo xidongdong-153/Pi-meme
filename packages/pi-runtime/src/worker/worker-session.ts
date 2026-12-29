@@ -1,4 +1,4 @@
-import { canUseExternalAgentTools, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { canUseMcpTools, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import { mcpSecretCredentialPrefix } from '@pi-meme/contracts/mcp'
 import { serviceProcessEnvironment } from '../sdk/managed-process'
 import type { SystemToolRequest } from '@pi-meme/contracts/system-tools'
@@ -10,7 +10,14 @@ import type { Goal, GoalControl, GoalRequest, GoalRun } from '@pi-meme/contracts
 import type { ImageGenerationRequest, ImageGenerationReply } from '@pi-meme/contracts/image-generation'
 import type { ServiceActivityRequest, ServiceActivityResult } from '@pi-meme/contracts/service-activity'
 import type { SwarmRequest, SwarmResults, SwarmWorkerInvocation } from '@pi-meme/contracts/swarm'
-import type { PlanDocument, PlanRef, PlanState, SavePlanInput, TaskMode } from '@pi-meme/contracts/plan'
+import type {
+  InteractionMode,
+  PlanDocument,
+  PlanRef,
+  PlanState,
+  SavePlanInput,
+  TaskMode,
+} from '@pi-meme/contracts/plan'
 import { Worker } from 'node:worker_threads'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,6 +38,14 @@ export type WorkerOptions = {
   memory?: MemoryRuntimeBridge
   contextCapture?: (capture: ContextCapture) => Promise<void>
   recordTurnChange?: (change: import('../turn-change-store').FileChangeRecord) => Promise<string>
+  getPermissionRules?: () => Promise<{
+    globalRules: readonly import('@pi-meme/contracts/permissions').PermissionRule[]
+    sessionRules: readonly import('@pi-meme/contracts/permissions').PermissionRule[]
+    networkRules: readonly import('@pi-meme/contracts/permissions').NetworkAccessRule[]
+  }>
+  addSessionPermissionRule?: (rule: import('@pi-meme/contracts/permissions').PermissionRule) => Promise<void>
+  addGlobalPermissionRule?: (rule: import('@pi-meme/contracts/permissions').PermissionRule) => Promise<void>
+  appendPermissionAudit?: (event: import('../extensions/permission-guard').PermissionAuditEvent) => Promise<void>
   system?: (request: SystemToolRequest, signal: AbortSignal) => Promise<unknown>
   admit?: (
     message: string,
@@ -72,7 +87,7 @@ export function createWorkerSession(
   cwd: string,
   notify: Notify,
   paths: PiRuntimePaths,
-  getOptions: (access: AgentAccessMode, taskMode: TaskMode) => WorkerOptions | Promise<WorkerOptions>,
+  getOptions: (access: PermissionPreset, taskMode: TaskMode) => WorkerOptions | Promise<WorkerOptions>,
 ): RuntimeSdkSession {
   let worker: Worker | undefined
   let connection: Connection = { cwd, generation: 0, status: 'disconnected' }
@@ -83,8 +98,9 @@ export function createWorkerSession(
   let release: (() => void | Promise<void>) | undefined
   let capabilities: Parameters<SdkSession['configureCapabilities']>[0] = { codemodeEnabled: false, mcpEnabled: false }
   let composerHintEnabled: boolean | undefined
-  let access: Parameters<SdkSession['configureAccess']>[0] = 'full-access'
+  let access: Parameters<SdkSession['configureAccess']>[0] = 'turbo'
   let taskMode: TaskMode = 'default'
+  let interactionMode: InteractionMode = 'interactive'
   let releasing: Promise<void> = Promise.resolve()
   const hostRequests = new Map<string, AbortController>()
   const pending = new Map<number, Pending>()
@@ -107,7 +123,7 @@ export function createWorkerSession(
     }
     release = options.release
     const entry = options.workerPath ?? fileURLToPath(new URL('./generic-worker.ts', import.meta.url))
-    const mcpCredentials = canUseExternalAgentTools(access, taskMode)
+    const mcpCredentials = canUseMcpTools(access)
     try {
       worker = new Worker(entry, {
         workerData: {
@@ -131,6 +147,7 @@ export function createWorkerSession(
           capabilities,
           access,
           taskMode,
+          interactionMode,
         } satisfies SessionWorkerData,
         env: serviceProcessEnvironment(),
         execArgv: entry.endsWith('.ts') ? ['--import', 'tsx'] : [],
@@ -176,10 +193,16 @@ export function createWorkerSession(
               | 'activity'
               | 'memory'
               | 'system'
+              | 'permissionRules'
+              | 'addSessionPermissionRule'
+              | 'addGlobalPermissionRule'
+              | 'permissionAudit'
             mcpKey?: string
             releaseLock?: string
             capture?: ContextCapture
             change?: import('../turn-change-store').FileChangeRecord
+            permissionRule?: import('@pi-meme/contracts/permissions').PermissionRule
+            auditEvent?: import('../extensions/permission-guard').PermissionAuditEvent
             systemRequest?: SystemToolRequest
             reference?: PlanRef
             visualizationRequest?: VisualizationRequest
@@ -231,7 +254,7 @@ export function createWorkerSession(
                   !key ||
                   !/^mcp-oauth:[a-f0-9]{64}$/.test(key) ||
                   !mcpCredentials ||
-                  !canUseExternalAgentTools(access, taskMode)
+                  !canUseMcpTools(access)
                 )
                   throw new Error('MCP 凭据当前不可用')
                 const release = await options.acquireMcpRefreshLock(key)
@@ -249,6 +272,24 @@ export function createWorkerSession(
               if (request.kind === 'turnChange') {
                 if (!options.recordTurnChange || !request.change) throw new Error('文件变更记录桥未配置')
                 return options.recordTurnChange(request.change)
+              }
+              if (request.kind === 'permissionRules') {
+                return options.getPermissionRules
+                  ? options.getPermissionRules()
+                  : { globalRules: [], sessionRules: [], networkRules: [] }
+              }
+              if (request.kind === 'addSessionPermissionRule') {
+                if (!options.addSessionPermissionRule || !request.permissionRule)
+                  throw new Error('会话权限规则桥未配置')
+                return options.addSessionPermissionRule(request.permissionRule)
+              }
+              if (request.kind === 'addGlobalPermissionRule') {
+                if (!options.addGlobalPermissionRule || !request.permissionRule) throw new Error('全局权限规则桥未配置')
+                return options.addGlobalPermissionRule(request.permissionRule)
+              }
+              if (request.kind === 'permissionAudit') {
+                if (!options.appendPermissionAudit || !request.auditEvent) return undefined
+                return options.appendPermissionAudit(request.auditEvent)
               }
               if (request.kind === 'memory') {
                 if (!options.memory || !request.memoryRequest) throw new Error('记忆服务桥未配置')
@@ -341,10 +382,7 @@ export function createWorkerSession(
           void Promise.resolve()
             .then(async () => {
               const mcp = /^mcp-oauth:[a-f0-9]{64}$/.test(mutation.key)
-              if (
-                !mutation.key.startsWith('model-provider:') &&
-                !(mcp && mcpCredentials && canUseExternalAgentTools(access, taskMode))
-              )
+              if (!mutation.key.startsWith('model-provider:') && !(mcp && mcpCredentials && canUseMcpTools(access)))
                 throw new Error('会话不能修改此凭据')
               const stored = options.credentials.get(mutation.key)
               if (mcp && stored !== mutation.previous) {
@@ -493,6 +531,11 @@ export function createWorkerSession(
     configureInlineExtensions: () => {},
     getAccessMode: () => access,
     getTaskMode: () => taskMode,
+    getInteractionMode: () => interactionMode,
+    configureInteractionMode: async (value: InteractionMode) => {
+      interactionMode = value
+      if (worker) await call('configureInteractionMode', [value])
+    },
     setSessionMode: async (value: TaskMode) => {
       if (worker) await call('setSessionMode', [value])
       taskMode = value

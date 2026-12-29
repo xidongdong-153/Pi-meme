@@ -1,5 +1,5 @@
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
-import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { PermissionPreset } from '@pi-meme/contracts/permissions'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -8,7 +8,7 @@ import { fetchWorkspaceBase, gitLine, gitWorktreePaths, workspaceGit, workspaceG
 export type SwarmWorkspaceMode = 'inherit' | 'share' | 'branch'
 type ManagedMode = Exclude<SwarmWorkspaceMode, 'inherit'>
 type MemberKey = { swarmId: string; memberId: string }
-type PrepareWorkspace = MemberKey & { mode: SwarmWorkspaceMode; sourceCwd: string; accessMode: AgentAccessMode }
+type PrepareWorkspace = MemberKey & { mode: SwarmWorkspaceMode; sourceCwd: string; accessMode: PermissionPreset }
 type WorkspaceBinding = { mode: SwarmWorkspaceMode; cwd: string; notice?: string }
 type WorkspaceRelease = { state: 'absent' | 'removed' } | { state: 'retained'; reason: string; cwd: string }
 
@@ -182,12 +182,11 @@ function copyCwd(root: string, record: CopyRecord) {
 async function workspaceBinding(
   root: string,
   record: CopyRecord,
-  accessMode: AgentAccessMode,
+  accessMode: PermissionPreset,
 ): Promise<WorkspaceBinding> {
   const cwd = copyCwd(root, record)
   if (!(await directoryIdentity(cwd))) throw new Error('成员工作副本缺少项目子目录')
-  const limitedGit =
-    process.platform === 'win32' && accessMode !== 'full-access' && (record.mode === 'share' || cwd !== root)
+  const limitedGit = process.platform === 'win32' && accessMode !== 'turbo' && (record.mode === 'share' || cwd !== root)
   return {
     mode: record.mode,
     cwd,
@@ -313,7 +312,7 @@ export class SwarmWorkspaceManager {
         await verifyCheckout(root, record)
         return workspaceBinding(root, record, input.accessMode)
       }
-      if (input.accessMode !== 'workspace-write' && input.accessMode !== 'full-access')
+      if (input.accessMode !== 'review' && input.accessMode !== 'turbo')
         throw new Error('当前权限只能继承现有工作目录，创建独立副本需要工作区写入权限')
       if (!record) {
         const source = await resolveSource(sourceCwd, dataRoot)
@@ -333,7 +332,7 @@ export class SwarmWorkspaceManager {
   private async complete(
     paths: ManagedPaths,
     record: CopyRecord,
-    accessMode: AgentAccessMode,
+    accessMode: PermissionPreset,
   ): Promise<WorkspaceBinding> {
     const root = path.join(paths.copies, record.copyId)
     try {

@@ -338,8 +338,18 @@ export function useCommandCompletion({
       onGoalCommand
     ) {
       onGoalCommand(`/goal ${(draft.slice(0, query.start) + draft.slice(draftCaret)).trimStart()}`)
+      const caret = draft.slice(0, query.start).trimStart().length
+      completionCaret.current = caret
+      setDraftCaret(caret)
       setSuggestionsOpen(false)
-      editor.current?.focus()
+      editor.current?.focus({ preventScroll: true })
+      requestAnimationFrame(() => {
+        if (editor.current && editor.current.getAttribute('contenteditable') !== 'false') {
+          if (document.activeElement === document.body) editor.current.focus({ preventScroll: true })
+          setEditorCaret(editor.current, caret)
+        }
+        completionCaret.current = null
+      })
       return
     }
     const plan = item.kind === 'command' ? planCompletion(command, draft, query.start, draftCaret) : undefined
@@ -349,9 +359,12 @@ export function useCommandCompletion({
       completionCaret.current = caret
       setDraftCaret(caret)
       setSuggestionsOpen(false)
-      editor.current?.focus()
+      editor.current?.focus({ preventScroll: true })
       requestAnimationFrame(() => {
-        if (editor.current) setEditorCaret(editor.current, caret)
+        if (editor.current && editor.current.getAttribute('contenteditable') !== 'false') {
+          if (document.activeElement === document.body) editor.current.focus({ preventScroll: true })
+          setEditorCaret(editor.current, caret)
+        }
         completionCaret.current = null
       })
       return

@@ -46,17 +46,39 @@ export type GoalRequest =
 export const goalRunEntry = 'pi-meme-goal-run'
 export const goalCommands = ['goal', '目标', '目标模式'] as const
 
+export type GoalCommandMatch = {
+  text: string
+  start: number
+  end: number
+}
+
+/** 匹配消息开头的 `/goal`（或 `/目标`、`/目标模式`）命令令牌，供编辑器与气泡回显共用。 */
+export function findLeadingGoalCommandToken(text: string): GoalCommandMatch | undefined {
+  const match = text.match(/^\s*(\/(?:goal|目标模式|目标))(?=$|\s)/u)
+  if (!match) return undefined
+  const start = match[0].length - match[1].length
+  return { text: match[1], start, end: start + match[1].length }
+}
+
+/** 剥离开头重复的目标命令前缀，保持目标正文干净且不重复拼接 `/goal /goal`。 */
+export function stripLeadingGoalCommands(text: string): string {
+  let current = text
+  while (true) {
+    const match = findLeadingGoalCommandToken(current)
+    if (!match) return current
+    current = current.slice(match.end).trimStart()
+  }
+}
+
 /** 只解析输入开头的命令，正文中的斜杠不改变目标。 */
 export function parseGoalCommand(text: string) {
-  const match = text.match(/^\s*\/(?:goal|目标模式|目标)(?=$|\s)/u)
-  if (!match) return undefined
-  const body = text.slice(match[0].length).trim()
-  const action = ['pause', 'resume', 'edit', 'clear'].includes(body)
-    ? (body as 'pause' | 'resume' | 'edit' | 'clear')
-    : body
-      ? 'start'
-      : 'open'
-  return { action, objective: action === 'start' ? body : '' } as const
+  const token = findLeadingGoalCommandToken(text)
+  if (!token) return undefined
+  const body = text.slice(token.end).trim()
+  if (['pause', 'resume', 'edit', 'clear'].includes(body))
+    return { action: body as 'pause' | 'resume' | 'edit' | 'clear', objective: '' } as const
+  const objective = stripLeadingGoalCommands(body).trim()
+  return { action: objective ? 'start' : 'open', objective } as const
 }
 
 export function validateGoalInput(input: Pick<GoalInput, 'objective'>) {

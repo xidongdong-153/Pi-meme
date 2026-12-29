@@ -572,8 +572,7 @@ function SwarmContent({
       : undefined
   const hasPermissions =
     connection?.sessionKey === sessionKey &&
-    (connection?.accessMode === 'workspace-write' || connection?.accessMode === 'full-access') &&
-    connection.taskMode !== 'plan' &&
+    (connection?.accessMode === 'review' || connection?.accessMode === 'turbo') &&
     !connection.accessChanging
   const workspaceCheck = useMemo(
     () =>

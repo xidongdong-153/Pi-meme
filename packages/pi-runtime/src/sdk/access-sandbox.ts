@@ -6,14 +6,24 @@ import { linuxSandboxLaunch } from './linux-sandbox'
 import { resolvePotentialFile } from './private-host-files'
 import { assertSandboxWorkspace, containsCanonicalPath, pathsOverlap, sandboxReadDirectories } from './sandbox-paths'
 import { serviceProcessEnvironment, spawnManagedProcess, type ManagedProcess } from './managed-process'
-import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { PermissionPreset, SandboxBackend, SandboxCapability } from '@pi-meme/contracts/permissions'
 import { spawnWindowsProcess, type WindowsSandboxPolicy } from '../platform/process'
 import { requireWindowsSandbox, windowsSandboxEnvironment } from '../platform/sandbox'
+import {
+  escapePosixEre,
+  expandSandboxPaths,
+  hostCredentialPaths,
+  resolveGrantTargets,
+  workspaceTamperPaths,
+  type SandboxGrantPaths,
+} from './sensitive-paths'
 import { windowsSandboxPolicy } from './windows-sandbox'
 import { windowsNodeExecutable } from '../platform/runtime'
 
+export type { SandboxBackend, SandboxCapability, SandboxGrantPaths }
+
 export type AccessSandboxOptions = {
-  mode: Exclude<AgentAccessMode, 'full-access'>
+  mode: Exclude<PermissionPreset, 'turbo'>
   cwd: string
   /** 会话临时目录，工作区写入白名单之一。 */
   temporary: string
@@ -26,10 +36,10 @@ export type SandboxRunOptions = {
   env?: NodeJS.ProcessEnv
   timeout?: number
   signal?: AbortSignal
+  /** 单次 ExecutionGrant 例外路径，仅在本次进程启动参数末尾注入。 */
+  grant?: SandboxGrantPaths
   onData: (chunk: Buffer) => void
 }
-
-export type SandboxCapability = { supported: boolean; reason?: string }
 
 export interface AccessSandboxOperations {
   readonly workspace: string
@@ -50,8 +60,8 @@ export type SandboxLaunch = {
   args: string[]
   seccomp?: Buffer
   hiddenRoots?: string[]
-  windows?: (executable: string) => Promise<WindowsSandboxPolicy>
-  prepare?: () => Promise<{ args: string[]; files?: Buffer[] }>
+  windows?: (executable: string, grant?: SandboxGrantPaths) => Promise<WindowsSandboxPolicy>
+  prepare?: (grant?: SandboxGrantPaths) => Promise<{ args: string[]; files?: Buffer[] }>
 }
 
 export { assertSandboxWorkspace, pathsOverlap }
@@ -60,18 +70,51 @@ export function pathWithin(directory: string, file: string) {
   return containsCanonicalPath(path.resolve(directory), path.resolve(file))
 }
 
-async function macSandboxProfile({ mode, cwd, temporary, dataRoot }: AccessSandboxOptions) {
+function detectSandboxBackend(): SandboxBackend {
+  if (process.platform === 'darwin') return 'seatbelt'
+  if (process.platform === 'linux') return 'bwrap'
+  if (process.platform === 'win32') return 'psec'
+  return 'none'
+}
+
+/** macOS SBPL 遵循 last-match-wins；dataRoot 与公开目录必须放在 cwd 之前。 */
+async function macSandboxProfile({ mode, cwd, temporary, dataRoot }: AccessSandboxOptions, grant?: SandboxGrantPaths) {
   const subpath = (directory: string) => `(subpath ${JSON.stringify(directory)})`
-  return [
+  const literal = (file: string) => `(literal ${JSON.stringify(file)})`
+  const credentials = hostCredentialPaths(homedir(), 'darwin')
+  const [credentialDirs, credentialFiles, readDirs, extraReads, extraWrites] = await Promise.all([
+    expandSandboxPaths(credentials.directories),
+    expandSandboxPaths(credentials.files),
+    sandboxReadDirectories(dataRoot),
+    resolveGrantTargets(grant?.extraReadPaths, dataRoot),
+    resolveGrantTargets(grant?.extraWritePaths, dataRoot),
+  ])
+  const { gitHooksDir, gitConfigFile, envExemptFiles } = workspaceTamperPaths(cwd)
+  const envRegex = `^${escapePosixEre(cwd)}/\\.env(\\..*)?$`
+  const cwdAccess = mode === 'review' ? 'file-read* file-write*' : 'file-read*'
+  const rules = [
     '(version 1)',
     '(allow default)',
     '(deny file-write*)',
     '(allow file-write* (literal "/dev/null"))',
     `(allow file-write* ${subpath(temporary)})`,
+    // dataRoot 保护与公开子目录放行必须保持在 cwd 之前，避免阻断位于 dataRoot 内的独立/worktree 工作区。
     `(deny file-read* file-write* ${subpath(dataRoot)})`,
-    ...(await sandboxReadDirectories(dataRoot)).map((directory) => `(allow file-read* ${subpath(directory)})`),
-    `(allow file-read* ${mode === 'workspace-write' ? 'file-write* ' : ''}${subpath(cwd)})`,
-  ].join('\n')
+    ...readDirs.map((directory) => `(allow file-read* ${subpath(directory)})`),
+    `(allow ${cwdAccess} ${subpath(cwd)})`,
+    // 宿主机凭据与工作区敏感子路径必须在 cwd 之后覆盖。
+    ...credentialDirs.map((directory) => `(deny file-read* file-write* ${subpath(directory)})`),
+    ...credentialFiles.map((file) => `(deny file-read* file-write* ${literal(file)})`),
+    `(deny file-write* ${subpath(gitHooksDir)} ${literal(gitConfigFile)})`,
+    `(deny file-read* file-write* (regex ${JSON.stringify(envRegex)}))`,
+    `(allow ${cwdAccess} ${envExemptFiles.map(literal).join(' ')})`,
+    // 最末尾仅按单次 ExecutionGrant 动态追加例外路径。
+    ...extraReads.map((target) => `(allow file-read* ${(target.isDirectory ? subpath : literal)(target.path)})`),
+    ...extraWrites.map(
+      (target) => `(allow file-read* file-write* ${(target.isDirectory ? subpath : literal)(target.path)})`,
+    ),
+  ]
+  return rules.join('\n')
 }
 
 /** 通用路径校验、文件工具与子进程清理；平台后端只生成启动参数。 */
@@ -95,8 +138,10 @@ class SandboxProcess implements AccessSandboxOperations {
 
   private environment(env?: NodeJS.ProcessEnv) {
     const result = serviceProcessEnvironment(env)
+    result.TMPDIR = this.temporary
+    result.TMP = this.temporary
+    result.TEMP = this.temporary
     if (this.mode === 'read-only') {
-      result.TMPDIR = this.temporary
       result.GIT_OPTIONAL_LOCKS = '0'
       result.GIT_PAGER = 'cat'
       result.PAGER = 'cat'
@@ -110,13 +155,12 @@ class SandboxProcess implements AccessSandboxOperations {
         .split(path.delimiter)
         .filter((entry) => path.isAbsolute(entry) && !this.launch.hiddenRoots?.some((root) => pathWithin(root, entry)))
         .join(path.delimiter)
-      result.TMPDIR = this.temporary
     }
     return result
   }
 
-  private async invocation(cwd: string) {
-    const prepared = this.launch.prepare ? await this.launch.prepare() : { args: [...this.launch.args] }
+  private async invocation(cwd: string, grant?: SandboxGrantPaths) {
+    const prepared = this.launch.prepare ? await this.launch.prepare(grant) : { args: [...this.launch.args] }
     if (!this.launch.seccomp) return { args: prepared.args, inputFiles: [] }
     prepared.args[prepared.args.indexOf('--chdir') + 1] = cwd
     // 挂载参数走 fd，避免大量共享文件超过 Linux argv 大小限制。fd 3 固定为 seccomp。
@@ -124,13 +168,17 @@ class SandboxProcess implements AccessSandboxOperations {
     return { args: ['--args', String(inputFiles.length + 2)], inputFiles }
   }
 
-  private async startWindows(executable: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }) {
+  private async startWindows(
+    executable: string,
+    args: string[],
+    options: { cwd: string; env?: NodeJS.ProcessEnv; grant?: SandboxGrantPaths },
+  ) {
     const generation = this.stopGeneration
     const starting = (async () => {
       const child = await spawnWindowsProcess(executable, args, {
         cwd: await realpath(options.cwd),
         env: windowsSandboxEnvironment(this.temporary, options.env),
-        sandbox: await this.launch.windows!(executable),
+        sandbox: await this.launch.windows!(executable, options.grant),
       })
       if (generation !== this.stopGeneration) {
         await child.stop()
@@ -224,7 +272,7 @@ class SandboxProcess implements AccessSandboxOperations {
     const generation = this.stopGeneration
     const execution = (async () => {
       const cwd = await realpath(options.cwd)
-      const invocation = await this.invocation(cwd)
+      const invocation = await this.invocation(cwd, options.grant)
       if (generation !== this.stopGeneration) throw new Error('受限进程启动已取消')
       return new Promise<{ exitCode: number }>((resolve, reject) => {
         if (options.signal?.aborted) return reject(new Error('aborted'))
@@ -366,7 +414,7 @@ export const AccessSandbox = {
       launch = {
         executable: '/usr/bin/sandbox-exec',
         args: [],
-        prepare: async () => ({ args: ['-p', await macSandboxProfile(resolved)] }),
+        prepare: async (grant) => ({ args: ['-p', await macSandboxProfile(resolved, grant)] }),
       }
     } else if (process.platform === 'linux') {
       launch = await linuxSandboxLaunch(resolved)
@@ -375,7 +423,7 @@ export const AccessSandbox = {
       launch = {
         executable: await windowsNodeExecutable(),
         args: [],
-        windows: (executable) => windowsSandboxPolicy(resolved, executable),
+        windows: (executable, grant) => windowsSandboxPolicy(resolved, executable, grant),
       }
     } else throw new Error(`当前平台不支持受限权限：${process.platform}`)
     const sandbox = new SandboxProcess(options.mode, cwd, temporary, launch)
@@ -399,9 +447,12 @@ export const AccessSandbox = {
 
 /** 同时验证白名单写入、越界拒绝和 Linux socket 过滤，失败保留系统诊断。 */
 export async function probeAccessSandbox(): Promise<SandboxCapability> {
-  if (!['darwin', 'linux', 'win32'].includes(process.platform))
+  const backend = detectSandboxBackend()
+  if (backend === 'none')
     return {
       supported: false,
+      backend,
+      credentialIsolation: false,
       reason: `当前平台不支持受限权限：${process.platform}`,
     }
   let directory: string | undefined
@@ -416,7 +467,7 @@ export async function probeAccessSandbox(): Promise<SandboxCapability> {
     await Promise.all([mkdir(cwd), mkdir(temporary), mkdir(dataRoot)])
     await writeFile(path.join(outside, 'original'), 'original')
     sandbox = await AccessSandbox.create({
-      mode: 'workspace-write',
+      mode: 'review',
       cwd,
       temporary,
       dataRoot,
@@ -465,7 +516,7 @@ export async function probeAccessSandbox(): Promise<SandboxCapability> {
       ])
       if (socketProbe.exitCode !== 0) throw new Error(`socket 隔离探测失败：${diagnostic}`)
     }
-    return { supported: true }
+    return { supported: true, backend, credentialIsolation: true }
   } catch (cause) {
     const diagnostic = cause instanceof Error ? cause.message : String(cause)
     const guidance =
@@ -476,6 +527,8 @@ export async function probeAccessSandbox(): Promise<SandboxCapability> {
           : '请检查 sandbox-exec 和系统沙箱策略后重启服务'
     return {
       supported: false,
+      backend,
+      credentialIsolation: false,
       reason: `受限权限不可用：${diagnostic}；${guidance}`,
     }
   } finally {

@@ -30,6 +30,7 @@ export function transferDraft(composer: ComposerSnapshot, commands: PiSlashComma
       ...composer,
       draft,
       ...(composer.planDraft ? { planDraft: composer.planDraft } : {}),
+      ...(composer.planModeDraft ? { planModeDraft: composer.planModeDraft } : {}),
       selectedSkills,
       ...(composer.goalDraft ? { goalDraft: composer.goalDraft } : {}),
       ...(composer.fileReferences?.length

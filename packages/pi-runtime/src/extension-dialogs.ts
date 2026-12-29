@@ -1,6 +1,5 @@
 import type { RpcExtensionUIRequest } from '@earendil-works/pi-coding-agent'
 import type { PiExtensionDialogRequest, PiExtensionUIResponse } from '@pi-meme/contracts/pi'
-import type { PiUserInputRequest } from '@pi-meme/contracts/user-input'
 import { validateExtensionDialogResponse, validateUserInputQuestions } from '@pi-meme/contracts/user-input'
 
 type PendingDialog = { request: PiExtensionDialogRequest; timer?: ReturnType<typeof setTimeout> }
@@ -10,13 +9,14 @@ export class ExtensionDialogs {
 
   constructor(private readonly onTimeout: (id: string) => void) {}
 
-  add(request: RpcExtensionUIRequest | PiUserInputRequest) {
+  add(request: RpcExtensionUIRequest | PiExtensionDialogRequest) {
     if (
       request.method !== 'select' &&
       request.method !== 'confirm' &&
       request.method !== 'input' &&
       request.method !== 'editor' &&
-      request.method !== 'questions'
+      request.method !== 'questions' &&
+      request.method !== 'permission_approval'
     )
       return
     if (this.pending.has(request.id)) throw new Error('扩展交互请求 id 不能重复')

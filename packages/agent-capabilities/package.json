@@ -19,6 +19,7 @@
     "./server/mcp/handlers": "./src/server/mcp/handlers.ts",
     "./server/mcp/runtime-config": "./src/server/mcp/runtime-config.ts",
     "./server/permissions/entry": "./src/server/permissions/entry.ts",
+    "./server/permissions/store": "./src/server/permissions/store.ts",
     "./server/resources/entry": "./src/server/resources/entry.ts",
     "./server/resources/install-builtin-skills": "./src/server/resources/install-builtin-skills.ts",
     "./server/resources/resource-identity": "./src/server/resources/resource-identity.ts",
@@ -26,8 +27,10 @@
     "./ui/codemode/tool-execution-settings": "./src/ui/codemode/tool-execution-settings.tsx",
     "./ui/image-generation/image-generation-settings": "./src/ui/image-generation/image-generation-settings.tsx",
     "./ui/mcp/mcp-settings": "./src/ui/mcp/mcp-settings.tsx",
-    "./ui/permissions/access-settings": "./src/ui/permissions/access-settings.tsx",
-    "./ui/permissions/agent-access-selector": "./src/ui/permissions/agent-access-selector.tsx"
+    "./ui/permissions/permissions-settings": "./src/ui/permissions/permissions-settings.tsx",
+    "./ui/permissions/permission-preset-selector": "./src/ui/permissions/permission-preset-selector.tsx",
+    "./ui/permissions/tool-rules-view": "./src/ui/permissions/tool-rules-view.tsx",
+    "./ui/permissions/network-rules-view": "./src/ui/permissions/network-rules-view.tsx"
   },
   "scripts": {
     "type-check": "tsc --noEmit"

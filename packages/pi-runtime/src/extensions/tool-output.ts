@@ -2,10 +2,9 @@ import { randomBytes } from 'node:crypto'
 import type { ToolResultMessage } from '@earendil-works/pi-ai'
 import type { ExtensionContext, InlineExtension, SessionEntry } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
-import { isAgentAccessMode, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { isPermissionPreset, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import { readInteger, readText } from '@pi-meme/contracts/system-read'
 import { piNestedInteractionToolNames } from '@pi-meme/contracts/pi'
-import type { TaskMode } from '@pi-meme/contracts/plan'
 
 const outputTool = 'read_tool_output'
 const outputEntry = 'pi-meme.tool-output'
@@ -14,7 +13,7 @@ const interactions = new Set<string>([...piNestedInteractionToolNames, 'read_ski
 const inlineLimit = 8192
 const pageLimit = 3072
 
-type OutputReceipt = { ref: string; targetId: string; sessionId: string; access: AgentAccessMode; mode: TaskMode }
+type OutputReceipt = { ref: string; targetId: string; sessionId: string; access: PermissionPreset }
 type ContextEdit = Extract<SessionEntry, { type: 'context_edit' }>
 
 /** 原文留在工具消息中。只有本扩展成对追加的记录和 context_edit 标识模型摘要。 */
@@ -31,8 +30,7 @@ export function toolOutputReceipt(parent: SessionEntry | undefined, edit: Contex
     data?.targetId === edit.targetId &&
     typeof data.ref === 'string' &&
     typeof data.sessionId === 'string' &&
-    isAgentAccessMode(data.access) &&
-    (data.mode === 'default' || data.mode === 'plan')
+    isPermissionPreset(data.access)
   )
     return data
 }
@@ -71,14 +69,14 @@ function preview(text: string, tool: string, ref: string) {
   ].join('\n')
 }
 
-function storedText(manager: ExtensionContext['sessionManager'], ref: string, access: AgentAccessMode, mode: TaskMode) {
+function storedText(manager: ExtensionContext['sessionManager'], ref: string, access: PermissionPreset) {
   const branch = manager.getBranch()
   for (let index = branch.length - 1; index > 0; index--) {
     const edit = branch[index]
     if (edit.type !== 'context_edit') continue
     const receipt = toolOutputReceipt(branch[index - 1], edit)
     if (!receipt || receipt.ref !== ref) continue
-    if (receipt.sessionId !== manager.getSessionId() || receipt.access !== access || receipt.mode !== mode) return
+    if (receipt.sessionId !== manager.getSessionId() || receipt.access !== access) return
     // 后续编辑（包括重试省略）使引用失效，不能用它绕过最新投影。
     const latest = branch.findLast((entry) => entry.type === 'context_edit' && entry.targetId === edit.targetId)
     if (latest !== edit) return
@@ -88,7 +86,7 @@ function storedText(manager: ExtensionContext['sessionManager'], ref: string, ac
   }
 }
 
-export function createToolOutputExtension(access: AgentAccessMode, mode: TaskMode): InlineExtension {
+export function createToolOutputExtension(access: PermissionPreset): InlineExtension {
   return {
     name: 'pi-meme-tool-output',
     factory: (pi) => {
@@ -113,8 +111,8 @@ export function createToolOutputExtension(access: AgentAccessMode, mode: TaskMod
         }),
         execute: async (_id, { ref, offset, limit }, signal, _update, ctx) => {
           signal?.throwIfAborted()
-          const text = storedText(ctx.sessionManager, ref, access, mode)
-          if (!text) throw new Error('当前会话、分支、权限或任务模式下无法续读该结果，请使用当前结果给出的引用')
+          const text = storedText(ctx.sessionManager, ref, access)
+          if (!text) throw new Error('当前会话、分支或权限下无法续读该结果，请使用当前结果给出的引用')
           const page = readText(text, { offset, limit: readInteger(limit, pageLimit, pageLimit, 1) }, ref)
           const { content, nextOffset, total } = page
           const footer =
@@ -144,7 +142,7 @@ export function createToolOutputExtension(access: AgentAccessMode, mode: TaskMod
           const text = resultText(entry.message)
           if (!text || text.length <= inlineLimit) continue
           const ref = randomBytes(12).toString('base64url')
-          const data: OutputReceipt = { ref, targetId, sessionId: ctx.sessionManager.getSessionId(), access, mode }
+          const data: OutputReceipt = { ref, targetId, sessionId: ctx.sessionManager.getSessionId(), access }
           entries.push(
             { type: 'custom', customType: outputEntry, data },
             { type: 'context_edit', targetId, replacement: { content: preview(text, entry.message.toolName, ref) } },

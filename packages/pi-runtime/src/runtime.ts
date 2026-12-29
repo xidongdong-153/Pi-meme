@@ -8,7 +8,7 @@ import type {
   UndoMessagePreview,
   UndoMessageResult,
 } from '@pi-meme/contracts/plan'
-import type { AgentAccessMode, SessionExecutionPolicy } from '@pi-meme/contracts/agent-access'
+import type { PermissionPreset, PermissionPresetSource, SessionExecutionPolicy } from '@pi-meme/contracts/permissions'
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
 import type { Connection, SessionSelectionResult, Snapshot } from '@pi-meme/contracts/desktop'
 import type {
@@ -37,15 +37,17 @@ export type ModelRestore = {
 export interface PiRuntime {
   configureCapabilities: (value: ToolExecutionSettings) => void
   configureInlineExtensions: (extensions: InlineExtension[]) => void
-  validateDefaultAccessMode: (mode: AgentAccessMode) => void
-  configureDefaultAccessMode: (mode: AgentAccessMode) => Promise<void>
+  validateDefaultAccessMode: (mode: PermissionPreset) => void
+  configureDefaultAccessMode: (mode: PermissionPreset) => Promise<void>
+  configureMaxPreset?: (maxPreset?: PermissionPreset) => void
   cwd: string
   connection: () => Connection
   /** Captured models and defaults only; never creates or refreshes a runtime. */
   peekModels: () => PiModel[]
   peekDefaults: () => Pick<PiState, 'model' | 'thinkingLevel' | 'steeringMode' | 'followUpMode'> | null
   getSessionContext: (sessionKey: string) => {
-    accessMode: AgentAccessMode
+    accessMode: PermissionPreset
+    presetSource?: PermissionPresetSource
     state: Pick<PiState, 'mode' | 'activeMode'>
   }
   snapshot: (window?: SessionWindow) => Promise<Snapshot>
@@ -104,9 +106,11 @@ export interface PiRuntime {
   setFollowUpMode: (sessionKey: string, mode: 'all' | 'one-at-a-time') => Promise<PiState>
   setAccessMode: (
     sessionKey: string,
-    mode: AgentAccessMode,
+    mode: PermissionPreset,
     expectedRevision?: number,
   ) => Promise<SessionExecutionPolicy>
+  resetSessionPermissionPreset: (sessionKey: string) => Promise<SessionExecutionPolicy>
+  clearSessionPermissionRules: (sessionKey: string) => Promise<{ sessionRuleCount: number; revision: number }>
   getCommands: () => Promise<PiSlashCommand[]>
   setModel: (sessionKey: string, model: PiModel) => Promise<PiModel>
   setServiceTier: (sessionKey: string, model: PiModel, tier: ServiceTier) => Promise<void>

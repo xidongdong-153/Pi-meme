@@ -16,10 +16,17 @@ import { parseSwarmCommand, type SwarmChange, type SwarmCreateInput } from '@pi-
 import type { GoalService } from '@pi-meme/automation/server/goals/service'
 import type { ActivityService } from '@pi-meme/automation/server/activities/service'
 import { isLiveServiceActivity } from '@pi-meme/contracts/service-activity'
-import { agentAccessRank, isAgentAccessMode } from '@pi-meme/contracts/agent-access'
+import {
+  isPermissionPreset,
+  narrowPermissionPreset,
+  permissionPresetRank,
+  type PermissionPreset,
+} from '@pi-meme/contracts/permissions'
 import {
   parseGoalCommand,
+  stripLeadingGoalCommands,
   validateGoalControl,
+  validateGoalInput,
   type GoalControl,
   type GoalInput,
   type GoalStartResult,
@@ -97,6 +104,33 @@ type Options = {
   models?: import('@pi-meme/contracts/model-config').ModelsReadonlyApi
   imageGeneration?: import('@pi-meme/contracts/image-generation').ImageGenerationApi
   schedules?: import('@pi-meme/automation/server/schedules/service').ScheduleService
+  maxPreset?: () => PermissionPreset | undefined
+  permissions?: {
+    rules: () => Promise<import('@pi-meme/contracts/permissions').PermissionRulesDocument>
+    addRule: (
+      rule: import('@pi-meme/contracts/permissions').PermissionRule,
+      options?: { expectedRevision?: number; idempotencyKey?: string },
+    ) => Promise<import('@pi-meme/contracts/permissions').PermissionRulesDocument>
+    removeRule: (
+      id: string,
+      options?: { expectedRevision?: number; idempotencyKey?: string },
+    ) => Promise<import('@pi-meme/contracts/permissions').PermissionRulesDocument>
+    addNetworkRule: (
+      rule: import('@pi-meme/contracts/permissions').NetworkAccessRule,
+      options?: { expectedRevision?: number; idempotencyKey?: string },
+    ) => Promise<import('@pi-meme/contracts/permissions').PermissionRulesDocument>
+    removeNetworkRule: (
+      id: string,
+      options?: { expectedRevision?: number; idempotencyKey?: string },
+    ) => Promise<import('@pi-meme/contracts/permissions').PermissionRulesDocument>
+    projectOverrides: () => Promise<import('@pi-meme/contracts/permissions').ProjectPermissionOverrideRecord[]>
+    setProjectOverride: (
+      cwd: string,
+      preset: PermissionPreset | 'inherit',
+      options?: { expectedRevision?: string; idempotencyKey?: string },
+    ) => Promise<import('@pi-meme/contracts/permissions').ProjectPermissionOverrideRecord[]>
+    sandboxCapability: () => Promise<import('@pi-meme/contracts/permissions').SandboxCapability>
+  }
   goals: GoalService
   activities?: Pick<ActivityService, 'list' | 'logs' | 'stop'>
   hostId: string
@@ -318,7 +352,7 @@ export async function createAppControl(options: Options) {
   const validateConfiguration = (value: unknown): SessionConfiguration => {
     const config = record(value, sessionConfigurationKeys, '会话配置')
     if (config.serviceTier !== undefined && !isServiceTier(config.serviceTier)) throw new Error('模型速度无效')
-    if (config.accessMode !== undefined && !isAgentAccessMode(config.accessMode)) throw new Error('会话权限无效')
+    if (config.accessMode !== undefined && !isPermissionPreset(config.accessMode)) throw new Error('会话权限无效')
     if (config.mode !== undefined && config.mode !== 'default' && config.mode !== 'plan')
       throw new Error('会话模式无效')
     if (config.thinkingLevel !== undefined && !isSessionThinkingLevel(config.thinkingLevel))
@@ -394,11 +428,12 @@ export async function createAppControl(options: Options) {
     options.prepareContextSession?.(session)
   }
   const assertActivityAccess = (ref: SessionRef, mode: unknown) => {
-    if (!isAgentAccessMode(mode)) throw new Error('会话权限无效')
+    if (!isPermissionPreset(mode)) throw new Error('会话权限无效')
     const activities = options.activities?.list(ref).activities ?? []
     if (
       activities.some(
-        (activity) => isLiveServiceActivity(activity) && agentAccessRank(activity.accessMode) > agentAccessRank(mode),
+        (activity) =>
+          isLiveServiceActivity(activity) && permissionPresetRank(activity.accessMode) > permissionPresetRank(mode),
       )
     )
       throw new Error('仍有更高权限的项目服务运行，请先在活动面板停止，再降低权限')
@@ -970,6 +1005,7 @@ export async function createAppControl(options: Options) {
             await pi.steer(key, input.text, input.images, input.skills, {
               mode: input.mode,
               accessRevision: input.accessRevision,
+              interactionMode: input.interactionMode,
               model: input.model,
               thinkingLevel: input.thinkingLevel,
               serviceTier: input.serviceTier,
@@ -985,6 +1021,7 @@ export async function createAppControl(options: Options) {
               messageOptions({
                 mode: input.mode,
                 accessRevision: input.accessRevision,
+                interactionMode: input.interactionMode,
                 plan: input.plan,
                 visualization: input.visualization,
                 model: input.model,
@@ -1217,6 +1254,9 @@ export async function createAppControl(options: Options) {
         sourceMessageTimestamp: input.sourceMessageTimestamp,
       }
     }
+    const cleanObjective = stripLeadingGoalCommands(input.objective).trim()
+    validateGoalInput({ objective: cleanObjective })
+    input = { ...input, objective: cleanObjective }
     await pi.setSessionMode(key, 'default')
     const goal = await goals.start(session, input, inputEntryId)
     goalErrors.delete(session.sessionId)
@@ -1228,7 +1268,7 @@ export async function createAppControl(options: Options) {
         {
           text: inputEntryId
             ? 'Treat the selected existing user message as the persistent goal. Check the current state and recorded progress, then continue execution and verify the original requirements.'
-            : input.objective,
+            : `/goal ${goal.objective}`,
           images: input.images,
           skills: input.skills,
           mode: 'default',
@@ -1361,12 +1401,17 @@ export async function createAppControl(options: Options) {
     const key = runtime.get(session.sessionId)?.sessionKey
     const summary =
       summaries.get(key ?? '') ?? (session.sessionFile ? summaries.get(fileKey(session.sessionFile)) : undefined)
+    const binding = key && pi.hasSession(key) ? pi.readSessionBinding(key) : undefined
+    const sessionRuleCount = binding?.state.sessionRuleCount
+    const presetSource = binding?.presetSource
     const projected: ManagedSession = structuredClone(session)
     delete projected.pinnedRuntimeKey
     delete projected.managedDraft
     delete projected.draftServiceTiers
     return {
       ...projected,
+      ...(sessionRuleCount !== undefined ? { sessionRuleCount } : {}),
+      ...(presetSource !== undefined ? { presetSource } : {}),
       phase: summary?.phase ?? 'idle',
       status: summary?.running ? 'running' : projected.status === 'interrupted' ? 'interrupted' : 'idle',
       pinned: Boolean(
@@ -1498,6 +1543,8 @@ export async function createAppControl(options: Options) {
         'git-availability',
         'git-branch-switch-in-place',
         'interaction',
+        'permission-approval',
+        'permission-rules',
         'swarm',
         'swarm-task-retry',
         'agents',
@@ -1527,6 +1574,52 @@ export async function createAppControl(options: Options) {
         mutate(clientId, 'schedules.resetSession', [ref], opts, () => requireSchedules().resetSession(ref)),
       draftFromPrompt: (input) => requireSchedules().draftFromPrompt(input),
     },
+    permissions: options.permissions
+      ? {
+          rules: () => options.permissions!.rules(),
+          addRule: (rule, expectedRevision, opts) => {
+            const revision = expectedRevision === null ? undefined : expectedRevision
+            return mutate(clientId, 'permissions.addRule', [rule, revision], opts, () =>
+              options.permissions!.addRule(rule, { expectedRevision: revision, idempotencyKey: opts.idempotencyKey }),
+            )
+          },
+          removeRule: (id, expectedRevision, opts) => {
+            const revision = expectedRevision === null ? undefined : expectedRevision
+            return mutate(clientId, 'permissions.removeRule', [id, revision], opts, () =>
+              options.permissions!.removeRule(id, { expectedRevision: revision, idempotencyKey: opts.idempotencyKey }),
+            )
+          },
+          addNetworkRule: (rule, expectedRevision, opts) => {
+            const revision = expectedRevision === null ? undefined : expectedRevision
+            return mutate(clientId, 'permissions.addNetworkRule', [rule, revision], opts, () =>
+              options.permissions!.addNetworkRule(rule, {
+                expectedRevision: revision,
+                idempotencyKey: opts.idempotencyKey,
+              }),
+            )
+          },
+          removeNetworkRule: (id, expectedRevision, opts) => {
+            const revision = expectedRevision === null ? undefined : expectedRevision
+            return mutate(clientId, 'permissions.removeNetworkRule', [id, revision], opts, () =>
+              options.permissions!.removeNetworkRule(id, {
+                expectedRevision: revision,
+                idempotencyKey: opts.idempotencyKey,
+              }),
+            )
+          },
+          projectOverrides: () => options.permissions!.projectOverrides(),
+          setProjectOverride: (cwd, preset, expectedRevision, opts) => {
+            const revision = expectedRevision === null ? undefined : expectedRevision
+            return mutate(clientId, 'permissions.setProjectOverride', [cwd, preset, revision], opts, () =>
+              options.permissions!.setProjectOverride(cwd, preset, {
+                expectedRevision: revision,
+                idempotencyKey: opts.idempotencyKey,
+              }),
+            )
+          },
+          sandboxCapability: () => options.permissions!.sandboxCapability(),
+        }
+      : undefined,
     plugins: {
       getDefaultAgentPlugins: () => options.defaultAgentPlugins.getDefaultAgentPlugins(),
       setDefaultAgentPlugins: (ids, opts) =>
@@ -1596,6 +1689,10 @@ export async function createAppControl(options: Options) {
           record(input, ['project', 'configuration', 'name'], '新会话参数')
           const name = input.name === undefined ? undefined : parseName(input.name)
           const config = input.configuration === undefined ? {} : validateConfiguration(input.configuration)
+          const hostMaxPreset = options.maxPreset?.()
+          if (config.accessMode !== undefined && hostMaxPreset !== undefined) {
+            config.accessMode = narrowPermissionPreset(config.accessMode, hostMaxPreset)
+          }
           const defaultPlugins = await options.defaultAgentPlugins.getDefaultAgentPlugins()
           options.validateAgentPlugins(config.agentPlugins ?? defaultPlugins, false)
           if (
@@ -1846,6 +1943,35 @@ export async function createAppControl(options: Options) {
                 await publishSession(session)
                 options.lifecycle.changed()
                 return sessionProjection(session)
+              }),
+            clientId,
+          ),
+        ),
+      resetPermissionPreset: (ref, opts) =>
+        mutate(clientId, 'sessions.resetPermissionPreset', [ref], opts, () =>
+          target(
+            ref,
+            (key, session, view) =>
+              serial(session.sessionId, async () => {
+                const policy = await pi.resetSessionPermissionPreset(key)
+                await sync(session, view)
+                await publishSession(session)
+                options.lifecycle.changed()
+                return policy
+              }),
+            clientId,
+          ),
+        ),
+      clearSessionPermissionRules: (ref, opts) =>
+        mutate(clientId, 'sessions.clearSessionPermissionRules', [ref], opts, () =>
+          target(
+            ref,
+            (key, session) =>
+              serial(session.sessionId, async () => {
+                const result = await pi.clearSessionPermissionRules(key)
+                await publishSession(session)
+                options.lifecycle.changed()
+                return result
               }),
             clientId,
           ),
@@ -2200,12 +2326,7 @@ export async function createAppControl(options: Options) {
                 if (!context.sessionFile) throw new Error('会话尚未保存变更记录')
                 if (!options.withFileUndo) throw new Error('当前服务不支持撤销文件变更')
                 await options.withFileUndo(context.cwd, async () => {
-                  await undoTurnChanges(
-                    context.sessionFile!,
-                    entryId,
-                    context.cwd,
-                    context.accessMode === 'full-access',
-                  )
+                  await undoTurnChanges(context.sessionFile!, entryId, context.cwd, context.accessMode === 'turbo')
                   invalidateGitAvailability(session.sessionId)
                 })
               }),
@@ -2525,6 +2646,19 @@ export async function createAppControl(options: Options) {
         (['swarm.post', 'swarm.manage'].includes(request.method) && args.length !== 3)
       )
         throw new Error('控制请求参数数量无效')
+      if (
+        [
+          'permissions.addRule',
+          'permissions.removeRule',
+          'permissions.addNetworkRule',
+          'permissions.removeNetworkRule',
+        ].includes(request.method) &&
+        args.length === 1
+      ) {
+        args.push(null)
+      } else if (request.method === 'permissions.setProjectOverride' && args.length === 2) {
+        args.push(null)
+      }
       if (Object.hasOwn(hostControlMutations, request.method)) args.push({ idempotencyKey: request.idempotencyKey })
       return { hostId, result: await (action as (...args: unknown[]) => Promise<unknown>)(...args) }
     } catch (cause) {

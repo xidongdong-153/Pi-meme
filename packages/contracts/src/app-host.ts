@@ -3,7 +3,17 @@ import type { ModelsReadonlyApi } from './model-config'
 import type { SchedulesApi } from './schedules'
 import type { ServiceActivity, ServiceActivityList, ServiceActivityLogs } from './service-activity'
 import type { Goal, GoalControl, GoalEdit, GoalInput, GoalResumeControl, GoalStartResult } from './goal'
-import type { AgentAccessMode } from './agent-access'
+import type {
+  NetworkAccessRule,
+  PermissionPreset,
+  PermissionPresetSource,
+  PermissionRule,
+  PermissionRulesDocument,
+  ProjectPermissionOverrideRecord,
+  SandboxCapability,
+  SessionExecutionPolicy,
+} from './permissions'
+import type { PiPermissionApprovalResponse } from './permission-approval'
 import type { AgentSummary } from './collaboration'
 import type { SwarmApi, SwarmChange } from './swarm'
 import type { GitEnvironment, GitSnapshot, GitFileChange, Snapshot, WorkspaceDeletionResult } from './desktop'
@@ -32,12 +42,13 @@ export type InteractionAnswer =
   | { confirmed: boolean }
   | { cancelled: true }
   | { answers: Array<{ id: string; value: string | null }> }
+  | PiPermissionApprovalResponse
 export type SessionConfiguration = {
   agentPlugins?: string[]
   model?: AppModel
   thinkingLevel?: SessionThinkingLevel
   serviceTier?: ServiceTier
-  accessMode?: AgentAccessMode
+  accessMode?: PermissionPreset
   mode?: TaskMode
 }
 export const sessionConfigurationKeys: readonly (keyof SessionConfiguration)[] = [
@@ -70,6 +81,8 @@ export type AppSession = SessionRef & {
   temporary?: boolean
   ownerClientId?: string
   pinned?: boolean
+  sessionRuleCount?: number
+  presetSource?: PermissionPresetSource
 }
 export type MutationOptions = { idempotencyKey: string }
 export type SubmissionInput = MessageOptions & {
@@ -158,6 +171,8 @@ export type AppHostCapabilities = {
     | 'models'
     | 'context-window'
     | 'memory'
+    | 'permission-approval'
+    | 'permission-rules'
   >
   fileOperations?: FileOperation[]
 }
@@ -209,6 +224,37 @@ export type HostApi = {
   memory?: import('./memory').MemoryApi
   swarm?: SwarmApi
   schedules: SchedulesApi
+  permissions?: {
+    rules: () => Promise<PermissionRulesDocument>
+    addRule: (
+      rule: PermissionRule,
+      expectedRevision: number | undefined,
+      options: MutationOptions,
+    ) => Promise<PermissionRulesDocument>
+    removeRule: (
+      id: string,
+      expectedRevision: number | undefined,
+      options: MutationOptions,
+    ) => Promise<PermissionRulesDocument>
+    addNetworkRule: (
+      rule: NetworkAccessRule,
+      expectedRevision: number | undefined,
+      options: MutationOptions,
+    ) => Promise<PermissionRulesDocument>
+    removeNetworkRule: (
+      id: string,
+      expectedRevision: number | undefined,
+      options: MutationOptions,
+    ) => Promise<PermissionRulesDocument>
+    projectOverrides: () => Promise<ProjectPermissionOverrideRecord[]>
+    setProjectOverride: (
+      cwd: string,
+      preset: PermissionPreset | 'inherit',
+      expectedRevision: string | undefined,
+      options: MutationOptions,
+    ) => Promise<ProjectPermissionOverrideRecord[]>
+    sandboxCapability: () => Promise<SandboxCapability>
+  }
   capabilities: () => Promise<AppHostCapabilities>
   plugins: {
     getDefaultAgentPlugins: () => Promise<string[]>
@@ -250,6 +296,11 @@ export type HostApi = {
     setPinned: (ref: SessionRef, pinned: boolean, options: MutationOptions) => Promise<AppSession>
     delete: (ref: SessionRef, options: MutationOptions) => Promise<WorkspaceDeletionResult>
     configure: (ref: SessionRef, configuration: SessionConfiguration, options: MutationOptions) => Promise<AppSession>
+    resetPermissionPreset: (ref: SessionRef, options: MutationOptions) => Promise<SessionExecutionPolicy>
+    clearSessionPermissionRules: (
+      ref: SessionRef,
+      options: MutationOptions,
+    ) => Promise<{ sessionRuleCount: number; revision: number }>
     submit: (ref: SessionRef, input: SubmissionInput, options: MutationOptions) => Promise<SubmissionReceipt>
     stop: (ref: SessionRef, options: MutationOptions) => Promise<void>
     stopTask: (ref: SessionRef, options: MutationOptions) => Promise<void>
@@ -384,6 +435,13 @@ export const hostControlMutations = {
   'sessions.markRead': true,
   'sessions.markUnread': true,
   'sessions.configure': true,
+  'sessions.resetPermissionPreset': true,
+  'sessions.clearSessionPermissionRules': true,
+  'permissions.addRule': true,
+  'permissions.removeRule': true,
+  'permissions.addNetworkRule': true,
+  'permissions.removeNetworkRule': true,
+  'permissions.setProjectOverride': true,
   'sessions.submit': true,
   'sessions.stop': true,
   'sessions.stopTask': true,

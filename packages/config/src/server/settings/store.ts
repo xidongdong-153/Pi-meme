@@ -9,7 +9,7 @@ import {
 import { writeAtomicFile, writeConfigFile } from '@pi-meme/pi-runtime/config-file'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import path from 'node:path'
-import { isAgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { isHostPermissionPreferences } from '@pi-meme/contracts/permissions'
 import { projectAppIds } from '@pi-meme/contracts/desktop'
 import type {
   AppearanceMigration,
@@ -230,7 +230,7 @@ export class SettingsStore {
     for (const key of Object.keys(input)) {
       if (
         !Object.hasOwn(defaults, key) &&
-        !['subagentDefaults', 'defaultAgentPlugins', 'preferredProjectApp', 'defaultAccessMode'].includes(key)
+        !['subagentDefaults', 'defaultAgentPlugins', 'preferredProjectApp', 'permissions'].includes(key)
       )
         throw new Error(`app.json 含有未知的用户偏好：${key}`)
     }
@@ -291,8 +291,8 @@ export class SettingsStore {
         Object.keys(settings.appearanceStorage).some((key) => key !== 'version' && key !== 'legacyImport'))
     )
       throw new Error('外观存储版本标记无效')
-    if (settings.defaultAccessMode !== undefined && !isAgentAccessMode(settings.defaultAccessMode))
-      throw new Error('Agent 访问权限默认值无效')
+    if (settings.permissions !== undefined && !isHostPermissionPreferences(settings.permissions))
+      throw new Error('Agent 权限偏好配置无效')
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {

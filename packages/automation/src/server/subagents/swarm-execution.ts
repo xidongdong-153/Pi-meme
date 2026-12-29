@@ -1,4 +1,4 @@
-import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { PermissionPreset } from '@pi-meme/contracts/permissions'
 import type { AgentAvatarScene, AgentMailboxMessage, AgentRunRef, AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { CollaborationContinuationMeta } from '@pi-meme/contracts/pi'
 import type { TaskMode } from '@pi-meme/contracts/plan'
@@ -10,7 +10,7 @@ export type SwarmScope = {
   rootTaskId: string
   epoch: number
   mode: TaskMode
-  accessMode: AgentAccessMode
+  accessMode: PermissionPreset
   accessRevision?: number
 }
 

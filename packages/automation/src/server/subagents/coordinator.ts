@@ -28,10 +28,10 @@ import {
 } from '@pi-meme/contracts/pi'
 import type { RuntimeSdkSession } from '@pi-meme/pi-runtime/session-pool'
 import {
-  effectiveAgentAccess,
-  type AgentAccessMode,
+  narrowPermissionPreset,
+  type PermissionPreset,
   type SessionExecutionPolicy,
-} from '@pi-meme/contracts/agent-access'
+} from '@pi-meme/contracts/permissions'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import type {
   SwarmChange,
@@ -64,7 +64,7 @@ type RootBinding = {
   sessionFile?: string
   sessionId?: string
   state: PiState
-  accessMode: AgentAccessMode
+  accessMode: PermissionPreset
   session: RuntimeSdkSession
   temporary?: boolean
   executionPolicy?: SessionExecutionPolicy
@@ -1032,7 +1032,7 @@ export class HostCollaborationBridge {
         epoch: root.summary.epoch,
         rootTaskId: root.summary.rootTaskId,
         mode,
-        accessMode: effectiveAgentAccess(root.summary.accessMode, mode),
+        accessMode: root.summary.accessMode,
         accessRevision: root.accessRevision,
       } satisfies SwarmScope,
     }
@@ -1085,11 +1085,7 @@ export class HostCollaborationBridge {
     const mode = parentMode === 'plan' ? 'plan' : scope.mode
     return {
       mode,
-      accessMode: effectiveAgentAccess(
-        scope.accessMode,
-        mode,
-        effectiveAgentAccess(parent.summary.accessMode, parentMode),
-      ),
+      accessMode: narrowPermissionPreset(scope.accessMode, parent.summary.accessMode),
       model,
       thinkingLevel: thinking === undefined ? undefined : resolveThinkingLevel(model, thinking),
     } satisfies RunPolicy
@@ -1725,7 +1721,7 @@ export class HostCollaborationBridge {
     if (!model) throw new Error('主会话没有可继承的模型，请先选择模型')
     return {
       mode: record.summary.mode,
-      accessMode: effectiveAgentAccess(record.summary.accessMode, record.summary.mode),
+      accessMode: record.summary.accessMode,
       model,
       thinkingLevel: level === undefined ? undefined : resolveThinkingLevel(model, level),
     }
@@ -1742,12 +1738,12 @@ export class HostCollaborationBridge {
     const parentMode = activeStatuses.has(parent.summary.status)
       ? parent.summary.mode
       : (parent.nextMode ?? parent.summary.mode)
-    const parentAccess = effectiveAgentAccess(parent.summary.accessMode, parentMode)
+    const parentAccess = parent.summary.accessMode
     const mode = parentMode === 'plan' ? 'plan' : policy.mode
     return {
       ...policy,
       mode,
-      accessMode: effectiveAgentAccess(policy.accessMode, mode, parentAccess),
+      accessMode: narrowPermissionPreset(policy.accessMode, parentAccess),
       thinkingLevel:
         policy.thinkingLevel === undefined ? undefined : resolveModelThinkingLevel(policy.model, policy.thinkingLevel),
     }
@@ -1980,7 +1976,7 @@ export class HostCollaborationBridge {
     this.observeSteering(record, current)
     if (
       current.type === 'extension_ui_request' &&
-      ['select', 'input', 'confirm', 'editor', 'questions'].includes(current.method)
+      ['select', 'input', 'confirm', 'editor', 'questions', 'permission_approval'].includes(current.method)
     ) {
       record.interactions.push({
         sessionKey: record.summary.sessionKey,
@@ -2020,7 +2016,7 @@ export class HostCollaborationBridge {
     this.observeSteering(root, current)
     if (
       current.type === 'extension_ui_request' &&
-      ['select', 'input', 'confirm', 'editor', 'questions'].includes(current.method)
+      ['select', 'input', 'confirm', 'editor', 'questions', 'permission_approval'].includes(current.method)
     ) {
       root.interactions.push({
         sessionKey,

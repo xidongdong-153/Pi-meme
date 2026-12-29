@@ -3,6 +3,11 @@ import { readFile, writeFile, rename, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import WebSocket from 'ws'
 import { isHostRpcRequest, isHostRpcResponse, type HostService } from '@pi-meme/contracts/host'
+import {
+  defaultPermissionPreset,
+  isHostPermissionPreferences,
+  type PermissionPreset,
+} from '@pi-meme/contracts/permissions'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
 import type { ConnectionCredentialStore } from './connection-credentials'
 import { sessionCookieName } from './transport-auth'
@@ -475,6 +480,38 @@ export class RemoteServices {
   request(id: string, pathname: string, method: string, body?: string, signal?: AbortSignal) {
     return this.track(() => this.proxyRequest(id, pathname, method, body, signal))
   }
+  private async readRemotePreset(): Promise<PermissionPreset> {
+    try {
+      const raw = await readFile(path.join(this.root, storageLayoutRelativePaths.appConfigFile), 'utf8')
+      const parsed: unknown = JSON.parse(raw)
+      if (record(parsed) && isHostPermissionPreferences(parsed.permissions)) {
+        return parsed.permissions.remotePreset
+      }
+    } catch {
+      // 文件不存在或暂不可读时回退 conservative 默认值 'review'
+    }
+    return defaultPermissionPreset
+  }
+
+  private async attachRemotePreset(pathname: string, method: string, body?: string): Promise<string | undefined> {
+    if (pathname !== '/api/control' || method !== 'POST' || !body) return body
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(body)
+    } catch {
+      return body
+    }
+    if (!record(parsed) || parsed.method !== 'sessions.create') return body
+    const args = Array.isArray(parsed.args) ? [...parsed.args] : []
+    const input = record(args[0]) ? { ...args[0] } : {}
+    const configuration = record(input.configuration) ? { ...input.configuration } : {}
+    if (configuration.accessMode !== undefined) return body
+    configuration.accessMode = await this.readRemotePreset()
+    input.configuration = configuration
+    args[0] = input
+    return JSON.stringify({ ...parsed, args })
+  }
+
   private async proxyRequest(id: string, pathname: string, method: string, body?: string, signal?: AbortSignal) {
     const state = this.get(id)
     const post = ['/api/auth', '/api/rpc', '/api/control', '/api/update/check'].includes(pathname)
@@ -482,9 +519,10 @@ export class RemoteServices {
     if (!post && !get) throw new Error('远程代理接口无效')
     if (post && method !== 'POST') throw new Error('远程代理请求方法无效')
     if (get && method !== 'GET') throw new Error('远程资源请求方法无效')
+    const forwardedBody = await this.attachRemotePreset(pathname, method, body)
     let rpc: import('@pi-meme/contracts/host').HostRpcRequest | undefined
     if (pathname === '/api/rpc') {
-      const input: unknown = JSON.parse(body ?? '{}')
+      const input: unknown = JSON.parse(forwardedBody ?? '{}')
       if (!isHostRpcRequest(input)) throw new Error('远程 RPC 请求参数无效')
       rpc = input
       if (
@@ -516,7 +554,7 @@ export class RemoteServices {
           method,
           redirect: 'error',
           headers: { Cookie: cookie, Origin: endpoint, 'Content-Type': 'application/json' },
-          body,
+          body: forwardedBody,
         })
       }
       if (pathname === '/api/auth')

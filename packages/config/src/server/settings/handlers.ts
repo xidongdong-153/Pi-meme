@@ -2,7 +2,7 @@ import type { PiRuntime } from '@pi-meme/pi-runtime/runtime'
 import { getInstalledFonts } from './fonts'
 import { parseTheme } from '../../shared/settings/themes'
 import { text } from '@pi-meme/contracts/ipc'
-import { defaultAccessMode, isAgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { defaultPermissionPreset, isHostPermissionPreferences } from '@pi-meme/contracts/permissions'
 import type { SettingsStore } from './store'
 import type { DesktopSettings, SubagentCatalogSnapshot } from '@pi-meme/contracts/settings'
 import { parseSaveInstruction, type InstructionsStore } from './instructions'
@@ -88,16 +88,20 @@ export function createSettingsHandlers({
     'settings:save': (value: unknown) =>
       pi.idle(async () => {
         const previous = settings.snapshot().settings
-        const requestedAccess =
-          value && typeof value === 'object' ? (value as { defaultAccessMode?: unknown }).defaultAccessMode : undefined
-        if (requestedAccess !== undefined) {
-          if (!isAgentAccessMode(requestedAccess)) throw new Error('Agent 访问权限无效')
-          pi.validateDefaultAccessMode(requestedAccess)
+        const requestedPermissions =
+          value && typeof value === 'object' ? (value as { permissions?: unknown }).permissions : undefined
+        if (requestedPermissions !== undefined) {
+          if (!isHostPermissionPreferences(requestedPermissions)) throw new Error('Agent 权限偏好无效')
+          pi.validateDefaultAccessMode(requestedPermissions.localPreset)
         }
         const snapshot = await settings.save(value)
         onGeneralChanged?.()
-        if (previous.defaultAccessMode !== snapshot.settings.defaultAccessMode)
-          await pi.configureDefaultAccessMode(snapshot.settings.defaultAccessMode ?? defaultAccessMode)
+        const previousLocal = previous.permissions?.localPreset ?? defaultPermissionPreset
+        const nextLocal = snapshot.settings.permissions?.localPreset ?? defaultPermissionPreset
+        const previousMax = previous.permissions?.maxPreset
+        const nextMax = snapshot.settings.permissions?.maxPreset
+        if (previousMax !== nextMax) pi.configureMaxPreset?.(nextMax)
+        if (previousLocal !== nextLocal) await pi.configureDefaultAccessMode(nextLocal)
         const optionalExtensionsChanged =
           previous.subagentsEnabled !== snapshot.settings.subagentsEnabled ||
           JSON.stringify(previous.enabledSubagents ?? []) !== JSON.stringify(snapshot.settings.enabledSubagents ?? [])

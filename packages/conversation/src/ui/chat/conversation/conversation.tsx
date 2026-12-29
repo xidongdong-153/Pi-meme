@@ -1,3 +1,5 @@
+import type { Goal } from '@pi-meme/contracts/goal'
+import { findLeadingGoalCommandToken } from '@pi-meme/contracts/goal'
 import type { ChatStream } from '../model/chat-stream'
 import { confirmsPrompt, type PendingPrompt } from '../model/pending-prompts'
 import * as React from 'react'
@@ -6,6 +8,8 @@ import type { ChatState, ConversationOutlineEntry, TurnChunk } from '../model/ty
 import type { PiMessage, PiModel } from '@pi-meme/contracts/pi'
 import type { PlanDocument } from '@pi-meme/contracts/plan'
 import { indexPlanTools, projectVisiblePlan, visiblePlanToolId } from '../model/plan-view'
+import { formatGoalTokenTitle, goalTokenStatusLabel } from '../composer/editor-plan-goal-tokens'
+import type { GoalBubbleTokenAction } from '../content/file-reference'
 import { ChatMessage } from './chat-message'
 import type { UserMessagePluginInfo } from './user-message-content'
 import { AssistantTurnView } from './assistant-turn'
@@ -97,6 +101,10 @@ export const Conversation = React.memo(
     models = [],
     plugins,
     renderPlan,
+    goal,
+    goalOpen = false,
+    onToggleGoalPopover,
+    renderGoalPopover,
     onLoadOlder,
     historyLoading = false,
     historyError,
@@ -132,6 +140,10 @@ export const Conversation = React.memo(
     agent?: AgentSummary
     models?: PiModel[]
     renderPlan?: (document: PlanDocument) => React.ReactNode
+    goal?: Goal
+    goalOpen?: boolean
+    onToggleGoalPopover?: (open: boolean) => void
+    renderGoalPopover?: (anchorRef: React.RefObject<{ getBoundingClientRect: () => DOMRect }>) => React.ReactNode
     onLoadOlder?: () => Promise<boolean>
     historyLoading?: boolean
     historyError?: string
@@ -412,6 +424,43 @@ export const Conversation = React.memo(
       scrollToBottomVersion,
     )
 
+    const activeGoalTurnKey = React.useMemo(() => {
+      if (!goal || agentOnly) return undefined
+      if (goal.inputEntryId) {
+        return turns.find((turn) => turn.type === 'user' && turn.message.sourceEntry?.id === goal.inputEntryId)?.key
+      }
+      for (let index = turns.length - 1; index >= 0; index--) {
+        const turn = turns[index]!
+        if (turn.type !== 'user') continue
+        const text = messageText(turn.message)
+        if (findLeadingGoalCommandToken(text)) return turn.key
+      }
+      return undefined
+    }, [goal, agentOnly, turns])
+    const goalAnchorElementRef = React.useRef<HTMLElement | null>(null)
+    const goalAnchorRef = React.useRef<{ getBoundingClientRect: () => DOMRect }>({
+      getBoundingClientRect: () => {
+        if (goalAnchorElementRef.current?.isConnected) return goalAnchorElementRef.current.getBoundingClientRect()
+        const activeToken = containerRef.current?.querySelector<HTMLElement>('[data-goal-message-token="active"]')
+        if (activeToken) return activeToken.getBoundingClientRect()
+        const box = containerRef.current?.getBoundingClientRect()
+        if (box) return new DOMRect(box.left + 16, Math.max(box.top + 16, box.bottom - 120), 0, 0)
+        return new DOMRect(16, window.innerHeight - 120, 0, 0)
+      },
+    })
+    const goalTokenAction = React.useMemo<GoalBubbleTokenAction | undefined>(() => {
+      if (!goal || agentOnly || !onToggleGoalPopover) return undefined
+      return {
+        open: goalOpen,
+        ariaLabel: `目标详情：${goalTokenStatusLabel(goal.status)}`,
+        title: formatGoalTokenTitle({ status: goal.status, objective: goal.objective }),
+        onToggle: (anchor) => {
+          goalAnchorElementRef.current = anchor
+          onToggleGoalPopover(!goalOpen)
+        },
+      }
+    }, [goal, agentOnly, goalOpen, onToggleGoalPopover])
+
     const handleSelectTurn = React.useCallback(
       (entry: ConversationOutlineEntry) => {
         setPinnedStartKey(turns[Math.min(hiddenCount, entry.turnIndex)]?.key)
@@ -556,6 +605,7 @@ export const Conversation = React.memo(
                           message={turn.message}
                           pending={turn.message === pendingPrompt?.message}
                           plugins={plugins}
+                          goalTokenAction={turn.key === activeGoalTurnKey ? goalTokenAction : undefined}
                           onUndo={readOnly ? undefined : onUndoMessage}
                           canUndo={canUndoMessages}
                           undoUnavailable={canUndoMessages ? undefined : undoUnavailable}
@@ -641,6 +691,7 @@ export const Conversation = React.memo(
               </Button>
             </div>
           )}
+          {!agentOnly && goal && renderGoalPopover?.(goalAnchorRef)}
         </div>,
       ),
     )

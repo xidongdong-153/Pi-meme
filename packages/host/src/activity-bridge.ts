@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { effectiveAgentAccess, isBuiltinAgentToolAllowed } from '@pi-meme/contracts/agent-access'
+import { isBuiltinAgentToolAllowed } from '@pi-meme/contracts/permissions'
 import type { ActivityService } from '@pi-meme/automation/server/activities/service'
 import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
@@ -42,8 +42,8 @@ export function createActivityBridge(options: Options) {
       const actor = options.caller(session)
       if (!request || !['start', 'list', 'logs', 'stop'].includes(request.action)) throw new Error('活动服务操作无效')
       const mutating = request.action === 'start' || request.action === 'stop'
-      if (mutating && !isBuiltinAgentToolAllowed('write', effectiveAgentAccess(actor.accessMode, actor.mode)))
-        throw new Error('本地只读模式不能启动或停止项目服务')
+      if (mutating && !isBuiltinAgentToolAllowed('write', actor.accessMode))
+        throw new Error('仅只读模式不能启动或停止项目服务')
       const pendingCwd = request.action === 'start' ? path.resolve(actor.cwd, request.cwd ?? '.') : undefined
       const pendingId = Symbol('activity-start')
       let completeStart: (() => void) | undefined
@@ -60,7 +60,7 @@ export function createActivityBridge(options: Options) {
           signal.aborted ||
           current.mode !== actor.mode ||
           current.accessMode !== actor.accessMode ||
-          (mutating && !isBuiltinAgentToolAllowed('write', effectiveAgentAccess(current.accessMode, current.mode))) ||
+          (mutating && !isBuiltinAgentToolAllowed('write', current.accessMode)) ||
           current.runId !== actor.runId ||
           current.executionGeneration !== actor.executionGeneration ||
           current.epoch !== actor.epoch
@@ -73,7 +73,7 @@ export function createActivityBridge(options: Options) {
             {
               session: ref,
               cwd: current.cwd,
-              accessMode: effectiveAgentAccess(current.accessMode, current.mode),
+              accessMode: current.accessMode,
               sourceAgentId: current.depth === 0 ? undefined : current.agentId,
               sourceRun: current.runId
                 ? {

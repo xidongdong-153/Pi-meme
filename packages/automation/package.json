@@ -25,7 +25,7 @@
     "./shared/schedules/rules": "./src/shared/schedules/rules.ts",
     "./ui/activities/activity-panel": "./src/ui/activities/activity-panel.tsx",
     "./ui/activities/activity-store": "./src/ui/activities/activity-store.ts",
-    "./ui/goals/goal-control": "./src/ui/goals/goal-control.tsx",
+    "./ui/goals/goal-popover": "./src/ui/goals/goal-popover.tsx",
     "./ui/memory/memory-settings": "./src/ui/memory/memory-settings.tsx",
     "./ui/memory/use-memory-settings": "./src/ui/memory/use-memory-settings.ts",
     "./ui/schedules/schedules-page": "./src/ui/schedules/schedules-page.tsx",

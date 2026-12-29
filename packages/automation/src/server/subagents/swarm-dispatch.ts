@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { agentAccessRank, effectiveAgentAccess } from '@pi-meme/contracts/agent-access'
+import { narrowPermissionPreset, permissionPresetRank } from '@pi-meme/contracts/permissions'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import {
   activeAgentStatuses,
@@ -128,7 +128,7 @@ function scoped(entry: DispatchEntry, root: RootState) {
     entry.rootTaskId === root.scope.rootTaskId &&
     entry.epoch === root.scope.epoch &&
     entry.accessRevision === root.scope.accessRevision &&
-    agentAccessRank(entry.accessMode) <= agentAccessRank(root.scope.accessMode) &&
+    permissionPresetRank(entry.accessMode) <= permissionPresetRank(root.scope.accessMode) &&
     (root.scope.mode !== 'plan' || entry.mode === 'plan')
   )
 }
@@ -136,7 +136,7 @@ function scoped(entry: DispatchEntry, root: RootState) {
 function permitsWake(entry: DispatchEntry, target: Pick<AgentSummary, 'mode' | 'accessMode'>) {
   return (
     (entry.mode !== 'plan' || target.mode === 'plan') &&
-    agentAccessRank(entry.accessMode) >= agentAccessRank(effectiveAgentAccess(target.accessMode, target.mode))
+    permissionPresetRank(entry.accessMode) >= permissionPresetRank(target.accessMode)
   )
 }
 
@@ -444,7 +444,7 @@ export class SwarmDispatch {
     const sender = this.runtime.agents(rootId).find((entry) => entry.summary.agentId === operation.agentId)?.summary
     if (!sender) throw new Error('Swarm 发送者已离开')
     const mode = scope.mode === 'plan' || sender.mode === 'plan' ? 'plan' : 'default'
-    return { ...scope, mode, accessMode: effectiveAgentAccess(sender.accessMode, mode, scope.accessMode) }
+    return { ...scope, mode, accessMode: narrowPermissionPreset(sender.accessMode, scope.accessMode) }
   }
 
   private rootAvailable(root: RootState) {
@@ -505,7 +505,7 @@ export class SwarmDispatch {
       if (
         executing &&
         scoped(executing, root) &&
-        agentAccessRank(scope.accessMode) >= agentAccessRank(executing.accessMode)
+        permissionPresetRank(scope.accessMode) >= permissionPresetRank(executing.accessMode)
       )
         tx.setDispatch({ ...executing, completion: undefined })
     }

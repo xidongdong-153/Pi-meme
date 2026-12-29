@@ -12,7 +12,7 @@ import {
   type ScheduleRun,
 } from '@pi-meme/contracts/schedules'
 import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
-import { isAgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { isPermissionPreset } from '@pi-meme/contracts/permissions'
 import { thinkingLevels } from '@pi-meme/contracts/pi'
 import { missedOccurrences, nextOccurrence, validateRule } from '../../shared/schedules/rules'
 import { draftScheduleFromPrompt, type ScheduleDraftComplete } from './draft'
@@ -151,7 +151,7 @@ export class ScheduleService {
       typeof config.model.id !== 'string' ||
       !config.model.id.trim() ||
       !thinkingLevels.includes(config.thinkingLevel) ||
-      !isAgentAccessMode(config.accessMode) ||
+      !isPermissionPreset(config.accessMode) ||
       !Array.isArray(config.agentPlugins) ||
       config.agentPlugins.some((id) => typeof id !== 'string' || !id)
     )
@@ -390,7 +390,7 @@ export class ScheduleService {
       }
       const receipt = await this.api!.sessions.submit(
         target,
-        { delivery: 'start', text: snapshot.prompt, mode: 'default' },
+        { delivery: 'start', text: snapshot.prompt, mode: 'default', interactionMode: 'unattended' },
         { idempotencyKey: `schedule:${snapshot.runId}:submit` },
       )
       const stopped = await this.change(() => {
@@ -425,7 +425,7 @@ export class ScheduleService {
       const run = this.state.runs.find((item) => item.runId === runId)
       if (!run || !inProgress(run)) return
       run.status = status
-      run.error = error
+      run.error = error ?? run.error
       run.finishedAt = this.timestamp()
       run.needsInput = false
       const task = this.state.tasks.find((item) => item.taskId === run.taskId)
@@ -497,14 +497,34 @@ export class ScheduleService {
         event.sessionId &&
         this.state.runs.some((run) => inProgress(run) && run.session?.sessionId === event.sessionId)
       ) {
-        const value = event.value as { event?: { type?: string } }
-        if (['extension_ui_request', 'extension_ui_closed', 'extension_ui_timeout'].includes(value.event?.type ?? ''))
+        const value = event.value as { event?: { type?: string; method?: string; message?: string } }
+        const eventType = value.event?.type ?? ''
+        const unattendedDenied =
+          eventType === 'extension_ui_request' &&
+          value.event?.method === 'notify' &&
+          typeof value.event?.message === 'string' &&
+          value.event.message.includes('UNATTENDED_APPROVAL_REQUIRED')
+        const blockingRequest = eventType === 'extension_ui_request' && value.event?.method !== 'notify'
+        if (
+          unattendedDenied ||
+          blockingRequest ||
+          eventType === 'extension_ui_closed' ||
+          eventType === 'extension_ui_timeout'
+        )
           this.track(
             this.change(
               () => {
                 for (const run of this.state.runs)
-                  if (inProgress(run) && run.session?.sessionId === event.sessionId)
-                    run.needsInput = value.event?.type === 'extension_ui_request'
+                  if (inProgress(run) && run.session?.sessionId === event.sessionId) {
+                    if (unattendedDenied) {
+                      run.needsInput = true
+                      run.error = value.event?.message
+                    } else if (blockingRequest) {
+                      run.needsInput = true
+                    } else if (!run.error?.includes('UNATTENDED_APPROVAL_REQUIRED')) {
+                      run.needsInput = false
+                    }
+                  }
               },
               this.state.runs.find((run) => inProgress(run) && run.session?.sessionId === event.sessionId)?.taskId,
             ),

@@ -21,7 +21,7 @@ import type { SwarmResults, SwarmWorkerInvocation } from '@pi-meme/contracts/swa
 import type { PlanDocument, PlanState, SavePlanInput } from '@pi-meme/contracts/plan'
 import type { InlineExtension, ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { DesktopSettings } from '@pi-meme/contracts/settings'
-import { canUseExternalAgentTools, isAgentAccessMode, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { canLoadCodePlugins, isPermissionPreset, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import { isTaskMode } from '@pi-meme/contracts/plan'
 import type { ResourceSnapshot } from '@pi-meme/contracts/resources'
 import { SdkSession, type RuntimePolicy } from '../sdk/session'
@@ -45,7 +45,7 @@ export type SessionWorkerContext = {
   settings: DesktopSettings
   cwd: string
   resourceSnapshot?: ResourceSnapshot
-  accessMode: () => AgentAccessMode
+  accessMode: () => PermissionPreset
   requestImageGeneration: (request: ImageGenerationRequest, signal?: AbortSignal) => Promise<ImageGenerationReply>
   taskMode: () => import('@pi-meme/contracts/plan').TaskMode
   isSwarmMember: () => boolean
@@ -70,7 +70,13 @@ export type SessionWorkerFactory = (context: SessionWorkerContext) => InlineExte
 export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> = {}) {
   const data = workerData as SessionWorkerData
   if (!parentPort) throw new Error('会话入口只能由 Worker 启动')
-  if (!isAgentAccessMode(data.access) || !isTaskMode(data.taskMode)) throw new Error('Worker 执行权限或模式无效')
+  if (!isPermissionPreset(data.access) || !isTaskMode(data.taskMode)) throw new Error('Worker 执行权限或模式无效')
+  if (
+    data.interactionMode !== undefined &&
+    data.interactionMode !== 'interactive' &&
+    data.interactionMode !== 'unattended'
+  )
+    throw new Error('Worker 交互模式无效')
   const port = parentPort
   const basePaths = createPiRuntimePaths(data.root)
   const paths = data.temporaryRoot ? createTemporaryRuntimePaths(basePaths, data.temporaryRoot) : basePaths
@@ -114,6 +120,17 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
   const stream = createStreamCoalescer((value) => send({ notify: 'event', value }))
   const capabilityOwnership = createCapabilityOwnershipTracker()
   const policy: RuntimePolicy = {
+    getPermissionRules: () =>
+      hostRequest('permissionRules', {}) as Promise<{
+        globalRules: readonly import('@pi-meme/contracts/permissions').PermissionRule[]
+        sessionRules: readonly import('@pi-meme/contracts/permissions').PermissionRule[]
+        networkRules: readonly import('@pi-meme/contracts/permissions').NetworkAccessRule[]
+      }>,
+    addSessionPermissionRule: (rule) =>
+      hostRequest('addSessionPermissionRule', { permissionRule: rule }) as Promise<void>,
+    addGlobalPermissionRule: (rule) =>
+      hostRequest('addGlobalPermissionRule', { permissionRule: rule }) as Promise<void>,
+    appendPermissionAudit: (auditEvent) => hostRequest('permissionAudit', { auditEvent }) as Promise<void>,
     recordTurnChange: (change) => hostRequest('turnChange', { change }) as Promise<string>,
     readVisualization: async (reference) => {
       const { entries, leafId } = await session.getEntries()
@@ -189,7 +206,11 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
       | 'image-generation'
       | 'activity'
       | 'memory'
-      | 'system',
+      | 'system'
+      | 'permissionRules'
+      | 'addSessionPermissionRule'
+      | 'addGlobalPermissionRule'
+      | 'permissionAudit',
     request: object,
     signal?: AbortSignal,
   ): Promise<unknown> {
@@ -302,7 +323,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
         factory: (api) => factory(instrumentBuiltin(api)),
       }
     }
-    for (const plugin of canUseExternalAgentTools(data.access, data.taskMode) ? data.enabledPlugins : []) {
+    for (const plugin of canLoadCodePlugins(data.access) ? data.enabledPlugins : []) {
       if (plugin.id in builtins) throw new Error('外部插件不能替换内置能力')
       extensions.push(
         createCapabilityExtension({
@@ -336,6 +357,7 @@ export function runSessionWorker(builtins: Record<string, SessionWorkerFactory> 
     session.configureInlineExtensions(extensions)
     session.configureCapabilities({ codemodeEnabled: false, mcpEnabled: false })
     session.configureAccess(data.access)
+    session.configureInteractionMode(data.interactionMode ?? 'interactive')
     await session.setSessionMode(data.taskMode)
   })()
   port.on('message', (request: HostWorkerMessage) => {

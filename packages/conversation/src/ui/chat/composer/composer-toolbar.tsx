@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ArrowUp, Check, Lightbulb, ListEnd, LoaderCircle, Play, Plus, RotateCcw, Square, X } from 'lucide-react'
-import type { TaskMode } from '@pi-meme/contracts/plan'
+import { ArrowUp, Check, ListEnd, LoaderCircle, Play, Plus, RotateCcw, Square } from 'lucide-react'
 import type { TaskControl } from './task-control'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { cn } from '@pi-meme/ui/lib/utils'
@@ -8,10 +7,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 export type ComposerToolbarProps = {
   mobile?: boolean
   renderMobilePlusMenu?: (actions: { onAddFiles: () => void; close: (onClosed?: () => void) => void }) => ReactNode
-  goalControl?: ReactNode
   compact?: boolean
-  mode?: TaskMode
-  onMode?: (mode: TaskMode) => void
   taskControl?: TaskControl
   submission: 'send' | 'queue' | 'save'
   disabled: boolean
@@ -75,10 +71,7 @@ export function ComposerTaskButton({
 export function ComposerToolbar({
   mobile = false,
   renderMobilePlusMenu,
-  goalControl,
   compact,
-  mode,
-  onMode,
   taskControl,
   submission,
   disabled,
@@ -91,20 +84,6 @@ export function ComposerToolbar({
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const afterPlusMenuClose = useRef<(() => void) | undefined>(undefined)
   const { label, icon: SubmitIcon } = submissions[submission]
-  const plan =
-    mode === 'plan' && onMode ? (
-      <button
-        type="button"
-        aria-label="关闭计划模式"
-        title="关闭计划模式"
-        disabled={disabled}
-        onClick={() => onMode('default')}
-        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-2 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <Lightbulb className="size-3.5" aria-hidden="true" />
-        <X className="size-3 text-muted-foreground" aria-hidden="true" />
-      </button>
-    ) : null
 
   return (
     <div
@@ -175,13 +154,6 @@ export function ComposerToolbar({
           </button>
         )}
         {!mobile && !compact && access}
-        {!mobile && goalControl}
-        {!mobile && !compact && plan && (
-          <>
-            <span aria-hidden="true" className="mx-1 h-3 w-px shrink-0 bg-border" />
-            {plan}
-          </>
-        )}
       </div>
       <div
         className={cn('composer-controls ml-auto flex min-w-0 items-center justify-end gap-1', !mobile && 'shrink-0')}
@@ -196,7 +168,6 @@ export function ComposerToolbar({
           {model}
         </div>
         {!mobile && compact && access}
-        {!mobile && compact && plan}
         <ComposerTaskButton taskControl={taskControl} disabled={disabled} mobile={mobile} compact={compact} />
         <button
           type="submit"

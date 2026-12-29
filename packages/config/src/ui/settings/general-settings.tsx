@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps } from 'react'
 import type { DesktopSettings, GeneralSessionSettings } from '@pi-meme/contracts/settings'
 import { SettingsCard, SettingsGroup, SettingsRow } from '@pi-meme/ui/components/settings'
 import { Switch } from '@pi-meme/ui/components/ui/switch'
@@ -7,13 +7,11 @@ import { StorageSettings } from './storage-settings'
 
 export function GeneralSettings({
   mobile = false,
-  accessSettings,
   settings,
   onEditor,
   ...storage
 }: {
   mobile?: boolean
-  accessSettings: ReactNode
   settings?: DesktopSettings
   onEditor: (value: GeneralSessionSettings) => void
 } & ComponentProps<typeof StorageSettings>) {
@@ -115,9 +113,6 @@ export function GeneralSettings({
             </div>
           </SettingsRow>
         </SettingsCard>
-      </SettingsGroup>
-      <SettingsGroup title="权限">
-        <SettingsCard>{accessSettings}</SettingsCard>
       </SettingsGroup>
       <StorageSettings mobile={mobile} {...storage} />
     </div>

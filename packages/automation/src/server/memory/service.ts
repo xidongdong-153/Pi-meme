@@ -569,7 +569,7 @@ export class MemoryService {
       !this.state.config.autoLearn ||
       !input.eligible ||
       input.mode !== 'default' ||
-      input.accessMode !== 'full-access'
+      input.accessMode !== 'turbo'
     )
       return undefined
     if (!(await this.options.validateProject(input.projectId))) return undefined

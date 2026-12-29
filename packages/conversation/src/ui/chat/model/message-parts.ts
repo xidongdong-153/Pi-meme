@@ -28,6 +28,7 @@ export function groupMessageParts(
         name: part.name,
         args: part.arguments,
         result: toolRun?.result,
+        ...(toolRun?.permissionTrace ? { permissionTrace: toolRun.permissionTrace } : {}),
         children: nestedTools(part.id, toolsMap),
         status: toolRun?.status || (isLive ? 'running' : 'success'),
       })

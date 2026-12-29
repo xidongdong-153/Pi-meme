@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import type {
   GeneralSessionSettings,
   SettingsSnapshot,
@@ -29,7 +28,6 @@ export type SettingsPageProps = {
   bridge: Pick<SettingsBridge, 'getStorageInfo' | 'storage' | 'appUpdates'> & Pick<ModelsBridge, 'reconnectModels'>
   onBeforeRestart: () => Promise<void>
   onMaintaining: (maintaining: boolean) => void
-  accessSettings: ReactNode
   onEditor: (value: GeneralSessionSettings) => void
   onOperation: (operation: AppearanceOperation) => void
   status?: AppearanceSaveStatus
@@ -58,7 +56,6 @@ export function SettingsPage({
   error,
   bridge,
   onMaintaining,
-  accessSettings,
   onEditor,
   onBeforeRestart,
   ...appearance
@@ -68,7 +65,6 @@ export function SettingsPage({
       {section === 'general' ? (
         <GeneralSettings
           mobile={mobile}
-          accessSettings={accessSettings}
           settings={snapshot?.settings}
           onEditor={onEditor}
           bridge={bridge}

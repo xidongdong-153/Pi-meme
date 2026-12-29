@@ -1,6 +1,11 @@
 import { readPage, readRecord, readText, SystemReadError, type ReadQuery } from '@pi-meme/contracts/system-read'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
-import { defaultAccessMode } from '@pi-meme/contracts/agent-access'
+import {
+  defaultHostPermissionPreferences,
+  defaultPermissionPreset,
+  isHostPermissionPreferences,
+  permissionPresets,
+} from '@pi-meme/contracts/permissions'
 import type { SystemOperation } from '@pi-meme/contracts/system-tools'
 
 type Row = Record<string, unknown>
@@ -320,9 +325,10 @@ function settingsProjection(value: unknown) {
     showContextUsage: bool(source.showContextUsage) ?? true,
     contextWindowArchive: bool(source.contextWindowArchive) ?? false,
     ...fields(source, ['preferredProjectApp']),
-    defaultAccessMode:
-      selected(source.defaultAccessMode, ['read-only', 'workspace-write', 'full-access']) ?? defaultAccessMode,
-    defaultAccessModeSource: source.defaultAccessMode === undefined ? 'application-default' : 'host-configuration',
+    permissions: isHostPermissionPreferences(source.permissions)
+      ? source.permissions
+      : defaultHostPermissionPreferences,
+    permissionsSource: source.permissions === undefined ? 'application-default' : 'host-configuration',
     sidebar: {
       groupMode: selected(row(source.sidebar).groupMode, ['projects', 'merged']) ?? 'unknown',
       sortMode: selected(row(source.sidebar).sortMode, ['recent', 'manual']) ?? 'unknown',
@@ -374,7 +380,7 @@ function permissionsProjection(value: unknown) {
     ui: strings(source.ui),
     beforeSend: strings(source.beforeSend),
     restricted: {
-      maxAccess: selected(restricted.maxAccess, ['read-only', 'workspace-write']) ?? 'unknown',
+      maxAccess: selected(restricted.maxAccess, ['read-only', 'review']) ?? 'unknown',
       capabilities: strings(restricted.capabilities),
       network: rows(restricted.network).map((entry) => ({
         id: text(entry.id),
@@ -533,21 +539,18 @@ export function createSettingsReads(context: SettingsReadContext) {
             const captured = await capture()
             const execution = row(await read(context.execution))
             const mode = selected(execution.mode, ['default', 'plan']) ?? 'unknown'
-            const accessMode =
-              selected(execution.accessMode, ['read-only', 'workspace-write', 'full-access']) ?? 'unknown'
-            const allowed = mode === 'default' && accessMode === 'full-access'
+            const accessMode = selected(execution.accessMode, [...permissionPresets]) ?? 'unknown'
+            const allowed = accessMode === 'turbo'
             return {
               configured,
               captured: captured.tools ? toolsProjection(captured.tools) : { status: 'unknown' },
               effective: {
                 mode,
                 accessMode,
-                externalAgentToolsAllowed: mode === 'unknown' || accessMode === 'unknown' ? 'unknown' : allowed,
+                mcpAllowed: accessMode === 'unknown' ? 'unknown' : accessMode !== 'read-only',
+                codePluginsAllowed: accessMode === 'unknown' ? 'unknown' : allowed,
                 codemodeEnabled: bool(row(captured.tools).codemodeEnabled) ?? 'unknown',
-                mcpEnabled:
-                  !allowed && mode !== 'unknown' && accessMode !== 'unknown'
-                    ? false
-                    : (bool(row(captured.tools).mcpEnabled) ?? 'unknown'),
+                mcpEnabled: accessMode === 'read-only' ? false : (bool(row(captured.tools).mcpEnabled) ?? 'unknown'),
                 source: 'execution-permissions',
               },
             }
@@ -556,16 +559,15 @@ export function createSettingsReads(context: SettingsReadContext) {
             if (args.length) fail('invalid-arguments')
             const settings = await configuration()
             const execution = row(await read(context.execution))
+            const perms = isHostPermissionPreferences(settings.permissions) ? settings.permissions : undefined
             return {
-              defaultAccessMode:
-                selected(settings.defaultAccessMode, ['read-only', 'workspace-write', 'full-access']) ??
-                defaultAccessMode,
+              defaultPreset: perms ? perms.localPreset : defaultPermissionPreset,
+              ...(perms?.maxPreset ? { maxPreset: perms.maxPreset } : {}),
               execution: {
-                accessMode:
-                  selected(execution.accessMode, ['read-only', 'workspace-write', 'full-access']) ?? 'unknown',
+                accessMode: selected(execution.accessMode, [...permissionPresets]) ?? 'unknown',
                 mode: selected(execution.mode, ['default', 'plan']) ?? 'unknown',
               },
-              sandbox: fields(await read(context.sandbox), ['supported', 'platform']),
+              sandbox: fields(await read(context.sandbox), ['supported', 'platform', 'backend', 'credentialIsolation']),
             }
           }
           case 'sandbox.status': {
@@ -780,9 +782,7 @@ export function createSettingsReads(context: SettingsReadContext) {
               return { status: 'unknown', reason: 'execution-snapshot-unavailable', ...page([], query(args[0])) }
             const current = await installed()
             const execution = row(await read(context.execution))
-            const prohibited =
-              execution.mode === 'plan' ||
-              (typeof execution.accessMode === 'string' && execution.accessMode !== 'full-access')
+            const prohibited = typeof execution.accessMode === 'string' && execution.accessMode !== 'turbo'
             return {
               status: 'captured',
               ...page(

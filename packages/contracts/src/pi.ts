@@ -3,6 +3,12 @@ import type { ResourceItem, ResourceOrigin, ResourceSnapshot } from './resources
 import type { QueuedInput, TaskMode } from './plan'
 import type { BranchSkillUsage } from './skills'
 import type { PiUserInputRequest, UserInputAnswer } from './user-input'
+import {
+  piPermissionTraceEntryType,
+  type PiPermissionApprovalRequest,
+  type PiPermissionApprovalResponse,
+  type ToolPermissionTrace,
+} from './permission-approval'
 import type {
   AgentSession,
   JsonAgentSessionEvent,
@@ -84,6 +90,14 @@ export function readPiNestedInteractionEntry(value: unknown): PiNestedInteractio
   return { rootToolCallId, interaction }
 }
 export const piPluginMentionsEntryType = 'pi-meme.plugin-mentions'
+export { piPermissionTraceEntryType }
+export type { ToolPermissionTrace }
+/** 允许写入/投影到历史记录中的 Pi meme 自定义条目类型白名单。 */
+export const piHistoryCustomEntryTypes = [
+  piNestedInteractionEntryType,
+  piPluginMentionsEntryType,
+  piPermissionTraceEntryType,
+] as const
 export type PiPluginMention = { id: string; name: string; offset?: number }
 export type PiThinkingTiming = { startedAt: number; durationMs?: number }
 export type PiModelRequestFailure = { entryId: string; timestamp: number; errorMessage: string }
@@ -160,6 +174,8 @@ export type PiMessage = AgentSession['messages'][number] & {
   retryFailures?: PiModelRequestFailure[]
   /** 按原生调用 ID 绑定的嵌套结果，用于恢复界面及工具产物引用，不加入模型上下文。 */
   nestedInteractions?: PiNestedInteraction[]
+  /** 工具调用的权限审批与执行轨迹留痕（挂在 toolResult 上，按 toolCallId 对应，不加入模型上下文）。 */
+  permissionTrace?: ToolPermissionTrace
   /** 本轮用户消息提及的 Agent 插件展示元数据，不加入模型上下文。 */
   pluginMentions?: PiPluginMention[]
   completedAt?: number
@@ -413,6 +429,10 @@ export type PiState = Pick<
   resourceSnapshot?: ResourceSnapshot
   /** 输入框下一步提示。不写入会话 JSONL，只随状态快照恢复。 */
   composerHint?: string
+  /** 当前会话经「在此对话中始终允许」持久化的会话允许规则数量。 */
+  sessionRuleCount?: number
+  /** 当前有效权限档位的生效来源：host 全局默认 / project 项目覆写 / session 会话覆写。 */
+  presetSource?: import('./permissions').PermissionPresetSource
   model?: PiModel
   modelSelectionRequired?: boolean
   modelFallback?: {
@@ -470,6 +490,8 @@ type PiCoreEvent =
   | { type: 'stop_update'; stopped: boolean }
   | { type: 'skill_usage_update'; usages: BranchSkillUsage[] }
   | { type: 'turn_changes_update'; entryId: string; revision: string }
+  | { type: 'permission_trace'; trace: ToolPermissionTrace }
+  | { type: 'session_permission_rules_changed'; sessionRuleCount: number; revision: number }
   | { type: 'history_rewound' }
   | { type: 'session_saved'; sessionFile: string }
   | { type: 'session_info_changed'; name?: string }
@@ -483,15 +505,19 @@ export type PiEvent = PiCoreEvent & {
   emittedAt?: number
 }
 export type PiExtensionDialogRequest =
-  Extract<RpcExtensionUIRequest, { method: 'select' | 'confirm' | 'input' | 'editor' }> | PiUserInputRequest
+  | Extract<RpcExtensionUIRequest, { method: 'select' | 'confirm' | 'input' | 'editor' }>
+  | PiUserInputRequest
+  | PiPermissionApprovalRequest
 export type PiExtensionEvent =
   | RpcExtensionUIRequest
   | PiUserInputRequest
+  | PiPermissionApprovalRequest
   | { type: 'extension_ui_timeout'; id: string }
   | { type: 'extension_ui_closed'; id: string; reason: 'answered' | 'cancelled' }
 export type PiExtensionError = { type: 'extension_error'; extensionPath: string; event: string; error: string }
 type ResponsePayload<T> = T extends unknown ? Omit<T, 'type' | 'id'> : never
-export type PiExtensionUIResponse = ResponsePayload<RpcExtensionUIResponse> | { answers: UserInputAnswer[] }
+export type PiExtensionUIResponse =
+  ResponsePayload<RpcExtensionUIResponse> | { answers: UserInputAnswer[] } | PiPermissionApprovalResponse
 
 /** 协作消息按消息 ID 关联，避免落盘时间与实时事件时间不同而重复显示。 */
 export function sameMessage(a: PiMessage, b: PiMessage): boolean {

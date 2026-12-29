@@ -1,7 +1,8 @@
 import type { TaskMode, QueuedInput } from '@pi-meme/contracts/plan'
 import * as React from 'react'
-import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
-import { Lightbulb, Undo2, X } from 'lucide-react'
+import type { ClipboardEvent, DragEvent, ReactNode, RefObject } from 'react'
+import { Undo2, X } from 'lucide-react'
+import { builtinCommandIcons } from '@pi-meme/ui/assets/builtin'
 import {
   fileReferenceBasename,
   fileReferenceLocationLabel,
@@ -23,6 +24,11 @@ import type { TaskControl } from './task-control'
 import { ComposerAttachments } from './composer-attachments'
 import { ComposerQueues } from './composer-queues'
 import { ComposerSnowfallCap, ComposerSnowfallFrost } from './composer-snowfall'
+import type { ComposerGoalToken } from './editor-plan-goal-tokens'
+
+export type { ComposerGoalToken, ComposerGoalTokenStatus } from './editor-plan-goal-tokens'
+export type ComposerGoalPopoverAnchor = { getBoundingClientRect: () => DOMRect }
+export type ComposerPlanToken = { onDismissDraft?: () => void }
 
 export type AgentPluginOption = {
   id: string
@@ -60,8 +66,10 @@ export type ComposerProps = {
   sessionName?: string
   sessionNameSuggestion?: import('@pi-meme/ui/components/session-name-input').SessionNameSuggestion
   onRenameSession?: (name: string) => Promise<void>
-  goalControl?: ReactNode
-  goalBanner?: ReactNode
+  planToken?: ComposerPlanToken
+  goalToken?: ComposerGoalToken
+  /** 按锚点渲染 GoalPopover（由上层组合根注入，避免 conversation 反向依赖 automation）。 */
+  renderGoalPopover?: (anchorRef: RefObject<ComposerGoalPopoverAnchor>) => ReactNode
   recoveredInputs?: QueuedInput[]
   onRestoreQueuedInput?: (input: QueuedInput) => void
   sessionKey?: string
@@ -134,7 +142,6 @@ export function Composer({
   composerStore,
   files: sharedFiles,
   mode,
-  onMode,
   onPlanCommand,
   onGoalCommand,
   onCompact,
@@ -143,8 +150,9 @@ export function Composer({
   sessionName,
   sessionNameSuggestion,
   onRenameSession,
-  goalControl,
-  goalBanner,
+  planToken,
+  goalToken,
+  renderGoalPopover,
   recoveredInputs,
   onRestoreQueuedInput,
   sessionKey,
@@ -256,7 +264,6 @@ export function Composer({
           onEditQueueInput,
         }}
       />
-      {!mobile && goalBanner}
       <form
         aria-label="消息输入"
         className={cn(
@@ -339,77 +346,109 @@ export function Composer({
             </button>
           </div>
         ))}
-        {mobile && (mode === 'plan' || selectedSkills.length > 0 || fileReferences.length > 0) && (
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            {mode === 'plan' && onMode && (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onMode('default')}
-                aria-label="关闭计划模式"
-                title="关闭计划模式"
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45"
-              >
-                <Lightbulb className="size-3.5 shrink-0" aria-hidden="true" />
-                <X className="size-3 shrink-0 opacity-80" aria-hidden="true" />
-              </button>
-            )}
-            {selectedSkills.map((skill) => (
-              <button
-                key={skill.name}
-                type="button"
-                disabled={disabled}
-                onClick={() => onSkills(selectedSkills.filter((item) => item.name !== skill.name))}
-                aria-label={`移除技能：${skill.name}`}
-                className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-3 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
-              >
-                <span className="truncate">/{skill.name}</span>
-                <X className="size-3 shrink-0 text-muted-foreground" />
-              </button>
-            ))}
-            {fileReferences.map((ref) => {
-              const location = fileReferenceLocationLabel(ref)
-              const isHeadingLocation = ref.startLine === undefined && Boolean(ref.headingId)
-              return (
-                <span
-                  key={ref.id}
-                  className="composer-file-ref-pill composer-file-ref-pill-stacked"
-                  title={formatFileReferenceFullLabel(ref)}
+        {mobile &&
+          (Boolean(planToken) ||
+            goalToken?.status === 'draft' ||
+            selectedSkills.length > 0 ||
+            fileReferences.length > 0) && (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              {planToken && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => planToken.onDismissDraft?.()}
+                  aria-label="关闭计划模式"
+                  title="关闭计划模式"
+                  className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-3 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onOpenFileReference?.(ref)}
-                    aria-label={`打开代码引用：${formatFileReferenceFullLabel(ref)}`}
-                    className="inline-flex min-w-0 flex-initial items-center gap-1 overflow-hidden"
+                  <img
+                    src={builtinCommandIcons.plan}
+                    alt=""
+                    draggable={false}
+                    className="size-3.5 shrink-0 object-contain"
+                  />
+                  <span className="truncate">/plan</span>
+                  <X className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
+              )}
+              {goalToken?.status === 'draft' && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => goalToken.onDismissDraft?.()}
+                  aria-label="取消创建目标"
+                  title="取消创建目标"
+                  className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-3 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
+                >
+                  <img
+                    src={builtinCommandIcons.goal}
+                    alt=""
+                    draggable={false}
+                    className="size-3.5 shrink-0 object-contain"
+                  />
+                  <span className="truncate">/goal</span>
+                  <X className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
+              )}
+              {selectedSkills.map((skill) => (
+                <button
+                  key={skill.name}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onSkills(selectedSkills.filter((item) => item.name !== skill.name))}
+                  aria-label={`移除技能：${skill.name}`}
+                  className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary px-3 text-xs text-foreground transition-colors active:bg-secondary/70 disabled:opacity-45"
+                >
+                  <span className="truncate">/{skill.name}</span>
+                  <X className="size-3 shrink-0 text-muted-foreground" />
+                </button>
+              ))}
+              {fileReferences.map((ref) => {
+                const location = fileReferenceLocationLabel(ref)
+                const isHeadingLocation = ref.startLine === undefined && Boolean(ref.headingId)
+                return (
+                  <span
+                    key={ref.id}
+                    className="composer-file-ref-pill composer-file-ref-pill-stacked"
+                    title={formatFileReferenceFullLabel(ref)}
                   >
-                    <FileIcon path={ref.path} className="size-3.5 shrink-0" />
-                    <span className="composer-file-ref-text">
-                      <span className="composer-file-ref-name">{fileReferenceBasename(ref.path)}</span>
-                      {location && (
-                        <span
-                          className={cn('composer-file-ref-loc', isHeadingLocation && 'composer-file-ref-loc-heading')}
-                        >
-                          {location}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() =>
-                      composerStore ? composerStore.removeFileReference(ref.id) : onRemoveFileReference?.(ref.id)
-                    }
-                    aria-label={`移除代码引用：${formatFileReferenceFullLabel(ref)}`}
-                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-full opacity-75 active:opacity-100"
-                  >
-                    <X className="size-3" aria-hidden="true" />
-                  </button>
-                </span>
-              )
-            })}
-          </div>
-        )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenFileReference?.(ref)}
+                      aria-label={`打开代码引用：${formatFileReferenceFullLabel(ref)}`}
+                      className="inline-flex min-w-0 flex-initial items-center gap-1 overflow-hidden"
+                    >
+                      <FileIcon path={ref.path} className="size-3.5 shrink-0" />
+                      <span className="composer-file-ref-text">
+                        <span className="composer-file-ref-name">{fileReferenceBasename(ref.path)}</span>
+                        {location && (
+                          <span
+                            className={cn(
+                              'composer-file-ref-loc',
+                              isHeadingLocation && 'composer-file-ref-loc-heading',
+                            )}
+                          >
+                            {location}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() =>
+                        composerStore ? composerStore.removeFileReference(ref.id) : onRemoveFileReference?.(ref.id)
+                      }
+                      aria-label={`移除代码引用：${formatFileReferenceFullLabel(ref)}`}
+                      className="inline-flex size-4 shrink-0 items-center justify-center rounded-full opacity-75 active:opacity-100"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  </span>
+                )
+              })}
+            </div>
+          )}
         <ComposerAttachments
           attachments={attachments}
           onRemoveImage={onRemoveImage}
@@ -440,6 +479,9 @@ export function Composer({
             sessionKey={editorKey ?? sessionKey}
             agentPlugins={agentPlugins}
             mcp={mcp}
+            planToken={planToken}
+            goalToken={goalToken}
+            renderGoalPopover={renderGoalPopover}
             onPlanCommand={onPlanCommand}
             onGoalCommand={onGoalCommand}
             onCompact={onCompact}
@@ -479,9 +521,6 @@ export function Composer({
             mobile={mobile}
             renderMobilePlusMenu={renderMobilePlusMenu}
             compact={compact}
-            goalControl={goalControl}
-            mode={mode}
-            onMode={onMode}
             taskControl={taskControl}
             submission={editingQueue ? 'save' : queuesMessage ? 'queue' : 'send'}
             disabled={disabled}

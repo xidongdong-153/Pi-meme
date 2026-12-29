@@ -1,41 +1,44 @@
-import type { InlineExtension } from '@earendil-works/pi-coding-agent'
+import type { ExtensionAPI, InlineExtension } from '@earendil-works/pi-coding-agent'
 import type { TaskMode } from '@pi-meme/contracts/plan'
-import { isBuiltinAgentToolAllowed } from '@pi-meme/contracts/agent-access'
 
-export function assertPlanTool(mode: TaskMode, name: string) {
-  if (mode === 'plan' && !isBuiltinAgentToolAllowed(name, 'read-only')) throw new Error(`规划模式不能执行工具：${name}`)
+function syncSavePlanTool(pi: ExtensionAPI, mode: TaskMode) {
+  const active = pi.getActiveTools()
+  const hasSavePlan = active.includes('save_plan')
+  if (mode === 'plan' && !hasSavePlan) {
+    if (pi.getAllTools().some((tool) => tool.name === 'save_plan')) pi.setActiveTools([...active, 'save_plan'])
+  } else if (mode !== 'plan' && hasSavePlan) {
+    pi.setActiveTools(active.filter((name) => name !== 'save_plan'))
+  }
 }
 
-/** 嵌套工具同样触发 tool_call；文件修改由只读沙箱拒绝，不判读命令字符串。 */
-export function createPlanGuard(mode: () => TaskMode): InlineExtension {
+/**
+ * 规划模式工作流扩展（与权限彻底解耦）：
+ * 仅按当前任务模式切换 `save_plan` 工具可见性与规划引导提示词，不拦截任何工具或命令。
+ */
+export function createPlanModeExtension(
+  mode: () => TaskMode,
+  registerSync?: (sync: (nextMode: TaskMode) => void) => void,
+): InlineExtension {
   return {
-    name: 'pi-meme-plan-guard',
+    name: 'pi-meme-plan-mode',
     factory: (pi) => {
+      registerSync?.((nextMode) => syncSavePlanTool(pi, nextMode))
       pi.on('session_start', () => {
-        pi.setActiveTools(
-          pi
-            .getActiveTools()
-            .filter((name) =>
-              mode() === 'plan' ? isBuiltinAgentToolAllowed(name, 'read-only') : name !== 'save_plan',
-            ),
-        )
-      })
-      pi.on('tool_call', (event, context) => {
-        assertPlanTool(mode(), event.toolName)
-        if (mode() !== 'plan') return
-        if (context.signal?.aborted) throw new Error('调研操作已取消')
-        if (event.toolName === 'manage_service' && event.input.action !== 'list' && event.input.action !== 'logs')
-          throw new Error('规划模式不允许启动或停止服务')
-      })
-      pi.on('user_bash', () => {
-        assertPlanTool(mode(), 'bash')
+        syncSavePlanTool(pi, mode())
       })
       pi.on('before_agent_start', ({ systemPromptOptions }) => {
-        if (mode() !== 'plan') return
+        syncSavePlanTool(pi, mode())
+        if (mode() !== 'plan') {
+          delete systemPromptOptions.sections.app_plan
+          return
+        }
         systemPromptOptions.sections.app_plan = [
-          '当前为规划模式。只读调研，命令仅可写入会话临时目录。禁止实施、安装、提交、发布或通过网络向外写入。嵌套调用和成员遵守同样限制。',
-          '协调者在处理成员结果和未决限制后用 save_plan 保存完整计划。确认保存成功后简述结果，失败如实报告。保存不授权实施。',
+          '当前处于规划模式。请围绕目标充分调研，并在完成分析后调用 save_plan 保存完整、可执行的计划文档。',
+          '确认保存成功后简述计划要点，失败如实报告。保存计划本身不授权自动实施，需等待用户确认。',
         ].join('\n')
+      })
+      pi.on('session_shutdown', () => {
+        registerSync?.(() => {})
       })
     },
   }

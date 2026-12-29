@@ -74,7 +74,8 @@ export function useExtensionUI(
         event.method === 'confirm' ||
         event.method === 'input' ||
         event.method === 'editor' ||
-        event.method === 'questions'
+        event.method === 'questions' ||
+        event.method === 'permission_approval'
       ) {
         setExtensionDialogs(queue.current.receive(event, source))
       } else if (event.method === 'notify') {

@@ -23,7 +23,7 @@ export function ExtensionDialog({
   sourceName,
 }: {
   sourceName?: string
-  request: Exclude<PiExtensionDialogRequest, { method: 'questions' }>
+  request: Exclude<PiExtensionDialogRequest, { method: 'questions' | 'permission_approval' }>
   onRespond: (id: string, response: PiExtensionUIResponse) => Promise<void>
 }) {
   const editorValue = React.useRef(request.method === 'editor' ? (request.prefill ?? '') : '')
@@ -50,6 +50,9 @@ export function ExtensionDialog({
       setSubmitting(false)
     }
   }
+
+  const isPermissionApproval = (request as PiExtensionDialogRequest).method === 'permission_approval'
+  if (isPermissionApproval) return null
 
   const title = request.title || 'Pi 扩展请求'
 

@@ -9,7 +9,7 @@ import {
   type ScheduledTaskInput,
   type ScheduleRule,
 } from '@pi-meme/contracts/schedules'
-import { agentAccessChoices } from '@pi-meme/ui/lib/agent-access-choices'
+import { permissionPresetChoices } from '@pi-meme/ui/lib/permission-preset-choices'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Input } from '@pi-meme/ui/components/ui/input'
@@ -466,7 +466,7 @@ export function TaskDialog({
                   <div className="rounded-[20px] border border-border/70">
                     <Row label="访问权限">
                       <span className="text-xs text-muted-foreground @min-[500px]:hidden">
-                        {agentAccessChoices.find((choice) => choice.mode === configuration.accessMode)?.label}
+                        {permissionPresetChoices.find((choice) => choice.preset === configuration.accessMode)?.label}
                       </span>
                       {renderAccessSelector(configuration, setConfiguration)}
                     </Row>

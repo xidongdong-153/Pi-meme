@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SettingsBridge } from '@pi-meme/contracts/desktop'
-import type { AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { HostPermissionPreferences } from '@pi-meme/contracts/permissions'
 import type {
   RuntimeSettingsPatch,
   GeneralSessionSettings,
@@ -273,7 +273,7 @@ export function useSettings(
         setSaving(false)
       }
     },
-    saveAccessMode: (mode: AgentAccessMode) => saveRuntime({ defaultAccessMode: mode }),
+    savePermissions: (permissions: HostPermissionPreferences) => saveRuntime({ permissions }),
     saveEditor,
   }
 }

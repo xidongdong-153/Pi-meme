@@ -2,12 +2,14 @@ import { realpath } from 'node:fs/promises'
 import { windowsRuntimeReadPaths } from '../platform/sandbox'
 import type { WindowsSandboxPolicy } from '../platform/process'
 import type { AccessSandboxOptions } from './access-sandbox'
-import { privateHostPaths } from './private-host-files'
+import { isWithin, privateHostPaths } from './private-host-files'
 import { containsCanonicalPath, pathsOverlap, sandboxReadDirectories } from './sandbox-paths'
+import { existingWorkspaceSensitivePaths, resolveGrantTargets, type SandboxGrantPaths } from './sensitive-paths'
 
 export async function windowsSandboxPolicy(
   { mode, cwd, temporary, dataRoot }: AccessSandboxOptions,
   executable: string,
+  grant?: SandboxGrantPaths,
 ): Promise<WindowsSandboxPolicy> {
   const read = [cwd, temporary, ...(await sandboxReadDirectories(dataRoot))]
   const runtime = await windowsRuntimeReadPaths(executable)
@@ -20,18 +22,47 @@ export async function windowsSandboxPolicy(
     read.push(directory)
   }
 
-  const deny: string[] = []
+  const privateDeny: string[] = []
   const { directories, files } = privateHostPaths(dataRoot)
   for (const target of [...directories, ...files]) {
     try {
-      deny.push(await realpath(target))
+      privateDeny.push(await realpath(target))
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     }
   }
+
+  const workspaceSensitive = await existingWorkspaceSensitivePaths(cwd, 'win32')
+  const workspaceDeny = [
+    ...(workspaceSensitive.gitHooksDir ? [workspaceSensitive.gitHooksDir] : []),
+    ...(workspaceSensitive.gitConfigFile ? [workspaceSensitive.gitConfigFile] : []),
+    ...workspaceSensitive.envDirs,
+    ...workspaceSensitive.envFiles,
+  ]
+
+  const [extraReads, extraWrites] = await Promise.all([
+    resolveGrantTargets(grant?.extraReadPaths, dataRoot),
+    resolveGrantTargets(grant?.extraWritePaths, dataRoot),
+  ])
+  const grantedPaths = [...extraReads, ...extraWrites].map((target) => target.path)
+  const filteredWorkspaceDeny = workspaceDeny.filter(
+    (entry) => !grantedPaths.some((allowed) => isWithin(allowed, entry) && isWithin(entry, allowed)),
+  )
+  const deny = [...new Set([...privateDeny, ...filteredWorkspaceDeny])]
+  const write = [temporary, ...(mode === 'review' ? [cwd] : [])]
+  for (const target of extraReads) {
+    if (target.exists) read.push(target.path)
+  }
+  for (const target of extraWrites) {
+    if (target.exists) {
+      read.push(target.path)
+      write.push(target.path)
+    }
+  }
+
   return {
     read: [...new Set(read)],
-    write: [temporary, ...(mode === 'workspace-write' ? [cwd] : [])],
+    write: [...new Set(write)],
     deny,
     allowNetwork: true,
     allowChildren: true,

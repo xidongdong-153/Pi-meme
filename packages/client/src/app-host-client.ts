@@ -76,6 +76,25 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
       resetSession: (ref, options) => call('schedules.resetSession', [ref], options.idempotencyKey),
       draftFromPrompt: (input) => call('schedules.draftFromPrompt', [input]),
     },
+    permissions: {
+      rules: () => call('permissions.rules', []),
+      addRule: (rule, expectedRevision, options) =>
+        transport.call('permissions.addRule', [rule, expectedRevision ?? null], options.idempotencyKey),
+      removeRule: (id, expectedRevision, options) =>
+        transport.call('permissions.removeRule', [id, expectedRevision ?? null], options.idempotencyKey),
+      addNetworkRule: (rule, expectedRevision, options) =>
+        transport.call('permissions.addNetworkRule', [rule, expectedRevision ?? null], options.idempotencyKey),
+      removeNetworkRule: (id, expectedRevision, options) =>
+        transport.call('permissions.removeNetworkRule', [id, expectedRevision ?? null], options.idempotencyKey),
+      projectOverrides: () => call('permissions.projectOverrides', []),
+      setProjectOverride: (cwd, preset, expectedRevision, options) =>
+        transport.call(
+          'permissions.setProjectOverride',
+          [cwd, preset, expectedRevision ?? null],
+          options.idempotencyKey,
+        ),
+      sandboxCapability: () => call('permissions.sandboxCapability', []),
+    },
     capabilities: () => call('capabilities', []),
     swarm: {
       get: (ref, teamId) => call('swarm.get', [ref, teamId]),
@@ -115,6 +134,9 @@ export function createAppHostClient(transport: AppHostTransport): HostApi {
       setPinned: (ref, pinned, options) => call('sessions.setPinned', [ref, pinned], options.idempotencyKey),
       delete: (ref, options) => call('sessions.delete', [ref], options.idempotencyKey),
       configure: (ref, config, options) => call('sessions.configure', [ref, config], options.idempotencyKey),
+      resetPermissionPreset: (ref, options) => call('sessions.resetPermissionPreset', [ref], options.idempotencyKey),
+      clearSessionPermissionRules: (ref, options) =>
+        call('sessions.clearSessionPermissionRules', [ref], options.idempotencyKey),
       submit: (ref, input, options) => call('sessions.submit', [ref, input], options.idempotencyKey),
       stop: (ref, options) => call('sessions.stop', [ref], options.idempotencyKey),
       stopTask: (ref, options) => call('sessions.stopTask', [ref], options.idempotencyKey),

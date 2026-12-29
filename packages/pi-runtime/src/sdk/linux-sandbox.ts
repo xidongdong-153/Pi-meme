@@ -3,6 +3,12 @@ import path from 'node:path'
 import type { AccessSandboxOptions, SandboxLaunch } from './access-sandbox'
 import { isWithin as pathWithin } from './private-host-files'
 import { sandboxReadDirectories } from './sandbox-paths'
+import {
+  existingHostCredentialPaths,
+  existingWorkspaceSensitivePaths,
+  resolveGrantTargets,
+  type SandboxGrantPaths,
+} from './sensitive-paths'
 
 /** mountinfo 中的路径使用八进制转义；按实际 drvfs 挂载识别 Windows 盘。 */
 export function windowsMounts(mountinfo: string): string[] {
@@ -161,12 +167,36 @@ export async function linuxSandboxLaunch(options: AccessSandboxOptions): Promise
     args: [],
     seccomp: unixSocketFilter(),
     hiddenRoots,
-    prepare: async () => {
-      const [dns, publicDirectories, readonly] = await Promise.all([
-        resolverMounts(),
-        sandboxReadDirectories(options.dataRoot),
-        linuxReadonlyMounts([...(options.mode === 'workspace-write' ? [options.cwd] : []), options.temporary]),
-      ])
+    prepare: async (grant?: SandboxGrantPaths) => {
+      const [dns, publicDirectories, readonly, credentials, workspaceSensitive, extraReads, extraWrites] =
+        await Promise.all([
+          resolverMounts(),
+          sandboxReadDirectories(options.dataRoot),
+          linuxReadonlyMounts([...(options.mode === 'review' ? [options.cwd] : []), options.temporary]),
+          existingHostCredentialPaths(undefined, 'linux'),
+          existingWorkspaceSensitivePaths(options.cwd, 'linux'),
+          resolveGrantTargets(grant?.extraReadPaths, options.dataRoot),
+          resolveGrantTargets(grant?.extraWritePaths, options.dataRoot),
+        ])
+      const credentialMasks = [
+        ...credentials.directories.flatMap((directory) => ['--tmpfs', directory, '--remount-ro', directory]),
+        ...credentials.files.flatMap((file) => ['--ro-bind', '/dev/null', file]),
+      ]
+      // 工作区防篡改与 .env 遮罩必须追加在 --bind options.cwd 之后。
+      const workspaceMasks = [
+        ...(workspaceSensitive.gitHooksDir
+          ? ['--ro-bind', workspaceSensitive.gitHooksDir, workspaceSensitive.gitHooksDir]
+          : []),
+        ...(workspaceSensitive.gitConfigFile
+          ? ['--ro-bind', workspaceSensitive.gitConfigFile, workspaceSensitive.gitConfigFile]
+          : []),
+        ...workspaceSensitive.envDirs.flatMap((directory) => ['--tmpfs', directory, '--remount-ro', directory]),
+        ...workspaceSensitive.envFiles.flatMap((file) => ['--ro-bind', '/dev/null', file]),
+      ]
+      const grantMounts = [
+        ...extraReads.filter((target) => target.exists).flatMap((target) => ['--ro-bind', target.path, target.path]),
+        ...extraWrites.filter((target) => target.exists).flatMap((target) => ['--bind', target.path, target.path]),
+      ]
       return {
         args: [
           ...args,
@@ -174,7 +204,7 @@ export async function linuxSandboxLaunch(options: AccessSandboxOptions): Promise
           '--tmpfs',
           options.dataRoot,
           ...publicDirectories.flatMap((directory) => ['--ro-bind', directory, directory]),
-          options.mode === 'workspace-write' ? '--bind' : '--ro-bind',
+          options.mode === 'review' ? '--bind' : '--ro-bind',
           options.cwd,
           options.cwd,
           '--remount-ro',
@@ -183,6 +213,9 @@ export async function linuxSandboxLaunch(options: AccessSandboxOptions): Promise
           options.temporary,
           options.temporary,
           ...readonly,
+          ...credentialMasks,
+          ...workspaceMasks,
+          ...grantMounts,
           ...finish,
         ],
         files: dns.files,

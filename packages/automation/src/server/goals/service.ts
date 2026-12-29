@@ -6,6 +6,7 @@ import {
   isGoalUsageEntry,
   goalRunEntry,
   goalTokens,
+  stripLeadingGoalCommands,
   validateGoalControl,
   validateGoalInput,
 } from '@pi-meme/contracts/goal'
@@ -236,10 +237,11 @@ export class GoalService {
     inputEntryId?: string,
     options?: { temporary?: boolean },
   ) {
-    validateGoalInput(input)
+    const cleanObjective = stripLeadingGoalCommands(input.objective).trim()
+    validateGoalInput({ objective: cleanObjective })
     const isTemporary = Boolean(options?.temporary || session.temporary || (input as { temporary?: boolean }).temporary)
     input = {
-      objective: input.objective,
+      objective: cleanObjective,
       images: input.images,
       skills: input.skills,
       sourceMessageTimestamp: input.sourceMessageTimestamp,

@@ -8,7 +8,7 @@ import {
 } from '@pi-meme/contracts/file-references'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@pi-meme/ui/components/ui/popover'
-import type { AgentPluginOption, ComposerProps } from './composer'
+import type { AgentPluginOption, ComposerGoalPopoverAnchor, ComposerProps } from './composer'
 import { useCommandCompletion } from './use-command-completion'
 import { FileSuggestions } from './file-suggestions'
 import { CommandSuggestions } from './command-suggestions'
@@ -20,6 +20,7 @@ import { editorCaret, editorSelection, readEditorText, setEditorCaret, setEditor
 import { adjacentAtomicToken, editorPluginPositions, movePluginPositions } from './editor-plugin-tokens'
 import { editorFileRefPositions } from './editor-file-ref-tokens'
 import { swarmCommandTokens } from './editor-swarm-token'
+import type { ComposerModeTokens } from './editor-plan-goal-tokens'
 import { applyEditorTransaction, editorDraftNodes, editorMatchesDraft } from './composer-editor-transaction'
 import type { ComposerDraftData } from './composer-state'
 
@@ -34,6 +35,8 @@ function readClipboardText(node: Node, fileRefsById: ReadonlyMap<string, FileCod
     return ref ? formatFileReferenceClipboardText(ref) : ''
   }
   if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined) return ''
+  if (node instanceof HTMLElement && node.dataset.planToken !== undefined) return ''
+  if (node instanceof HTMLElement && node.dataset.goalToken !== undefined) return ''
   if (node instanceof HTMLElement && node.dataset.skillToken !== undefined) return skillMarker
   if (node instanceof HTMLElement && node.dataset.fileToken !== undefined) return node.dataset.fileToken
   if (node instanceof HTMLElement && node.dataset.swarmToken !== undefined) return node.dataset.swarmToken
@@ -55,6 +58,9 @@ export function ComposerEditor({
   sessionKey,
   agentPlugins,
   mcp,
+  planToken,
+  goalToken,
+  renderGoalPopover,
   onPlanCommand,
   onGoalCommand,
   onCompact,
@@ -91,6 +97,9 @@ export function ComposerEditor({
 }: Pick<
   ComposerProps,
   | 'composerStore'
+  | 'planToken'
+  | 'goalToken'
+  | 'renderGoalPopover'
   | 'onPlanCommand'
   | 'onGoalCommand'
   | 'onCompact'
@@ -134,6 +143,11 @@ export function ComposerEditor({
   onEscape?: () => void
 }) {
   const positions = useRef({ sessionKey, draft, offsets: new Map<string, number>() })
+  const editorHadFocus = useRef(false)
+  const wasFocusedBeforeDisable = useRef(false)
+  const prevDisabled = useRef(Boolean(disabled))
+  const disabledRef = useRef(Boolean(disabled))
+  disabledRef.current = Boolean(disabled)
   const plugins = agentPlugins?.mentions ?? emptyPlugins
   const [pluginRevision, redrawPlugins] = useReducer((value: number) => value + 1, 0)
   const [namingSession, setNamingSession] = useState<string | null>(null)
@@ -147,6 +161,10 @@ export function ComposerEditor({
   const virtualAnchorRef = useRef<{ getBoundingClientRect: () => DOMRect }>({
     getBoundingClientRect: () => previewAnchorRect.current,
   })
+  const goalAnchorRect = useRef<DOMRect>(new DOMRect())
+  const goalVirtualAnchorRef = useRef<ComposerGoalPopoverAnchor>({
+    getBoundingClientRect: () => goalAnchorRect.current,
+  })
   const openPreviewTimer = useRef<number | undefined>(undefined)
   const closePreviewTimer = useRef<number | undefined>(undefined)
   const flashTimer = useRef<number | undefined>(undefined)
@@ -154,7 +172,11 @@ export function ComposerEditor({
   const fileRefsByIdRef = useRef(new Map<string, FileCodeReference>())
   const fileRefsById = new Map(fileReferences.map((ref) => [ref.id, ref]))
   fileRefsByIdRef.current = fileRefsById
-  useEffect(() => setNamingSession(null), [sessionKey])
+  useEffect(() => {
+    setNamingSession(null)
+    editorHadFocus.current = false
+    wasFocusedBeforeDisable.current = false
+  }, [sessionKey])
   useEffect(() => {
     setPreviewOpen(false)
     setPreviewRef(null)
@@ -249,6 +271,14 @@ export function ComposerEditor({
   pluginOptions.current = plugins
   const swarmEnabledRef = useRef(swarmEnabled)
   swarmEnabledRef.current = swarmEnabled
+  const modeTokens: ComposerModeTokens | undefined = !mobile
+    ? {
+        plan: Boolean(planToken),
+        goal: goalToken?.status === 'draft' ? goalToken : undefined,
+      }
+    : undefined
+  const modeTokensRef = useRef(modeTokens)
+  modeTokensRef.current = modeTokens
 
   function acceptInput() {
     const element = editor.current
@@ -331,7 +361,7 @@ export function ComposerEditor({
     }
     positions.current.draft = draft
     const pendingFocus = composerStore?.consumePendingFocusSelection() ?? null
-    if (editorMatchesDraft(element, value, swarmEnabled)) {
+    if (editorMatchesDraft(element, value, swarmEnabled, modeTokens)) {
       if (pendingFocus) {
         element.focus()
         setEditorSelection(element, pendingFocus)
@@ -341,11 +371,12 @@ export function ComposerEditor({
     const focused = document.activeElement === element
     const caret = focused ? editorCaret(element) : 0
     const existingSelection = focused && composerStore ? composerStore.getSnapshot().selection : null
-    element.replaceChildren(...editorDraftNodes(value, plugins, swarmEnabled))
+    element.replaceChildren(...editorDraftNodes(value, plugins, swarmEnabled, modeTokens))
     if (pendingFocus) {
       element.focus()
       setEditorSelection(element, pendingFocus)
-    } else if (focused) {
+    } else if (focused && !disabledRef.current) {
+      if (document.activeElement !== element) element.focus({ preventScroll: true })
       if (existingSelection) setEditorSelection(element, existingSelection)
       else setEditorCaret(element, Math.min(caret, draft.length))
     }
@@ -358,9 +389,73 @@ export function ComposerEditor({
     sessionKey,
     pluginRevision,
     swarmEnabled,
+    mobile,
+    Boolean(planToken),
+    goalToken?.id,
+    goalToken?.status,
+    goalToken?.objective,
+    goalToken?.open,
     editor,
     composerStore,
   ])
+
+  useLayoutEffect(() => {
+    if (mobile || !goalToken?.open || goalToken.status === 'draft') return
+    const el = editor.current?.querySelector<HTMLElement>('[data-goal-token]')
+    if (el) goalAnchorRect.current = el.getBoundingClientRect()
+  }, [mobile, goalToken?.open, goalToken?.id, goalToken?.status, draft, editor])
+
+  // 原生监听 focusin/focusout（React 合成 onBlur 在 contenteditable 切换时可能滞后或漏报）。
+  useEffect(() => {
+    const element = editor.current
+    if (!element) return
+    editorHadFocus.current = document.activeElement === element
+    const handleFocusIn = () => {
+      editorHadFocus.current = true
+      wasFocusedBeforeDisable.current = false
+    }
+    const handleFocusOut = () => {
+      if (!mobile && (disabledRef.current || element.getAttribute('contenteditable') === 'false')) {
+        wasFocusedBeforeDisable.current = true
+      } else {
+        editorHadFocus.current = false
+        wasFocusedBeforeDisable.current = false
+      }
+    }
+    element.addEventListener('focusin', handleFocusIn)
+    element.addEventListener('focusout', handleFocusOut)
+    return () => {
+      element.removeEventListener('focusin', handleFocusIn)
+      element.removeEventListener('focusout', handleFocusOut)
+    }
+  }, [editor, sessionKey, mobile])
+
+  // 异步切换模式（如 /plan、/goal）期间编辑器会临时变为 contenteditable="false" 强制失焦到 BODY；
+  // 恢复可编辑后若用户未将焦点移到其他控件，桌面端自动归还焦点与光标。
+  useLayoutEffect(() => {
+    const wasDisabled = prevDisabled.current
+    const isDisabled = Boolean(disabled)
+    prevDisabled.current = isDisabled
+    if (!wasDisabled && isDisabled) {
+      if (!mobile && (editorHadFocus.current || document.activeElement === editor.current)) {
+        wasFocusedBeforeDisable.current = true
+      }
+      return
+    }
+    if (!wasDisabled || isDisabled || !wasFocusedBeforeDisable.current) return
+    wasFocusedBeforeDisable.current = false
+    if (mobile) return
+    const element = editor.current
+    if (!element?.isConnected) return
+    if (
+      document.activeElement !== document.body &&
+      document.activeElement !== null &&
+      document.activeElement !== element
+    )
+      return
+    element.focus({ preventScroll: true })
+    setEditorCaret(element, draft.length)
+  }, [disabled, draft, editor, mobile])
 
   useEffect(() => {
     if (!composerStore) return
@@ -417,6 +512,7 @@ export function ComposerEditor({
             pluginOptions.current,
             selection,
             swarmEnabledRef.current,
+            modeTokensRef.current,
           )
         } finally {
           nativeEdit.current = false
@@ -459,7 +555,12 @@ export function ComposerEditor({
     const selection = window.getSelection()
     if (!selection?.rangeCount || !editor.current?.contains(selection.getRangeAt(0).commonAncestorContainer)) return
     const contents = selection.getRangeAt(0).cloneContents()
-    if (!contents.querySelector('[data-file-token], [data-swarm-token], [data-file-ref-id]')) return
+    if (
+      !contents.querySelector(
+        '[data-file-token], [data-swarm-token], [data-file-ref-id], [data-plan-token], [data-goal-token]',
+      )
+    )
+      return
     event.preventDefault()
     event.clipboardData.setData('text/plain', readClipboardText(contents, fileRefsByIdRef.current))
     if (event.type === 'cut') {
@@ -517,6 +618,16 @@ export function ComposerEditor({
   function handleEditorClick(event: MouseEvent<HTMLDivElement>) {
     const target = event.target instanceof HTMLElement ? event.target : null
     if (!target || !editor.current?.contains(target)) return
+    const goalEl = target.closest<HTMLElement>('[data-goal-token]')
+    if (goalEl) {
+      if (goalEl.dataset.goalToken !== 'draft' && goalToken?.status !== 'draft') {
+        event.preventDefault()
+        event.stopPropagation()
+        goalAnchorRect.current = goalEl.getBoundingClientRect()
+        goalToken?.onTogglePopover?.(!goalToken.open)
+      }
+      return
+    }
     const removeEl = target.closest<HTMLElement>('[data-file-ref-remove]')
     if (removeEl) {
       event.preventDefault()
@@ -622,6 +733,23 @@ export function ComposerEditor({
           const caret = editor.current ? editorCaret(editor.current) : 0
           if (editor.current && (event.key === 'Backspace' || event.key === 'Delete')) {
             const atomic = adjacentAtomicToken(editor.current, event.key === 'Backspace')
+            if (atomic?.kind === 'plan') {
+              event.preventDefault()
+              if (!disabled) planToken?.onDismissDraft?.()
+              return
+            }
+            if (atomic?.kind === 'goal') {
+              event.preventDefault()
+              if (!disabled) {
+                if (atomic.element.dataset.goalToken === 'draft' || goalToken?.status === 'draft') {
+                  goalToken?.onDismissDraft?.()
+                } else {
+                  goalAnchorRect.current = atomic.element.getBoundingClientRect()
+                  goalToken?.onTogglePopover?.(true)
+                }
+              }
+              return
+            }
             if (atomic?.kind === 'file-ref') {
               event.preventDefault()
               const id = atomic.element.dataset.fileRefId
@@ -730,6 +858,7 @@ export function ComposerEditor({
           {fileRefNotice}
         </span>
       )}
+      {!mobile && goalToken && goalToken.status !== 'draft' && renderGoalPopover?.(goalVirtualAnchorRef)}
       {!mobile && (
         <Popover open={previewOpen && Boolean(activePreviewRef)} onOpenChange={setPreviewOpen}>
           <PopoverAnchor virtualRef={virtualAnchorRef} />

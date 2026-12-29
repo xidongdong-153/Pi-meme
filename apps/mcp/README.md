@@ -45,7 +45,7 @@ pnpm start:mcp --config apps/mcp/config.example.json
 ```
 
 - `hosts[].projectIds` 指定可直接访问的项目。先用 `pi_meme_projects_list` 取得真实 ID。设置范围后默认关闭独立聊天，可用 `allowStandaloneSessions` 调整。
-- 各 Host 分别检查 `allowWrites`。`allowProjectRegistration` 需要可写且可访问全部项目。Agent 执行时实际能使用的工具和文件，由目标会话的 `accessMode`、任务模式与平台沙箱决定。
+- 各 Host 分别检查 `allowWrites`。`allowProjectRegistration` 需要可写且可访问全部项目。Agent 执行时实际能使用的工具和文件，由目标会话的权限档位（`accessMode`: `read-only` / `review` / `turbo`）与平台沙箱决定。
 - 多个 Host 时，先用 `pi_meme_hosts` 查看名称，后续调用显式传入 `host`。使用返回的 `ProjectRef`、`SessionRef` 定位目标。
 - 浏览器客户端跨本机端口访问时，将其确切的 HTTP(S) origin 加入 `allowedOrigins`。浏览器和命令行客户端均使用 Bearer 令牌。
 

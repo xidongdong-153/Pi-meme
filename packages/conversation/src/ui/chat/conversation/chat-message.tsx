@@ -6,6 +6,7 @@ import {
   type BrowserAnnotation,
 } from '@pi-meme/contracts/browser-annotations'
 import { parseFileReferencesBlock } from '@pi-meme/contracts/file-references'
+import type { GoalBubbleTokenAction } from '../content/file-reference'
 import { UserMessageContent, type UserMessagePluginInfo } from './user-message-content'
 import { userMessageBubbleClassName } from './user-message-bubble'
 import { UserMessageAttachments } from './user-message-attachments'
@@ -41,6 +42,7 @@ function ChatMessageContent({
   undoUnavailable,
   onCopyError,
   plugins,
+  goalTokenAction,
 }: {
   mobile?: boolean
   message: PiMessage | PendingPrompt['message']
@@ -53,6 +55,7 @@ function ChatMessageContent({
   undoUnavailable?: string
   onCopyError?: (message: string) => void
   plugins?: readonly UserMessagePluginInfo[]
+  goalTokenAction?: GoalBubbleTokenAction
 }) {
   const content = 'content' in message ? message.content : undefined
   const segments = React.useMemo(
@@ -151,6 +154,7 @@ function ChatMessageContent({
                 pluginMentions={pluginMentions}
                 fileReferences={fileRefs}
                 plugins={plugins}
+                goalTokenAction={goalTokenAction}
               />
             ) : typeof content === 'string' ? (
               <MarkdownContent isStreaming={live}>{content}</MarkdownContent>

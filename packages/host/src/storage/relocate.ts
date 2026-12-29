@@ -410,7 +410,7 @@ export async function relocateStorage(oldRoot: string, root: string) {
     }
   }
 
-  const permissionsFile = await physicalPath(root, storageLayoutRelativePaths.agentPermissionsFile)
+  const permissionsFile = await physicalPath(root, storageLayoutRelativePaths.sessionPermissionsFile)
   if (permissionsFile) {
     const permissions = record(await readJson(permissionsFile))
     await writeJson(

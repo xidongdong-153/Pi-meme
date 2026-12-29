@@ -35,7 +35,7 @@ export function editorPluginPositions(editor: HTMLElement) {
 export function adjacentAtomicToken(
   editor: HTMLElement,
   backward: boolean,
-): { kind: 'plugin' | 'file-ref'; element: HTMLElement } | undefined {
+): { kind: 'plugin' | 'file-ref' | 'plan' | 'goal'; element: HTMLElement } | undefined {
   const selection = window.getSelection()
   if (!selection?.isCollapsed || !selection.anchorNode || !editor.contains(selection.anchorNode)) return
   let node: Node = selection.anchorNode
@@ -56,6 +56,8 @@ export function adjacentAtomicToken(
         return { kind: 'file-ref', element: node }
       if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined)
         return { kind: 'plugin', element: node }
+      if (node instanceof HTMLElement && node.dataset.planToken !== undefined) return { kind: 'plan', element: node }
+      if (node instanceof HTMLElement && node.dataset.goalToken !== undefined) return { kind: 'goal', element: node }
       if (node instanceof HTMLElement && node.dataset.skillToken !== undefined) return
       if (node.nodeType === Node.TEXT_NODE && node.textContent) return
       // Chromium 在空的原子节点后补 BR；它与空文本节点都不阻挡退格定位。

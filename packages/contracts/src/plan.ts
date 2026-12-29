@@ -11,12 +11,15 @@ import {
 import type { SkillReference } from './skills'
 
 export type TaskMode = 'default' | 'plan'
+export type InteractionMode = 'interactive' | 'unattended'
 export type PromptReceipt = { entryId: string | null }
 export type MessageOptions = MessageConfiguration & {
   /** 发起窗口用于核对本次普通发送的 RPC 请求 ID。 */
   promptRequestId?: string
   /** 仅由 Host 从已认证的提交上下文写入。 */
   sourceClientId?: string
+  /** 交互模式：无人值守任务（如定时任务）设为 unattended，命中需审批/确认动作立即 fail-closed。 */
+  interactionMode?: InteractionMode
   visualization?: import('./visualize').VisualizationMessageContext
   /** 发送方确认过的会话权限和任务模式修订。 */
   accessRevision?: number
@@ -117,6 +120,7 @@ export type PlanAction = { intent: 'execute' | 'revise'; reference: PlanRef }
 export type PlanEvent =
   | { type: 'plan_saved'; document: PlanDocument }
   | { type: 'plan_state_changed'; state: PlanState; reason: 'saved' | 'restored' }
+  | { type: 'task_mode_changed'; mode: TaskMode }
 export type SavePlanInput = { title: string; markdown: string; reference?: PlanRef }
 
 export function planContextMessage(document: PlanDocument) {
@@ -187,13 +191,36 @@ export function isTaskMode(value: unknown): value is TaskMode {
   return value === 'default' || value === 'plan'
 }
 
+export type PlanCommandMatch = {
+  text: string
+  start: number
+  end: number
+}
+
+/** 匹配消息开头的 `/plan`（或 `/计划`、`/计划模式`）命令令牌，供编辑器与气泡回显共用。 */
+export function findLeadingPlanCommandToken(text: string): PlanCommandMatch | undefined {
+  const match = text.match(/^\s*(\/(?:plan|计划模式|计划))(?=$|\s)/u)
+  if (!match) return undefined
+  const start = match[0].length - match[1].length
+  return { text: match[1], start, end: start + match[1].length }
+}
+
+/** 剥离开头重复的计划命令前缀，避免重复拼接 `/plan /plan`。 */
+export function stripLeadingPlanCommand(text: string): string {
+  let current = text
+  while (true) {
+    const match = findLeadingPlanCommandToken(current)
+    if (!match) return current
+    current = current.slice(match.end).trimStart()
+  }
+}
+
 /** Host 和界面使用同一命令规则；纯命令只切换模式。 */
 export function normalizePlanMessage(
   text: string,
   mode: TaskMode,
 ): { text: string; mode: TaskMode; commandOnly: boolean } {
-  const match = text.match(/^\s*\/(?:plan|计划模式|计划)(?=$|\s)/)
-  if (!match) return { text, mode, commandOnly: false }
-  const body = text.slice(match[0].length).trimStart()
+  if (!findLeadingPlanCommandToken(text)) return { text, mode, commandOnly: false }
+  const body = stripLeadingPlanCommand(text)
   return { text: body, mode: 'plan', commandOnly: !body.trim() }
 }

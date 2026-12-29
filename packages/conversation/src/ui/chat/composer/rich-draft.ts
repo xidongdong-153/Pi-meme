@@ -4,6 +4,8 @@ export function readEditorText(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
   if (node instanceof HTMLElement && node.dataset.pluginToken !== undefined) return ''
   if (node instanceof HTMLElement && node.dataset.fileRefId !== undefined) return ''
+  if (node instanceof HTMLElement && node.dataset.planToken !== undefined) return ''
+  if (node instanceof HTMLElement && node.dataset.goalToken !== undefined) return ''
   if (node instanceof HTMLElement && node.dataset.skillToken !== undefined) return skillMarker
   if (node instanceof HTMLElement && node.dataset.fileToken !== undefined) return node.dataset.fileToken
   if (node instanceof HTMLElement && node.dataset.swarmToken !== undefined) return node.dataset.swarmToken
@@ -20,6 +22,8 @@ export function readEditorText(node: Node): string {
 function logicalEditorText(node: Node): string {
   if (node instanceof HTMLElement && node.dataset.fileToken !== undefined) return node.dataset.fileToken
   if (node instanceof HTMLElement && node.dataset.swarmToken !== undefined) return node.dataset.swarmToken
+  if (node instanceof HTMLElement && (node.dataset.planToken !== undefined || node.dataset.goalToken !== undefined))
+    return ''
   if (
     node instanceof HTMLElement &&
     (node.dataset.pluginToken !== undefined ||
@@ -72,6 +76,11 @@ export function setEditorSelection(editor: HTMLElement, input: { anchor: number;
           text += '\n'
           cursor++
         }
+        if (
+          node instanceof HTMLElement &&
+          (node.dataset.planToken !== undefined || node.dataset.goalToken !== undefined)
+        )
+          continue
         const value = logicalEditorText(node)
         if (node.nodeType === Node.TEXT_NODE) {
           if (offset <= cursor + value.length) return [node, Math.max(0, offset - cursor)]
@@ -116,12 +125,21 @@ export function setEditorCaret(editor: HTMLElement, offset: number) {
   let remaining = offset
   for (const node of editor.childNodes) {
     const length = readEditorText(node).length
-    if (node instanceof HTMLElement && (node.dataset.pluginToken !== undefined || node.dataset.fileRefId !== undefined))
+    if (
+      node instanceof HTMLElement &&
+      (node.dataset.pluginToken !== undefined ||
+        node.dataset.fileRefId !== undefined ||
+        node.dataset.planToken !== undefined ||
+        node.dataset.goalToken !== undefined)
+    )
       continue
     if (
       remaining === length &&
       node.nextSibling instanceof HTMLElement &&
-      (node.nextSibling.dataset.pluginToken !== undefined || node.nextSibling.dataset.fileRefId !== undefined)
+      (node.nextSibling.dataset.pluginToken !== undefined ||
+        node.nextSibling.dataset.fileRefId !== undefined ||
+        node.nextSibling.dataset.planToken !== undefined ||
+        node.nextSibling.dataset.goalToken !== undefined)
     ) {
       remaining = 0
       continue

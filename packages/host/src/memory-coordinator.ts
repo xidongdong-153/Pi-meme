@@ -79,8 +79,7 @@ export class MemoryCoordinator {
     const userText = learningText(message)
     if (!service || !eligible || mode !== 'default' || !userText) return
     const model = selectedModel ?? binding.state.model
-    if (binding.accessMode !== 'full-access' || binding.temporary || !model || !session.project || session.temporary)
-      return
+    if (binding.accessMode !== 'turbo' || binding.temporary || !model || !session.project || session.temporary) return
     const history =
       binding.historySaved && binding.sessionFile ? await readSessionHistory(binding.sessionFile) : undefined
     const before = new Set(history?.sessionEntries?.entries.map((entry) => entry.id) ?? [])
@@ -132,7 +131,7 @@ export class MemoryCoordinator {
       const binding = this.options.pi().readSessionBinding(key)
       if (
         binding.modeRevision !== pending.modeRevision ||
-        binding.accessMode !== 'full-access' ||
+        binding.accessMode !== 'turbo' ||
         binding.state.mode !== 'default' ||
         session.project?.projectId !== pending.ticket.projectId
       )

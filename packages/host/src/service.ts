@@ -23,6 +23,10 @@ import { projectBranchVisualizations } from '@pi-meme/contracts/visualize'
 import { VisualizationStore } from '@pi-meme/visualize/server/store'
 import { ImageConfigStore } from '@pi-meme/agent-capabilities/server/image-generation/config-store'
 import { ImageGenerationService } from '@pi-meme/agent-capabilities/server/image-generation/service'
+import {
+  PermissionRulesStore,
+  ProjectPermissionOverridesStore,
+} from '@pi-meme/agent-capabilities/server/permissions/store'
 import { Readable } from 'node:stream'
 import { GoalService } from '@pi-meme/automation/server/goals/service'
 import { ActivityService } from '@pi-meme/automation/server/activities/service'
@@ -66,11 +70,11 @@ import type {
   Snapshot,
 } from '@pi-meme/contracts/desktop'
 import {
-  canUseExternalAgentTools,
-  effectiveAgentAccess,
+  canLoadCodePlugins,
   isBuiltinAgentToolAllowed,
-  type AgentAccessMode,
-} from '@pi-meme/contracts/agent-access'
+  narrowPermissionPreset,
+  type PermissionPreset,
+} from '@pi-meme/contracts/permissions'
 import type { PiModel, SessionThinkingLevel } from '@pi-meme/contracts/pi'
 import {
   projectSessionActivity,
@@ -83,7 +87,7 @@ import {
 import { PiSessionPool, type ClientView, type RuntimeSdkSession } from '@pi-meme/pi-runtime/session-pool'
 import { createDesktopModelRuntime } from '@pi-meme/pi-runtime/sdk/model-runtime'
 import { loadPiSdk } from '@pi-meme/pi-runtime/sdk/load'
-import { AgentAccessStore } from '@pi-meme/pi-runtime/access-store'
+import { PermissionStore } from '@pi-meme/pi-runtime/permission-store'
 import {
   createPiRuntimePaths,
   createTemporaryRuntimePaths,
@@ -148,6 +152,8 @@ const sessionWrites = new Set([
   'pi:steering-mode',
   'pi:follow-up-mode',
   'pi:access-mode',
+  'pi:reset-session-permission-preset',
+  'pi:clear-session-permission-rules',
   'pi:session-mode',
   'pi:abort',
   'pi:pause',
@@ -227,6 +233,9 @@ const reads = new Set([
   'resources:read-skill',
   'settings:usage-stats',
   'settings:subagents',
+  'permissions:rules',
+  'permissions:project-overrides',
+  'permissions:sandbox-capability',
 ])
 const selections = new Set([
   'pi:fork-reply',
@@ -241,6 +250,8 @@ const selections = new Set([
 export async function createHost(options: HostOptions = {}) {
   const root = hostDataRoot(options.dataRoot)
   const storagePaths = createHostStoragePaths(root)
+  const permissionRulesStore = new PermissionRulesStore(root)
+  const projectPermissionOverridesStore = new ProjectPermissionOverridesStore(root)
   const instanceId = randomUUID()
   const unlock = await lockDataRoot(root)
   let cleanup: (() => Promise<void>) | undefined
@@ -778,7 +789,7 @@ export async function createHost(options: HostOptions = {}) {
       void pi
         .retireSessions((key) => {
           const actor = pi.getSessionContext(key)
-          return actor.accessMode === 'full-access' && (!cwd || actor.cwd === cwd)
+          return actor.accessMode === 'turbo' && (!cwd || actor.cwd === cwd)
         })
         .catch((cause) => emit('error', { generation: 0, message: `MCP 配置已更新，刷新会话失败：${String(cause)}` }))
       systemChanged()
@@ -815,7 +826,7 @@ export async function createHost(options: HostOptions = {}) {
             paths
       const isTemporary = Boolean(effectivePaths.temporaryRoot)
       const swarmAllowed = () => !isTemporary && settings.settings.subagentsEnabled !== false
-      const session = createWorkerSession(cwd, notify, effectivePaths, async (access, taskMode) => {
+      const session = createWorkerSession(cwd, notify, effectivePaths, async (access, _taskMode) => {
         const contextCaptureTargets = new Map<string, { ref: SessionRef; agent?: ContextWindowAgent }>()
         let contextCaptureClosed = false
         const snapshot =
@@ -823,7 +834,7 @@ export async function createHost(options: HostOptions = {}) {
         const disabled = new Set(
           (snapshot.appPlugins ?? []).filter((item) => !item.enabled).map((item) => item.owner.id),
         )
-        const enabledPlugins: EnabledPluginRef[] = !canUseExternalAgentTools(access, taskMode)
+        const enabledPlugins: EnabledPluginRef[] = !canLoadCodePlugins(access)
           ? []
           : parentSessionKey && workerPlugins.has(parentSessionKey)
             ? workerPlugins.get(parentSessionKey)!
@@ -1049,9 +1060,9 @@ export async function createHost(options: HostOptions = {}) {
           },
           imageGeneration: async (request, signal) => {
             const actor = collaboration.goalCaller(session)
-            const permitted = isBuiltinAgentToolAllowed('image_gen', effectiveAgentAccess(actor.accessMode, actor.mode))
+            const permitted = isBuiltinAgentToolAllowed('image_gen', actor.accessMode)
             if (request.action === 'ready') return { ready: permitted && (await imageGeneration.ready()) }
-            if (!permitted) throw new Error('当前任务模式或访问权限不允许生成图片')
+            if (!permitted) throw new Error('当前权限不允许生成图片')
             if (request.action !== 'generate') throw new Error('图片生成请求无效')
             const result = await imageGeneration.generate(request.input, request.sources, {
               cwd: actor.cwd,
@@ -1062,7 +1073,7 @@ export async function createHost(options: HostOptions = {}) {
               assertActive: () => {
                 const current = collaboration.goalCaller(session)
                 if (
-                  !isBuiltinAgentToolAllowed('image_gen', effectiveAgentAccess(current.accessMode, current.mode)) ||
+                  !isBuiltinAgentToolAllowed('image_gen', current.accessMode) ||
                   current.runId !== actor.runId ||
                   current.epoch !== actor.epoch ||
                   current.executionGeneration !== actor.executionGeneration ||
@@ -1085,12 +1096,7 @@ export async function createHost(options: HostOptions = {}) {
                 !['running', 'waiting_children', 'waiting_input'].includes(current.status)
               )
                 throw new SystemReadError('cancelled', '工作台请求来自已结束或过期执行')
-              if (
-                !isBuiltinAgentToolAllowed(
-                  request.write ? 'system_write' : 'system_read',
-                  effectiveAgentAccess(current.accessMode, current.mode),
-                )
-              )
+              if (!isBuiltinAgentToolAllowed(request.write ? 'system_write' : 'system_read', current.accessMode))
                 throw new Error('工作台写操作需要普通模式和完全权限')
             }
             assertActive()
@@ -1210,7 +1216,7 @@ export async function createHost(options: HostOptions = {}) {
               api,
               session: ref,
               terminal,
-              canWrite: isBuiltinAgentToolAllowed('system_write', effectiveAgentAccess(actor.accessMode, actor.mode)),
+              canWrite: isBuiltinAgentToolAllowed('system_write', actor.accessMode),
               identity: JSON.stringify([ref, actor.rootTaskId, actor.runId, actor.epoch, actor.executionGeneration]),
               swarm: swarmAllowed()
                 ? (invocation) => {
@@ -1226,7 +1232,7 @@ export async function createHost(options: HostOptions = {}) {
               results: readResults,
               browserFiles: {
                 prepareUpload: async (paths) => {
-                  const files: Array<{ name: string; dataBase64: string; size: number }> = []
+                  const validated: Array<{ relative: string; size: number }> = []
                   let total = 0
                   for (const relative of paths) {
                     const { root, resolved } = await resolveBrowserRelative(relative)
@@ -1247,6 +1253,108 @@ export async function createHost(options: HostOptions = {}) {
                         throw new SystemReadError('invalid-input', `单个上传文件不能超过 16 MiB：${relative}`)
                       total += info.size
                       if (total > maxBrowserUploadTotalBytes)
+                        throw new SystemReadError('invalid-input', '单次上传文件总大小不能超过 32 MiB')
+                      validated.push({ relative, size: info.size })
+                    } finally {
+                      await handle.close()
+                    }
+                  }
+                  if (session.getInteractionMode() === 'unattended') {
+                    throw new SystemReadError(
+                      'permission-denied',
+                      'UNATTENDED_APPROVAL_REQUIRED: 无人值守任务禁止执行浏览器文件上传',
+                    )
+                  }
+                  assertActive()
+                  const confirmationId = randomUUID()
+                  const onAbort = () => {
+                    void Promise.resolve(session.cancelExtensionUI(confirmationId)).catch(() => {})
+                  }
+                  signal.addEventListener('abort', onAbort, { once: true })
+                  try {
+                    const formatSize = (size: number) =>
+                      size < 1024
+                        ? `${size} B`
+                        : size < 1024 * 1024
+                          ? `${(size / 1024).toFixed(1)} KB`
+                          : `${(size / (1024 * 1024)).toFixed(1)} MB`
+                    const summaryLines = validated.map((item) => `- ${item.relative} (${formatSize(item.size)})`)
+                    const targetPreview = summaryLines.join('\n')
+                    const response = await session.requestPermissionApproval(
+                      {
+                        toolCallId: confirmationId,
+                        toolName: 'browser_upload',
+                        resourceKind: 'browser',
+                        title: '确认上传本地文件到浏览器',
+                        targetPreview,
+                        cwd: actor.cwd,
+                        riskLevel: 'high',
+                        reason: '智能体请求向当前网页上传以下工作区文件（全档位均需单次确认）',
+                        allowedScopes: {
+                          session: false,
+                          sessionDisabledReason: '浏览器文件上传仅支持单次确认',
+                          global: false,
+                          globalDisabledReason: '浏览器文件上传仅支持单次确认',
+                        },
+                      },
+                      { id: confirmationId, timeout: 300_000 },
+                    )
+                    const approved = !('cancelled' in response) && response.permissionDecision === 'allow-once'
+                    void permissionRulesStore
+                      .appendAudit({
+                        sessionKey,
+                        toolCallId: confirmationId,
+                        toolName: 'browser_upload',
+                        resourceKind: 'browser',
+                        targetSummary: validated.map((item) => item.relative).join(', '),
+                        riskLevel: 'high',
+                        outcome: approved ? 'approved-once' : 'denied-user',
+                        sandboxed: false,
+                        reason: approved
+                          ? '用户批准单次浏览器文件上传'
+                          : !('cancelled' in response) && response.instruction
+                            ? response.instruction
+                            : '用户未批准浏览器文件上传',
+                      })
+                      .catch(() => {})
+                    if (!approved) {
+                      if (session.getInteractionMode() === 'unattended') {
+                        throw new SystemReadError(
+                          'permission-denied',
+                          'UNATTENDED_APPROVAL_REQUIRED: 无人值守任务禁止执行浏览器文件上传',
+                        )
+                      }
+                      const detail =
+                        !('cancelled' in response) && response.instruction?.trim()
+                          ? `用户拒绝了浏览器文件上传，并给出后续指示：${response.instruction.trim()}`
+                          : '用户未批准浏览器文件上传'
+                      throw new SystemReadError('permission-denied', detail)
+                    }
+                  } finally {
+                    signal.removeEventListener('abort', onAbort)
+                  }
+                  assertActive()
+                  const files: Array<{ name: string; dataBase64: string; size: number }> = []
+                  let readTotal = 0
+                  for (const { relative } of validated) {
+                    const { root, resolved } = await resolveBrowserRelative(relative)
+                    let realFile: string
+                    try {
+                      realFile = await realpath(resolved)
+                    } catch {
+                      throw new SystemReadError('not-found', `工作区文件不存在：${relative}`)
+                    }
+                    if (realFile !== root && !realFile.startsWith(`${root}${path.sep}`))
+                      throw new SystemReadError('permission-denied', '文件路径越出工作区范围')
+                    assertPublicHostPath(canonicalImageDataRoot, realFile)
+                    const handle = await open(realFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+                    try {
+                      const info = await handle.stat()
+                      if (!info.isFile()) throw new SystemReadError('invalid-input', `只能上传普通文件：${relative}`)
+                      if (info.size > maxBrowserFileBytes)
+                        throw new SystemReadError('invalid-input', `单个上传文件不能超过 16 MiB：${relative}`)
+                      readTotal += info.size
+                      if (readTotal > maxBrowserUploadTotalBytes)
                         throw new SystemReadError('invalid-input', '单次上传文件总大小不能超过 32 MiB')
                       const buffer = Buffer.alloc(info.size)
                       let offset = 0
@@ -1447,7 +1555,7 @@ export async function createHost(options: HostOptions = {}) {
                     configuration: {
                       model: '{provider,id}，使用 models.list 查询',
                       thinkingLevel: 'off | minimal | low | medium | high | xhigh | max',
-                      accessMode: 'read-only | workspace-write | full-access',
+                      accessMode: 'read-only | review | turbo',
                       agentPlugins: 'string[]',
                     },
                   }
@@ -1518,6 +1626,29 @@ export async function createHost(options: HostOptions = {}) {
               : operations.execute(request)
           },
           recordTurnChange: (change) => collaboration.recordTurnChange(session, change),
+          getPermissionRules: async () => {
+            const [globalDoc, sessionRules] = await Promise.all([
+              permissionRulesStore.read(),
+              pi.getSessionPermissionRules(sessionKey),
+            ])
+            return {
+              globalRules: globalDoc.rules,
+              sessionRules,
+              networkRules: globalDoc.networkRules,
+            }
+          },
+          addSessionPermissionRule: async (rule) => {
+            await pi.addSessionPermissionRule(sessionKey, rule)
+          },
+          addGlobalPermissionRule: async (rule) => {
+            await permissionRulesStore.addRule(rule)
+          },
+          appendPermissionAudit: async (auditEvent) => {
+            await permissionRulesStore.appendAudit({
+              sessionKey,
+              ...auditEvent,
+            })
+          },
           activity: (request, signal) => activityBridge.dispatch(session, request, signal),
           swarm: async (request, signal) => {
             if (isTemporary) throw new Error('临时会话不支持 Swarm')
@@ -1561,7 +1692,7 @@ export async function createHost(options: HostOptions = {}) {
       })
       return session
     }
-    const accessStore = new AgentAccessStore(storagePaths.agentPermissionsFile)
+    const accessStore = new PermissionStore(storagePaths.sessionPermissionsFile)
     pi = new PiSessionPool(
       paths.workspaceDataRoot,
       {
@@ -1667,21 +1798,21 @@ export async function createHost(options: HostOptions = {}) {
         await bindRoot(key)
         await collaboration.resumeRoot(key)
       },
-      beforePolicyChange: async (key, access, mode) => {
+      beforePolicyChange: async (key, access, _mode) => {
         await bindRoot(key)
         await collaboration.assertSessionIdle(key)
         appControl?.assertPolicyQueueIdle(key)
         await activityBridge.waitForStarts(key)
         if (appControl) {
           const ref = await appControl.sessionForRuntime(key)
-          appControl.assertActivityAccess(ref, effectiveAgentAccess(access, mode))
+          appControl.assertActivityAccess(ref, access)
         }
       },
-      beforeExecution: async (key, access, mode) => {
+      beforeExecution: async (key, access, _mode) => {
         await activityBridge.waitForStarts(key)
         if (appControl) {
           const ref = await appControl.sessionForRuntime(key)
-          appControl.assertActivityAccess(ref, effectiveAgentAccess(access, mode))
+          appControl.assertActivityAccess(ref, access)
         }
       },
       modeChanged: async (key, mode) => {
@@ -1836,7 +1967,13 @@ export async function createHost(options: HostOptions = {}) {
       codemodeEnabled: true,
       mcpEnabled: settings.settings.mcpEnabled ?? false,
     })
-    if (settings.settings.defaultAccessMode) await pi.configureDefaultAccessMode(settings.settings.defaultAccessMode)
+    pi.configureMaxPreset(settings.settings.permissions?.maxPreset)
+    pi.configureProjectOverrideReader(async (cwd) => (await projectPermissionOverridesStore.get(cwd))?.preset)
+    for (const record of await projectPermissionOverridesStore.list()) {
+      pi.applyProjectPermissionOverride(record.cwd, record.preset)
+    }
+    if (settings.settings.permissions?.localPreset)
+      await pi.configureDefaultAccessMode(settings.settings.permissions.localPreset)
     models = new ModelConfigStore(storagePaths.modelsFile, credentials, paths.agentDir)
     modelService = new ModelService(pi, models)
     await modelService.refreshCatalog()
@@ -2022,7 +2159,14 @@ export async function createHost(options: HostOptions = {}) {
       },
       'host.goals': { goals },
       'host.usage': { sessionsDirectory: paths.sessionsDirectory, backgroundDirectory: backgroundUsageDirectory },
-      'host.chat': { pi, getCwd: () => pi.cwd },
+      'host.chat': {
+        pi,
+        getCwd: () => pi.cwd,
+        permissionRulesStore,
+        projectPermissionOverridesStore,
+        onProjectOverrideChanged: (cwd: string, preset: PermissionPreset | undefined) =>
+          pi.applyProjectPermissionOverride(cwd, preset),
+      },
       'host.workspace': {
         sessionHistoryCacheDirectory: paths.sessionHistoryCacheDirectory,
         pi,
@@ -2331,7 +2475,7 @@ export async function createHost(options: HostOptions = {}) {
         const options = (input && typeof input === 'object' ? input : {}) as {
           sourceSessionKey?: string
           cwd?: string
-          accessMode?: AgentAccessMode
+          accessMode?: PermissionPreset
         }
         if (options.sourceSessionKey && temporarySessions.has(options.sourceSessionKey)) {
           throw new Error('不能从临时会话再创建临时会话')
@@ -2416,6 +2560,8 @@ export async function createHost(options: HostOptions = {}) {
           let tempRecord: ReturnType<typeof pi.createTemporarySession> | undefined
           let tempView: ClientView | undefined
 
+          const maxPreset = settings.settings.permissions?.maxPreset
+          if (targetAccess && maxPreset) targetAccess = narrowPermissionPreset(targetAccess, maxPreset)
           try {
             tempRecord = pi.createTemporarySession(targetCwd, {
               temporaryRoot,
@@ -2689,6 +2835,26 @@ export async function createHost(options: HostOptions = {}) {
         },
       },
       schedules,
+      maxPreset: () => settings.settings.permissions?.maxPreset,
+      permissions: {
+        rules: () => permissionRulesStore.read(),
+        addRule: (rule, opts) => permissionRulesStore.addRule(rule, opts),
+        removeRule: (id, opts) => permissionRulesStore.removeRule(id, opts),
+        addNetworkRule: (rule, opts) => permissionRulesStore.addNetworkRule(rule, opts),
+        removeNetworkRule: (id, opts) => permissionRulesStore.removeNetworkRule(id, opts),
+        projectOverrides: () => projectPermissionOverridesStore.list(),
+        setProjectOverride: async (cwd, preset, opts) => {
+          const records = await projectPermissionOverridesStore.set(cwd, preset, opts)
+          pi.applyProjectPermissionOverride(cwd, preset === 'inherit' ? undefined : preset)
+          return records
+        },
+        sandboxCapability: async () =>
+          (
+            builtins!.services['agent.sandbox'] as {
+              capability: () => import('@pi-meme/contracts/permissions').SandboxCapability
+            }
+          ).capability(),
+      },
       withFileUndo: (cwd, operation) => withFileUndo(cwd, operation),
       hostId,
       root,
@@ -3228,7 +3394,13 @@ export async function createHost(options: HostOptions = {}) {
                 if (
                   key &&
                   !isTempTarget &&
-                  ['pi:set-service-tier', 'pi:access-mode', 'pi:session-mode'].includes(request.method)
+                  [
+                    'pi:set-service-tier',
+                    'pi:access-mode',
+                    'pi:reset-session-permission-preset',
+                    'pi:clear-session-permission-rules',
+                    'pi:session-mode',
+                  ].includes(request.method)
                 )
                   await appControl!.sessionForRuntime(key)
                 if (deletion) {

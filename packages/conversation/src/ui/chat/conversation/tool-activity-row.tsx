@@ -2,7 +2,20 @@ import * as React from 'react'
 import { PluginToolCard } from '@pi-meme/ui/components/plugin-tool-card'
 import type { ActivityItem } from '../model/types'
 import { cn } from '@pi-meme/ui/lib/utils'
-import { BookOpen, ChevronDown, Images, Pencil, Search, Sparkles, SquareTerminal, Wrench } from 'lucide-react'
+import type { ToolPermissionTrace } from '@pi-meme/contracts/permission-approval'
+import {
+  BookOpen,
+  ChevronDown,
+  Images,
+  Pencil,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
+  Sparkles,
+  SquareTerminal,
+  Wrench,
+} from 'lucide-react'
 import {
   extractDiff,
   extractFilePatch,
@@ -26,6 +39,61 @@ import { ActivityDuration } from './activity-duration'
 const MemoFileToolDiff = React.memo(FileToolDiff)
 const NestedToolActivity = React.memo(NestedToolActivityContent)
 export const ToolActivityRow = React.memo(ToolActivityRowContent)
+
+const permissionShieldWrapperClassName = 'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center'
+
+function renderPermissionShield(trace: ToolPermissionTrace | undefined) {
+  if (!trace) return null
+  if (trace.outcome === 'denied-policy' || trace.outcome === 'denied-user') {
+    const label = trace.summary || (trace.outcome === 'denied-user' ? '已由用户拒绝或跳过' : '已被安全策略拒绝')
+    return (
+      <span
+        role="img"
+        title={label}
+        aria-label={label}
+        className={cn(permissionShieldWrapperClassName, 'text-[var(--destructive)]')}
+      >
+        <ShieldOff aria-hidden="true" className="size-3.5" />
+      </span>
+    )
+  }
+  const highRisk = trace.riskLevel === 'high' || trace.riskLevel === 'critical'
+  const approvedOutsideOrHighRisk =
+    (trace.outcome === 'approved-once' || trace.outcome === 'approved-rule') &&
+    (trace.unsandboxedBypass || !trace.sandboxed || highRisk)
+  if (approvedOutsideOrHighRisk || trace.unsandboxedBypass) {
+    const label =
+      trace.summary || (trace.unsandboxedBypass || !trace.sandboxed ? '人工批准 · 沙箱外执行' : '人工批准 · 高危操作')
+    return (
+      <span
+        role="img"
+        title={label}
+        aria-label={label}
+        className={cn(permissionShieldWrapperClassName, 'text-[var(--warning)]')}
+      >
+        <ShieldAlert aria-hidden="true" className="size-3.5" />
+      </span>
+    )
+  }
+  if (trace.sandboxed) {
+    const label =
+      trace.summary ||
+      (trace.outcome === 'approved-once' || trace.outcome === 'approved-rule'
+        ? '人工批准 · 沙箱内执行'
+        : '沙箱内安全执行')
+    return (
+      <span
+        role="img"
+        title={label}
+        aria-label={label}
+        className={cn(permissionShieldWrapperClassName, 'text-muted-foreground')}
+      >
+        <ShieldCheck aria-hidden="true" className="size-3.5" />
+      </span>
+    )
+  }
+  return null
+}
 
 function ToolActivityRowContent({
   item,
@@ -126,6 +194,8 @@ function ToolActivityRowContent({
           {fileChange?.created && !summary.startsWith('已创建 ') && (
             <span className="shrink-0 text-xs text-muted-foreground">新建</span>
           )}
+
+          {renderPermissionShield(item.permissionTrace)}
 
           {isCommandExecution(item) && (
             <ActivityDuration

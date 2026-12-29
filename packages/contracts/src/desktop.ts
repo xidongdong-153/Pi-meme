@@ -26,7 +26,7 @@ import type {
   UndoMessageResult,
 } from './plan'
 import type { UsageStatsSnapshot } from './usage'
-import type { AgentAccessEvent, AgentAccessMode, SessionExecutionPolicy } from './agent-access'
+import type { PermissionEvent, PermissionPreset, SessionExecutionPolicy } from './permissions'
 import type {
   DiscoverModels,
   ConfiguredModel,
@@ -94,7 +94,7 @@ export type Connection = {
   cwd: string
   status: 'idle' | 'connecting' | 'ready' | 'disconnected'
   error?: string
-  accessMode?: AgentAccessMode
+  accessMode?: PermissionPreset
   /** 有此字段的 Host 会在同一修订下发布权限和任务模式。 */
   taskMode?: TaskMode
   accessRevision?: number
@@ -159,7 +159,7 @@ export type DesktopEvent = {
   rootAgentId?: string
   agentId?: string
   runId?: string
-  event: PiEvent | PiExtensionEvent | AgentAccessEvent | CollaborationEvent | PlanEvent | GoalEvent
+  event: PiEvent | PiExtensionEvent | PermissionEvent | CollaborationEvent | PlanEvent | GoalEvent
 }
 export type DesktopError = {
   generation: number
@@ -337,7 +337,7 @@ export interface ChatBridge {
   setFollowUpMode: (sessionKey: string, mode: PiState['followUpMode']) => Promise<PiState>
   setAccessMode: (
     sessionKey: string,
-    mode: AgentAccessMode,
+    mode: PermissionPreset,
     expectedRevision?: number,
   ) => Promise<SessionExecutionPolicy | void>
   getProjectFiles: (cwd: string, query: string) => Promise<ProjectFile[]>

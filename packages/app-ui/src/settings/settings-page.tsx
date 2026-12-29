@@ -10,6 +10,7 @@ import {
   Search,
   Server,
   Settings,
+  Shield,
   Sparkles,
   User,
   Users,
@@ -36,8 +37,7 @@ export const SETTINGS_GROUPS = [
         id: 'general',
         label: '常规',
         icon: Settings,
-        description:
-          '设置任务进度、输入预测、上下文用量显示、默认访问权限、应用存储目录和缓存清理，从本地 Pi 迁移配置。',
+        description: '设置任务进度、输入预测、上下文用量显示、应用存储目录和缓存清理，从本地 Pi 迁移配置。',
       },
       {
         id: 'shortcuts',
@@ -60,6 +60,12 @@ export const SETTINGS_GROUPS = [
     sections: [
       { id: 'models', label: '模型', icon: Sparkles, description: '连接服务商并选择默认模型。' },
       { id: 'image-generation', label: '图片生成', icon: Image, description: '配置生成和编辑图片使用的服务与模型。' },
+      {
+        id: 'permissions',
+        label: '权限',
+        icon: Shield,
+        description: '控制智能体无需请求批准即可访问和运行的内容。',
+      },
       { id: 'subagents', label: 'Swarm', icon: Users, description: '设置 Swarm 成员默认使用的模型和思考强度。' },
       { id: 'memory', label: '记忆', icon: Brain, description: '启停记忆与自动学习，管理项目和通用记忆。' },
     ],

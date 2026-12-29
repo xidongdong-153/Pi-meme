@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, rename, rm, rmdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { WorkspaceDeletionResult } from '@pi-meme/contracts/desktop'
-import type { AgentAccessStore } from '@pi-meme/pi-runtime/access-store'
+import type { PermissionStore } from '@pi-meme/pi-runtime/permission-store'
 import type { HostCollaborationBridge } from '@pi-meme/automation/server/subagents/coordinator'
 import type { GoalService } from '@pi-meme/automation/server/goals/service'
 
@@ -27,7 +27,7 @@ export type PreparedDeletionContext = {
 
 export type SessionCleanupOptions = {
   maintenanceDirectory: string
-  accessStore: AgentAccessStore
+  accessStore: PermissionStore
   collaboration: HostCollaborationBridge
   goals?: GoalService
   prepareArtifacts?: (sessionIds: string[]) => Promise<void>

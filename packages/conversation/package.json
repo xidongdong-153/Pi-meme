@@ -78,6 +78,7 @@
     "./ui/interaction/extension-notices": "./src/ui/interaction/extension-notices.tsx",
     "./ui/interaction/extension-statuses": "./src/ui/interaction/extension-statuses.tsx",
     "./ui/interaction/extension-widgets": "./src/ui/interaction/extension-widgets.tsx",
+    "./ui/interaction/permission-approval-panel": "./src/ui/interaction/permission-approval-panel.tsx",
     "./ui/interaction/use-extension-ui": "./src/ui/interaction/use-extension-ui.ts",
     "./ui/interaction/user-input-panel": "./src/ui/interaction/user-input-panel.tsx",
     "./ui/interaction/user-input-panel.css": "./src/ui/interaction/user-input-panel.css",

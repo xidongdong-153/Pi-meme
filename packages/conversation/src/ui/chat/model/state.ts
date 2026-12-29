@@ -2,7 +2,8 @@ import type { GoalEvent } from '@pi-meme/contracts/goal'
 import { isTaskContinuation } from '@pi-meme/contracts/task-progress'
 import type { CollaborationEvent } from '@pi-meme/contracts/collaboration'
 import type { PlanEvent } from '@pi-meme/contracts/plan'
-import type { AgentAccessEvent } from '@pi-meme/contracts/agent-access'
+import type { PermissionEvent } from '@pi-meme/contracts/permissions'
+import { piPermissionTraceEntryType, type ToolPermissionTrace } from '@pi-meme/contracts/permission-approval'
 import {
   sessionExecutionPhase,
   type PiEvent,
@@ -16,6 +17,36 @@ import type { Snapshot, DesktopEvent } from '@pi-meme/contracts/desktop'
 import type { ChatState, ToolRun } from './types'
 import { sameMessage } from './message-text'
 import { completeThinkingTimings, updateLiveMessage } from './live-message'
+
+function isToolPermissionTrace(value: unknown): value is ToolPermissionTrace {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const record = value as Partial<ToolPermissionTrace>
+  return (
+    typeof record.toolCallId === 'string' &&
+    record.toolCallId.length > 0 &&
+    typeof record.outcome === 'string' &&
+    typeof record.sandboxed === 'boolean'
+  )
+}
+
+function readMessagePermissionTrace(message: PiMessage): ToolPermissionTrace | undefined {
+  if (message.role === 'toolResult') {
+    const candidate = (message as PiMessage & { permissionTrace?: unknown }).permissionTrace
+    if (isToolPermissionTrace(candidate)) return candidate
+    return undefined
+  }
+  if (message.role === 'custom' && message.customType === piPermissionTraceEntryType) {
+    if (isToolPermissionTrace(message.details)) return message.details
+  }
+  return undefined
+}
+
+function withPermissionTrace(
+  traces: Record<string, ToolPermissionTrace> | undefined,
+  trace: ToolPermissionTrace,
+): Record<string, ToolPermissionTrace> {
+  return { ...traces, [trace.toolCallId]: trace }
+}
 
 export const emptyChat: ChatState = {
   messages: [],
@@ -84,16 +115,27 @@ export function fromSnapshot(snapshot: Snapshot): ChatState {
     compactionError: snapshot.state.compactionError,
     composerHint: snapshot.state.composerHint,
     tools: {},
+    permissionTraces: undefined,
   }
+  let traces: Record<string, ToolPermissionTrace> | undefined
   for (const message of snapshot.messages) {
+    const trace = readMessagePermissionTrace(message)
+    if (trace) traces = withPermissionTrace(traces, trace)
     if (message.role === 'assistant') {
       for (const part of message.content) {
         if (part.type === 'toolCall') {
-          state.tools[part.id] = { id: part.id, name: part.name, args: part.arguments, status: 'running' }
+          state.tools[part.id] = {
+            id: part.id,
+            name: part.name,
+            args: part.arguments,
+            ...(traces?.[part.id] ? { permissionTrace: traces[part.id] } : {}),
+            status: 'running',
+          }
         }
       }
     }
     if (message.role === 'toolResult') {
+      const toolTrace = trace ?? state.tools[message.toolCallId]?.permissionTrace ?? traces?.[message.toolCallId]
       state.tools[message.toolCallId] = {
         ...state.tools[message.toolCallId],
         id: message.toolCallId,
@@ -102,8 +144,16 @@ export function fromSnapshot(snapshot: Snapshot): ChatState {
         sourceEntry: message.sourceEntry,
         result: { content: message.content, details: message.details },
         durationMs: message.durationMs,
+        ...(toolTrace ? { permissionTrace: toolTrace } : {}),
         status: message.isError ? 'error' : 'success',
       }
+    }
+  }
+  if (traces) {
+    state.permissionTraces = traces
+    for (const [toolCallId, trace] of Object.entries(traces)) {
+      const existing = state.tools[toolCallId]
+      if (existing && !existing.permissionTrace) existing.permissionTrace = trace
     }
   }
   for (const message of snapshot.messages) {
@@ -182,6 +232,7 @@ function restoreNestedTools(
       ancestor = ancestor.slice(0, ancestor.lastIndexOf('/'))
       if (knownParent(ancestor)) parentToolCallId = ancestor
     }
+    const permissionTrace = previous?.permissionTrace ?? state.permissionTraces?.[call.id]
     state.tools[call.id] = {
       ...previous,
       ...call,
@@ -189,6 +240,7 @@ function restoreNestedTools(
       args: saved?.args ?? previous?.args ?? call.args,
       result: saved?.result ?? previous?.result ?? call.result,
       durationMs: previous?.durationMs ?? call.durationMs,
+      ...(permissionTrace ? { permissionTrace } : {}),
     }
   }
 }
@@ -205,7 +257,7 @@ function mergeRunIntervals(current: PiRunInterval[] | undefined, incoming: PiRun
 
 export function applyEvent(
   state: ChatState,
-  event: PiEvent | AgentAccessEvent | PlanEvent | CollaborationEvent | GoalEvent,
+  event: PiEvent | PermissionEvent | PlanEvent | CollaborationEvent | GoalEvent,
 ): ChatState {
   if ('generationMetrics' in event)
     state = {
@@ -242,7 +294,19 @@ export function applyEvent(
     case 'session_info_changed':
     case 'service_tier_update':
     case 'access_mode_changed':
+    case 'task_mode_changed':
+    case 'session_permission_rules_changed':
       return state
+    case 'permission_trace': {
+      if (!isToolPermissionTrace(event.trace)) return state
+      const { trace } = event
+      const existing = state.tools[trace.toolCallId]
+      return {
+        ...state,
+        permissionTraces: withPermissionTrace(state.permissionTraces, trace),
+        ...(existing ? { tools: { ...state.tools, [trace.toolCallId]: { ...existing, permissionTrace: trace } } } : {}),
+      }
+    }
     case 'goal_updated':
       return { ...state, goal: event.goal, composerHint: undefined }
     case 'goal_cleared':
@@ -431,7 +495,20 @@ export function applyEvent(
         live: event.message.role === 'assistant' ? null : state.live,
         stream: event.message.role === 'assistant' ? emptyChat.stream : state.stream,
       }
+      if (message.role === 'custom' && message.customType === piPermissionTraceEntryType) {
+        const trace = readMessagePermissionTrace(message)
+        if (trace) {
+          next.permissionTraces = withPermissionTrace(state.permissionTraces, trace)
+          const existing = state.tools[trace.toolCallId]
+          if (existing) next.tools = { ...state.tools, [trace.toolCallId]: { ...existing, permissionTrace: trace } }
+        }
+      }
       if (message.role === 'toolResult') {
+        const trace =
+          readMessagePermissionTrace(message) ??
+          state.tools[message.toolCallId]?.permissionTrace ??
+          state.permissionTraces?.[message.toolCallId]
+        if (trace) next.permissionTraces = withPermissionTrace(state.permissionTraces, trace)
         next.tools = {
           ...state.tools,
           [message.toolCallId]: {
@@ -442,6 +519,7 @@ export function applyEvent(
             sourceEntry: message.sourceEntry,
             result: { content: message.content, details: message.details },
             durationMs: message.durationMs ?? state.tools[message.toolCallId]?.durationMs,
+            ...(trace ? { permissionTrace: trace } : {}),
             status: message.isError ? 'error' : 'success',
           },
         }
@@ -482,6 +560,9 @@ export function applyEvent(
               (event.type === 'tool_execution_start' ? (event.emittedAt ?? Date.now()) : undefined),
             durationMs:
               event.type === 'tool_execution_end' ? (event.durationMs ?? previous?.durationMs) : previous?.durationMs,
+            ...(previous?.permissionTrace || state.permissionTraces?.[id]
+              ? { permissionTrace: previous?.permissionTrace ?? state.permissionTraces?.[id] }
+              : {}),
             args: event.type === 'tool_execution_end' ? previous?.args : event.args,
             result:
               event.type === 'tool_execution_end'

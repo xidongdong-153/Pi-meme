@@ -1,8 +1,8 @@
-import type { SessionExecutionPolicy } from '@pi-meme/contracts/agent-access'
+import type { SessionExecutionPolicy } from '@pi-meme/contracts/permissions'
 import type { SessionRef, SubmissionInput, SubmissionReceipt } from '@pi-meme/contracts/app-host'
 import { parseSwarmCommand, removeSwarmCommandTokens } from '@pi-meme/contracts/swarm'
 import type { VisualizationMessageContext } from '@pi-meme/contracts/visualize'
-import { parseGoalCommand, validateGoalInput, type GoalEdit } from '@pi-meme/contracts/goal'
+import { parseGoalCommand, stripLeadingGoalCommands, validateGoalInput, type GoalEdit } from '@pi-meme/contracts/goal'
 import { visibleComposerHint } from './composer/composer-hint'
 import { queuedDraft } from './composer/restore-queued-input'
 import { restoreUserMessageDraft } from './composer/restore-user-message'
@@ -13,7 +13,8 @@ import { prepareComposerMessage } from './composer/plan-input'
 import { SessionMode } from './composer/session-mode'
 import { canStartSwarm, queuesMessage, taskAction, type TaskAction, type TaskControl } from './composer/task-control'
 import {
-  normalizePlanMessage,
+  findLeadingPlanCommandToken,
+  stripLeadingPlanCommand,
   type TaskMode,
   type QueuedInput,
   type MessageConfiguration,
@@ -102,6 +103,7 @@ export type QueueMode = 'steering' | 'followUp'
 export type ComposerSnapshot = {
   selection?: { anchor: number; focus: number } | null
   planDraft?: string
+  planModeDraft?: true
   goalDraft?: true
   draft: string
   selectedSkills: PiSlashCommand[]
@@ -201,6 +203,7 @@ export function useChatSession(options: ChatSessionOptions) {
   const [sendingAttachments, setSendingAttachments] = useState<Attachment[]>([])
   const [failedDrafts, setFailedDrafts] = useState<Array<{ sessionKey: string; composer: ComposerSnapshot }>>([])
   const [planDraft, setPlanDraft] = useState('')
+  const [planModeDraft, setPlanModeDraft] = useState<ComposerSnapshot['planModeDraft']>()
   const [goalDraft, setGoalDraft] = useState<ComposerSnapshot['goalDraft']>()
   const [goalOpen, setGoalOpen] = useState(false)
   const [goalEditing, setGoalEditing] = useState(false)
@@ -232,6 +235,7 @@ export function useChatSession(options: ChatSessionOptions) {
     selection: composerStore.getSnapshot().selection,
     draft,
     planDraft,
+    planModeDraft,
     goalDraft,
     selectedSkills,
     attachments,
@@ -265,6 +269,7 @@ export function useChatSession(options: ChatSessionOptions) {
       composerStore.setSelection(saved.selection ?? null)
       setPendingConfiguration(saved.pendingConfiguration)
       setPlanDraft(saved.planDraft ?? '')
+      setPlanModeDraft(saved.planModeDraft)
       setGoalDraft(saved.goalDraft)
     },
     [composerStore],
@@ -359,6 +364,7 @@ export function useChatSession(options: ChatSessionOptions) {
 
   const clearComposer = useCallback(() => {
     releaseQueueEdit()
+    setPlanModeDraft(undefined)
     setGoalDraft(undefined)
     setPlanDraft('')
     setGoalOpen(false)
@@ -374,6 +380,8 @@ export function useChatSession(options: ChatSessionOptions) {
 
   const reset = useCallback(() => {
     releaseQueueEdit()
+    setPlanModeDraft(undefined)
+    setGoalDraft(undefined)
     setChat(emptyChat)
     sendingPrompt.current = null
     setDraft('')
@@ -525,11 +533,11 @@ export function useChatSession(options: ChatSessionOptions) {
       setGoalEditing(false)
       setGoalOpen(!!goal && goal.status !== 'complete')
       if (!goal || goal.status === 'complete') {
-        changeMode('default')
+        setPlanModeDraft(undefined)
         setGoalDraft(true)
       }
     },
-    [chatStream, changeMode, goalAction, editingQueue],
+    [chatStream, goalAction, editingQueue],
   )
 
   const activateSwarm = useCallback(() => {
@@ -582,29 +590,23 @@ export function useChatSession(options: ChatSessionOptions) {
     } else if (!command.goal && draft !== prefix) {
       composerStore.applyEdit({ draft: prefix }, { anchor: prefix.length, focus: prefix.length })
     }
+    setPlanModeDraft(undefined)
     setGoalDraft(undefined)
     return true
   }, [composerStore])
 
   const activatePlan = useCallback(
     (value: string) => {
-      const key = optionsRef.current.currentSessionKey()
-      const generation = optionsRef.current.currentGeneration()
-      setDraft(value)
-      const revision = composerStore.getSnapshot().revision
-      void changeMode('plan').then((saved) => {
-        if (
-          saved &&
-          mounted.current &&
-          key === optionsRef.current.currentSessionKey() &&
-          generation === optionsRef.current.currentGeneration() &&
-          revision === composerStore.getSnapshot().revision &&
-          readMode() === 'plan'
-        )
-          setDraft(normalizePlanMessage(value, 'plan').text)
-      })
+      if (editingQueue) {
+        optionsRef.current.onError('请先结束消息编辑')
+        return
+      }
+      const body = stripLeadingPlanCommand(value)
+      setDraft((current) => body || (current.trimStart().startsWith('/') ? '' : current))
+      setGoalDraft(undefined)
+      setPlanModeDraft(true)
     },
-    [changeMode, composerStore, readMode],
+    [editingQueue],
   )
 
   const compactNow = useCallback(async () => {
@@ -747,7 +749,19 @@ export function useChatSession(options: ChatSessionOptions) {
         return false
       }
       const startingGoal =
-        !editing && !swarm && !feedback && !planAction && (!!goalDraft || goalCommand?.action === 'start')
+        !editing && !swarm && !feedback && !planAction && (Boolean(goalDraft) || goalCommand?.action === 'start')
+      const startingPlan =
+        !editing &&
+        !swarm &&
+        !feedback &&
+        !planAction &&
+        !startingGoal &&
+        (Boolean(planModeDraft) || Boolean(findLeadingPlanCommandToken(draft)))
+      const rawBody = startingGoal
+        ? stripLeadingGoalCommands(goalCommand?.action === 'start' ? goalCommand.objective : draft)
+        : startingPlan
+          ? stripLeadingPlanCommand(draft)
+          : draft
       const normalized = planAction
         ? {
             text: draft,
@@ -756,12 +770,22 @@ export function useChatSession(options: ChatSessionOptions) {
           }
         : swarm
           ? { text: draft, mode: selectedMode, commandOnly: false }
-          : prepareComposerMessage(
-              goalCommand?.action === 'start' ? goalCommand.objective : draft,
-              startingGoal ? 'default' : selectedMode,
-            )
+          : startingGoal
+            ? { text: rawBody, mode: 'default' as const, commandOnly: false }
+            : startingPlan
+              ? {
+                  text: rawBody,
+                  mode: 'plan' as const,
+                  commandOnly: !rawBody.replaceAll(skillMarker, '').trim(),
+                }
+              : editing
+                ? { text: draft, mode: queueEdit.current?.mode ?? selectedMode, commandOnly: false }
+                : feedback
+                  ? { text: draft, mode: selectedMode, commandOnly: false }
+                  : prepareComposerMessage(draft, 'default')
       const messageMode = normalized.mode
-      if (!planAction && messageMode !== selectedMode) {
+      const isRunningQueue = queuesMessage(chatStream.getSnapshot())
+      if (!planAction && !editing && !isRunningQueue && messageMode !== selectedMode) {
         if (!(await changeMode(messageMode))) return false
         if (
           isSwitching() ||
@@ -775,6 +799,10 @@ export function useChatSession(options: ChatSessionOptions) {
         accessRevision = currentExecutionPolicy()?.accessRevision
       }
       if (normalized.commandOnly) {
+        if (startingPlan) {
+          setPlanModeDraft(true)
+          setGoalDraft(undefined)
+        }
         setDraft(normalized.text)
         return false
       }
@@ -808,13 +836,26 @@ export function useChatSession(options: ChatSessionOptions) {
         }
       }
       // 插件只处理目标正文。新发和历史重发均保留显式标签，未改写正文时保留标签原位置。
-      const text = swarm ? (draft === swarm.goal ? source.draft : `/swarm ${draft.trim()}`) : normalized.text
+      const planPrefix = startingPlan ? '/plan ' : ''
+      const text = swarm
+        ? draft === swarm.goal
+          ? source.draft
+          : `/swarm ${draft.trim()}`
+        : planPrefix
+          ? `${planPrefix}${normalized.text}`
+          : normalized.text
       const trimmedText = text.trim()
       const mentionIds = swarm ? source.pluginMentions : pluginMentions
       const mentionAnchors = swarm ? source.pluginAnchors : pluginAnchors
       const anchorBase = swarm ? (draft === swarm.goal ? source.draft : text) : draft
+      const matchedBodyStart = startingPlan ? anchorBase.indexOf(normalized.text.trim()) : -1
       const matchedStart = trimmedText ? anchorBase.indexOf(trimmedText) : -1
-      const leadingShift = matchedStart >= 0 ? matchedStart : anchorBase.length - anchorBase.trimStart().length
+      const leadingShift = startingPlan
+        ? (matchedBodyStart >= 0 ? matchedBodyStart : anchorBase.length - anchorBase.trimStart().length) -
+          planPrefix.length
+        : matchedStart >= 0
+          ? matchedStart
+          : anchorBase.length - anchorBase.trimStart().length
       const submittedPluginMentions: PiPluginMention[] = mentionIds.map((id) => ({
         id,
         name: optionsRef.current.resolvePluginName?.(id) ?? id,
@@ -951,9 +992,11 @@ export function useChatSession(options: ChatSessionOptions) {
       const sendMode = running ? 'followUp' : 'prompt'
       const generation = currentGeneration()
       setScrollRequest((previous) => ({ sessionKey, version: (previous?.version ?? 0) + 1 }))
-      const submittedDraft = swarm
+      const submittedDraft: ComposerSnapshot = swarm
         ? {
             draft: source.draft,
+            planModeDraft,
+            goalDraft,
             selectedSkills: source.selectedSkills,
             pluginMentions: source.pluginMentions,
             pluginAnchors: source.pluginAnchors,
@@ -964,6 +1007,8 @@ export function useChatSession(options: ChatSessionOptions) {
           }
         : {
             draft,
+            planModeDraft,
+            goalDraft,
             selectedSkills,
             pluginMentions,
             pluginAnchors,
@@ -1000,7 +1045,9 @@ export function useChatSession(options: ChatSessionOptions) {
       if (attachments.length > 0) setSendingAttachments((current) => [...current, ...attachments])
       onError('')
       dismissComposerHint()
-      if (!feedback && !planAction)
+      if (!feedback && !planAction) {
+        setPlanModeDraft(undefined)
+        setGoalDraft(undefined)
         composerStore.patch({
           draft: '',
           selectedSkills: [],
@@ -1009,6 +1056,7 @@ export function useChatSession(options: ChatSessionOptions) {
           fileReferenceAnchors: {},
           attachments: [],
         })
+      }
       let accepted = false
       const clearedRevision = composerStore.getSnapshot().revision
       const request = running ? null : Symbol(sessionKey)
@@ -1145,9 +1193,11 @@ export function useChatSession(options: ChatSessionOptions) {
         const draftKey = sameSession && currentKey ? currentKey : sessionKey
         if (!feedback && !planAction) {
           const background = onSendFailed?.(draftKey, submittedDraft)
-          if (sameSession && composerStore.getSnapshot().revision === clearedRevision)
+          if (sameSession && composerStore.getSnapshot().revision === clearedRevision) {
             composerStore.patch(submittedDraft)
-          else if (sameSession || background === 'occupied')
+            setPlanModeDraft(submittedDraft.planModeDraft)
+            setGoalDraft(submittedDraft.goalDraft)
+          } else if (sameSession || background === 'occupied')
             setFailedDrafts((values) => [...values, { sessionKey: draftKey, composer: submittedDraft }])
         }
         if (sameSession) {
@@ -1166,6 +1216,7 @@ export function useChatSession(options: ChatSessionOptions) {
       }
     },
     [
+      planModeDraft,
       goalDraft,
       goalAction,
       activateGoal,
@@ -1318,8 +1369,9 @@ export function useChatSession(options: ChatSessionOptions) {
         if (owns()) {
           sendingPrompt.current = null
           promptPending.current = false
-          setGoalDraft(undefined)
           const restored = restoreUserMessageDraft(message, optionsRef.current.commands)
+          setPlanModeDraft(restored.planMode)
+          setGoalDraft(restored.goalMode ? true : undefined)
           const caret = { anchor: restored.caretEnd, focus: restored.caretEnd }
           composerStore.patch({
             draft: restored.draft,
@@ -1472,6 +1524,8 @@ export function useChatSession(options: ChatSessionOptions) {
         const restored = queuedDraft(input, optionsRef.current.commands)
         queueEdit.current = { id, key, restore: latestComposer.current, mode: previousMode }
         setEditingQueue(id)
+        setPlanModeDraft(restored.planMode)
+        setGoalDraft(undefined)
         composerStore.patch({
           draft: restored.draft,
           selectedSkills: restored.selectedSkills,
@@ -1514,6 +1568,8 @@ export function useChatSession(options: ChatSessionOptions) {
       return
     }
     const restored = queuedDraft(input, optionsRef.current.commands)
+    setPlanModeDraft(restored.planMode)
+    setGoalDraft(undefined)
     composerStore.patch({
       draft: restored.draft,
       selectedSkills: restored.selectedSkills,
@@ -1584,6 +1640,8 @@ export function useChatSession(options: ChatSessionOptions) {
         attachments: value.attachments,
         queueMode: value.queueMode,
       })
+      setPlanModeDraft(value.planModeDraft)
+      setGoalDraft(value.goalDraft)
       setFailedDrafts((values) => values.filter((item) => item !== failed))
     },
     captureChat: chatStream.getSnapshot,
@@ -1595,6 +1653,8 @@ export function useChatSession(options: ChatSessionOptions) {
     activateGoal,
     activateSwarm,
     compactNow,
+    planModeDraft,
+    setPlanModeDraft,
     goalDraft,
     setGoalDraft,
     goalOpen,

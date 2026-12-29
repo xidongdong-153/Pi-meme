@@ -1,4 +1,5 @@
 import { parseFileReferencesBlock, type FileCodeReference } from '@pi-meme/contracts/file-references'
+import { findLeadingPlanCommandToken, stripLeadingPlanCommand } from '@pi-meme/contracts/plan'
 import { restoreAnnotationAttachments } from './image-attachment'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { QueuedInput } from '@pi-meme/contracts/plan'
@@ -28,7 +29,7 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
     (input.images ?? []).map((image) => ({ ...image, id: crypto.randomUUID() })),
   )
   const parsedFileRefs = parseFileReferencesBlock(restored.text)
-  let draft = skillMessageParts(parsedFileRefs.text)
+  let rawDraft = skillMessageParts(parsedFileRefs.text)
     .map((part) => {
       if (part.type === 'text') return part.text.replaceAll(skillMarker, restoreReference)
       const skill = commands.find(
@@ -48,8 +49,11 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
       index++
       continue
     }
-    draft += ` ${restoreReference()}`
+    rawDraft += ` ${restoreReference()}`
   }
+  const hasLeadingPlan = Boolean(findLeadingPlanCommandToken(rawDraft))
+  const draft = hasLeadingPlan ? stripLeadingPlanCommand(rawDraft) : rawDraft
+  const leadingShift = rawDraft.length - draft.length
   const attachments: ComposerAttachment[] = [
     ...restored.attachments,
     ...parts.attachments.map((file) => ({ ...file, id: crypto.randomUUID(), type: 'file' as const })),
@@ -59,7 +63,7 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
   for (const mention of input.pluginMentions ?? []) {
     if (pluginMentions.includes(mention.id)) continue
     pluginMentions.push(mention.id)
-    pluginAnchors[mention.id] = Math.max(0, Math.min(draft.length, mention.offset ?? 0))
+    pluginAnchors[mention.id] = Math.max(0, Math.min(draft.length, (mention.offset ?? 0) - leadingShift))
   }
   const fileReferences: FileCodeReference[] = []
   const fileReferenceAnchors: Record<string, number> = {}
@@ -67,10 +71,11 @@ export function queuedDraft(input: QueuedInput, commands: PiSlashCommand[]) {
     if (fileReferences.some((item) => item.id === ref.id)) continue
     const { offset, ...clean } = ref
     fileReferences.push(clean)
-    fileReferenceAnchors[ref.id] = Math.max(0, Math.min(draft.length, offset ?? draft.length))
+    fileReferenceAnchors[ref.id] = Math.max(0, Math.min(draft.length, (offset ?? rawDraft.length) - leadingShift))
   }
   return {
     draft,
+    ...(hasLeadingPlan || input.mode === 'plan' ? { planMode: true as const } : {}),
     selectedSkills,
     pluginMentions,
     pluginAnchors,

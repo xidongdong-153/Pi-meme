@@ -2,6 +2,7 @@ import { readTaskProgress } from '@pi-meme/contracts/task-progress'
 import { messageText } from './message-text'
 import { nestedTools, toolTreeIndex } from './nested-tools'
 import { retainTurns, sameItems } from './stable-turns'
+import { piPermissionTraceEntryType } from '@pi-meme/contracts/permission-approval'
 import type { PiImage, PiMessage, PiRunInterval, PiTurnOrigin } from '@pi-meme/contracts/pi'
 import type { ActivityItem, AgentStatusEvent, ChatState, TurnActivity, TurnChunk } from './types'
 
@@ -80,6 +81,7 @@ export function groupConversationTurns(
       result: t.result,
       startedAt: t.startedAt,
       durationMs: t.durationMs,
+      ...(t.permissionTrace ? { permissionTrace: t.permissionTrace } : {}),
       status: t.status,
       children: nestedTools(t.id, toolsMap),
     }))
@@ -288,7 +290,7 @@ export function groupConversationTurns(
     }
     const msg = item.message
     if (!msg || msg.role === 'system') continue
-    if (msg.role === 'custom' && !msg.display) continue
+    if (msg.role === 'custom' && (!msg.display || msg.customType === piPermissionTraceEntryType)) continue
 
     if (msg.role === 'user') {
       flushTurn(false, msg.timestamp)
@@ -403,6 +405,7 @@ export function groupConversationTurns(
                 result: toolRun?.result,
                 startedAt: toolRun?.startedAt,
                 durationMs: toolRun?.durationMs,
+                ...(toolRun?.permissionTrace ? { permissionTrace: toolRun.permissionTrace } : {}),
                 children: nestedTools(part.id, toolsMap),
                 status: toolRun?.status || (isAgentRunning ? 'running' : 'success'),
               },

@@ -108,6 +108,7 @@ export class ComposerDrafts {
     if (
       current &&
       (current.planDraft ||
+        current.planModeDraft ||
         current.draft ||
         current.goalDraft ||
         current.attachments.length ||
@@ -162,6 +163,7 @@ export class ComposerDrafts {
       const composer: ComposerSnapshot = {
         draft: value.draft,
         ...(typeof value.planDraft === 'string' ? { planDraft: value.planDraft } : {}),
+        ...(value.planModeDraft ? { planModeDraft: true as const } : {}),
         selectedSkills: value.selectedSkills,
         ...(value.goalDraft ? { goalDraft: true as const } : {}),
         ...(value.pluginMentions?.length ? { pluginMentions: value.pluginMentions } : {}),
@@ -212,6 +214,7 @@ export class ComposerDrafts {
     [...this.values.values()].some(
       (composer) =>
         composer.planDraft ||
+        composer.planModeDraft ||
         composer.draft ||
         composer.goalDraft ||
         composer.attachments.length ||
@@ -226,6 +229,7 @@ export class ComposerDrafts {
         composer.attachments.some((attachment) => !attachment.browserAnnotation) ||
         ((composer.draft ||
           composer.planDraft ||
+          composer.planModeDraft ||
           composer.goalDraft ||
           composer.selectedSkills.length ||
           composer.fileReferences?.length ||
@@ -265,6 +269,7 @@ export class ComposerDrafts {
         composer &&
         (composer.draft ||
           planDraft ||
+          composer.planModeDraft ||
           composer.goalDraft ||
           composer.selectedSkills.length ||
           composer.fileReferences?.length ||
@@ -276,6 +281,7 @@ export class ComposerDrafts {
           JSON.stringify({
             draft: composer.draft,
             ...(planDraft ? { planDraft } : {}),
+            ...(composer.planModeDraft ? { planModeDraft: composer.planModeDraft } : {}),
             ...(composer.goalDraft ? { goalDraft: composer.goalDraft } : {}),
             selectedSkills: composer.selectedSkills,
             ...(composer.pluginMentions?.length

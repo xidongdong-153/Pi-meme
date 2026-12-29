@@ -1,4 +1,5 @@
 import type { Goal } from '@pi-meme/contracts/goal'
+import type { ToolPermissionTrace } from '@pi-meme/contracts/permission-approval'
 import type { AgentMailboxMessage, AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { BranchSkillUsage } from '@pi-meme/contracts/skills'
 import type { QueuedInput, PlanDocument, PlanState, PlanCheckpoint } from '@pi-meme/contracts/plan'
@@ -29,6 +30,7 @@ export type ToolRun = {
   result?: unknown
   startedAt?: number
   durationMs?: number
+  permissionTrace?: ToolPermissionTrace
   status: 'running' | 'success' | 'error'
 }
 export type ChatCompactionState = {
@@ -55,6 +57,7 @@ export type ChatState = {
   live: Extract<PiMessage, { role: 'assistant' }> | null
   stream: LiveStream
   tools: Record<string, ToolRun>
+  permissionTraces?: Record<string, ToolPermissionTrace>
   paused?: boolean
   queuePaused?: boolean
   stopped?: boolean
@@ -106,6 +109,7 @@ export type ActivityItem =
       result?: unknown
       startedAt?: number
       durationMs?: number
+      permissionTrace?: ToolPermissionTrace
       status?: 'running' | 'success' | 'error'
     }
 

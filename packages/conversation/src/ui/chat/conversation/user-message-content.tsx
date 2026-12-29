@@ -7,6 +7,8 @@ import {
   type FileCodeReference,
 } from '@pi-meme/contracts/file-references'
 import type { PiPluginMention } from '@pi-meme/contracts/pi'
+import { findLeadingGoalCommandToken } from '@pi-meme/contracts/goal'
+import { findLeadingPlanCommandToken } from '@pi-meme/contracts/plan'
 import { findSwarmCommandTokens } from '@pi-meme/contracts/swarm'
 import { skillMarker, skillMessageParts } from '@pi-meme/contracts/skills'
 import { FileIcon } from '@pi-meme/ui/components/file-icon'
@@ -18,7 +20,7 @@ import {
   inlineTokenLabelClassName,
   inlineTokenResourceClassName,
 } from '../composer/editor-token-style'
-import { FileReferences } from '../content/file-reference'
+import { FileReferences, type GoalBubbleTokenAction } from '../content/file-reference'
 import { MarkdownLinkContext } from '../content/markdown-link'
 
 export type UserMessagePluginInfo = {
@@ -126,8 +128,12 @@ function PluginToken({ mention, resolved }: { mention: PiPluginMention; resolved
   )
 }
 
-function alignOffsetOutsideAtomicTokens(text: string, localOffset: number): number {
+function alignOffsetOutsideAtomicTokens(text: string, localOffset: number, leadingCommand = false): number {
+  const leadingPlan = leadingCommand ? findLeadingPlanCommandToken(text) : undefined
+  const leadingGoal = leadingCommand && !leadingPlan ? findLeadingGoalCommandToken(text) : undefined
   const ranges = [
+    ...(leadingPlan ? [{ start: leadingPlan.start, end: leadingPlan.end }] : []),
+    ...(leadingGoal ? [{ start: leadingGoal.start, end: leadingGoal.end }] : []),
     ...composerReferences(text).map((reference) => ({ start: reference.start, end: reference.end })),
     ...findSwarmCommandTokens(text).map((token) => ({ start: token.start, end: token.end })),
   ]
@@ -203,11 +209,12 @@ function userMessageParts(
       continue
     }
     const end = cursor + part.text.length
+    const isLeading = cursor === 0
     const segmentItems: Array<{ item: OffsetInlineItem; localOffset: number; index: number }> = []
     while (nextItem < ordered.length && ordered[nextItem]!.offset < end) {
       const item = ordered[nextItem++]!
       const rawLocal = Math.max(0, item.offset - cursor)
-      const alignedLocal = alignOffsetOutsideAtomicTokens(part.text, rawLocal)
+      const alignedLocal = alignOffsetOutsideAtomicTokens(part.text, rawLocal, isLeading)
       segmentItems.push({ item, localOffset: alignedLocal, index: item.index })
     }
     segmentItems.sort((left, right) => left.localOffset - right.localOffset || left.index - right.index)
@@ -236,12 +243,14 @@ export const UserMessageContent = memo(
     pluginMentions,
     fileReferences,
     plugins,
+    goalTokenAction,
   }: {
     text: string
     pendingSkills?: string[]
     pluginMentions?: readonly PiPluginMention[]
     fileReferences?: readonly FileCodeReference[]
     plugins?: readonly UserMessagePluginInfo[]
+    goalTokenAction?: GoalBubbleTokenAction
   }) => {
     const contentId = useId()
     const content = useRef<HTMLDivElement>(null)
@@ -266,7 +275,12 @@ export const UserMessageContent = memo(
         <div id={contentId} ref={content} className={cn('pi-content', !expanded && 'max-h-[12lh] overflow-hidden')}>
           {userMessageParts(text, pendingSkills, pluginMentions, fileReferences).map((part, index) =>
             part.type === 'text' ? (
-              <FileReferences key={index} text={part.text} />
+              <FileReferences
+                key={index}
+                text={part.text}
+                leadingCommand={index === 0}
+                goalTokenAction={index === 0 ? goalTokenAction : undefined}
+              />
             ) : part.type === 'skill' ? (
               <SkillToken key={index} name={part.name} />
             ) : part.type === 'file-ref' ? (

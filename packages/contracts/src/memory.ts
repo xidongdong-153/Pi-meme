@@ -1,5 +1,5 @@
 import type { MutationOptions, SessionRef } from './app-host'
-import type { AgentAccessMode } from './agent-access'
+import type { PermissionPreset } from './permissions'
 import type { TaskMode } from './plan'
 
 export type MemoryScope = { kind: 'global' } | { kind: 'project'; projectId: string }
@@ -145,7 +145,7 @@ export type MemoryTurnInput = {
   projectId: string
   model: MemoryModel
   mode: TaskMode
-  accessMode: AgentAccessMode
+  accessMode: PermissionPreset
   eligible: boolean
 }
 export type MemoryLearningSource = {

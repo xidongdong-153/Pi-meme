@@ -863,9 +863,10 @@ body {
   opacity: 0.85;
 }
 
-/* 移动端运行中交互卡片（计划审批 / Agent 提问 / 排队消息）限制高度，避免软键盘弹起后挤出输入框 */
+/* 移动端运行中交互卡片（计划审批 / Agent 提问 / 权限审批 / 排队消息）限制高度，避免软键盘弹起后挤出输入框 */
 [data-mobile-web] [data-testid='composer-area'] .user-input-panel,
-[data-mobile-web] [data-testid='composer-area'] [aria-label='确认计划'],
+[data-mobile-web] [data-testid='composer-area'] .permission-approval-panel,
+[data-mobile-web] [data-testid='composer-area'] [aria-label='实施此计划'],
 [data-mobile-web] [data-testid='composer-area'] [aria-label='排队消息'] {
   max-height: 42dvh;
   overflow-y: auto;

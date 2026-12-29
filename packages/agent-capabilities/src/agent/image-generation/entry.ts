@@ -1,5 +1,5 @@
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
-import { effectiveAgentAccess, isBuiltinAgentToolAllowed, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { isBuiltinAgentToolAllowed, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import type {
   ImageGenerationReply,
   ImageGenerationRequest,
@@ -11,13 +11,12 @@ import { recentImageSources } from './recent-images'
 
 type Context = {
   taskMode: () => 'default' | 'plan'
-  accessMode: () => AgentAccessMode
+  accessMode: () => PermissionPreset
   requestImageGeneration: (request: ImageGenerationRequest, signal?: AbortSignal) => Promise<ImageGenerationReply>
 }
 
 export function create(context: Context): InlineExtension[] {
-  const permitted = () =>
-    isBuiltinAgentToolAllowed('image_gen', effectiveAgentAccess(context.accessMode(), context.taskMode()))
+  const permitted = () => isBuiltinAgentToolAllowed('image_gen', context.accessMode())
   return [
     {
       name: 'pi-meme-image-generation',
@@ -35,7 +34,7 @@ export function create(context: Context): InlineExtension[] {
             '需要透明背景时设置 transparent_background=true；编辑省略时尽量保留背景属性。',
             '用户已要求生图或编辑时直接调用。失败后不要自动重试或更换模型，可能产生重复费用。',
             '返回图片已保存到附件目录，可直接在最终回复中用 Markdown 图片语法引用返回的绝对路径，无需复制到项目目录或重复读取。',
-            '工具不可用于规划模式或只读模式。路径属于执行设备，可能与客户端不在同一台机器。',
+            '工具不可用于仅只读模式。路径属于执行设备，可能与客户端不在同一台机器。',
           ].join('\n'),
           parameters: Type.Object(
             {
@@ -73,7 +72,7 @@ export function create(context: Context): InlineExtension[] {
             { additionalProperties: false },
           ),
           execute: async (_id, input, signal, update, ctx) => {
-            if (!permitted()) throw new Error('当前任务模式或访问权限不允许生成图片')
+            if (!permitted()) throw new Error('当前权限不允许生成图片')
             validateImageInput(input)
             const sources = input.referenced_image_paths
               ? input.referenced_image_paths.map((file) => ({ path: file }))
@@ -108,7 +107,7 @@ export function create(context: Context): InlineExtension[] {
           ])
         })
         pi.on('tool_call', (event) => {
-          if (event.toolName === 'image_gen' && !permitted()) throw new Error('当前任务模式或访问权限不允许生成图片')
+          if (event.toolName === 'image_gen' && !permitted()) throw new Error('当前权限不允许生成图片')
         })
       },
     },

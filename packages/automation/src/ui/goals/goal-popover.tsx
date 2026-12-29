@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { CirclePause, CirclePlay, Maximize, Target, Trash2, X } from 'lucide-react'
+import { useEffect, useState, type RefObject } from 'react'
 import type { Goal, GoalEdit } from '@pi-meme/contracts/goal'
-import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
+import { Popover, PopoverAnchor, PopoverContent } from '@pi-meme/ui/components/ui/popover'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Textarea } from '@pi-meme/ui/components/ui/textarea'
+import { cn } from '@pi-meme/ui/lib/utils'
 
 const labels: Record<Goal['status'], string> = {
   active: '执行中',
@@ -12,9 +12,7 @@ const labels: Record<Goal['status'], string> = {
   usage_limited: '用量受限',
   complete: '已完成',
 }
-function tokens(value: number) {
-  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
-}
+
 function GoalTime({ elapsedMs, running }: { elapsedMs: number; running: boolean }) {
   const [started] = useState(Date.now)
   const [now, setNow] = useState(started)
@@ -27,51 +25,36 @@ function GoalTime({ elapsedMs, running }: { elapsedMs: number; running: boolean 
   return <>{value < 60000 ? `${Math.floor(value / 1000)} 秒` : `${Math.floor(value / 60000)} 分钟`}</>
 }
 
-type Props = {
-  goal?: Goal
-  draft?: true
-  onDraft: (draft: true | undefined) => void
+export type GoalPopoverAnchor = {
+  getBoundingClientRect: () => DOMRect
+}
+
+export type GoalPopoverProps = {
+  goal: Goal
   open: boolean
-  onOpen: (open: boolean) => void
+  onOpenChange: (open: boolean) => void
+  anchorRef: RefObject<GoalPopoverAnchor>
   editing: boolean
   running: boolean
+  mobile?: boolean
   onAction: (action: 'pause' | 'resume' | 'edit' | 'clear') => Promise<void>
   onSave: (input: GoalEdit) => Promise<void>
   onError: (message: string) => void
 }
 
-export function GoalControl({
+export function GoalPopover({
   goal,
-  draft,
-  onDraft,
   open,
-  onOpen,
+  onOpenChange,
+  anchorRef,
   editing,
   running,
+  mobile = false,
   onAction,
   onSave,
   onError,
-}: Props) {
+}: GoalPopoverProps) {
   const [pending, setPending] = useState<string>()
-  if (draft)
-    return (
-      <button
-        type="button"
-        aria-label="取消创建目标"
-        title="取消创建目标"
-        onClick={() => {
-          onDraft(undefined)
-          onOpen(false)
-        }}
-        className="group inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-secondary/70 px-2 text-xs text-foreground transition-colors hover:bg-secondary cursor-pointer select-none"
-      >
-        <Target className="size-3.5 group-hover:hidden group-focus-visible:hidden" />
-        <span className="hidden size-3.5 items-center justify-center rounded-full bg-muted-foreground/20 group-hover:flex group-focus-visible:flex">
-          <X className="size-3" />
-        </span>
-      </button>
-    )
-  if (!goal) return null
   const apply = async (name: string, action: () => Promise<void>) => {
     if (pending) return
     setPending(name)
@@ -87,69 +70,18 @@ export function GoalControl({
     apply('edit', async () => {
       await onAction('edit')
     })
+
   return (
-    <Popover open={open} onOpenChange={onOpen}>
-      <div className="@container relative mx-2 -mb-2 flex min-w-0 items-center gap-1 rounded-t-[10px] border border-border/70 bg-secondary/70 px-2 pb-2 pt-2">
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label="目标详情"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Target className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="shrink-0 font-medium">{labels[goal.status]}的目标</span>
-            <span className="truncate text-muted-foreground">{goal.objective}</span>
-            <span className="hidden shrink-0 text-muted-foreground @md:inline">{tokens(goal.tokensUsed)} Token</span>
-            <span className="shrink-0 text-muted-foreground">
-              ·{' '}
-              <GoalTime
-                key={`${goal.goalId}:${goal.elapsedMs}:${running}`}
-                elapsedMs={goal.elapsedMs}
-                running={running && goal.status === 'active'}
-              />
-            </span>
-          </button>
-        </PopoverTrigger>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6 shrink-0 text-muted-foreground"
-          aria-label="清除目标"
-          disabled={!!pending}
-          onClick={() => void apply('clear', () => onAction('clear'))}
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
-        {goal.status !== 'complete' ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-6 shrink-0 text-muted-foreground"
-            aria-label={goal.status === 'active' ? '暂停目标' : '恢复目标'}
-            disabled={!!pending || (goal.status !== 'active' && (running || editing))}
-            onClick={() =>
-              void apply(goal.status === 'active' ? 'pause' : 'resume', () =>
-                onAction(goal.status === 'active' ? 'pause' : 'resume'),
-              )
-            }
-          >
-            {goal.status === 'active' ? <CirclePause className="size-3.5" /> : <CirclePlay className="size-3.5" />}
-          </Button>
-        ) : null}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-6 shrink-0 text-muted-foreground"
-          aria-label="展开目标"
-          onClick={() => onOpen(!open)}
-        >
-          <Maximize className="size-3.5" />
-        </Button>
-      </div>
-      <PopoverContent side="top" align="start" className="w-[min(28rem,calc(100vw-2rem))] space-y-3">
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor virtualRef={anchorRef} />
+      <PopoverContent
+        side="top"
+        align="start"
+        collisionPadding={12}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        className="w-[min(28rem,calc(100vw-2rem))] space-y-3"
+      >
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium">目标 · {labels[goal.status]}</span>
         </div>
@@ -158,13 +90,19 @@ export function GoalControl({
             key={`${goal.goalId}:${goal.revision}`}
             goal={goal}
             disabled={!!pending || running}
+            mobile={mobile}
             onSave={(input) => apply('save', () => onSave(input))}
           />
         ) : (
           <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words text-sm">{goal.objective}</p>
         )}
-        <p className="text-xs text-muted-foreground">
-          已用 {goal.tokensUsed.toLocaleString()} Token · 累计执行 {Math.floor(goal.elapsedMs / 1000)} 秒
+        <p className="text-xs text-muted-foreground tabular-nums">
+          已用 {goal.tokensUsed.toLocaleString()} Token · 累计执行{' '}
+          <GoalTime
+            key={`${goal.goalId}:${goal.elapsedMs}:${running}`}
+            elapsedMs={goal.elapsedMs}
+            running={running && goal.status === 'active'}
+          />
           {goal.usageIncomplete ? ' · 用量统计不完整' : ''}
         </p>
         {goal.progress ? <p className="whitespace-pre-wrap break-words text-xs">最近进展：{goal.progress}</p> : null}
@@ -185,6 +123,7 @@ export function GoalControl({
             <Button
               size="sm"
               variant="outline"
+              className={cn(mobile && 'min-h-9')}
               disabled={!!pending}
               onClick={() => void apply('pause', () => onAction('pause'))}
             >
@@ -193,6 +132,7 @@ export function GoalControl({
           ) : goal.status !== 'complete' ? (
             <Button
               size="sm"
+              className={cn(mobile && 'min-h-9')}
               disabled={!!pending || running || editing}
               onClick={() => void apply('resume', () => onAction('resume'))}
             >
@@ -200,13 +140,20 @@ export function GoalControl({
             </Button>
           ) : null}
           {goal.status !== 'complete' && !editing ? (
-            <Button size="sm" variant="outline" disabled={!!pending} onClick={() => void edit()}>
+            <Button
+              size="sm"
+              variant="outline"
+              className={cn(mobile && 'min-h-9')}
+              disabled={!!pending}
+              onClick={() => void edit()}
+            >
               编辑
             </Button>
           ) : null}
           <Button
             size="sm"
             variant="ghost"
+            className={cn(mobile && 'min-h-9')}
             disabled={!!pending}
             onClick={() => void apply('clear', () => onAction('clear'))}
           >
@@ -221,10 +168,12 @@ export function GoalControl({
 function GoalEditor({
   goal,
   disabled,
+  mobile,
   onSave,
 }: {
   goal: Goal
   disabled: boolean
+  mobile: boolean
   onSave: (input: GoalEdit) => Promise<void>
 }) {
   const [objective, setObjective] = useState(goal.objective)
@@ -234,9 +183,10 @@ function GoalEditor({
         aria-label="目标正文"
         value={objective}
         onChange={(event) => setObjective(event.target.value)}
-        className="max-h-72 min-h-28"
+        className={cn('max-h-72 min-h-28', mobile && 'text-base')}
       />
       <Button
+        className={cn(mobile && 'min-h-9')}
         disabled={disabled}
         onClick={() =>
           void onSave({

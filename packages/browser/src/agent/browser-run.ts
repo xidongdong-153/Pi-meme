@@ -1,6 +1,6 @@
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { InlineExtension, ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { effectiveAgentAccess, isBuiltinAgentToolAllowed, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { isBuiltinAgentToolAllowed, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import type { BrowserClientCapability } from '@pi-meme/contracts/browser-agent'
 import type { TaskMode } from '@pi-meme/contracts/plan'
 import { SystemReadError, systemReadTextByteLimit } from '@pi-meme/contracts/system-read'
@@ -447,7 +447,7 @@ export function createBrowserRunTool(options: {
   request: (input: SystemToolRequest, signal?: AbortSignal) => Promise<unknown>
   capability: () => BrowserClientCapability
   taskMode: () => TaskMode
-  accessMode: () => AgentAccessMode
+  accessMode: () => PermissionPreset
 }): InlineExtension {
   let running = false
   return {
@@ -457,7 +457,7 @@ export function createBrowserRunTool(options: {
         name: browserRunToolName,
         label: '运行浏览器脚本',
         description:
-          'Run an async JavaScript workflow against the built-in Desktop browser in an isolated QuickJS-WASM sandbox (browser/page API, text(), image(), exit(), return). Requires full-access and an interactive Desktop browser client; call enable_browser({topic:"script"}) for full API docs. Limits: 128 MiB memory, 90s default timeout (max 180s), 40 browser ops, max 1 running script per session.',
+          'Run an async JavaScript workflow against the built-in Desktop browser in an isolated QuickJS-WASM sandbox (browser/page API, text(), image(), exit(), return). Requires turbo permission and an interactive Desktop browser client; call enable_browser({topic:"script"}) for full API docs. Limits: 128 MiB memory, 90s default timeout (max 180s), 40 browser ops, max 1 running script per session.',
         exposure: 'model-only',
         defaultActive: false,
         parameters: {
@@ -478,13 +478,8 @@ export function createBrowserRunTool(options: {
           additionalProperties: false,
         } as ToolDefinition['parameters'],
         execute: async (callId, parameters, signal) => {
-          if (
-            !isBuiltinAgentToolAllowed(
-              browserRunToolName,
-              effectiveAgentAccess(options.accessMode(), options.taskMode()),
-            )
-          ) {
-            throw new Error('browser_run 需要普通模式和完全权限')
+          if (!isBuiltinAgentToolAllowed(browserRunToolName, options.accessMode())) {
+            throw new Error('browser_run 需要极速（turbo）权限')
           }
           if (options.capability() !== 'interactive') {
             throw new Error('browser_run 需要支持交互的内置浏览器客户端')

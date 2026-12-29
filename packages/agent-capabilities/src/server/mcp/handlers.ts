@@ -1,5 +1,5 @@
 import type { PiRuntime } from '@pi-meme/pi-runtime/runtime'
-import { canUseExternalAgentTools } from '@pi-meme/contracts/agent-access'
+import { canUseMcpTools } from '@pi-meme/contracts/permissions'
 import type { DeleteMcpServer, SaveMcpServer, McpTarget } from '@pi-meme/contracts/mcp'
 import { text } from '@pi-meme/contracts/ipc'
 import { object } from '../../shared/mcp/config'
@@ -45,12 +45,8 @@ export function createMcpHandlers(
       return pi.idle(async () => {
         const connection = pi.connection()
         const actor = pi.getSessionContext(sessionKey)
-        if (
-          connection.sessionKey !== sessionKey ||
-          !canUseExternalAgentTools(actor.accessMode, actor.state.activeMode ?? actor.state.mode) ||
-          connection.accessChanging
-        )
-          throw new Error('仅当前完全权限会话可以检查 MCP 服务')
+        if (connection.sessionKey !== sessionKey || !canUseMcpTools(actor.accessMode) || connection.accessChanging)
+          throw new Error('仅请求审查或极速权限的当前会话可以检查 MCP 服务')
         return manager.diagnose()
       }, true)
     },

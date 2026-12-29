@@ -1,4 +1,4 @@
-import type { AgentAccessMode } from './agent-access'
+import type { PermissionPreset } from './permissions'
 import type { Snapshot } from './desktop'
 import type { PiExtensionDialogRequest, PiModel, SessionThinkingLevel, ThinkingLevel } from './pi'
 import type { TaskMode } from './plan'
@@ -94,7 +94,7 @@ export type AgentSummary = AgentExecution & {
   sessionFile?: string
   model?: PiModel
   thinkingLevel?: SessionThinkingLevel
-  accessMode: AgentAccessMode
+  accessMode: PermissionPreset
   mode: TaskMode
   task?: string
   report?: string

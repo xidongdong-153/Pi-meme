@@ -1,3 +1,5 @@
+import { isPermissionApprovalDecision } from './permission-approval'
+
 export type UserInputQuestion = {
   id: string
   question: string
@@ -76,10 +78,22 @@ export function validateUserInputAnswers(
 }
 
 export function validateExtensionUIResponse(value: unknown): asserts value is import('./pi').PiExtensionUIResponse {
-  if (!object(value) || Object.keys(value).length !== 1) throw new Error('扩展交互响应无效')
-  if (value.cancelled === true || typeof value.value === 'string' || typeof value.confirmed === 'boolean') return
-  if ('answers' in value) {
-    validateUserInputAnswers(value.answers)
+  if (!object(value)) throw new Error('扩展交互响应无效')
+  const fieldNames = Object.keys(value)
+  if (fieldNames.length === 1) {
+    if (value.cancelled === true || typeof value.value === 'string' || typeof value.confirmed === 'boolean') return
+    if ('answers' in value) {
+      validateUserInputAnswers(value.answers)
+      return
+    }
+  }
+  if ('permissionDecision' in value) {
+    if (!keys(value, ['permissionDecision', 'instruction'])) throw new Error('权限审批响应包含未知字段')
+    if (!isPermissionApprovalDecision(value.permissionDecision)) throw new Error('权限审批决策无效')
+    if (value.instruction !== undefined) {
+      if (value.permissionDecision !== 'deny' || typeof value.instruction !== 'string')
+        throw new Error('仅拒绝决策可附带文本指令')
+    }
     return
   }
   throw new Error('扩展交互响应无效')
@@ -91,6 +105,15 @@ export function validateExtensionDialogResponse(
 ): asserts response is import('./pi').PiExtensionUIResponse {
   validateExtensionUIResponse(response)
   if ('cancelled' in response) return
+  if (request.method === 'permission_approval') {
+    if (!('permissionDecision' in response)) throw new Error('权限审批必须使用 permissionDecision 回答')
+    if (response.permissionDecision === 'allow-session' && !request.allowedScopes.session)
+      throw new Error('该操作不允许在此对话中始终允许')
+    if (response.permissionDecision === 'allow-global' && !request.allowedScopes.global)
+      throw new Error('该操作不支持全局始终允许')
+    return
+  }
+  if ('permissionDecision' in response) throw new Error('非权限审批请求不接受 permissionDecision')
   if (request.method === 'questions') {
     if (!('answers' in response)) throw new Error('多题交互必须使用 answers 回答')
     validateUserInputAnswers(response.answers, request.questions)

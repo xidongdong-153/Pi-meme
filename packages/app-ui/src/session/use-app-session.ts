@@ -4,7 +4,7 @@ import { projectVisiblePlan } from '@pi-meme/conversation/ui/chat/model/plan-vie
 import type { AgentSummary } from '@pi-meme/contracts/collaboration'
 import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
 import { transferDraft } from '@pi-meme/conversation/ui/chat/composer/transfer-draft'
-import type { AgentAccessEvent, AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import type { PermissionEvent, PermissionPreset, PermissionPresetSource } from '@pi-meme/contracts/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   DesktopBridge,
@@ -42,10 +42,17 @@ import { SessionStreamEvents } from './stream-events'
 import { SnapshotSync } from './snapshot-sync'
 import { ComposerDrafts, newChatDraftKey } from './composer-drafts'
 
-type ExecutionPolicyProjection = Pick<Connection, 'accessMode' | 'taskMode' | 'accessRevision'>
+type ExecutionPolicyProjection = Pick<Connection, 'accessMode' | 'taskMode' | 'accessRevision'> & {
+  presetSource?: PermissionPresetSource
+}
 
-function eventPolicy(event: AgentAccessEvent): ExecutionPolicyProjection {
-  return { accessMode: event.mode, taskMode: event.taskMode, accessRevision: event.revision }
+function eventPolicy(event: PermissionEvent): ExecutionPolicyProjection {
+  return {
+    accessMode: event.mode,
+    presetSource: event.presetSource,
+    taskMode: event.taskMode,
+    accessRevision: event.revision,
+  }
 }
 
 function projectPolicy(connection: Connection, policy: ExecutionPolicyProjection): Connection {
@@ -253,18 +260,26 @@ export function useAppSession(
     const cached = views.current.get(key)
     if (cached) {
       const connection = projectPolicy(cached.snapshot.connection, policy)
-      if (connection !== cached.snapshot.connection) {
+      const nextPresetSource = policy.presetSource ?? cached.snapshot.state.presetSource
+      if (connection !== cached.snapshot.connection || nextPresetSource !== cached.snapshot.state.presetSource) {
         const state = cached.snapshot.state
         cached.snapshot = {
           ...cached.snapshot,
           connection,
-          state: { ...state, mode: connection.taskMode ?? state.mode },
+          state: { ...state, mode: connection.taskMode ?? state.mode, presetSource: nextPresetSource },
         }
       }
     }
     if (!mounted.current || current.current.sessionKey !== key) return
     current.current = projectPolicy(current.current, policy)
     if (selection.current.current || preview.current || displayed.current.sessionKey !== key) return
+    if (policy.presetSource !== undefined) {
+      setState((previous) =>
+        previous && previous.presetSource !== policy.presetSource
+          ? { ...previous, presetSource: policy.presetSource }
+          : previous,
+      )
+    }
     const next = projectPolicy(displayed.current, policy)
     if (next === displayed.current) return
     displayed.current = next
@@ -292,9 +307,27 @@ export function useAppSession(
             record.sequence > snapshot.eventSequence)
         ) {
           if (record.event.type === 'access_mode_changed')
-            snapshot = { ...snapshot, connection: projectPolicy(snapshot.connection, eventPolicy(record.event)) }
+            snapshot = {
+              ...snapshot,
+              connection: projectPolicy(snapshot.connection, eventPolicy(record.event)),
+              state:
+                record.event.presetSource !== undefined
+                  ? { ...snapshot.state, presetSource: record.event.presetSource }
+                  : snapshot.state,
+            }
+          if (record.event.type === 'task_mode_changed')
+            snapshot = {
+              ...snapshot,
+              connection: { ...snapshot.connection, taskMode: record.event.mode },
+              state: { ...snapshot.state, mode: record.event.mode },
+            }
           if (record.event.type === 'session_info_changed')
             snapshot = { ...snapshot, state: { ...snapshot.state, sessionName: record.event.name } }
+          if (record.event.type === 'session_permission_rules_changed')
+            snapshot = {
+              ...snapshot,
+              state: { ...snapshot.state, sessionRuleCount: record.event.sessionRuleCount },
+            }
         }
       }
       const retained = snapshot.connection.sessionKey ? views.current.get(snapshot.connection.sessionKey) : undefined
@@ -650,6 +683,7 @@ export function useAppSession(
         saved &&
         (saved.draft ||
           saved.planDraft ||
+          saved.planModeDraft ||
           saved.goalDraft ||
           saved.pluginMentions?.length ||
           saved.fileReferences?.length ||
@@ -705,6 +739,7 @@ export function useAppSession(
     switching,
     chat.draft,
     chat.goalDraft,
+    chat.planModeDraft,
     chat.planDraft,
     chat.selectedSkills,
     chat.pluginMentions,
@@ -844,6 +879,37 @@ export function useAppSession(
         if (cached) cached.sequence = record.sequence ?? cached.sequence
         return
       }
+      if (event.type === 'task_mode_changed') {
+        if (cached) {
+          cached.snapshot = {
+            ...cached.snapshot,
+            connection: { ...cached.snapshot.connection, taskMode: event.mode },
+            state: { ...cached.snapshot.state, mode: event.mode },
+          }
+          cached.sequence = record.sequence ?? cached.sequence
+        }
+        if (
+          mounted.current &&
+          record.sessionKey === current.current.sessionKey &&
+          record.generation === current.current.generation
+        ) {
+          if (current.current.taskMode !== event.mode) {
+            current.current = { ...current.current, taskMode: event.mode }
+          }
+          if (!selection.current.current && !preview.current && displayed.current.sessionKey === record.sessionKey) {
+            if (displayed.current.taskMode !== event.mode) {
+              displayed.current = { ...displayed.current, taskMode: event.mode }
+            }
+            setConnection((value) =>
+              value.sessionKey === record.sessionKey && value.taskMode !== event.mode
+                ? { ...value, taskMode: event.mode }
+                : value,
+            )
+            setState((value) => (value && value.mode !== event.mode ? { ...value, mode: event.mode } : value))
+          }
+        }
+        return
+      }
       const visible =
         record.sessionKey === current.current.sessionKey &&
         record.generation === current.current.generation &&
@@ -868,6 +934,17 @@ export function useAppSession(
         if (visible) setState((state) => state && { ...state, sessionName: event.name })
         return
       }
+      if (event.type === 'session_permission_rules_changed') {
+        if (cached) {
+          cached.snapshot = {
+            ...cached.snapshot,
+            state: { ...cached.snapshot.state, sessionRuleCount: event.sessionRuleCount },
+          }
+          cached.sequence = record.sequence ?? cached.sequence
+        }
+        if (visible) setState((value) => value && { ...value, sessionRuleCount: event.sessionRuleCount })
+        return
+      }
       const applyCurrent = (event: Parameters<typeof reduceEvent>[1]) => {
         chatRef.current?.applyEvent(event)
         if (cached && chatRef.current) cached.chat = chatRef.current.captureChat()
@@ -882,7 +959,7 @@ export function useAppSession(
         const source = record.agentId && currentAgentTree.current.find((agent) => agent.agentId === record.agentId)
         const dialogEvent =
           event.type !== 'extension_ui_request' ||
-          ['select', 'confirm', 'input', 'editor', 'questions'].includes(event.method)
+          ['select', 'confirm', 'input', 'editor', 'questions', 'permission_approval'].includes(event.method)
         const belongsToRoot = record.rootAgentId && record.rootAgentId === currentRootAgentId.current
         if (((source || belongsToRoot) && dialogEvent) || record.sessionKey === current.current.sessionKey) {
           extensionsRef.current?.handleEvent(event, {
@@ -1957,6 +2034,8 @@ export function useAppSession(
     compactNow: chat.compactNow,
     goal: chat.chat.goal,
     goalsSupported: chat.chat.goalsSupported,
+    planModeDraft: chat.planModeDraft,
+    setPlanModeDraft: chat.setPlanModeDraft,
     goalDraft: chat.goalDraft,
     setGoalDraft: chat.setGoalDraft,
     goalOpen: chat.goalOpen,
@@ -1989,6 +2068,38 @@ export function useAppSession(
       setError('')
       await extensions.answerExtensionDialog(...args)
     },
+    presetSource: state?.presetSource,
+    resetPermissionPreset: async () => {
+      if (!host) throw new Error('当前没有连接的服务')
+      const key = current.current.sessionKey
+      if (!key) return
+      const ref = await bridge.resolveAppSession(key)
+      const policy = await host.sessions.resetPermissionPreset(ref, {
+        idempotencyKey: window.crypto.randomUUID(),
+      })
+      receivePolicy(key, policy)
+      await refresh()
+    },
+    sessionRuleCount: state?.sessionRuleCount ?? 0,
+    clearSessionPermissionRules: async () => {
+      if (!host) throw new Error('当前没有连接的服务')
+      const key = current.current.sessionKey
+      if (!key) return
+      const ref = await bridge.resolveAppSession(key)
+      const result = await host.sessions.clearSessionPermissionRules(ref, {
+        idempotencyKey: window.crypto.randomUUID(),
+      })
+      const cached = views.current.get(key)
+      if (cached) {
+        cached.snapshot = {
+          ...cached.snapshot,
+          state: { ...cached.snapshot.state, sessionRuleCount: result.sessionRuleCount },
+        }
+      }
+      if (mounted.current && current.current.sessionKey === key) {
+        setState((value) => value && { ...value, sessionRuleCount: result.sessionRuleCount })
+      }
+    },
     accessBusy:
       loading ||
       acting ||
@@ -1998,7 +2109,7 @@ export function useAppSession(
       chat.chat.running ||
       connection.status === 'connecting' ||
       Boolean(connection.accessChanging),
-    setAccessMode: (mode: AgentAccessMode) =>
+    setAccessMode: (mode: PermissionPreset) =>
       action(async (key, owns) => {
         try {
           const policy = await bridge.setAccessMode(key, mode, connection.accessRevision)

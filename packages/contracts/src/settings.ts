@@ -1,5 +1,5 @@
 import type { PiModel, ThinkingLevel } from './pi'
-import type { AgentAccessMode } from './agent-access'
+import type { HostPermissionPreferences } from './permissions'
 import type { ProjectApp } from './desktop'
 import type { MemoryPreferences } from './memory'
 
@@ -106,7 +106,7 @@ export type AppPreferences = {
   appearanceStorage?: { version: 1; legacyImport: 'eligible' | 'complete' }
   themeId: string
   preferredProjectApp?: ProjectApp['id']
-  defaultAccessMode?: AgentAccessMode
+  permissions?: HostPermissionPreferences
   showComposerHint?: boolean
   showContextUsage?: boolean
   taskProgressEnabled?: boolean

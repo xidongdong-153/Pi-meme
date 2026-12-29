@@ -1,11 +1,5 @@
 import type { ExtensionAPI, InlineExtension } from '@earendil-works/pi-coding-agent'
-import {
-  agentAccessRank,
-  effectiveAgentAccess,
-  isReservedAgentName,
-  type AgentAccessMode,
-} from '@pi-meme/contracts/agent-access'
-import type { TaskMode } from '@pi-meme/contracts/plan'
+import { permissionPresetRank, isReservedAgentName, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import type { EnabledPluginRef } from '@pi-meme/contracts/plugins'
 import type { HeadlessUiBridge } from '@pi-meme/plugins/pi/tui-filter'
 import { loadPluginFromDirectory } from '@pi-meme/plugins/runtime/loader'
@@ -14,7 +8,7 @@ import type { CapabilitySource, CapabilityUnit, PluginDiagnostic } from '@pi-mem
 export type CapabilityToolOwner = {
   ownerId: string
   source: CapabilitySource
-  minAccess: AgentAccessMode
+  minAccess: PermissionPreset
 }
 
 export type CapabilitySourceRegistry = Map<string, CapabilityToolOwner>
@@ -36,12 +30,8 @@ export function createCapabilityOwnershipTracker(): CapabilityOwnershipTracker {
   }
 }
 
-export function isCapabilityAllowed(
-  accessMode: AgentAccessMode,
-  taskMode: TaskMode,
-  minAccess: AgentAccessMode = 'full-access',
-): boolean {
-  return agentAccessRank(effectiveAgentAccess(accessMode, taskMode)) >= agentAccessRank(minAccess)
+export function isCapabilityAllowed(preset: PermissionPreset, minAccess: PermissionPreset = 'turbo'): boolean {
+  return permissionPresetRank(preset) >= permissionPresetRank(minAccess)
 }
 
 export function capabilityExtensionName(pluginId: string): string {
@@ -77,12 +67,12 @@ function bindUnitWithOwnership(
   for (const tool of unit.tools) {
     assertValidCapabilityName(tool.name, unit.id, ownedTools, tracker.tools, reservedNames)
     ownedTools.add(tool.name)
-    tracker.tools.set(tool.name, { ownerId: unit.id, source: unit.source, minAccess: 'full-access' })
+    tracker.tools.set(tool.name, { ownerId: unit.id, source: unit.source, minAccess: 'turbo' })
   }
   for (const command of unit.commands) {
     assertValidCapabilityName(command.name, unit.id, ownedTools, tracker.tools, reservedNames)
     ownedTools.add(command.name)
-    tracker.tools.set(command.name, { ownerId: unit.id, source: unit.source, minAccess: 'full-access' })
+    tracker.tools.set(command.name, { ownerId: unit.id, source: unit.source, minAccess: 'turbo' })
   }
 
   const wrappedPi = new Proxy(pi, {

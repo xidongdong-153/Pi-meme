@@ -1,14 +1,13 @@
 import { useId } from 'react'
 import { ChevronDown, CornerDownRight, ListEnd, Pencil, ListVideo, Trash2 } from 'lucide-react'
 import type { ComposerProps } from './composer'
-import type { MessageConfiguration, TaskMode } from '@pi-meme/contracts/plan'
+import type { MessageConfiguration } from '@pi-meme/contracts/plan'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@pi-meme/ui/components/ui/collapsible'
 
 export function ComposerQueues({
   queues,
   queuePaused,
   running,
-  mode,
   activeConfiguration,
   disabled,
   onResumeQueue,
@@ -25,10 +24,9 @@ export function ComposerQueues({
   | 'onSteerQueueInput'
   | 'onDeleteQueueInput'
   | 'onEditQueueInput'
-> & { mode: TaskMode; activeConfiguration?: MessageConfiguration }) {
+> & { mode?: import('@pi-meme/contracts/plan').TaskMode; activeConfiguration?: MessageConfiguration }) {
   const guideDescriptionId = useId()
   const inputs = [...queues.steering, ...queues.followUp].map((input) => {
-    const differentMode = input.mode !== mode
     const differentConfiguration = Boolean(
       running &&
       input.configuration &&
@@ -43,11 +41,9 @@ export function ComposerQueues({
     )
     const guideReason = input.deliveryUncertain
       ? '尚未确认消息是否送达，暂时无法引导。'
-      : differentMode
-        ? '消息模式与当前任务不同，无法引导。请先编辑或移除此消息。'
-        : differentConfiguration
-          ? '模型、思考强度或速度与当前任务不同，此消息将单独执行。'
-          : undefined
+      : differentConfiguration
+        ? '模型、思考强度或速度与当前任务不同，此消息将单独执行。'
+        : undefined
     return { input, guideReason, guideDisabled: disabled || input.editing || Boolean(guideReason) }
   })
   if (!inputs.length) return null

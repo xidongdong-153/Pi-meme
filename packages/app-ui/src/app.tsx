@@ -34,7 +34,16 @@ import {
   type BrowserHandoffClearEvent,
   type BrowserHandoffResumeEvent,
 } from '@pi-meme/browser/ui/use-browser'
-import { effectiveAgentAccess } from '@pi-meme/contracts/agent-access'
+import {
+  canUseMcpTools,
+  defaultPermissionPreset,
+  type NetworkAccessRule,
+  type PermissionPreset,
+  type PermissionRule,
+  type PermissionRulesDocument,
+  type ProjectPermissionOverrideRecord,
+  type SandboxCapability,
+} from '@pi-meme/contracts/permissions'
 import { browserOwnershipFeature } from '@pi-meme/contracts/browser-agent'
 import { annotationAttachment } from '@pi-meme/conversation/ui/chat/composer/image-attachment'
 import { parseAnnotations } from '@pi-meme/contracts/browser-annotations'
@@ -42,7 +51,7 @@ import { useSchedules } from '@pi-meme/automation/ui/schedules/use-schedules'
 import { ScheduleLocationSelector } from './shell/schedule-location-selector'
 import { ActivityPanel } from '@pi-meme/automation/ui/activities/activity-panel'
 import { useActivities } from '@pi-meme/automation/ui/activities/activity-store'
-import { GoalControl } from '@pi-meme/automation/ui/goals/goal-control'
+import { GoalPopover } from '@pi-meme/automation/ui/goals/goal-popover'
 import { GitMenu } from '@pi-meme/workbench-tools/ui/git/git-menu'
 import { LocationSelector } from './shell/location-selector'
 import { serviceAddress, serviceLabel, serviceStatus, type ServiceUI } from './shell/service-ui'
@@ -51,10 +60,10 @@ import { useSwarmFeed } from './panels/swarm-data'
 import { summarizeSwarmStatus } from './panels/swarm-status'
 import { createResourceClient } from '@pi-meme/client/resource-client'
 import { appendSkillInvocation, invokeSkillInNewSession } from './settings/invoke-skill'
-import { AccessSettings } from '@pi-meme/agent-capabilities/ui/permissions/access-settings'
+import { PermissionsSettings } from '@pi-meme/agent-capabilities/ui/permissions/permissions-settings'
 import { GeneralSettings } from '@pi-meme/config/ui/settings/general-settings'
 import { ModelConfigSettings } from '@pi-meme/config/ui/models/model-config/model-config-settings'
-import { AgentAccessSelector } from '@pi-meme/agent-capabilities/ui/permissions/agent-access-selector'
+import { PermissionPresetSelector } from '@pi-meme/agent-capabilities/ui/permissions/permission-preset-selector'
 import { AppHeader } from './layout/app-header'
 import { ProjectDialog } from './projects/project-dialog'
 import { ForkNotice } from './layout/fork-notice'
@@ -80,6 +89,7 @@ import { ModelPickerPopover } from '@pi-meme/config/ui/models/model-picker-popov
 import { ExtensionWidgets } from '@pi-meme/conversation/ui/interaction/extension-widgets'
 import { ExtensionStatusBadges } from '@pi-meme/conversation/ui/interaction/extension-statuses'
 import { ExtensionDialog } from '@pi-meme/conversation/ui/interaction/extension-dialog'
+import { PermissionApprovalPanel } from '@pi-meme/conversation/ui/interaction/permission-approval-panel'
 import { UserInputPanel } from '@pi-meme/conversation/ui/interaction/user-input-panel'
 import { ExtensionNotices } from '@pi-meme/conversation/ui/interaction/extension-notices'
 import { GitPanel } from '@pi-meme/workbench-tools/ui/git/git-panel'
@@ -135,7 +145,6 @@ import {
   Folder,
   Globe,
   Hand,
-  Lightbulb,
   LoaderCircle,
   Paperclip,
   PieChart,
@@ -629,6 +638,90 @@ function AppContent({
   useEffect(() => {
     if (!settingsOpen || navigation.settings.section !== 'browser') setBrowserSettingsTarget('general')
   }, [settingsOpen, navigation.settings.section])
+  const [permissionRulesDoc, setPermissionRulesDoc] = useState<PermissionRulesDocument>({
+    rules: [],
+    networkRules: [],
+    revision: 0,
+  })
+  const [permissionRulesLoading, setPermissionRulesLoading] = useState(false)
+  const [permissionRulesSaving, setPermissionRulesSaving] = useState(false)
+  const [permissionRulesError, setPermissionRulesError] = useState('')
+  const [projectOverrides, setProjectOverrides] = useState<ProjectPermissionOverrideRecord[]>([])
+  const [projectOverridesLoading, setProjectOverridesLoading] = useState(false)
+  const [projectOverridesError, setProjectOverridesError] = useState('')
+  const [sandboxCapability, setSandboxCapability] = useState<SandboxCapability>()
+  const permissionHostConnected = currentService
+    ? currentService.clientStatus === 'connected'
+    : chat.connection.status !== 'disconnected' && chat.connection.status !== 'connecting'
+  const loadPermissionRules = useCallback(async () => {
+    if (!host.permissions) {
+      setPermissionRulesError('当前服务未提供权限规则管理接口')
+      return
+    }
+    setPermissionRulesLoading(true)
+    setPermissionRulesError('')
+    try {
+      const doc = await host.permissions.rules()
+      setPermissionRulesDoc(doc)
+    } catch (cause) {
+      setPermissionRulesError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setPermissionRulesLoading(false)
+    }
+  }, [host.permissions])
+  const loadProjectOverrides = useCallback(async () => {
+    if (!host.permissions) {
+      setProjectOverridesError('当前服务未提供项目权限覆写接口')
+      return
+    }
+    setProjectOverridesLoading(true)
+    setProjectOverridesError('')
+    try {
+      const records = await host.permissions.projectOverrides()
+      setProjectOverrides(records)
+    } catch (cause) {
+      setProjectOverridesError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setProjectOverridesLoading(false)
+    }
+  }, [host.permissions])
+  const loadSandboxCapability = useCallback(async () => {
+    if (!host.permissions) return
+    try {
+      const capability = await host.permissions.sandboxCapability()
+      setSandboxCapability(capability)
+    } catch {
+      // 保留 connection 上的沙箱能力回退字段，不阻塞界面。
+    }
+  }, [host.permissions])
+  useEffect(() => {
+    setPermissionRulesDoc({ rules: [], networkRules: [], revision: 0 })
+    setPermissionRulesError('')
+    setProjectOverrides([])
+    setProjectOverridesError('')
+    setSandboxCapability(undefined)
+  }, [hostId])
+  useEffect(() => {
+    if (!permissionHostConnected) return
+    void loadSandboxCapability()
+  }, [permissionHostConnected, loadSandboxCapability])
+  useEffect(() => {
+    if (!settingsOpen || navigation.settings.section !== 'permissions' || !permissionHostConnected) return
+    void loadPermissionRules()
+    void loadProjectOverrides()
+    void loadSandboxCapability()
+  }, [
+    settingsOpen,
+    navigation.settings.section,
+    permissionHostConnected,
+    loadPermissionRules,
+    loadProjectOverrides,
+    loadSandboxCapability,
+  ])
+  const permissionProjects = useMemo(
+    () => (chat.sessions?.projects ?? []).map((group) => ({ cwd: group.cwd, name: group.name })),
+    [chat.sessions?.projects],
+  )
   const openMcpSettings = (location: McpSettingsLocation) => {
     setMcpLocation(location)
     navigation.open({ kind: 'customization', section: 'mcp' })
@@ -1142,13 +1235,20 @@ function AppContent({
       }}
     />
   )
-  const interaction = chat.extensionDialogs[0]
+  const permissionApprovals = chat.extensionDialogs.filter((item) => item.method === 'permission_approval')
+  const permissionApproval = permissionApprovals[0]
+  const interaction = chat.extensionDialogs.find((item) => item.method !== 'permission_approval')
+  const hasDockedInteraction = Boolean(permissionApproval || interaction?.method === 'questions')
   const currentPlan = chat.planDocuments[0]
   if (
     planRequest &&
     (!currentPlan || planRequest.id !== currentPlan.id || planRequest.sessionKey !== chat.connection.sessionKey)
   )
     setPlanRequest(undefined)
+  const permissionApprovalSourceName =
+    permissionApproval?.source?.agentId && permissionApproval.source.rootSessionKey !== permissionApproval.sessionKey
+      ? permissionApproval.source.name
+      : undefined
   const interactionSourceName =
     interaction?.source?.agentId && interaction.source.rootSessionKey !== interaction.sessionKey
       ? interaction.source.name
@@ -1184,14 +1284,18 @@ function AppContent({
         : `在“${project}”中发消息…`
     : undefined
   const mobileAccessControl = mobileWeb ? (
-    <AgentAccessSelector
+    <PermissionPresetSelector
       key={`mobile:${chat.connection.sessionKey}`}
       mobile
-      mode={chat.connection.accessMode}
-      taskMode={chat.mode}
+      preset={chat.connection.accessMode}
+      presetSource={chat.presetSource}
       busy={chat.accessBusy}
       supported={chat.connection.restrictedAccessSupported === true}
-      onChange={(mode) => void chat.setAccessMode(mode)}
+      sandboxCapability={sandboxCapability}
+      sessionRuleCount={chat.sessionRuleCount}
+      onClearSessionRules={chat.clearSessionPermissionRules}
+      onResetPreset={chat.resetPermissionPreset}
+      onChange={(preset) => void chat.setAccessMode(preset)}
     />
   ) : null
   const mobileContextUsage = mobileWeb ? getContextUsageDisplay(chat.sessionStats, contextRequest) : undefined
@@ -1230,27 +1334,39 @@ function AppContent({
               type="button"
               disabled={mobilePlanDisabled}
               onClick={() => {
-                chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')
+                if (chat.planModeDraft) chat.setPlanModeDraft(undefined)
+                else chat.activatePlan('/plan')
                 close()
               }}
               className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-foreground transition-colors active:bg-secondary disabled:opacity-45"
             >
-              <Lightbulb
-                className={
-                  chat.mode === 'plan' ? 'size-4 shrink-0 text-primary' : 'size-4 shrink-0 text-muted-foreground'
-                }
-              />
+              <img src={builtinCommandIcons.plan} alt="" draggable={false} className="size-4 shrink-0 object-contain" />
               <span className="min-w-0 flex-1 font-medium">计划模式</span>
-              <span
-                className={
-                  chat.mode === 'plan'
-                    ? 'rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary'
-                    : 'text-xs text-muted-foreground'
-                }
-              >
-                {chat.mode === 'plan' ? '已开启' : '未开启'}
-              </span>
+              {chat.planModeDraft && <Check className="size-4 shrink-0 text-primary" />}
             </button>
+
+            {chat.goalsSupported && (
+              <button
+                type="button"
+                disabled={chat.inputDisabled}
+                onClick={() => {
+                  if (!chat.inputDisabled) {
+                    chat.activateGoal('/goal')
+                    close()
+                  }
+                }}
+                className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-foreground transition-colors active:bg-secondary disabled:opacity-45"
+              >
+                <img
+                  src={builtinCommandIcons.goal}
+                  alt=""
+                  draggable={false}
+                  className="size-4 shrink-0 object-contain"
+                />
+                <span className="min-w-0 flex-1 font-medium">Goal</span>
+                {(chat.goalDraft || chat.goal) && <Check className="size-4 shrink-0 text-primary" />}
+              </button>
+            )}
 
             {chat.swarmSupported && (
               <button
@@ -1342,7 +1458,7 @@ function AppContent({
         )
       : undefined,
     placeholder: mobileComposerPlaceholder,
-    compact: interaction?.method === 'questions',
+    compact: hasDockedInteraction,
     mode: chat.mode,
     onMode: chat.changeMode,
     onPlanCommand: chat.inputDisabled ? undefined : chat.activatePlan,
@@ -1360,20 +1476,19 @@ function AppContent({
       await bridge.renameSession(path, name)
       await chat.refreshMenu().catch((cause) => chat.setError(String(cause)))
     },
-    [chat.goalDraft ? 'goalControl' : 'goalBanner']: chat.goalsSupported ? (
-      <GoalControl
-        goal={chat.goalDraft ? undefined : chat.goal}
-        draft={chat.goalDraft}
-        onDraft={chat.setGoalDraft}
-        open={chat.goalOpen}
-        onOpen={chat.setGoalOpen}
-        editing={chat.goalEditing}
-        running={chat.chat.running}
-        onAction={chat.goalAction}
-        onSave={chat.saveGoal}
-        onError={chat.setError}
-      />
-    ) : undefined,
+    planToken: chat.planModeDraft
+      ? {
+          onDismissDraft: () => chat.setPlanModeDraft(undefined),
+        }
+      : undefined,
+    goalToken:
+      chat.goalsSupported && chat.goalDraft
+        ? {
+            id: 'draft',
+            status: 'draft',
+            onDismissDraft: () => chat.setGoalDraft(undefined),
+          }
+        : undefined,
     recoveredInputs: chat.recoveredInputs,
     onRestoreQueuedInput: chat.restoreQueuedInput,
     sessionKey: chat.connection.sessionKey,
@@ -1386,16 +1501,18 @@ function AppContent({
     loadProjectFiles: chat.inputDisabled ? undefined : bridge.getProjectFiles,
     browserTabs: browserPlatform && !chat.inputDisabled ? composerBrowserTabs : undefined,
     access: (
-      <AgentAccessSelector
+      <PermissionPresetSelector
         key={chat.connection.sessionKey}
-        {...{
-          mode: chat.connection.accessMode,
-          taskMode: chat.mode,
-          busy: chat.accessBusy,
-          supported: chat.connection.restrictedAccessSupported === true,
-          onChange: (mode) => void chat.setAccessMode(mode),
-          compact: interaction?.method === 'questions',
-        }}
+        preset={chat.connection.accessMode}
+        presetSource={chat.presetSource}
+        busy={chat.accessBusy}
+        supported={chat.connection.restrictedAccessSupported === true}
+        sandboxCapability={sandboxCapability}
+        sessionRuleCount={chat.sessionRuleCount}
+        onClearSessionRules={chat.clearSessionPermissionRules}
+        onResetPreset={chat.resetPermissionPreset}
+        onChange={(preset) => void chat.setAccessMode(preset)}
+        compact={hasDockedInteraction}
       />
     ),
     selectedSkills: chat.selectedSkills,
@@ -1408,7 +1525,7 @@ function AppContent({
       load: bridge.getMcpCatalog,
       check: bridge.checkMcpService,
       sessionKey: chat.connection.sessionKey,
-      available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
+      available: Boolean(chat.connection.accessMode && canUseMcpTools(chat.connection.accessMode)),
       openSettings: openMcpSettings,
     },
     draft: chat.draft,
@@ -1565,20 +1682,6 @@ function AppContent({
             {projectSelector}
             {mobileWeb && (
               <>
-                <button
-                  type="button"
-                  disabled={mobilePlanDisabled}
-                  aria-pressed={chat.mode === 'plan'}
-                  onClick={() => chat.changeMode(chat.mode === 'plan' ? 'default' : 'plan')}
-                  className={
-                    chat.mode === 'plan'
-                      ? 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-primary/15 px-2 text-xs font-medium text-primary transition-colors active:bg-primary/25 disabled:opacity-45'
-                      : 'inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors active:bg-secondary/70 disabled:opacity-45'
-                  }
-                >
-                  <Lightbulb className="size-3.5 shrink-0" />
-                  <span>计划</span>
-                </button>
                 {mobileAccessControl}
                 {mobileSkillCommands.length > 0 && (
                   <Popover>
@@ -1670,15 +1773,30 @@ function AppContent({
             )}
         </div>
         <div className="relative z-10">
-          {interaction?.method === 'questions' && (
-            <UserInputPanel
-              key={interaction.id}
-              request={interaction}
-              sourceName={interactionSourceName}
-              onRespond={chat.answerExtensionDialog}
-              draft={chat.getQuestionDraft(interaction.id)}
-              onDraft={(draft) => chat.saveQuestionDraft(interaction.id, draft)}
-            />
+          {permissionApproval ? (
+            <>
+              <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">
+                正在等待权限确认…
+              </p>
+              <PermissionApprovalPanel
+                request={{ ...permissionApproval, sourceName: permissionApprovalSourceName }}
+                queueIndex={0}
+                queueTotal={permissionApprovals.length}
+                mobile={mobileWeb}
+                onRespond={chat.answerExtensionDialog}
+              />
+            </>
+          ) : (
+            interaction?.method === 'questions' && (
+              <UserInputPanel
+                key={interaction.id}
+                request={interaction}
+                sourceName={interactionSourceName}
+                onRespond={chat.answerExtensionDialog}
+                draft={chat.getQuestionDraft(interaction.id)}
+                onDraft={(draft) => chat.saveQuestionDraft(interaction.id, draft)}
+              />
+            )
           )}
           <MessageImageLoaderContext value={loadConversationImage}>
             {currentPlan && chat.mode === 'plan' ? (
@@ -1686,7 +1804,7 @@ function AppContent({
                 key={`${hostId ?? hostAddress}:${currentPlan.id}:${currentPlan.revision}`}
                 document={currentPlan}
                 hostId={hostId ?? hostAddress ?? 'local'}
-                visible={!chat.busy && !chat.navigationBusy && !interaction}
+                visible={!chat.busy && !chat.navigationBusy && !interaction && !permissionApproval}
                 draft={chat.planDraft}
                 onDraftChange={chat.setPlanDraft}
                 readOnly={chat.connection.accessMode === 'read-only'}
@@ -1838,7 +1956,7 @@ function AppContent({
     busy: false,
     editingQueue: false,
     hasInteraction: false,
-    effectiveAccess: 'read-only' as ReturnType<typeof effectiveAgentAccess>,
+    effectiveAccess: 'read-only' as PermissionPreset,
     submitBrowserFeedback: async (_text: string) => false,
   })
   const formatHandoffResumeMessage = (event: BrowserHandoffResumeEvent) => {
@@ -1857,7 +1975,7 @@ function AppContent({
     if (runtime.busy) return '当前会话正在运行或同步中'
     if (runtime.editingQueue) return '正在编辑排队消息'
     if (runtime.hasInteraction) return '有待处理的交互问答'
-    if (runtime.effectiveAccess !== 'full-access') return '当前会话不是完全权限模式'
+    if (runtime.effectiveAccess !== 'turbo') return '当前会话不是极速权限模式'
     return null
   }
   const executeHandoffResume = useCallback(async (event: BrowserHandoffResumeEvent) => {
@@ -1964,6 +2082,26 @@ function AppContent({
             loadImage: loadConversationImage,
             cwd: appSession?.cwd ?? cwd,
             fileSession: appSession,
+            goal: chat.goalsSupported ? chat.goal : undefined,
+            goalOpen: chat.goalOpen,
+            onToggleGoalPopover: chat.setGoalOpen,
+            renderGoalPopover:
+              chat.goalsSupported && chat.goal
+                ? (anchorRef) => (
+                    <GoalPopover
+                      goal={chat.goal!}
+                      open={chat.goalOpen}
+                      onOpenChange={chat.setGoalOpen}
+                      anchorRef={anchorRef}
+                      editing={chat.goalEditing}
+                      running={chat.chat.running}
+                      mobile={mobileWeb}
+                      onAction={chat.goalAction}
+                      onSave={chat.saveGoal}
+                      onError={chat.setError}
+                    />
+                  )
+                : undefined,
             turnChanges: turnChanges.turns,
             onViewChanges: viewChanges,
             onUndoChanges: turnChanges.undo,
@@ -2272,9 +2410,7 @@ function AppContent({
     ),
     editingQueue: Boolean(chat.editingQueue),
     hasInteraction: Boolean(interaction),
-    effectiveAccess: chat.connection.accessMode
-      ? effectiveAgentAccess(chat.connection.accessMode, chat.chat.activeMode ?? chat.mode)
-      : 'read-only',
+    effectiveAccess: chat.connection.accessMode ?? 'read-only',
     submitBrowserFeedback: chat.submitBrowserFeedback,
   }
   const agentBrowserTabCount = browser.tabs.filter((tab) => tab.openedBy === 'agent').length
@@ -2774,6 +2910,125 @@ function AppContent({
           }}
         />
       )
+    if (section === 'permissions') {
+      const isPermissionsLocalHost = Boolean(hostLocal && localPlatform)
+      const permissionsHostLabel = isPermissionsLocalHost
+        ? '此计算机'
+        : currentService && !currentService.local
+          ? serviceLabel(currentService)
+          : hostAddress
+            ? serviceAddress(hostAddress)
+            : currentService?.address
+              ? serviceAddress(currentService.address)
+              : typeof window !== 'undefined' && window.location?.host
+                ? window.location.host
+                : '远程主机'
+      return (
+        <PermissionsSettings
+          mobile={mobileWeb}
+          value={settings.snapshot?.settings.permissions}
+          loading={!settings.snapshot}
+          supported={Boolean(chat.connection.restrictedAccessSupported)}
+          reason={chat.connection.restrictedAccessReason}
+          sandboxCapability={sandboxCapability}
+          isLocalHost={isPermissionsLocalHost}
+          hostLabel={permissionsHostLabel}
+          busy={chat.busy}
+          saving={settings.saving}
+          rules={permissionRulesDoc.rules}
+          networkRules={permissionRulesDoc.networkRules}
+          rulesLoading={permissionRulesLoading}
+          rulesSaving={permissionRulesSaving}
+          rulesError={permissionRulesError}
+          projectOverrides={projectOverrides}
+          projects={permissionProjects}
+          projectOverridesLoading={projectOverridesLoading}
+          projectOverridesError={projectOverridesError}
+          onSave={(permissions) => void settings.savePermissions(permissions)}
+          onReloadRules={() => void loadPermissionRules()}
+          onReloadProjectOverrides={() => void loadProjectOverrides()}
+          onAddRule={async (draft) => {
+            if (!host.permissions) throw new Error('当前服务未提供权限规则管理接口')
+            setPermissionRulesSaving(true)
+            setPermissionRulesError('')
+            try {
+              const rule: PermissionRule = {
+                id: window.crypto.randomUUID(),
+                action: draft.action,
+                kind: draft.kind,
+                target: draft.target,
+                matchMode: draft.matchMode,
+                source: 'manual',
+                ...(draft.note ? { note: draft.note } : {}),
+                createdAt: Date.now(),
+              }
+              const next = await host.permissions.addRule(rule, permissionRulesDoc.revision, {
+                idempotencyKey: window.crypto.randomUUID(),
+              })
+              setPermissionRulesDoc(next)
+            } finally {
+              setPermissionRulesSaving(false)
+            }
+          }}
+          onRemoveRule={async (id) => {
+            if (!host.permissions) throw new Error('当前服务未提供权限规则管理接口')
+            setPermissionRulesSaving(true)
+            setPermissionRulesError('')
+            try {
+              const next = await host.permissions.removeRule(id, permissionRulesDoc.revision, {
+                idempotencyKey: window.crypto.randomUUID(),
+              })
+              setPermissionRulesDoc(next)
+            } finally {
+              setPermissionRulesSaving(false)
+            }
+          }}
+          onAddNetworkRule={async (draft) => {
+            if (!host.permissions) throw new Error('当前服务未提供网络规则管理接口')
+            setPermissionRulesSaving(true)
+            setPermissionRulesError('')
+            try {
+              const rule: NetworkAccessRule = {
+                id: window.crypto.randomUUID(),
+                action: draft.action,
+                urlAction: draft.urlAction,
+                pattern: draft.pattern,
+                source: 'manual',
+                ...(draft.note ? { note: draft.note } : {}),
+                createdAt: Date.now(),
+              }
+              const next = await host.permissions.addNetworkRule(rule, permissionRulesDoc.revision, {
+                idempotencyKey: window.crypto.randomUUID(),
+              })
+              setPermissionRulesDoc(next)
+            } finally {
+              setPermissionRulesSaving(false)
+            }
+          }}
+          onRemoveNetworkRule={async (id) => {
+            if (!host.permissions) throw new Error('当前服务未提供网络规则管理接口')
+            setPermissionRulesSaving(true)
+            setPermissionRulesError('')
+            try {
+              const next = await host.permissions.removeNetworkRule(id, permissionRulesDoc.revision, {
+                idempotencyKey: window.crypto.randomUUID(),
+              })
+              setPermissionRulesDoc(next)
+            } finally {
+              setPermissionRulesSaving(false)
+            }
+          }}
+          onSetProjectOverride={async (cwd, preset) => {
+            if (!host.permissions) throw new Error('当前服务未提供项目权限覆写接口')
+            const expectedRevision = projectOverrides.find((entry) => entry.cwd === cwd)?.revision
+            const next = await host.permissions.setProjectOverride(cwd, preset, expectedRevision, {
+              idempotencyKey: window.crypto.randomUUID(),
+            })
+            setProjectOverrides(next)
+          }}
+        />
+      )
+    }
     const contentProps: Omit<ComponentProps<typeof SettingsContent>, 'section'> = {
       mobile: mobileWeb,
       bridge,
@@ -2793,17 +3048,6 @@ function AppContent({
         else assertRestartAllowed()
         await appearance.flushAppearance()
       },
-      accessSettings: (
-        <AccessSettings
-          value={settings.snapshot?.settings.defaultAccessMode}
-          loading={!settings.snapshot}
-          supported={Boolean(chat.connection.restrictedAccessSupported)}
-          reason={chat.connection.restrictedAccessReason}
-          busy={chat.busy}
-          saving={settings.saving}
-          onSave={(mode) => void settings.saveAccessMode(mode)}
-        />
-      ),
       onOperation: appearance.onOperation,
       onEditor: (value) => void settings.saveEditor(value),
       onPreview: appearance.previewAppearance,
@@ -2839,7 +3083,6 @@ function AppContent({
         <div className="space-y-6">
           <GeneralSettings
             mobile={mobileWeb}
-            accessSettings={contentProps.accessSettings}
             settings={settings.snapshot?.settings}
             onEditor={contentProps.onEditor}
             bridge={bridge}
@@ -3362,7 +3605,7 @@ function AppContent({
               defaults={{
                 model: chat.state?.model ?? chat.models[0] ?? { provider: '', id: '' },
                 thinkingLevel: resolveModelThinkingLevel(chat.state?.model, chat.state?.thinkingLevel ?? 'medium'),
-                accessMode: settings.snapshot?.settings.defaultAccessMode ?? 'workspace-write',
+                accessMode: settings.snapshot?.settings.permissions?.localPreset ?? defaultPermissionPreset,
                 agentPlugins: [],
                 mode: 'default',
               }}
@@ -3370,10 +3613,9 @@ function AppContent({
                 .filter((plugin) => plugin.enabled && plugin.hasEntry)
                 .map((plugin) => ({ id: plugin.id, name: plugin.name || plugin.id }))}
               renderAccessSelector={(configuration, onChange) => (
-                <AgentAccessSelector
+                <PermissionPresetSelector
                   mobile
-                  mode={configuration.accessMode}
-                  taskMode={configuration.mode}
+                  preset={configuration.accessMode}
                   busy={false}
                   supported={Boolean(chat.connection.restrictedAccessSupported)}
                   onChange={(accessMode) => onChange({ ...configuration, accessMode })}
@@ -3572,7 +3814,7 @@ function AppContent({
         defaults={{
           model: chat.state?.model ?? chat.models[0] ?? { provider: '', id: '' },
           thinkingLevel: resolveModelThinkingLevel(chat.state?.model, chat.state?.thinkingLevel ?? 'medium'),
-          accessMode: settings.snapshot?.settings.defaultAccessMode ?? 'workspace-write',
+          accessMode: settings.snapshot?.settings.permissions?.localPreset ?? defaultPermissionPreset,
           agentPlugins: [],
           mode: 'default',
         }}
@@ -3580,9 +3822,8 @@ function AppContent({
           .filter((plugin) => plugin.enabled && plugin.hasEntry)
           .map((plugin) => ({ id: plugin.id, name: plugin.name || plugin.id }))}
         renderAccessSelector={(configuration, onChange) => (
-          <AgentAccessSelector
-            mode={configuration.accessMode}
-            taskMode={configuration.mode}
+          <PermissionPresetSelector
+            preset={configuration.accessMode}
             busy={false}
             supported={Boolean(chat.connection.restrictedAccessSupported)}
             onChange={(accessMode) => onChange({ ...configuration, accessMode })}

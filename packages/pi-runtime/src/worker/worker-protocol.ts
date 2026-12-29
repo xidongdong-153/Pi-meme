@@ -1,6 +1,6 @@
-import { isAgentAccessMode, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { isPermissionPreset, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import type { Connection } from '@pi-meme/contracts/desktop'
-import { isTaskMode, type TaskMode } from '@pi-meme/contracts/plan'
+import { isTaskMode, type InteractionMode, type TaskMode } from '@pi-meme/contracts/plan'
 import type { ResourceSnapshot } from '@pi-meme/contracts/resources'
 import type { ReadErrorCode, SystemReadErrorDetails } from '@pi-meme/contracts/system-read'
 import type { DesktopSettings, ToolExecutionSettings } from '@pi-meme/contracts/settings'
@@ -14,8 +14,9 @@ export type SessionWorkerData = {
   settings: DesktopSettings
   enabledPlugins: EnabledPluginRef[]
   credentials: Array<[string, string]>
-  access: AgentAccessMode
+  access: PermissionPreset
   taskMode: TaskMode
+  interactionMode?: InteractionMode
   capabilities: ToolExecutionSettings
   initialGeneration: number
   resourceSnapshot?: ResourceSnapshot
@@ -45,8 +46,10 @@ export function validateWorkerCommand(command: WorkerCommand) {
   )
     throw new Error('Worker 请求参数无效')
   const [value, revision] = command.args
-  if (command.method === 'configureAccess' && !isAgentAccessMode(value)) throw new Error('Agent 访问权限无效')
+  if (command.method === 'configureAccess' && !isPermissionPreset(value)) throw new Error('Agent 权限无效')
   if (command.method === 'setSessionMode' && !isTaskMode(value)) throw new Error('会话模式无效')
+  if (command.method === 'configureInteractionMode' && value !== 'interactive' && value !== 'unattended')
+    throw new Error('会话交互模式无效')
   if (
     command.method === 'setPaused' &&
     (typeof value !== 'boolean' || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)

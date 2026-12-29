@@ -1,6 +1,6 @@
-import { createAgentAccessExtension } from '@pi-meme/pi-runtime/extensions/agent-access'
+import { createPermissionGuardExtension } from '@pi-meme/pi-runtime/extensions/permission-guard'
 
-export function create(context: { registerAccessExtension: (factory: typeof createAgentAccessExtension) => void }) {
-  context.registerAccessExtension(createAgentAccessExtension)
+export function create(context: { registerAccessExtension: (factory: typeof createPermissionGuardExtension) => void }) {
+  context.registerAccessExtension(createPermissionGuardExtension)
   return []
 }

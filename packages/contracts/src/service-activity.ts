@@ -1,4 +1,4 @@
-import type { AgentAccessMode } from './agent-access'
+import type { PermissionPreset } from './permissions'
 import type { EventCursor, SessionRef } from './app-host'
 import type { AgentRunRef } from './collaboration'
 
@@ -12,7 +12,7 @@ export type ServiceActivity = SessionRef & {
   sourceAgentId?: string
   sourceRun?: AgentRunRef
   sourceName: string
-  accessMode: AgentAccessMode
+  accessMode: PermissionPreset
   status: ServiceActivityStatus
   startedAt: string
   endedAt?: string

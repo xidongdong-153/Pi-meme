@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { AppHostCapabilities, MutationOptions } from '@pi-meme/contracts/app-host'
 import type { Snapshot } from '@pi-meme/contracts/desktop'
-import { agentAccessModes } from '@pi-meme/contracts/agent-access'
+import { permissionPresets } from '@pi-meme/contracts/permissions'
 import { sessionThinkingLevels, thinkingLevels } from '@pi-meme/contracts/pi'
 import type { ScheduledTask } from '@pi-meme/contracts/schedules'
 import { z } from 'zod'
@@ -44,7 +44,7 @@ const messageConfiguration = {
   thinkingLevel: z.enum(sessionThinkingLevels).optional(),
   serviceTier: z.enum(['inherit', 'standard', 'fast']).optional(),
 }
-const accessMode = z.enum(agentAccessModes)
+const accessMode = z.enum(permissionPresets)
 const configuration = z
   .object({
     ...messageConfiguration,

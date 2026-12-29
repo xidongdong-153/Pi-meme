@@ -1,6 +1,7 @@
 import type { GoalControl } from '@pi-meme/contracts/goal'
 import { validateExtensionDialogResponse } from '@pi-meme/contracts/user-input'
 import {
+  findLeadingPlanCommandToken,
   normalizePlanMessage,
   type TaskMode,
   type MessageOptions,
@@ -19,14 +20,15 @@ import { mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
-  defaultAccessMode,
-  effectiveAgentAccess,
-  isAccessRevision,
-  isAgentAccessMode,
-  type AgentAccessMode,
+  defaultPermissionPreset,
+  isPermissionPreset,
+  isPermissionRevision,
+  narrowPermissionPreset,
+  type PermissionPreset,
+  type PermissionPresetSource,
   type SessionExecutionPolicy,
-} from '@pi-meme/contracts/agent-access'
-import { AgentAccessStore } from './access-store'
+} from '@pi-meme/contracts/permissions'
+import { PermissionStore } from './permission-store'
 import type {
   PiExtensionEvent,
   PiExtensionUIResponse,
@@ -153,9 +155,13 @@ type RuntimeSession = {
   key: string
   temporary?: boolean
   temporaryRoot?: string
-  accessMode: AgentAccessMode
+  accessMode: PermissionPreset
+  presetSource: PermissionPresetSource
+  hasExplicitSessionOverride: boolean
   accessReady: Promise<void>
   accessChanging: boolean
+  sessionRules: import('@pi-meme/contracts/permissions').PermissionRule[]
+  sessionRuleRevision: number
   stopping: boolean
   cwd: string
   session: RuntimeSdkSession
@@ -228,8 +234,8 @@ export type CollaborationLifecycle = {
   pause?: (sessionKey: string) => Promise<void>
   resume?: (sessionKey: string) => Promise<void>
   modeChanged?: (sessionKey: string, mode: TaskMode) => Promise<void>
-  beforePolicyChange?: (sessionKey: string, access: AgentAccessMode, mode: TaskMode) => Promise<void>
-  beforeExecution?: (sessionKey: string, access: AgentAccessMode, mode: TaskMode) => Promise<void>
+  beforePolicyChange?: (sessionKey: string, access: PermissionPreset, mode: TaskMode) => Promise<void>
+  beforeExecution?: (sessionKey: string, access: PermissionPreset, mode: TaskMode) => Promise<void>
   decorateEvent?: (sessionKey: string, event: DesktopEvent) => DesktopEvent
   beforePrompt: (sessionKey: string, input: { mode: TaskMode; message: string }) => Promise<void>
   beforeUndo?: (sessionKey: string) => Promise<void>
@@ -823,15 +829,115 @@ export class PiSessionPool implements PiRuntime {
   configureRestrictedAccess(capability: SandboxCapability) {
     this.restrictedAccess = { ...capability }
   }
-  private defaultMode: AgentAccessMode = defaultAccessMode
-  validateDefaultAccessMode(mode: AgentAccessMode) {
-    if (!isAgentAccessMode(mode)) throw new Error('Agent 访问权限无效')
-    if (this.restrictedAccess && mode !== this.defaultMode) this.assertExecutionAccess(mode, 'default')
+  private defaultMode: PermissionPreset = defaultPermissionPreset
+  private maxPreset?: PermissionPreset
+  private projectOverrideReader?: (cwd: string) => Promise<PermissionPreset | undefined>
+  private readonly projectOverridesCache = new Map<string, PermissionPreset>()
+
+  private clampPreset(preset: PermissionPreset): PermissionPreset {
+    return this.maxPreset ? narrowPermissionPreset(preset, this.maxPreset) : preset
   }
-  async configureDefaultAccessMode(mode: AgentAccessMode) {
-    if (!isAgentAccessMode(mode)) throw new Error('Agent 访问权限无效')
+
+  private resolveInheritedPolicy(cwd: string): { preset: PermissionPreset; source: PermissionPresetSource } {
+    const projectPreset = this.projectOverridesCache.get(this.runtimePaths.workspaceKey(cwd))
+    if (projectPreset !== undefined) {
+      return { preset: this.clampPreset(projectPreset), source: 'project' }
+    }
+    return { preset: this.clampPreset(this.defaultMode), source: 'host' }
+  }
+
+  private syncInheritedIdleSessions(filterCwdHash?: string) {
+    for (const record of this.sessions.values()) {
+      if (record.hasExplicitSessionOverride) continue
+      if (filterCwdHash && this.runtimePaths.workspaceKey(record.cwd) !== filterCwdHash) continue
+      if (record.running || record.accessChanging || record.starting || record.stopping) continue
+      if (!this.isSessionIdle(record.key, true) || this.hasPendingGoalInput(record.key)) continue
+      const { preset, source } = this.resolveInheritedPolicy(record.cwd)
+      if (record.accessMode === preset && record.presetSource === source) continue
+      if (record.accessMode !== preset && !record.dormant) {
+        if (record.session.connection().status === 'connecting') continue
+        if (preset !== 'turbo' && !this.restrictedAccess?.supported) continue
+        void record.session
+          .stopAndWait()
+          .then(() => {
+            if (!this.sessions.has(record.key) || record.hasExplicitSessionOverride) return
+            record.dormant = true
+            record.extensions.clear()
+            record.extensionError = undefined
+            const latest = this.resolveInheritedPolicy(record.cwd)
+            record.presetSource = latest.source
+            record.state = { ...record.state, presetSource: latest.source }
+            this.commitExecutionPolicy(record, latest.preset, record.state.mode)
+          })
+          .catch(() => {})
+        continue
+      }
+      record.presetSource = source
+      record.state = { ...record.state, presetSource: source }
+      if (record.accessMode !== preset) {
+        this.commitExecutionPolicy(record, preset, record.state.mode)
+      } else {
+        record.modeRevision = (record.modeRevision ?? 0) + 1
+        this.handleEvent(record, {
+          generation: record.executionGeneration,
+          event: {
+            type: 'access_mode_changed',
+            mode: preset,
+            presetSource: source,
+            taskMode: record.state.mode,
+            revision: record.modeRevision,
+          },
+        })
+      }
+    }
+  }
+
+  configureMaxPreset(maxPreset?: PermissionPreset) {
+    if (maxPreset !== undefined && !isPermissionPreset(maxPreset)) throw new Error('主机最高权限上限无效')
+    this.maxPreset = maxPreset
+    for (const record of this.sessions.values()) {
+      if (record.running || record.accessChanging || record.starting || record.stopping) continue
+      if (!this.isSessionIdle(record.key, true) || this.hasPendingGoalInput(record.key)) continue
+      const clamped = this.clampPreset(record.accessMode)
+      if (clamped === record.accessMode) continue
+      if (!record.dormant) {
+        void record.session
+          .stopAndWait()
+          .then(() => {
+            if (!this.sessions.has(record.key)) return
+            record.dormant = true
+            record.extensions.clear()
+            record.extensionError = undefined
+            this.commitExecutionPolicy(record, this.clampPreset(record.accessMode), record.state.mode)
+          })
+          .catch(() => {})
+        continue
+      }
+      this.commitExecutionPolicy(record, clamped, record.state.mode)
+    }
+  }
+
+  configureProjectOverrideReader(reader: (cwd: string) => Promise<PermissionPreset | undefined>) {
+    this.projectOverrideReader = reader
+  }
+
+  applyProjectPermissionOverride(cwd: string, preset: PermissionPreset | undefined) {
+    const hash = this.runtimePaths.workspaceKey(cwd)
+    if (preset === undefined) this.projectOverridesCache.delete(hash)
+    else this.projectOverridesCache.set(hash, preset)
+    this.syncInheritedIdleSessions(hash)
+  }
+
+  validateDefaultAccessMode(mode: PermissionPreset) {
+    if (!isPermissionPreset(mode)) throw new Error('Agent 权限无效')
+    const effective = this.clampPreset(mode)
+    if (this.restrictedAccess && effective !== this.clampPreset(this.defaultMode)) this.assertExecutionAccess(effective)
+  }
+  async configureDefaultAccessMode(mode: PermissionPreset) {
+    if (!isPermissionPreset(mode)) throw new Error('Agent 权限无效')
     // 启动恢复及已保存设置的提交不重新探测，避免失败回滚时被环境变化阻断。
     this.defaultMode = mode
+    this.syncInheritedIdleSessions()
   }
   private inlineExtensions: InlineExtension[] = []
   private mcpExtensionFactory?: (sdk: PiSdk, cwd: string) => InlineExtension
@@ -842,12 +948,12 @@ export class PiSessionPool implements PiRuntime {
     this.inlineExtensions = extensions.slice()
     for (const record of this.sessions.values()) record.session.configureInlineExtensions(this.inlineExtensions)
   }
-  private assertExecutionAccess(access: AgentAccessMode, mode: TaskMode) {
-    if (effectiveAgentAccess(access, mode) !== 'full-access' && !this.restrictedAccess?.supported)
+  private assertExecutionAccess(access: PermissionPreset) {
+    if (access !== 'turbo' && !this.restrictedAccess?.supported)
       throw new Error(this.restrictedAccess?.reason ?? '受限权限沙箱不可用')
   }
-  private configureSession(record: RuntimeSession, mode = record.state.mode) {
-    this.assertExecutionAccess(record.accessMode, mode)
+  private configureSession(record: RuntimeSession) {
+    this.assertExecutionAccess(record.accessMode)
     record.extensionError = undefined
     record.session.configureInlineExtensions(this.inlineExtensions)
     record.session.configureCapabilities(this.capabilities)
@@ -862,7 +968,7 @@ export class PiSessionPool implements PiRuntime {
       sessionsChanged: (change?: { paths: string[]; kind: 'append' | 'rewrite' }) => void
       title?: (value: string) => void
     },
-    private readonly accessStore = new AgentAccessStore(),
+    private readonly accessStore = new PermissionStore(),
     private readonly runtimePaths: PiRuntimePaths = createPiRuntimePaths(
       path.join(tmpdir(), `pi-desktop-runtime-${process.pid}-${randomUUID()}`),
     ),
@@ -930,7 +1036,7 @@ export class PiSessionPool implements PiRuntime {
     cwd: string,
     options?: {
       temporaryRoot?: string
-      accessMode?: AgentAccessMode
+      accessMode?: PermissionPreset
       model?: PiModel
       thinkingLevel?: SessionThinkingLevel
     },
@@ -967,7 +1073,7 @@ export class PiSessionPool implements PiRuntime {
     cwd: string,
     sessionFile?: string,
     history?: SessionHistoryData,
-    inheritedMode?: AgentAccessMode,
+    inheritedMode?: PermissionPreset,
     preservePrevious = false,
     options?: {
       key?: string
@@ -981,13 +1087,24 @@ export class PiSessionPool implements PiRuntime {
     this.assertWorkspaceAvailable(cwd)
     if (!preservePrevious) this.discardEmpty()
     const key = options?.key ?? `runtime:${randomUUID()}`
+    const inherited =
+      inheritedMode !== undefined
+        ? { preset: this.clampPreset(inheritedMode), source: 'session' as const, explicit: true }
+        : (() => {
+            const resolved = this.resolveInheritedPolicy(cwd)
+            return { preset: resolved.preset, source: resolved.source, explicit: false }
+          })()
     const record: RuntimeSession = {
       key,
       temporary: options?.temporary,
       temporaryRoot: options?.temporaryRoot,
-      accessMode: inheritedMode ?? this.defaultMode,
+      accessMode: inherited.preset,
+      presetSource: inherited.source,
+      hasExplicitSessionOverride: inherited.explicit,
       accessReady: Promise.resolve(),
       accessChanging: false,
+      sessionRules: [],
+      sessionRuleRevision: 0,
       stopping: false,
       cwd,
       session: null!,
@@ -1100,10 +1217,39 @@ export class PiSessionPool implements PiRuntime {
       this.mcpExtensionFactory,
       key,
     )
-    if (sessionFile && !inheritedMode && !record.temporary) {
-      record.accessReady = this.accessStore.get(sessionFile).then((mode) => {
-        record.accessMode = mode
-      })
+    if ((sessionFile && !record.temporary) || this.projectOverrideReader) {
+      const hash = this.runtimePaths.workspaceKey(cwd)
+      record.accessReady = (async () => {
+        const projectPreset = this.projectOverrideReader
+          ? await this.projectOverrideReader(cwd).catch(() => undefined)
+          : this.projectOverridesCache.get(hash)
+        if (projectPreset !== undefined) this.projectOverridesCache.set(hash, projectPreset)
+        else if (this.projectOverrideReader) this.projectOverridesCache.delete(hash)
+        const saved = sessionFile && !record.temporary ? await this.accessStore.savedState(sessionFile) : undefined
+        if (saved) {
+          record.sessionRules = saved.sessionRules.slice()
+          record.sessionRuleRevision = saved.revision
+          record.state = { ...record.state, sessionRuleCount: saved.sessionRules.length }
+        }
+        if (inheritedMode !== undefined) {
+          record.hasExplicitSessionOverride = true
+          record.presetSource = 'session'
+          record.accessMode = this.clampPreset(inheritedMode)
+        } else if (saved?.presetOverride !== undefined) {
+          record.hasExplicitSessionOverride = true
+          record.presetSource = 'session'
+          record.accessMode = this.clampPreset(saved.presetOverride)
+        } else if (projectPreset !== undefined) {
+          record.hasExplicitSessionOverride = false
+          record.presetSource = 'project'
+          record.accessMode = this.clampPreset(projectPreset)
+        } else {
+          record.hasExplicitSessionOverride = false
+          record.presetSource = 'host'
+          record.accessMode = this.clampPreset(this.defaultMode)
+        }
+        record.state = { ...record.state, presetSource: record.presetSource }
+      })()
       void record.accessReady.catch(() => {})
     }
     this.sessions.set(key, record)
@@ -1134,7 +1280,12 @@ export class PiSessionPool implements PiRuntime {
       })
   }
   private runtimeState(record: RuntimeSession): PiState {
-    return { ...record.state, executionPhase: record.phase, isStreaming: record.running }
+    return {
+      ...record.state,
+      presetSource: record.presetSource,
+      executionPhase: record.phase,
+      isStreaming: record.running,
+    }
   }
   private setExecutionPhase(record: RuntimeSession, phase: SessionExecutionPhase) {
     if (record.phase === phase) return
@@ -1158,12 +1309,21 @@ export class PiSessionPool implements PiRuntime {
       if (response?.stopReason === 'stop' && (code === 'memory-changed' || code === 'memory-snapshot-invalid'))
         record.extensionError = undefined
     }
+    if (event.type === 'session_permission_rules_changed') {
+      record.state = { ...record.state, sessionRuleCount: event.sessionRuleCount }
+      return
+    }
     if (event.type === 'service_tier_update')
       record.state = { ...record.state, modelServiceTiers: event.modelServiceTiers }
     if (event.type === 'session_saved') {
       const changed = record.sessionFile !== event.sessionFile
       if (!record.temporary && changed) {
-        void this.accessStore.set(event.sessionFile, record.accessMode).catch((cause: unknown) =>
+        void (async () => {
+          if (record.hasExplicitSessionOverride) await this.accessStore.set(event.sessionFile, record.accessMode)
+          for (const rule of record.sessionRules) {
+            await this.accessStore.addSessionRule(event.sessionFile, rule)
+          }
+        })().catch((cause: unknown) =>
           this.notify.error({
             generation: this.generation,
             sessionKey: record.key,
@@ -1336,7 +1496,7 @@ export class PiSessionPool implements PiRuntime {
       record.extensions.delete(`dialog:${event.id}`)
       return
     }
-    if (['select', 'confirm', 'input', 'editor', 'questions'].includes(event.method))
+    if (['select', 'confirm', 'input', 'editor', 'questions', 'permission_approval'].includes(event.method))
       record.extensions.set(`dialog:${event.id}`, value)
     else if (event.method === 'setStatus') {
       const key = `status:${event.statusKey}`
@@ -1921,9 +2081,11 @@ export class PiSessionPool implements PiRuntime {
     record.dormant = false
     const starting = (async () => {
       await record.accessReady
-      this.configureSession(record, executionMode ?? record.state.mode)
-      await record.session.setSessionMode(executionMode ?? record.state.mode)
+      this.configureSession(record)
+      const initialMode = executionMode ?? record.state.mode
+      await record.session.setSessionMode(initialMode)
       await record.session.reconnectModels(this.restoreConfiguration(record))
+      if (record.state.mode !== initialMode) await record.session.setSessionMode(record.state.mode)
       record.sessionStartEvent = undefined
       if (record.name && !record.sessionFile) await record.session.setSessionName(record.name)
       const preferences = await readLocalPreferences(record.cwd, this.runtimePaths.agentDir)
@@ -1932,7 +2094,8 @@ export class PiSessionPool implements PiRuntime {
       if (steeringMode !== preferences.steeringMode) await record.session.setSteeringMode(steeringMode)
       if (followUpMode !== preferences.followUpMode) await record.session.setFollowUpMode(followUpMode)
       await this.captureSnapshot(record)
-      if (record.sessionFile && !record.temporary) await this.accessStore.set(record.sessionFile, record.accessMode)
+      if (record.sessionFile && !record.temporary && record.hasExplicitSessionOverride)
+        await this.accessStore.set(record.sessionFile, record.accessMode)
       if (!this.sessions.has(record.key)) return
       this.notify.sessionsChanged(
         record.sessionFile && !record.temporary ? { paths: [record.sessionFile], kind: 'rewrite' } : undefined,
@@ -1994,32 +2157,131 @@ export class PiSessionPool implements PiRuntime {
     if (record.accessChanging) throw new Error('正在更新 Agent 访问权限，请稍后操作')
     return record
   }
-  setAccessMode(sessionKey: string, mode: AgentAccessMode, expectedRevision?: number) {
+  setAccessMode(sessionKey: string, mode: PermissionPreset, expectedRevision?: number) {
     return this.setExecutionPolicy(sessionKey, { accessMode: mode }, expectedRevision)
   }
 
+  async getSessionPermissionRules(
+    sessionKey: string,
+  ): Promise<import('@pi-meme/contracts/permissions').PermissionRule[]> {
+    const record = this.sessions.get(sessionKey)
+    if (!record) return []
+    await record.accessReady
+    if (record.sessionFile && !record.temporary) {
+      const rules = await this.accessStore.getSessionRules(record.sessionFile)
+      record.sessionRules = rules.slice()
+      return rules
+    }
+    return structuredClone(record.sessionRules)
+  }
+
+  async addSessionPermissionRule(
+    sessionKey: string,
+    rule: import('@pi-meme/contracts/permissions').PermissionRule,
+  ): Promise<{ sessionRuleCount: number; revision: number }> {
+    const record = this.target(sessionKey)
+    await record.accessReady
+    let count: number
+    let revision: number
+    if (record.sessionFile && !record.temporary) {
+      const next = await this.accessStore.addSessionRule(record.sessionFile, rule)
+      record.sessionRules = next.sessionRules.slice()
+      record.sessionRuleRevision = next.revision
+      count = next.sessionRules.length
+      revision = next.revision
+    } else {
+      const duplicate = record.sessionRules.some(
+        (existing) =>
+          existing.action === rule.action &&
+          existing.kind === rule.kind &&
+          existing.target === rule.target &&
+          existing.matchMode === rule.matchMode,
+      )
+      if (!duplicate) {
+        record.sessionRules.push(structuredClone(rule))
+        record.sessionRuleRevision += 1
+      }
+      count = record.sessionRules.length
+      revision = record.sessionRuleRevision
+    }
+    record.state = { ...record.state, sessionRuleCount: count }
+    this.handleEvent(record, {
+      generation: record.executionGeneration,
+      event: { type: 'session_permission_rules_changed', sessionRuleCount: count, revision },
+    })
+    return { sessionRuleCount: count, revision }
+  }
+
+  async clearSessionPermissionRules(sessionKey: string): Promise<{ sessionRuleCount: number; revision: number }> {
+    const record = this.target(sessionKey)
+    await record.accessReady
+    let revision: number
+    if (record.sessionFile && !record.temporary) {
+      const next = await this.accessStore.clearSessionRules(record.sessionFile)
+      record.sessionRules = []
+      record.sessionRuleRevision = next.revision
+      revision = next.revision
+    } else {
+      record.sessionRules = []
+      record.sessionRuleRevision += 1
+      revision = record.sessionRuleRevision
+    }
+    record.state = { ...record.state, sessionRuleCount: 0 }
+    this.handleEvent(record, {
+      generation: record.executionGeneration,
+      event: { type: 'session_permission_rules_changed', sessionRuleCount: 0, revision },
+    })
+    return { sessionRuleCount: 0, revision }
+  }
+
   private executionPolicy(record: RuntimeSession): SessionExecutionPolicy {
-    return { accessMode: record.accessMode, taskMode: record.state.mode, accessRevision: record.modeRevision ?? 0 }
+    return {
+      accessMode: record.accessMode,
+      presetSource: record.presetSource,
+      taskMode: record.state.mode,
+      accessRevision: record.modeRevision ?? 0,
+    }
   }
 
   assertExecutionPolicyRevision(sessionKey: string, expectedRevision: unknown) {
     if (expectedRevision === undefined) return
-    if (!isAccessRevision(expectedRevision)) throw new Error('会话权限修订无效')
+    if (!isPermissionRevision(expectedRevision)) throw new Error('会话权限修订无效')
     if (expectedRevision !== (this.target(sessionKey).modeRevision ?? 0))
       throw new Error('会话权限或模式已变化，请重新读取后操作')
   }
 
-  private commitExecutionPolicy(record: RuntimeSession, access: AgentAccessMode, mode: TaskMode) {
-    if (record.accessMode !== access || record.state.mode !== mode) {
+  private commitTaskMode(record: RuntimeSession, mode: TaskMode) {
+    if (record.state.mode !== mode) {
+      record.state = { ...record.state, mode }
+      this.handleEvent(record, {
+        generation: record.executionGeneration,
+        event: { type: 'task_mode_changed', mode },
+      })
+    }
+    return this.executionPolicy(record)
+  }
+
+  private commitExecutionPolicy(record: RuntimeSession, access: PermissionPreset, mode: TaskMode) {
+    const accessChanged = record.accessMode !== access
+    const modeChanged = record.state.mode !== mode
+    if (accessChanged) {
       this.commands.delete(`${record.cwd}:${record.accessMode}`)
       this.commands.delete(`${record.cwd}:${access}`)
       record.accessMode = access
-      record.state = { ...record.state, mode }
+      record.state = { ...record.state, mode, presetSource: record.presetSource }
       record.modeRevision = (record.modeRevision ?? 0) + 1
       this.handleEvent(record, {
         generation: record.executionGeneration,
-        event: { type: 'access_mode_changed', mode: access, taskMode: mode, revision: record.modeRevision },
+        event: {
+          type: 'access_mode_changed',
+          mode: access,
+          presetSource: record.presetSource,
+          taskMode: mode,
+          revision: record.modeRevision,
+        },
       })
+    } else if (modeChanged) {
+      return this.commitTaskMode(record, mode)
     }
     return this.executionPolicy(record)
   }
@@ -2027,10 +2289,10 @@ export class PiSessionPool implements PiRuntime {
   /** 仅供 Host 恢复已保存的选择；不授予执行能力，也不创建或配置运行时。 */
   async restoreExecutionPolicy(
     sessionKey: string,
-    policy: { accessMode?: AgentAccessMode; mode?: TaskMode },
+    policy: { accessMode?: PermissionPreset; mode?: TaskMode },
     expectedRevision?: number,
   ) {
-    if (policy.accessMode !== undefined && !isAgentAccessMode(policy.accessMode)) throw new Error('Agent 访问权限无效')
+    if (policy.accessMode !== undefined && !isPermissionPreset(policy.accessMode)) throw new Error('Agent 权限无效')
     if (policy.mode !== undefined && policy.mode !== 'default' && policy.mode !== 'plan')
       throw new Error('会话模式无效')
     const record = this.target(sessionKey)
@@ -2038,10 +2300,14 @@ export class PiSessionPool implements PiRuntime {
     if (expectedRevision !== undefined && revision !== expectedRevision) return undefined
     await record.accessReady
     // A catalog snapshot may predate the permission file's last successful commit.
-    const savedAccess =
-      record.sessionFile && !record.temporary && policy.accessMode !== undefined
-        ? await this.accessStore.savedMode(record.sessionFile)
-        : undefined
+    const savedState =
+      record.sessionFile && !record.temporary ? await this.accessStore.savedState(record.sessionFile) : undefined
+    const projectPreset = this.projectOverrideReader
+      ? await this.projectOverrideReader(record.cwd).catch(() => undefined)
+      : this.projectOverridesCache.get(this.runtimePaths.workspaceKey(record.cwd))
+    if (projectPreset !== undefined)
+      this.projectOverridesCache.set(this.runtimePaths.workspaceKey(record.cwd), projectPreset)
+    else if (this.projectOverrideReader) this.projectOverridesCache.delete(this.runtimePaths.workspaceKey(record.cwd))
     if (this.target(sessionKey) !== record || (record.modeRevision ?? 0) !== revision) {
       if (expectedRevision !== undefined) return undefined
       throw new Error('会话权限或模式已变化，请重新读取')
@@ -2052,17 +2318,37 @@ export class PiSessionPool implements PiRuntime {
     if (!this.isSessionIdle(sessionKey, true) || record.session.connection().status !== 'disconnected')
       throw new Error('只能为未启动且空闲的会话恢复已保存的权限或模式')
     const previous = { accessMode: record.accessMode, mode: record.state.mode }
-    const access = savedAccess ?? policy.accessMode ?? previous.accessMode
+    let access: PermissionPreset
+    if (savedState?.presetOverride !== undefined) {
+      record.hasExplicitSessionOverride = true
+      record.presetSource = 'session'
+      access = this.clampPreset(savedState.presetOverride)
+    } else if (projectPreset !== undefined) {
+      record.hasExplicitSessionOverride = false
+      record.presetSource = 'project'
+      access = this.clampPreset(projectPreset)
+    } else if (record.sessionFile && !record.temporary) {
+      record.hasExplicitSessionOverride = false
+      record.presetSource = 'host'
+      access = this.clampPreset(this.defaultMode)
+    } else if (policy.accessMode !== undefined && record.hasExplicitSessionOverride) {
+      access = this.clampPreset(policy.accessMode)
+    } else {
+      const inherited = this.resolveInheritedPolicy(record.cwd)
+      record.presetSource = inherited.source
+      access = inherited.preset
+    }
+    record.state = { ...record.state, presetSource: record.presetSource }
     const mode = policy.mode ?? previous.mode
     return { revision: this.commitExecutionPolicy(record, access, mode).accessRevision, previous }
   }
 
   async setExecutionPolicy(
     sessionKey: string,
-    policy: { accessMode?: AgentAccessMode; mode?: TaskMode },
+    policy: { accessMode?: PermissionPreset; mode?: TaskMode },
     expectedRevision?: number,
   ) {
-    if (policy.accessMode !== undefined && !isAgentAccessMode(policy.accessMode)) throw new Error('Agent 访问权限无效')
+    if (policy.accessMode !== undefined && !isPermissionPreset(policy.accessMode)) throw new Error('Agent 权限无效')
     if (policy.mode !== undefined && policy.mode !== 'default' && policy.mode !== 'plan')
       throw new Error('会话模式无效')
     const record = this.target(sessionKey)
@@ -2070,28 +2356,63 @@ export class PiSessionPool implements PiRuntime {
     this.assertNotUndoing(sessionKey)
     if (this.target(sessionKey) !== record) throw new Error('目标会话已关闭，请重新打开后操作')
     this.assertExecutionPolicyRevision(sessionKey, expectedRevision)
-    const access = policy.accessMode ?? record.accessMode
+    const access = policy.accessMode !== undefined ? this.clampPreset(policy.accessMode) : record.accessMode
     const mode = policy.mode ?? record.state.mode
-    this.assertExecutionAccess(access, mode)
-    if (record.accessMode === access && record.state.mode === mode) return this.executionPolicy(record)
+    if (record.accessMode === access && record.state.mode === mode) {
+      if (policy.accessMode !== undefined && !record.hasExplicitSessionOverride) {
+        record.hasExplicitSessionOverride = true
+        record.presetSource = 'session'
+        record.state = { ...record.state, presetSource: 'session' }
+        if (record.sessionFile && !record.temporary) await this.accessStore.set(record.sessionFile, access)
+        record.modeRevision = (record.modeRevision ?? 0) + 1
+        this.handleEvent(record, {
+          generation: record.executionGeneration,
+          event: {
+            type: 'access_mode_changed',
+            mode: access,
+            presetSource: 'session',
+            taskMode: mode,
+            revision: record.modeRevision,
+          },
+        })
+      }
+      return this.executionPolicy(record)
+    }
+
+    // 仅切换 taskMode（Plan / default）与权限彻底分轨：不校验沙箱、不重建 Worker、不递增权限修订号、不派发权限变更事件。
+    if (policy.accessMode === undefined || access === record.accessMode) {
+      const previousMode = record.state.mode
+      if (mode !== previousMode) {
+        await this.collaboration?.modeChanged?.(sessionKey, mode)
+        if (!this.sessions.has(record.key)) throw new Error('目标会话已关闭')
+        if (!record.dormant) {
+          await record.session.setSessionMode(mode)
+        }
+        return this.commitTaskMode(record, mode)
+      }
+      return this.executionPolicy(record)
+    }
+
+    this.assertExecutionAccess(access)
     if (
       !this.isSessionIdle(sessionKey, true) ||
       this.hasPendingGoalInput(sessionKey) ||
       record.session.connection().status === 'connecting'
     )
-      throw new Error('主任务及子任务树结束、队列清空后可切换权限或模式')
+      throw new Error('主任务及子任务树结束、队列清空后可切换权限')
     record.accessChanging = true
     this.notify.connection(this.withSession(record.key, () => this.connection()))
     const previousAccess = record.accessMode
+    const previousSource = record.presetSource
+    const previousExplicit = record.hasExplicitSessionOverride
     const previousMode = record.state.mode
     try {
       await this.collaboration?.beforePolicyChange?.(sessionKey, access, mode)
-      const effective = effectiveAgentAccess(access, mode)
-      if (effective !== 'full-access') {
+      if (access !== 'turbo') {
         const temporary = await mkdtemp(path.join(tmpdir(), 'pi-access-preflight-'))
         try {
           const sandbox = await AccessSandbox.create({
-            mode: effective,
+            mode: access,
             cwd: record.cwd,
             temporary,
             dataRoot: this.runtimePaths.dataRoot,
@@ -2109,16 +2430,113 @@ export class PiSessionPool implements PiRuntime {
         record.extensions.clear()
         record.extensionError = undefined
         if (!this.sessions.has(record.key)) throw new Error('目标会话已关闭')
-        if (access !== previousAccess && record.sessionFile && !record.temporary)
-          await this.accessStore.set(record.sessionFile, access)
+        if (record.sessionFile && !record.temporary) await this.accessStore.set(record.sessionFile, access)
+        record.hasExplicitSessionOverride = true
+        record.presetSource = 'session'
+        record.state = { ...record.state, presetSource: 'session' }
         try {
           if (mode !== previousMode) await this.collaboration?.modeChanged?.(sessionKey, mode)
         } catch (cause) {
-          if (access !== previousAccess && record.sessionFile && !record.temporary)
-            await this.accessStore.set(record.sessionFile, previousAccess)
+          record.hasExplicitSessionOverride = previousExplicit
+          record.presetSource = previousSource
+          record.state = { ...record.state, presetSource: previousSource }
+          if (record.sessionFile && !record.temporary) {
+            if (previousExplicit) await this.accessStore.set(record.sessionFile, previousAccess)
+            else await this.accessStore.clearPresetOverride(record.sessionFile)
+          }
           throw cause
         }
         return this.commitExecutionPolicy(record, access, mode)
+      }, true)
+    } finally {
+      record.accessChanging = false
+      this.signalSettled()
+      this.notify.connection(this.withSession(record.key, () => this.connection()))
+    }
+  }
+
+  /** 清除当前会话的 `presetOverride`（保留 `sessionRules`），重新继承项目或 Host 默认档位。 */
+  async resetSessionPermissionPreset(sessionKey: string): Promise<SessionExecutionPolicy> {
+    const record = this.target(sessionKey)
+    await record.accessReady
+    this.assertNotUndoing(sessionKey)
+    if (this.target(sessionKey) !== record) throw new Error('目标会话已关闭，请重新打开后操作')
+    const hash = this.runtimePaths.workspaceKey(record.cwd)
+    const projectPreset = this.projectOverrideReader
+      ? await this.projectOverrideReader(record.cwd).catch(() => undefined)
+      : this.projectOverridesCache.get(hash)
+    if (projectPreset !== undefined) this.projectOverridesCache.set(hash, projectPreset)
+    else if (this.projectOverrideReader) this.projectOverridesCache.delete(hash)
+    const rawTarget = projectPreset ?? this.defaultMode
+    const targetSource: PermissionPresetSource = projectPreset !== undefined ? 'project' : 'host'
+    const targetAccess = this.clampPreset(rawTarget)
+
+    if (
+      !record.hasExplicitSessionOverride &&
+      record.accessMode === targetAccess &&
+      record.presetSource === targetSource
+    ) {
+      if (record.sessionFile && !record.temporary) await this.accessStore.clearPresetOverride(record.sessionFile)
+      record.state = { ...record.state, presetSource: targetSource }
+      return this.executionPolicy(record)
+    }
+
+    if (targetAccess === record.accessMode) {
+      if (record.sessionFile && !record.temporary) await this.accessStore.clearPresetOverride(record.sessionFile)
+      record.hasExplicitSessionOverride = false
+      record.presetSource = targetSource
+      record.state = { ...record.state, presetSource: targetSource }
+      record.modeRevision = (record.modeRevision ?? 0) + 1
+      this.handleEvent(record, {
+        generation: record.executionGeneration,
+        event: {
+          type: 'access_mode_changed',
+          mode: targetAccess,
+          presetSource: targetSource,
+          taskMode: record.state.mode,
+          revision: record.modeRevision,
+        },
+      })
+      return this.executionPolicy(record)
+    }
+
+    this.assertExecutionAccess(targetAccess)
+    if (
+      !this.isSessionIdle(sessionKey, true) ||
+      this.hasPendingGoalInput(sessionKey) ||
+      record.session.connection().status === 'connecting'
+    )
+      throw new Error('主任务及子任务树结束、队列清空后可恢复默认权限')
+    record.accessChanging = true
+    this.notify.connection(this.withSession(record.key, () => this.connection()))
+    try {
+      await this.collaboration?.beforePolicyChange?.(sessionKey, targetAccess, record.state.mode)
+      if (targetAccess !== 'turbo') {
+        const temporary = await mkdtemp(path.join(tmpdir(), 'pi-access-preflight-'))
+        try {
+          const sandbox = await AccessSandbox.create({
+            mode: targetAccess,
+            cwd: record.cwd,
+            temporary,
+            dataRoot: this.runtimePaths.dataRoot,
+          })
+          await sandbox.stopAll()
+        } finally {
+          await rm(temporary, { recursive: true, force: true })
+        }
+      }
+      return await record.session.idle(async () => {
+        if (record.session.connection().status === 'ready') await this.captureSnapshot(record)
+        await record.session.stopAndWait()
+        record.dormant = true
+        record.extensions.clear()
+        record.extensionError = undefined
+        if (!this.sessions.has(record.key)) throw new Error('目标会话已关闭')
+        if (record.sessionFile && !record.temporary) await this.accessStore.clearPresetOverride(record.sessionFile)
+        record.hasExplicitSessionOverride = false
+        record.presetSource = targetSource
+        record.state = { ...record.state, presetSource: targetSource }
+        return this.commitExecutionPolicy(record, targetAccess, record.state.mode)
       }, true)
     } finally {
       record.accessChanging = false
@@ -2157,7 +2575,7 @@ export class PiSessionPool implements PiRuntime {
       record.sessionFile,
       removedUserEntryIds,
       record.cwd,
-      record.accessMode === 'full-access',
+      record.accessMode === 'turbo',
     )
     if (preview.hasFileChanges && record.accessMode === 'read-only') {
       return {
@@ -2209,7 +2627,7 @@ export class PiSessionPool implements PiRuntime {
           record.sessionFile,
           removedUserEntryIds,
           record.cwd,
-          record.accessMode === 'full-access',
+          record.accessMode === 'turbo',
         )
         if (preview.hasFileChanges) {
           if (record.accessMode === 'read-only') throw new Error('当前为只读权限，无法回退文件更改')
@@ -2222,7 +2640,7 @@ export class PiSessionPool implements PiRuntime {
                 sessionFile,
                 removedUserEntryIds,
                 record.cwd,
-                record.accessMode === 'full-access',
+                record.accessMode === 'turbo',
               )
             },
             sessionKey,
@@ -2345,8 +2763,13 @@ export class PiSessionPool implements PiRuntime {
       const forkedPath = result.sessionFile
       const history = await readSessionHistory(forkedPath)
       const selection = ++this.selection
-      await this.accessStore.set(forkedPath, source.accessMode)
-      const created = this.create(history.cwd, forkedPath, history, source.accessMode)
+      if (source.hasExplicitSessionOverride) await this.accessStore.set(forkedPath, source.accessMode)
+      const created = this.create(
+        history.cwd,
+        forkedPath,
+        history,
+        source.hasExplicitSessionOverride ? source.accessMode : undefined,
+      )
       created.sessionStartEvent = { type: 'session_start', reason: 'fork', previousSessionFile: sourcePath }
       await this.collaboration?.forked?.(sessionKey, created.key, agentIds)
       return await this.selectionResult(selection)
@@ -2398,8 +2821,12 @@ export class PiSessionPool implements PiRuntime {
       await this.setSessionMode(sessionKey, normalized.mode, expectedRevision)
       return
     }
+    const persisted =
+      !options?.plan && findLeadingPlanCommandToken(message)
+        ? { ...normalized, text: `/plan ${normalized.text}` }
+        : normalized
     return this.admitPrompt(record, (revision) =>
-      this.sendPrompt(record, revision, normalized, images, skills, options, goalControl, recoveryEntryId),
+      this.sendPrompt(record, revision, persisted, images, skills, options, goalControl, recoveryEntryId),
     )
   }
   private async sendPrompt(
@@ -2421,7 +2848,7 @@ export class PiSessionPool implements PiRuntime {
       throw new Error('当前失败已失效或会话正在运行，请重新读取状态')
     if (recoveryEntryId) {
       if (normalized.mode !== record.state.mode) throw new Error('恢复任务的模式与当前会话不同，请先手动切换模式再恢复')
-      this.assertExecutionAccess(record.accessMode, normalized.mode)
+      this.assertExecutionAccess(record.accessMode)
     }
     const { accessRevision: executionRevision, accessMode: executionAccess } = recoveryEntryId
       ? this.executionPolicy(record)
@@ -2440,6 +2867,7 @@ export class PiSessionPool implements PiRuntime {
     record.touched = Date.now()
     this.setExecutionPhase(record, 'submitting')
     try {
+      await record.session.configureInteractionMode(options?.interactionMode ?? 'interactive')
       await this.ensureRuntime(record, normalized.mode)
       this.assertSubmission(record, inputRevision)
       await this.collaboration?.beforePrompt(sessionKey, { mode: normalized.mode, message })
@@ -2604,6 +3032,7 @@ export class PiSessionPool implements PiRuntime {
       cwd: record.cwd,
       state: this.runtimeState(record),
       accessMode: record.accessMode,
+      presetSource: record.presetSource,
       sessionFile: record.sessionFile,
       sessionId: record.session.getActiveSession().sessionId ?? record.stats?.sessionId,
     }
@@ -2616,6 +3045,7 @@ export class PiSessionPool implements PiRuntime {
       cwd: record.cwd,
       state: this.runtimeState(record),
       accessMode: record.accessMode,
+      presetSource: record.presetSource,
       sessionFile: record.sessionFile,
       sessionId: record.session.getActiveSession().sessionId ?? record.stats?.sessionId,
       session: record.session,
@@ -2636,7 +3066,7 @@ export class PiSessionPool implements PiRuntime {
       record.state.mode === expected.mode &&
       (record.modeRevision ?? 0) === expected.revision
     )
-      this.commitExecutionPolicy(record, record.accessMode, mode)
+      this.commitTaskMode(record, mode)
     return record.state.mode
   }
   setSessionMode(sessionKey: string, mode: TaskMode, expectedRevision?: number) {

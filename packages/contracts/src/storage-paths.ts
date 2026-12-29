@@ -63,7 +63,8 @@ export const storageLayoutRelativePaths = {
   projectsFile: `${stateDirectory}/projects.json`,
   goalsFile: `${stateDirectory}/goals.json`,
   sessionAttentionFile: `${stateDirectory}/session-attention.json`,
-  agentPermissionsFile: `${stateDirectory}/agent-permissions.json`,
+  sessionPermissionsFile: `${stateDirectory}/session-permissions.json`,
+  permissionRulesFile: `${stateDirectory}/permission-rules.json`,
   resourcesFile: `${stateDirectory}/resources.json`,
   mcpAuthorizationsFile: `${stateDirectory}/mcp-authorizations.json`,
   pluginsFile: `${stateDirectory}/plugins.json`,
@@ -99,6 +100,7 @@ export const storageLayoutRelativePaths = {
   sshHostPackagesCacheDirectory: `${cacheDirectory}/ssh-host-packages`,
   logsDirectory,
   mcpLogFile: `${logsDirectory}/mcp.log`,
+  permissionAuditLogFile: `${logsDirectory}/permission-audit.jsonl`,
 } as const
 
 export type StorageLayoutRelativePaths = typeof storageLayoutRelativePaths

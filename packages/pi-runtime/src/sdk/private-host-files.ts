@@ -10,15 +10,23 @@ export function privateHostPaths(root: string) {
       layout.authDirectory,
       layout.tmpDirectory,
       layout.stateDirectory,
+      layout.workspacesConfigDirectory,
       layout.cacheDirectory,
       layout.logsDirectory,
       layout.temporarySessionsDirectory,
       layout.sessionsDirectory,
       layout.pluginDataDirectory,
     ].map((directory) => path.join(root, directory)),
-    files: [layout.modelsFile, layout.mcpFile, layout.imageGenerationFile, layout.sshConnectionsFile].map((file) =>
-      path.join(root, file),
-    ),
+    files: [
+      layout.appConfigFile,
+      layout.settingsFile,
+      layout.modelsFile,
+      layout.mcpFile,
+      layout.imageGenerationFile,
+      layout.sshConnectionsFile,
+      layout.sessionPermissionsFile,
+      layout.permissionRulesFile,
+    ].map((file) => path.join(root, file)),
   }
 }
 

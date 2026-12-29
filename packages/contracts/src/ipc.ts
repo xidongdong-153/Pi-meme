@@ -1,4 +1,4 @@
-import { isAccessRevision } from './agent-access'
+import { isPermissionRevision } from './permissions'
 import { validateVisualizationContext } from './visualize'
 import { isTaskMode, type MessageConfiguration, type MessageOptions, type UndoMessageOptions } from './plan'
 import type { SkillReference } from './skills'
@@ -64,6 +64,7 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
           'promptRequestId',
           'accessRevision',
           'pluginMentions',
+          'interactionMode',
         ].includes(key),
     )
   )
@@ -78,8 +79,11 @@ export function messageOptions(value: unknown): MessageOptions | undefined {
     promptRequestId,
     accessRevision,
     pluginMentions,
+    interactionMode,
   } = value as MessageOptions
-  if (accessRevision !== undefined && !isAccessRevision(accessRevision)) throw new Error('会话权限修订无效')
+  if (accessRevision !== undefined && !isPermissionRevision(accessRevision)) throw new Error('会话权限修订无效')
+  if (interactionMode !== undefined && interactionMode !== 'interactive' && interactionMode !== 'unattended')
+    throw new Error('交互模式参数无效')
   if (
     promptRequestId !== undefined &&
     (typeof promptRequestId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(promptRequestId))

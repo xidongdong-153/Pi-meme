@@ -24,7 +24,14 @@ type Row = Location & {
   edit?: Location
   metadata: Pick<
     PiMessage,
-    'sourceEntry' | 'source' | 'turnOrigin' | 'completedAt' | 'nestedInteractions' | 'retryFailures' | 'pluginMentions'
+    | 'sourceEntry'
+    | 'source'
+    | 'turnOrigin'
+    | 'completedAt'
+    | 'nestedInteractions'
+    | 'permissionTrace'
+    | 'retryFailures'
+    | 'pluginMentions'
   >
 }
 type Index = {
@@ -161,6 +168,7 @@ async function build(file: string, expected: string, version: string): Promise<I
           ...(message.turnOrigin ? { turnOrigin: message.turnOrigin } : {}),
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
+          ...(message.permissionTrace ? { permissionTrace: message.permissionTrace } : {}),
           ...(message.pluginMentions?.length ? { pluginMentions: message.pluginMentions } : {}),
           ...(message.retryFailures?.length ? { retryFailures: message.retryFailures } : {}),
         },
@@ -259,6 +267,7 @@ async function appendIndex(file: string, previous: Index, expected: string): Pro
           ...(message.turnOrigin ? { turnOrigin: message.turnOrigin } : {}),
           ...(message.completedAt !== undefined ? { completedAt: message.completedAt } : {}),
           ...(message.nestedInteractions?.length ? { nestedInteractions: message.nestedInteractions } : {}),
+          ...(message.permissionTrace ? { permissionTrace: message.permissionTrace } : {}),
           ...(message.pluginMentions?.length ? { pluginMentions: message.pluginMentions } : {}),
         },
       }

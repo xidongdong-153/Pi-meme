@@ -11,6 +11,7 @@ import type { ContextRuntimeCapture } from '@pi-meme/contracts/context-window'
 import { memoryAdmissionErrors } from '@pi-meme/contracts/memory'
 import { projectSessionWindow, projectSessionDetails } from '@pi-meme/contracts/session-window'
 import {
+  findLeadingGoalCommandToken,
   goalEntryUsage,
   isGoalUsageEntry,
   goalRunEntry,
@@ -35,7 +36,7 @@ import type {
   RpcSessionState,
   SessionEntry,
 } from '@earendil-works/pi-coding-agent'
-import { effectiveAgentAccess, canUseExternalAgentTools, type AgentAccessMode } from '@pi-meme/contracts/agent-access'
+import { canLoadCodePlugins, canUseMcpTools, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import type { BrowserClientCapability } from '@pi-meme/contracts/browser-agent'
 import type {
   CollaborationContinuationMeta,
@@ -67,6 +68,7 @@ import {
   thinkingLevels,
 } from '@pi-meme/contracts/pi'
 import {
+  findLeadingPlanCommandToken,
   normalizePlanMessage,
   planContextMessage,
   projectBranchPlans,
@@ -81,9 +83,10 @@ import {
   type MessageConfiguration,
   type QueuedInput,
   type TaskMode,
+  type InteractionMode,
 } from '@pi-meme/contracts/plan'
 import { randomUUID } from 'node:crypto'
-import { createPlanGuard } from '../extensions/plan-mode'
+import { createPlanModeExtension } from '../extensions/plan-mode'
 import type { ToolExecutionSettings } from '@pi-meme/contracts/settings'
 import type { SkillReference, SkillUsage } from '@pi-meme/contracts/skills'
 import type { ResourceSnapshot } from '@pi-meme/contracts/resources'
@@ -91,10 +94,9 @@ import type { Connection, DesktopError, DesktopEvent, Snapshot } from '@pi-meme/
 import { projectAgentConversation } from '../agent-conversation'
 import { projectBranchEntries } from '../session-tree-entries'
 import { projectBranchAttachments } from '../session-attachments'
-import { createAgentAccessExtension } from '../extensions/agent-access'
+import { createPermissionGuardExtension } from '../extensions/permission-guard'
 import { createRuntimeCodemode } from '../extensions/codemode'
 import { windowsShellDescription } from './command-shell'
-import { createTurnChangesExtension } from '../extensions/turn-changes'
 import { createNestedInteractionsExtension } from '../extensions/nested-interactions'
 import { createToolOutputExtension } from '../extensions/tool-output'
 import { configureAgentGuidance } from './agent-guidance'
@@ -105,7 +107,6 @@ import { branchSkillUsages, createSkillUsageExtension, skillUsageEntry } from '.
 import type { PiRuntimePaths } from '../runtime-paths'
 import type { ModelRestore } from '../runtime'
 import { AccessSandbox, type AccessSandboxOperations } from './access-sandbox'
-import { agentFilePath, assertPublicAgentFile } from './private-host-files'
 import {
   composerHintFromAssistant,
   composerHintSystemPrompt,
@@ -191,6 +192,14 @@ export type RuntimeAdmission = {
  */
 export type RuntimePolicy = {
   validateMcpReferences?: (refs: McpReference[]) => void
+  getPermissionRules?: () => Promise<{
+    globalRules: readonly import('@pi-meme/contracts/permissions').PermissionRule[]
+    sessionRules: readonly import('@pi-meme/contracts/permissions').PermissionRule[]
+    networkRules: readonly import('@pi-meme/contracts/permissions').NetworkAccessRule[]
+  }>
+  addSessionPermissionRule?: (rule: import('@pi-meme/contracts/permissions').PermissionRule) => Promise<void>
+  addGlobalPermissionRule?: (rule: import('@pi-meme/contracts/permissions').PermissionRule) => Promise<void>
+  appendPermissionAudit?: (event: import('../extensions/permission-guard').PermissionAuditEvent) => Promise<void>
   onContextCapture?: (event: ContextRuntimeCapture) => void
   recordTurnChange?: (change: import('../turn-change-store').FileChangeRecord) => Promise<string>
   readVisualization?: (reference: VisualizationRef) => Promise<VisualizationDocument>
@@ -218,8 +227,9 @@ export type RuntimePolicy = {
   capabilityOwnership?: import('./capability-unit').CapabilityOwnershipTracker
   pluginFailures?: Map<string, string>
   requireRestrictedPolicy?: boolean
+  approvalTimeoutMs?: number
   createSandbox?: typeof AccessSandbox.create
-  createAccessExtension?: typeof createAgentAccessExtension
+  createAccessExtension?: typeof createPermissionGuardExtension
 }
 export class SdkSession {
   private turnServiceTier?: TurnServiceTier
@@ -283,6 +293,7 @@ export class SdkSession {
   private pauseIntervals: PiPauseInterval[] = []
   private runIntervals: PiRunInterval[] = []
   private readonly toolStarts = new Map<string, number>()
+  private readonly mcpTools = new Map<string, import('../permissions/policy-engine').McpToolIdentity>()
   private readonly generationMetrics = new GenerationMetricsTracker()
   private pauseGate?: Promise<void>
   private releasePause?: () => void
@@ -310,7 +321,7 @@ export class SdkSession {
   }
   private mode: TaskMode = 'default'
   private activeMode?: TaskMode
-  private runtimeMode: TaskMode = 'default'
+  private syncPlanMode?: (mode: TaskMode) => void
   private planReference?: PlanRef
   getPlanReference() {
     return this.planReference
@@ -321,6 +332,8 @@ export class SdkSession {
   private queueCancelled = false
   private stopped = false
   private admission?: AbortController
+  private runAbortController?: AbortController
+  private interactionMode: InteractionMode = 'interactive'
   private swarmActive = false
   private browserCapability: BrowserClientCapability = 'none'
   private swarmRecoveryContext?: { session: AgentSession; text: string }
@@ -359,7 +372,7 @@ export class SdkSession {
   private accessTemporary: string | null = null
   private inlineExtensions: InlineExtension[] = []
   private capabilities: ToolExecutionSettings = { codemodeEnabled: false, mcpEnabled: false }
-  private accessMode: AgentAccessMode = 'full-access'
+  private accessMode: PermissionPreset = 'turbo'
   private cachedModels: PiModel[] | null = null
   private cachedCommands: PiSlashCommand[] | null = null
   private modelRestore: ModelRestore | undefined
@@ -459,12 +472,33 @@ export class SdkSession {
     return this.activeMode ?? this.preparationMode ?? this.mode
   }
 
-  getAccessMode(): AgentAccessMode {
+  getAccessMode(): PermissionPreset {
     return this.accessMode
   }
 
-  configureAccess(mode: AgentAccessMode) {
+  configureAccess(mode: PermissionPreset) {
     this.accessMode = mode
+  }
+
+  getInteractionMode(): InteractionMode {
+    return this.interactionMode
+  }
+
+  configureInteractionMode(mode: InteractionMode) {
+    this.interactionMode = mode
+  }
+
+  private beginRunAbortController(): AbortController {
+    this.runAbortController?.abort()
+    const controller = new AbortController()
+    this.runAbortController = controller
+    return controller
+  }
+
+  private cancelRunAbortController() {
+    const controller = this.runAbortController
+    this.runAbortController = undefined
+    controller?.abort()
   }
 
   connection(): Connection {
@@ -577,10 +611,10 @@ export class SdkSession {
     await this.ready
   }
 
-  private assertPluginAvailability(mode: TaskMode) {
-    if (!canUseExternalAgentTools(this.accessMode, mode)) return
+  private assertPluginAvailability() {
+    if (!canLoadCodePlugins(this.accessMode)) return
     for (const plugin of this.policy.enabledPlugins ?? []) {
-      const failure = mode === this.runtimeMode ? this.policy.pluginFailures?.get(plugin.id) : undefined
+      const failure = this.policy.pluginFailures?.get(plugin.id)
       if (failure) throw new Error(`operation-unavailable-in-runtime: ${plugin.id}：${failure}`)
     }
   }
@@ -588,12 +622,10 @@ export class SdkSession {
   private async createRuntime(sessionFile: string | undefined, seq: number, restore?: ModelRestore) {
     this.policy.pluginFailures?.clear()
     const generation = this.generation
-    const runtimeMode = this.preparationMode ?? this.mode
-    const executionAccess = effectiveAgentAccess(this.accessMode, runtimeMode)
-    this.runtimeMode = runtimeMode
+    const executionAccess = this.accessMode
     const sdk = (this.sdk ??= await loadPiSdk())
     this.piVersion = sdk.VERSION
-    if (executionAccess !== 'full-access') {
+    if (executionAccess !== 'turbo') {
       if (this.policy.requireRestrictedPolicy && (!this.policy.createSandbox || !this.policy.createAccessExtension))
         throw new Error('受限权限插件或沙箱不可用，执行已拒绝')
       this.accessTemporary = await mkdtemp(path.join(tmpdir(), 'pi-desktop-access-'))
@@ -614,7 +646,9 @@ export class SdkSession {
       ? sdk.SessionManager.open(sessionFile, sessionDirectory, this.cwd)
       : sdk.SessionManager.create(this.cwd, sessionDirectory)
     const agentDir = this.paths.agentDir
-    const restricted = executionAccess !== 'full-access'
+    const restricted = executionAccess !== 'turbo'
+    const mcpAllowed = canUseMcpTools(executionAccess)
+    const codePluginsAllowed = canLoadCodePlugins(executionAccess)
     let extensionErrors: Array<{ path: string; error: string }> = []
     let modelFallback: PiState['modelFallback']
     let initialRestore = restore
@@ -622,21 +656,13 @@ export class SdkSession {
       const targetRestore = initialRestore
       initialRestore = undefined
       const shellDescription = process.platform === 'win32' ? await windowsShellDescription() : undefined
-      const privateDataRoot = this.policy.requireRestrictedPolicy ? await realpath(this.paths.dataRoot) : undefined
+      const privateDataRoot = this.policy.requireRestrictedPolicy
+        ? await realpath(this.paths.dataRoot)
+        : existsSync(this.paths.dataRoot)
+          ? await realpath(this.paths.dataRoot)
+          : path.resolve(this.paths.dataRoot)
       const extensionFactories = [
         (pi: ExtensionAPI) => {
-          if (privateDataRoot)
-            pi.on('tool_call', async (event, context) => {
-              const { toolName, input } = event
-              if (!['read', 'edit', 'write', 'grep', 'find', 'ls'].includes(toolName)) return
-              const target = 'path' in input && typeof input.path === 'string' ? input.path : '.'
-              try {
-                await assertPublicAgentFile(privateDataRoot, agentFilePath(target, context.cwd), toolName === 'grep')
-              } catch (error) {
-                return { block: true, reason: error instanceof Error ? error.message : '文件不可访问' }
-              }
-            })
-
           const gate = () => this.waitForResume()
           pi.on('context', (event) => {
             const run = this.goalRun
@@ -716,47 +742,91 @@ export class SdkSession {
           pi.on('before_provider_request', (event, context) => goalGate(event, context))
           pi.on('tool_call', (event, context) => goalGate(event, context, true))
         },
-        ...(restricted
-          ? [
-              (this.policy.createAccessExtension ?? createAgentAccessExtension)({
-                recordTurnChange: this.policy.recordTurnChange,
-                onTurnSaved: (entryId, revision) => {
-                  this.notify.event({
-                    generation: this.generation,
-                    event: { type: 'turn_changes_update', entryId, revision },
-                  })
-                },
-                sdk,
-                sandbox: this.sandbox!,
-                cwd,
-                mode: executionAccess,
-              }),
-            ]
-          : []),
         ...(!this.inlineExtensions.some((extension) => extension.name === 'pi-meme-codemode')
           ? [createRuntimeCodemode(sdk, executionAccess !== 'read-only')]
           : []),
         sdk.createToolSearchExtension(),
-        ...(!restricted && this.capabilities.mcpEnabled ? [this.desktopMcpExtension(sdk, cwd)] : []),
-        ...this.inlineExtensions.filter(
-          (extension) => !restricted || (!extension.name.startsWith('plugin:') && extension.name !== 'pi-meme-mcp'),
-        ),
-        ...(!restricted
+        ...(mcpAllowed && this.capabilities.mcpEnabled
           ? [
-              createTurnChangesExtension(
-                sdk,
-                cwd,
-                undefined,
-                (entryId, revision) => {
-                  this.notify.event({
-                    generation: this.generation,
-                    event: { type: 'turn_changes_update', entryId, revision },
-                  })
-                },
-                this.policy.recordTurnChange,
-              ),
+              (() => {
+                const ext = this.desktopMcpExtension(sdk, cwd)
+                const rawFactory = typeof ext === 'function' ? ext : ext.factory
+                const name = typeof ext === 'function' ? 'pi-meme-mcp' : (ext.name ?? 'pi-meme-mcp')
+                const mcpTools = this.mcpTools
+                return {
+                  name,
+                  factory: (api: ExtensionAPI) => {
+                    const wrapped = new Proxy(api, {
+                      get(target, prop, receiver) {
+                        if (prop === 'registerTool') {
+                          return (tool: Parameters<ExtensionAPI['registerTool']>[0]) => {
+                            const raw = tool.name.startsWith('mcp__') ? tool.name.slice(5) : ''
+                            const sep = raw.indexOf('__')
+                            if (sep > 0 && sep + 2 < raw.length) {
+                              mcpTools.set(tool.name, {
+                                server: raw.slice(0, sep),
+                                rawName: raw.slice(sep + 2),
+                                toolName: tool.name,
+                              })
+                            } else {
+                              mcpTools.set(tool.name, {
+                                server: 'mcp',
+                                rawName: tool.name,
+                                toolName: tool.name,
+                              })
+                            }
+                            return target.registerTool(tool)
+                          }
+                        }
+                        const value = Reflect.get(target, prop, receiver)
+                        return typeof value === 'function' ? value.bind(target) : value
+                      },
+                    })
+                    return rawFactory(wrapped)
+                  },
+                }
+              })(),
             ]
           : []),
+        ...this.inlineExtensions
+          .filter((extension) =>
+            extension.name.startsWith('plugin:')
+              ? codePluginsAllowed
+              : extension.name === 'pi-meme-mcp'
+                ? mcpAllowed
+                : true,
+          )
+          .map((extension): InlineExtension => {
+            if (typeof extension === 'function' || extension.name !== 'pi-meme-mcp') return extension
+            const rawFactory = extension.factory
+            const mcpTools = this.mcpTools
+            return {
+              ...extension,
+              name: extension.name,
+              factory: (api: ExtensionAPI) => {
+                const wrapped = new Proxy(api, {
+                  get(target, prop, receiver) {
+                    if (prop === 'registerTool') {
+                      return (tool: Parameters<ExtensionAPI['registerTool']>[0]) => {
+                        const raw = tool.name.startsWith('mcp__') ? tool.name.slice(5) : ''
+                        const sep = raw.indexOf('__')
+                        mcpTools.set(
+                          tool.name,
+                          sep > 0 && sep + 2 < raw.length
+                            ? { server: raw.slice(0, sep), rawName: raw.slice(sep + 2), toolName: tool.name }
+                            : { server: 'mcp', rawName: tool.name, toolName: tool.name },
+                        )
+                        return target.registerTool(tool)
+                      }
+                    }
+                    const value = Reflect.get(target, prop, receiver)
+                    return typeof value === 'function' ? value.bind(target) : value
+                  },
+                })
+                return rawFactory(wrapped)
+              },
+            }
+          }),
         ...(this.policy.resourceSnapshot ? [createSkillUsageExtension(this.policy.resourceSnapshot)] : []),
         createBrowserDisclosureExtension({
           capability: () => this.browserCapability,
@@ -764,8 +834,13 @@ export class SdkSession {
           accessMode: () => this.getAccessMode(),
         }),
         createNestedInteractionsExtension(),
-        createToolOutputExtension(executionAccess, runtimeMode),
-        createPlanGuard(() => this.activeMode ?? this.preparationMode ?? this.mode),
+        createToolOutputExtension(executionAccess),
+        createPlanModeExtension(
+          () => this.getTaskMode(),
+          (sync) => {
+            this.syncPlanMode = sync
+          },
+        ),
         (pi: ExtensionAPI) => {
           // 保留原生记录，只从模型请求中移除已经失效的提示。
           pi.on('context_with_system', (event, context) => {
@@ -808,6 +883,40 @@ export class SdkSession {
             })
           })
         },
+        // 全档位（含 turbo）均在扩展链最末注册权限守卫，防止前序插件/钩子篡改 event.input。
+        (this.policy.createAccessExtension ?? createPermissionGuardExtension)({
+          recordTurnChange: this.policy.recordTurnChange,
+          onTurnSaved: (entryId, revision) => {
+            this.notify.event({
+              generation: this.generation,
+              event: { type: 'turn_changes_update', entryId, revision },
+            })
+          },
+          sdk,
+          sandbox: this.sandbox ?? undefined,
+          temporary: this.accessTemporary ?? undefined,
+          dataRoot: privateDataRoot,
+          capabilityOwnership: this.policy.capabilityOwnership,
+          mcpTools: this.mcpTools,
+          cwd,
+          mode: executionAccess,
+          getRules: this.policy.getPermissionRules,
+          addSessionRule: this.policy.addSessionPermissionRule,
+          addGlobalRule: this.policy.addGlobalPermissionRule,
+          requestApproval: (request, opts) => this.requestPermissionApproval(request, { signal: opts?.signal }),
+          getRunAbortSignal: () => this.runAbortController?.signal,
+          getInteractionMode: () => this.interactionMode,
+          appendTrace: (trace) => {
+            this.runtime?.session.sessionManager.appendCustomEntry('pi-meme.permission-trace', trace)
+          },
+          onTrace: (trace) => {
+            this.notify.event({
+              generation: this.generation,
+              event: { type: 'permission_trace', trace },
+            })
+          },
+          onAudit: this.policy.appendPermissionAudit,
+        }),
       ]
       const settingsManager = createDesktopSettingsManager(sdk, cwd, agentDir)
       const modelRuntime = await createDesktopModelRuntime(sdk, agentDir, this.credentials, undefined, {
@@ -1001,11 +1110,18 @@ export class SdkSession {
       streamFunction: session.agent.streamFunction,
     }
     this.bridge?.clear()
-    const bridge = new ExtensionUiBridge((event) => {
-      if (!current()) return
-      if (event.type === 'extension_ui_request' && event.method === 'setTitle') this.notify.title?.(event.title)
-      this.notify.event({ generation: this.generation, event: structuredClone(event) })
-    })
+    const bridge = new ExtensionUiBridge(
+      (event) => {
+        if (!current()) return
+        if (event.type === 'extension_ui_request' && event.method === 'setTitle') this.notify.title?.(event.title)
+        this.notify.event({ generation: this.generation, event: structuredClone(event) })
+      },
+      {
+        getDefaultSignal: () => this.runAbortController?.signal,
+        getInteractionMode: () => this.interactionMode,
+        defaultApprovalTimeoutMs: this.policy.approvalTimeoutMs,
+      },
+    )
     this.bridge = bridge
     const bindExtensions = () =>
       session.bindExtensions({
@@ -1376,6 +1492,7 @@ export class SdkSession {
       event = { ...event, message: { ...event.message, completedAt: Date.now() } }
     if (event.type === 'agent_start' || event.type === 'compaction_start') {
       if (event.type === 'agent_start') {
+        if (!this.runAbortController || this.runAbortController.signal.aborted) this.beginRunAbortController()
         this.runLastAssistant = undefined
         if (this.activeTurnOrigin?.kind === 'swarm_continuation') {
           this.hintController?.abort()
@@ -1400,6 +1517,7 @@ export class SdkSession {
       this.retry = undefined
       this.pendingSend = false
       if (!this.running && !forceSettled) return
+      this.cancelRunAbortController()
       this.running = false
       this.toolStarts.clear()
       // 正常结束且没有待处理输入时，清除停止任务留下的空队列暂停标记。
@@ -1503,6 +1621,7 @@ export class SdkSession {
   }
 
   private teardownRuntime() {
+    this.cancelRunAbortController()
     this.toolStarts.clear()
     this.swarmRecoveryContext = undefined
     this.activeTurnOrigin = undefined
@@ -1543,6 +1662,7 @@ export class SdkSession {
     }
     this.queueCancelled = true
     this.admission?.abort()
+    this.cancelRunAbortController()
     this.generation += 1
     this.status = 'disconnected'
     this.running = false
@@ -1877,7 +1997,8 @@ export class SdkSession {
       await this.setSessionMode(normalized.mode)
       return
     }
-    message = normalized.text
+    const hadPlanPrefix = !options?.plan && Boolean(findLeadingPlanCommandToken(message))
+    message = hadPlanPrefix ? `/plan ${normalized.text}` : normalized.text
     this.queueCancelled = false
     const command = options?.plan ? undefined : builtinCommand(message)
     if (command && (images?.length || skills.length)) throw new Error('内置命令不能附带图片或技能，请移除后重试')
@@ -1886,7 +2007,7 @@ export class SdkSession {
     if (this.modelSelectionRequired && !options?.model && command?.name !== 'name')
       throw new Error('当前模型已不可用，请先重新选择模型')
     if (this.changing || this.running) throw new Error('Pi 正在运行或切换，请等待完成后重试')
-    this.assertPluginAvailability(normalized.mode)
+    this.assertPluginAvailability()
     this.hostSubmission = hostSubmission
     const revision = ++this.promptRevision
     this.changing = true
@@ -1895,7 +2016,10 @@ export class SdkSession {
       this.visibleCollaborationMessages.clear()
     }
     this.preparationMode = normalized.mode
+    if (options?.interactionMode !== undefined) this.interactionMode = options.interactionMode
+    else if (!continuation) this.interactionMode = 'interactive'
     this.admission = new AbortController()
+    this.beginRunAbortController()
     let recovery: ReturnType<SdkSession['prepareRecovery']> | undefined
     let swarmRecoveryContext: string | undefined
     let planDocument: PlanDocument | undefined
@@ -1915,20 +2039,18 @@ export class SdkSession {
           .join('\n\n')
         if (intent === 'revise') this.planReference = reference
       }
-      if (this.runtime && this.runtimeMode !== normalized.mode) {
-        const restore = await this.captureRestoreState()
-        if (this.queueCancelled) throw new Error('消息发送已取消')
-        await this.reconnectModels(restore)
+      if (!preserveMode && !continuation) {
+        this.mode = normalized.mode
+        this.syncPlanMode?.(normalized.mode)
       }
-      if (!preserveMode && !continuation) this.mode = normalized.mode
       const generation = this.generation
       const state = this.getState()
-      this.assertPluginAvailability(normalized.mode)
+      this.assertPluginAvailability()
       if (state.isStreaming || state.isCompacting) {
         this.running = true
         throw new Error('Pi 正在运行，请先停止当前任务')
       }
-      this.validateMcpMessage(message, normalized.mode)
+      this.validateMcpMessage(message)
       message = await this.prepareSkills(message, skills)
       this.running = true
       this.pendingSend = true
@@ -2084,6 +2206,7 @@ export class SdkSession {
         recovery?.restore()
       } finally {
         if (recovery || failedBeforeStart) {
+          this.cancelRunAbortController()
           this.running = false
           this.activeMode = undefined
           this.activeTurnOrigin = undefined
@@ -2241,7 +2364,10 @@ export class SdkSession {
         .prompt(message, {
           images,
           source: 'rpc',
-          expandPromptTemplates: !parseSwarmCommand(message),
+          expandPromptTemplates:
+            !parseSwarmCommand(message) &&
+            !findLeadingPlanCommandToken(message) &&
+            !findLeadingGoalCommandToken(message),
           preflightResult: (disposition) => {
             this.pendingSend = false
             if (waitReceipt && disposition === 'started') {
@@ -2266,12 +2392,11 @@ export class SdkSession {
     })
   }
 
-  private validateMcpMessage(message: string, mode: TaskMode) {
+  private validateMcpMessage(message: string) {
     if (/^\/mcp(?:\s|$)/.test(message.trimStart())) throw new Error(mcpSettingsHint)
     const refs = mcpReferences(message)
     if (!refs.length) return
-    if (!canUseExternalAgentTools(this.accessMode, mode))
-      throw new Error('MCP 引用需要完全权限的普通任务，请移除引用或调整权限')
+    if (!canUseMcpTools(this.accessMode)) throw new Error('MCP 引用需要请求审查或极速权限，请移除引用或调整权限')
     if (!this.policy.validateMcpReferences) throw new Error('此会话尚未加载 MCP，请重新连接后发送')
     this.policy.validateMcpReferences(refs)
   }
@@ -2350,18 +2475,17 @@ export class SdkSession {
     }
     if (options?.plan) throw new Error('计划操作不能插话或排队，请等待当前任务完成')
     const normalized = normalizePlanMessage(message, options?.mode ?? this.mode)
-    if (normalized.mode !== (this.activeMode ?? this.mode))
-      throw new Error('插话或排队不能切换任务模式，请先结束任务并清空队列，再手动切换模式')
     if (normalized.commandOnly) {
       await this.setSessionMode(normalized.mode)
       return
     }
-    if (builtinCommand(normalized.text)) throw new Error('内置命令不能插话或排队，请等待当前任务完成后执行')
-    this.validateMcpMessage(normalized.text, normalized.mode)
+    const persistedText = findLeadingPlanCommandToken(message) ? `/plan ${normalized.text}` : normalized.text
+    if (builtinCommand(persistedText)) throw new Error('内置命令不能插话或排队，请等待当前任务完成后执行')
+    this.validateMcpMessage(normalized.text)
     const input: QueuedInput = {
       sourceClientId: options?.sourceClientId,
       id: randomUUID(),
-      text: normalized.text,
+      text: persistedText,
       mode: normalized.mode,
       configuration: this.queueConfiguration(options),
       images,
@@ -2510,10 +2634,11 @@ export class SdkSession {
       const normalized = normalizePlanMessage(message, options?.mode ?? input.mode)
       if (normalized.mode !== (this.activeMode ?? this.mode))
         throw new Error('排队输入必须使用当前任务模式；请先清空队列再手动切换模式')
-      if (normalized.commandOnly || builtinCommand(normalized.text)) throw new Error('排队输入必须包含任务正文')
-      this.validateMcpMessage(normalized.text, normalized.mode)
+      const persistedText = findLeadingPlanCommandToken(message) ? `/plan ${normalized.text}` : normalized.text
+      if (normalized.commandOnly || builtinCommand(persistedText)) throw new Error('排队输入必须包含任务正文')
+      this.validateMcpMessage(normalized.text)
       Object.assign(input, {
-        text: normalized.text,
+        text: persistedText,
         mode: normalized.mode,
         configuration: this.queueConfiguration({ ...input.configuration, ...options }),
         images,
@@ -2566,8 +2691,6 @@ export class SdkSession {
       if (this.nativeQueue.steering.some((input) => input.id === id)) return undefined
       const selected = this.queueItem(id)
       if (selected.input.editing) throw new Error('排队输入正在编辑')
-      if (selected.input.mode !== (this.activeMode ?? this.mode))
-        throw new Error('排队输入与当前任务模式不同，请先编辑或移除此输入')
       if (this.running && this.differentTurnConfiguration(selected.input.configuration))
         throw new Error('模型、思考强度或速度与当前任务不同，请保留排队')
       this.ownQueue[selected.kind].splice(selected.index, 1)
@@ -2593,7 +2716,7 @@ export class SdkSession {
       return
     }
     try {
-      this.validateMcpMessage(selected.input.text, selected.input.mode ?? this.mode)
+      this.validateMcpMessage(selected.input.text)
       const prepared = await this.prepareSkills(selected.input.text, selected.input.skills ?? [])
       await this.withQueueLock(() => {
         if (
@@ -2759,15 +2882,13 @@ export class SdkSession {
         return { kind, input }
       })
       if (!selected) return
-      if (selected.input.mode !== this.mode)
-        throw new Error('排队输入与当前任务模式不同，队列已暂停；请先编辑或移除此输入')
       await this.prompt(
         selected.input.text,
         selected.input.images,
         selected.input.skills,
         {
           sourceClientId: selected.input.sourceClientId,
-          mode: selected.input.mode,
+          mode: this.mode,
           ...selected.input.configuration,
           pluginMentions: selected.input.pluginMentions,
           visualization: selected.input.visualization,
@@ -2834,20 +2955,8 @@ export class SdkSession {
 
   async setSessionMode(mode: TaskMode) {
     if (mode === this.mode) return
-    if (this.running || this.changing || this.ownQueue.steering.length || this.ownQueue.followUp.length)
-      throw new Error('任务运行、切换或排队中不能变更任务模式，请等待当前任务结束')
-    if (this.runtime && this.runtimeMode !== mode) {
-      const restore = await this.captureRestoreState()
-      this.preparationMode = mode
-      this.changing = true
-      try {
-        await this.reconnectModels(restore)
-      } finally {
-        this.preparationMode = undefined
-        this.changing = false
-      }
-    }
     this.mode = mode
+    this.syncPlanMode?.(mode)
   }
 
   deliverCollaborationMessage(message: AgentMailboxMessage) {
@@ -2951,6 +3060,28 @@ export class SdkSession {
     return this.bridge.requestUserInput(questions, signal)
   }
 
+  requestConfirm(title: string, message: string, options?: { id?: string; signal?: AbortSignal; timeout?: number }) {
+    if (!this.bridge || (this.policy.requireRestrictedPolicy && !this.policy.uiEnabled))
+      throw new Error('当前客户端无法回答确认弹窗')
+    return this.bridge.requestConfirm(title, message, options)
+  }
+
+  requestPermissionApproval(
+    request: Omit<
+      import('@pi-meme/contracts/permission-approval').PiPermissionApprovalRequest,
+      'type' | 'id' | 'method' | 'timeout'
+    >,
+    options?: { id?: string; signal?: AbortSignal; timeout?: number },
+  ) {
+    if (!this.bridge || (this.policy.requireRestrictedPolicy && !this.policy.uiEnabled))
+      throw new Error('当前客户端无法回答权限审批')
+    return this.bridge.requestPermissionApproval(request, options)
+  }
+
+  cancelExtensionUI(id: string) {
+    this.bridge?.cancelDialog(id)
+  }
+
   respondExtensionUI(id: string, response: PiExtensionUIResponse) {
     if (!this.bridge) throw new Error('扩展交互已结束')
     this.bridge.respond(id, response)
@@ -2961,11 +3092,13 @@ export class SdkSession {
     this.emitPause()
     this.queueCancelled = true
     this.admission?.abort()
+    this.cancelRunAbortController()
     return this.call(() => this.session.abort())
   }
 
   async stopTask() {
     if (this.stopped) return
+    this.cancelRunAbortController()
     await this.withQueueLock(async () => {
       this.queuePaused = true
       this.ownQueue.steering.unshift(...this.nativeQueue.steering)

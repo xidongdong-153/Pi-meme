@@ -1,4 +1,6 @@
 import { parseFileReferencesBlock, type FileCodeReference } from '@pi-meme/contracts/file-references'
+import { findLeadingGoalCommandToken, stripLeadingGoalCommands } from '@pi-meme/contracts/goal'
+import { findLeadingPlanCommandToken, stripLeadingPlanCommand } from '@pi-meme/contracts/plan'
 import { messageAttachmentParts } from '../model/message-attachments'
 import { restoreAnnotationAttachments, type ComposerAttachment, type ComposerImageAttachment } from './image-attachment'
 import type { PiMessage, PiSlashCommand } from '@pi-meme/contracts/pi'
@@ -6,6 +8,8 @@ import { skillMarker, skillMessageParts } from '@pi-meme/contracts/skills'
 
 export type RestoredUserMessageDraft = {
   draft: string
+  planMode?: true
+  goalMode?: true
   selectedSkills: PiSlashCommand[]
   pluginMentions: string[]
   pluginAnchors: Record<string, number>
@@ -42,7 +46,7 @@ export function restoreUserMessageDraft(
   const restoredAnnotations = restoreAnnotationAttachments(parts.text, images)
   const parsedFileRefs = parseFileReferencesBlock(restoredAnnotations.text)
   const selectedSkills: PiSlashCommand[] = []
-  const draft = skillMessageParts(parsedFileRefs.text)
+  const rawDraft = skillMessageParts(parsedFileRefs.text)
     .map((part) => {
       if (part.type === 'text') return part.text
       const skill = commands.find(
@@ -54,12 +58,20 @@ export function restoreUserMessageDraft(
       return skillMarker
     })
     .join('')
+  const leadingPlan = findLeadingPlanCommandToken(rawDraft)
+  const leadingGoal = !leadingPlan ? findLeadingGoalCommandToken(rawDraft) : undefined
+  const draft = leadingPlan
+    ? stripLeadingPlanCommand(rawDraft)
+    : leadingGoal
+      ? stripLeadingGoalCommands(rawDraft)
+      : rawDraft
+  const leadingShift = rawDraft.length - draft.length
   const pluginMentions: string[] = []
   const pluginAnchors: Record<string, number> = {}
   for (const mention of message.pluginMentions ?? []) {
     if (pluginMentions.includes(mention.id)) continue
     pluginMentions.push(mention.id)
-    pluginAnchors[mention.id] = Math.max(0, Math.min(draft.length, mention.offset ?? 0))
+    pluginAnchors[mention.id] = Math.max(0, Math.min(draft.length, (mention.offset ?? 0) - leadingShift))
   }
   const fileReferences: FileCodeReference[] = []
   const fileReferenceAnchors: Record<string, number> = {}
@@ -67,7 +79,7 @@ export function restoreUserMessageDraft(
     if (fileReferences.some((item) => item.id === ref.id)) continue
     const { offset, ...clean } = ref
     fileReferences.push(clean)
-    fileReferenceAnchors[ref.id] = Math.max(0, Math.min(draft.length, offset ?? draft.length))
+    fileReferenceAnchors[ref.id] = Math.max(0, Math.min(draft.length, (offset ?? rawDraft.length) - leadingShift))
   }
   const attachments: ComposerAttachment[] = [
     ...restoredAnnotations.attachments,
@@ -76,6 +88,8 @@ export function restoreUserMessageDraft(
   const caretEnd = draft.length + pluginMentions.length + fileReferences.length
   return {
     draft,
+    ...(leadingPlan ? { planMode: true as const } : {}),
+    ...(leadingGoal ? { goalMode: true as const } : {}),
     selectedSkills,
     pluginMentions,
     pluginAnchors,

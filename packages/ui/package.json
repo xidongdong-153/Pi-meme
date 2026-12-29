@@ -51,7 +51,7 @@
     "./lib/use-reorderable-tabs": "./src/lib/use-reorderable-tabs.ts",
     "./lib/use-reorderable-list": "./src/lib/use-reorderable-list.ts",
     "./lib/mermaid-renderer": "./src/lib/mermaid-renderer.ts",
-    "./lib/agent-access-choices": "./src/lib/agent-access-choices.ts",
+    "./lib/permission-preset-choices": "./src/lib/permission-preset-choices.ts",
     "./lib/agent-name": "./src/lib/agent-name.ts",
     "./tokens.css": "./src/tokens.css",
     "./components/ui/context-menu": "./src/components/ui/context-menu.tsx",

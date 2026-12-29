@@ -10,14 +10,16 @@ import { Composer } from '@pi-meme/conversation/ui/chat/composer/composer'
 import { Conversation } from '@pi-meme/conversation/ui/chat/conversation/conversation'
 import { UndoMessageDialog } from '@pi-meme/conversation/ui/chat/conversation/undo-message-dialog'
 import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/conversation/ui/chat/content/message-image'
-import { GoalControl } from '@pi-meme/automation/ui/goals/goal-control'
+import { GoalPopover } from '@pi-meme/automation/ui/goals/goal-popover'
 import { ExtensionDialog } from '@pi-meme/conversation/ui/interaction/extension-dialog'
 import { ExtensionStatusBadges } from '@pi-meme/conversation/ui/interaction/extension-statuses'
 import { ExtensionWidgets } from '@pi-meme/conversation/ui/interaction/extension-widgets'
+import { PermissionApprovalPanel } from '@pi-meme/conversation/ui/interaction/permission-approval-panel'
 import { UserInputPanel } from '@pi-meme/conversation/ui/interaction/user-input-panel'
 import { ModelPickerPopover } from '@pi-meme/config/ui/models/model-picker-popover'
 import { ContextUsageRing } from '@pi-meme/config/ui/models/context-usage-ring'
-import { AgentAccessSelector } from '@pi-meme/agent-capabilities/ui/permissions/agent-access-selector'
+import { canUseMcpTools } from '@pi-meme/contracts/permissions'
+import { PermissionPresetSelector } from '@pi-meme/agent-capabilities/ui/permissions/permission-preset-selector'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { PlanCard } from '../panels/plan-card'
 import { PlanDecision } from '../panels/plan-decision'
@@ -101,7 +103,10 @@ export function SideChatSession({
     }),
     [chat.chatStream],
   )
-  const interaction = chat.extensionDialogs[0]
+  const permissionApprovals = chat.extensionDialogs.filter((item) => item.method === 'permission_approval')
+  const permissionApproval = permissionApprovals[0]
+  const interaction = chat.extensionDialogs.find((item) => item.method !== 'permission_approval')
+  const hasDockedInteraction = Boolean(permissionApproval || interaction?.method === 'questions')
   const currentPlan = chat.planDocuments[0]
   const ready = chat.connection.status === 'idle' || chat.connection.status === 'ready'
   const locked = closing || Boolean(closeError)
@@ -186,17 +191,22 @@ export function SideChatSession({
     />
   )
   const access = (
-    <AgentAccessSelector
+    <PermissionPresetSelector
       key={chat.connection.sessionKey}
-      mode={chat.connection.accessMode}
-      taskMode={chat.mode}
+      preset={chat.connection.accessMode}
+      presetSource={chat.presetSource}
       busy={chat.accessBusy || locked}
       busyReason={closing ? '侧聊正在关闭' : closeError ? '关闭侧聊失败，请重试关闭' : undefined}
       supported={chat.connection.restrictedAccessSupported === true}
+      compact={hasDockedInteraction}
+      sessionRuleCount={chat.sessionRuleCount}
+      onClearSessionRules={chat.clearSessionPermissionRules}
+      onResetPreset={chat.resetPermissionPreset}
       onChange={(value) => void chat.setAccessMode(value)}
     />
   )
   const composerProps: ComponentProps<typeof Composer> = {
+    compact: hasDockedInteraction,
     mode: chat.mode,
     onMode: chat.changeMode,
     onPlanCommand: chat.inputDisabled || locked ? undefined : chat.activatePlan,
@@ -204,20 +214,19 @@ export function SideChatSession({
     onCompact: chat.inputDisabled || locked ? undefined : () => void chat.compactNow(),
     swarmEnabled: false,
     sessionStarted: chat.chat.messages.length > 0 || chat.chat.live !== null,
-    [chat.goalDraft ? 'goalControl' : 'goalBanner']: chat.goalsSupported ? (
-      <GoalControl
-        goal={chat.goalDraft ? undefined : chat.goal}
-        draft={chat.goalDraft}
-        onDraft={chat.setGoalDraft}
-        open={chat.goalOpen}
-        onOpen={chat.setGoalOpen}
-        editing={chat.goalEditing}
-        running={chat.chat.running}
-        onAction={chat.goalAction}
-        onSave={chat.saveGoal}
-        onError={chat.setError}
-      />
-    ) : undefined,
+    planToken: chat.planModeDraft
+      ? {
+          onDismissDraft: () => chat.setPlanModeDraft(undefined),
+        }
+      : undefined,
+    goalToken:
+      chat.goalsSupported && chat.goalDraft
+        ? {
+            id: 'draft',
+            status: 'draft',
+            onDismissDraft: () => chat.setGoalDraft(undefined),
+          }
+        : undefined,
     recoveredInputs: chat.recoveredInputs,
     onRestoreQueuedInput: chat.restoreQueuedInput,
     sessionKey: chat.connection.sessionKey,
@@ -238,7 +247,7 @@ export function SideChatSession({
       load: bridge.getMcpCatalog,
       check: bridge.checkMcpService,
       sessionKey: chat.connection.sessionKey,
-      available: chat.connection.accessMode === 'full-access' && chat.mode === 'default',
+      available: Boolean(chat.connection.accessMode && canUseMcpTools(chat.connection.accessMode)),
       openSettings: onOpenMcpSettings,
     },
     draft: chat.draft,
@@ -299,20 +308,54 @@ export function SideChatSession({
       loadImage={loadImage}
       cwd={session?.cwd ?? chat.connection.cwd}
       fileSession={session}
+      goal={chat.goalsSupported ? chat.goal : undefined}
+      goalOpen={chat.goalOpen}
+      onToggleGoalPopover={chat.setGoalOpen}
+      renderGoalPopover={
+        chat.goalsSupported && chat.goal
+          ? (anchorRef) => (
+              <GoalPopover
+                goal={chat.goal!}
+                open={chat.goalOpen}
+                onOpenChange={chat.setGoalOpen}
+                anchorRef={anchorRef}
+                editing={chat.goalEditing}
+                running={chat.chat.running}
+                onAction={chat.goalAction}
+                onSave={chat.saveGoal}
+                onError={chat.setError}
+              />
+            )
+          : undefined
+      }
       renderPlan={(document) => <PlanCard document={document} onOpen={() => setView('plan')} />}
     />
   )
   const input = (
     <>
-      {interaction?.method === 'questions' && (
-        <UserInputPanel
-          key={interaction.id}
-          request={interaction}
-          sourceName={interaction.source?.name}
-          onRespond={chat.answerExtensionDialog}
-          draft={chat.getQuestionDraft(interaction.id)}
-          onDraft={(draft) => chat.saveQuestionDraft(interaction.id, draft)}
-        />
+      {permissionApproval ? (
+        <>
+          <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">
+            正在等待权限确认…
+          </p>
+          <PermissionApprovalPanel
+            request={{ ...permissionApproval, sourceName: permissionApproval.source?.name }}
+            queueIndex={0}
+            queueTotal={permissionApprovals.length}
+            onRespond={chat.answerExtensionDialog}
+          />
+        </>
+      ) : (
+        interaction?.method === 'questions' && (
+          <UserInputPanel
+            key={interaction.id}
+            request={interaction}
+            sourceName={interaction.source?.name}
+            onRespond={chat.answerExtensionDialog}
+            draft={chat.getQuestionDraft(interaction.id)}
+            onDraft={(draft) => chat.saveQuestionDraft(interaction.id, draft)}
+          />
+        )
       )}
       {currentPlan && chat.mode === 'plan' ? (
         <PlanDecision
@@ -322,7 +365,7 @@ export function SideChatSession({
           persistDismissal={false}
           initiallyDismissed={dismissedPlan === `${currentPlan.id}:${currentPlan.revision}`}
           onDismiss={() => setDismissedPlan(`${currentPlan.id}:${currentPlan.revision}`)}
-          visible={!chat.busy && !chat.navigationBusy && !interaction && !locked}
+          visible={!chat.busy && !chat.navigationBusy && !interaction && !permissionApproval && !locked}
           draft={chat.planDraft}
           onDraftChange={chat.setPlanDraft}
           readOnly={chat.connection.accessMode === 'read-only'}

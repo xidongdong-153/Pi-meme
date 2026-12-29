@@ -1,5 +1,6 @@
 import type { AgentSession, SessionEntry } from '@earendil-works/pi-coding-agent'
-import type { PiEvent, PiMessage, PiNestedInteraction, PiUiSource } from '@pi-meme/contracts/pi'
+import type { PiEvent, PiMessage, PiNestedInteraction, PiUiSource, ToolPermissionTrace } from '@pi-meme/contracts/pi'
+import { piPermissionTraceEntryType } from '@pi-meme/contracts/permission-approval'
 import { nestedInteractionEntry, readNestedInteractionEntry } from '../extensions/nested-interactions'
 import type { CapabilityOwnershipTracker } from './capability-unit'
 
@@ -55,7 +56,19 @@ export function projectMessageSources(
   const sourcesByEntry = new Map<string, PiUiSource>()
   const completions = new Map<number, number>()
   const nestedInteractions = new Map<string, Map<string, PiNestedInteraction>>()
+  const permissionTraces = new Map<string, ToolPermissionTrace>()
   for (const entry of branch.reverse()) {
+    if (entry.type === 'custom' && entry.customType === piPermissionTraceEntryType) {
+      const data = entry.data as Partial<ToolPermissionTrace> | undefined
+      if (
+        data &&
+        typeof data.toolCallId === 'string' &&
+        typeof data.outcome === 'string' &&
+        typeof data.sandboxed === 'boolean'
+      ) {
+        permissionTraces.set(data.toolCallId, data as ToolPermissionTrace)
+      }
+    }
     if (entry.type === 'custom' && entry.customType === nestedInteractionEntry) {
       const data = readNestedInteractionEntry(entry.data)
       if (data) {
@@ -95,7 +108,8 @@ export function projectMessageSources(
       (key ? sources.get(key) : undefined)
     const completedAt = message.role === 'assistant' ? completions.get(message.timestamp) : undefined
     const interactions = message.role === 'toolResult' ? nestedInteractions.get(message.toolCallId) : undefined
-    return source || completedAt !== undefined || interactions?.size
+    const permissionTrace = message.role === 'toolResult' ? permissionTraces.get(message.toolCallId) : undefined
+    return source || completedAt !== undefined || interactions?.size || permissionTrace
       ? {
           ...message,
           ...(source
@@ -103,6 +117,7 @@ export function projectMessageSources(
             : {}),
           ...(completedAt !== undefined ? { completedAt } : {}),
           ...(interactions?.size ? { nestedInteractions: [...interactions.values()] } : {}),
+          ...(permissionTrace ? { permissionTrace } : {}),
         }
       : message
   })
