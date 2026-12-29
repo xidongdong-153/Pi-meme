@@ -95,6 +95,8 @@ export type Connection = {
   status: 'idle' | 'connecting' | 'ready' | 'disconnected'
   error?: string
   accessMode?: PermissionPreset
+  /** 继承或目标档位因沙箱不可用自动降级时，记录降级前档位。 */
+  downgradedFrom?: PermissionPreset
   /** 有此字段的 Host 会在同一修订下发布权限和任务模式。 */
   taskMode?: TaskMode
   accessRevision?: number

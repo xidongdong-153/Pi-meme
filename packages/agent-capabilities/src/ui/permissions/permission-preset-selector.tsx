@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { RotateCcw, Shield, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Lock, RotateCcw, Shield, ShieldAlert } from 'lucide-react'
 import { permissionPresetChoices } from '@pi-meme/ui/lib/permission-preset-choices'
 import {
   defaultPermissionPreset,
@@ -21,15 +21,9 @@ import { cn } from '@pi-meme/ui/lib/utils'
 
 import { FullAccessConfirmation } from './full-access-confirmation'
 
-const icons = { 'read-only': Shield, review: ShieldCheck, turbo: ShieldAlert } as const
+const icons = { review: Lock, auto: Shield, turbo: ShieldAlert } as const
 
 const choices = permissionPresetChoices.map((choice) => ({ ...choice, icon: icons[choice.preset] }))
-
-const shortLabels: Record<PermissionPreset, string> = {
-  'read-only': '仅只读',
-  review: '请求审查',
-  turbo: '极速',
-}
 
 const SOURCE_LABELS: Record<PermissionPresetSource, string> = {
   host: '继承自设置',
@@ -41,6 +35,7 @@ export function PermissionPresetSelector({
   mobile = false,
   preset = defaultPermissionPreset,
   presetSource,
+  downgradedFrom,
   busy,
   busyReason,
   supported,
@@ -54,6 +49,7 @@ export function PermissionPresetSelector({
   mobile?: boolean
   preset?: PermissionPreset
   presetSource?: PermissionPresetSource
+  downgradedFrom?: PermissionPreset
   busy: boolean
   busyReason?: string
   supported: boolean
@@ -70,21 +66,28 @@ export function PermissionPresetSelector({
   const [resettingPreset, setResettingPreset] = useState(false)
   const [resetError, setResetError] = useState('')
   const statusId = useId()
-  const selected = choices.find((choice) => choice.preset === preset)!
+  const selected = choices.find((choice) => choice.preset === preset) ?? choices[0]!
   const Icon = selected.icon
   const disabled = busy
   const sandboxUnavailable = sandboxCapability ? sandboxCapability.supported === false : !supported
+  const showDowngradedNotice = downgradedFrom === 'auto' && preset === 'review'
+  const downgradedNotice = showDowngradedNotice ? '「自动」已降级为「请求审查」（OS 沙箱不可用）' : undefined
   const sandboxNotice = sandboxUnavailable
     ? sandboxCapability?.reason
       ? `沙箱不可用 · 逐条确认（${sandboxCapability.reason}）`
       : '沙箱不可用 · 逐条确认'
     : undefined
   const disabledReason = (busy && busyReason) || (busy ? '会话忙，空闲后可切换权限' : undefined)
-  const shortLabel = shortLabels[preset]
+  const shortLabel = selected.shortLabel
   const useShortLabel = mobile || compact
   const hasSessionRules = typeof sessionRuleCount === 'number' && sessionRuleCount > 0
   const showResetPreset = presetSource === 'session' && Boolean(onResetPreset)
-  const triggerTitle = [selected.label, presetSource ? SOURCE_LABELS[presetSource] : undefined, sandboxNotice]
+  const triggerTitle = [
+    selected.label,
+    presetSource ? SOURCE_LABELS[presetSource] : undefined,
+    downgradedNotice,
+    sandboxNotice,
+  ]
     .filter(Boolean)
     .join(' · ')
 
@@ -122,12 +125,13 @@ export function PermissionPresetSelector({
           disabled={disabled}
           onValueChange={(value) => {
             if (disabled || !isPermissionPreset(value) || value === preset) return
+            if (value === 'auto' && sandboxUnavailable) return
             if (value === 'turbo') setConfirming(true)
             else onChange(value)
           }}
         >
           <SelectTrigger
-            aria-label={`Agent 权限，${selected.label}${sandboxUnavailable ? '，沙箱不可用，逐条确认' : ''}`}
+            aria-label={`Agent 权限，${selected.label}${downgradedNotice ? `，${downgradedNotice}` : ''}${sandboxUnavailable ? '，沙箱不可用，逐条确认' : ''}`}
             aria-describedby={disabledReason ? statusId : undefined}
             title={triggerTitle}
             iconClassName={useShortLabel ? 'hidden' : 'hidden @min-[500px]:block'}
@@ -175,30 +179,47 @@ export function PermissionPresetSelector({
                   </span>
                 </div>
               )}
-              {choices.map((choice) => (
-                <SelectItem
-                  key={choice.preset}
-                  value={choice.preset}
-                  textValue={choice.label}
-                  disabled={disabled}
-                  className={cn('rounded-xl py-2', mobile && 'min-h-11')}
+              {showDowngradedNotice && (
+                <div
+                  role="status"
+                  className="mx-2 mb-1 rounded-lg border border-border/70 bg-secondary/50 px-2 py-1 text-[11px] leading-snug text-muted-foreground"
                 >
-                  <span className="flex gap-2">
-                    <choice.icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-                    <span className="flex flex-col gap-1">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">{choice.label}</span>
-                        {choice.preset === preset && presetSource && presetSource !== 'session' && (
-                          <span className="text-[11px] font-normal text-muted-foreground">
-                            {SOURCE_LABELS[presetSource]}
-                          </span>
-                        )}
+                  因 OS 沙箱不可用，「自动」已自动降级为「请求审查」。
+                </div>
+              )}
+              {choices.map((choice) => {
+                const autoUnavailable = choice.preset === 'auto' && sandboxUnavailable
+                return (
+                  <SelectItem
+                    key={choice.preset}
+                    value={choice.preset}
+                    textValue={choice.label}
+                    disabled={disabled || autoUnavailable}
+                    className={cn('rounded-xl py-2', mobile && 'min-h-11')}
+                  >
+                    <span className="flex gap-2">
+                      <choice.icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                      <span className="flex flex-col gap-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">{choice.label}</span>
+                          {autoUnavailable && (
+                            <span className="text-[11px] font-normal text-muted-foreground">需要可用的 OS 沙箱</span>
+                          )}
+                          {!autoUnavailable &&
+                            choice.preset === preset &&
+                            presetSource &&
+                            presetSource !== 'session' && (
+                              <span className="text-[11px] font-normal text-muted-foreground">
+                                {SOURCE_LABELS[presetSource]}
+                              </span>
+                            )}
+                        </span>
+                        <span className="text-xs text-muted-foreground">{choice.description}</span>
                       </span>
-                      <span className="text-xs text-muted-foreground">{choice.description}</span>
                     </span>
-                  </span>
-                </SelectItem>
-              ))}
+                  </SelectItem>
+                )
+              })}
             </SelectGroup>
             {(showResetPreset || hasSessionRules) && (
               <>

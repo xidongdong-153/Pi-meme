@@ -7,7 +7,7 @@ import { containsCanonicalPath, pathsOverlap, sandboxReadDirectories } from './s
 import { existingWorkspaceSensitivePaths, resolveGrantTargets, type SandboxGrantPaths } from './sensitive-paths'
 
 export async function windowsSandboxPolicy(
-  { mode, cwd, temporary, dataRoot }: AccessSandboxOptions,
+  { writable = true, cwd, temporary, dataRoot }: AccessSandboxOptions,
   executable: string,
   grant?: SandboxGrantPaths,
 ): Promise<WindowsSandboxPolicy> {
@@ -49,7 +49,7 @@ export async function windowsSandboxPolicy(
     (entry) => !grantedPaths.some((allowed) => isWithin(allowed, entry) && isWithin(entry, allowed)),
   )
   const deny = [...new Set([...privateDeny, ...filteredWorkspaceDeny])]
-  const write = [temporary, ...(mode === 'review' ? [cwd] : [])]
+  const write = [temporary, ...(writable ? [cwd] : [])]
   for (const target of extraReads) {
     if (target.exists) read.push(target.path)
   }

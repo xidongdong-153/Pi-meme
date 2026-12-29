@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react'
 import {
+  networkUrlActions,
   permissionActions,
   validateNetworkAccessRuleInput,
   type NetworkAccessRule,
@@ -33,7 +34,7 @@ export type NetworkRulesViewProps = {
   onRetry?: () => void
 }
 
-const URL_ACTIONS: readonly NetworkUrlAction[] = ['read_url', 'execute_url']
+const URL_ACTIONS: readonly NetworkUrlAction[] = networkUrlActions
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
   deny: '拒绝',
@@ -44,6 +45,7 @@ const ACTION_LABELS: Record<PermissionAction, string> = {
 const URL_ACTION_LABELS: Record<NetworkUrlAction, string> = {
   read_url: '读取网页（read_url）',
   execute_url: '交互访问（execute_url）',
+  download_url: '下载文件（download_url）',
 }
 
 const ACTION_ORDER: Record<PermissionAction, number> = {

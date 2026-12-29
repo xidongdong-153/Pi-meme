@@ -1,6 +1,6 @@
 import { Type } from 'typebox'
 import type { InlineExtension, SessionEntry } from '@earendil-works/pi-coding-agent'
-import type { PermissionPreset } from '@pi-meme/contracts/permissions'
+import { isBuiltinAgentToolAllowed, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import {
   browserEntryToolName,
   browserGuideTopics,
@@ -149,7 +149,7 @@ export function createBrowserDisclosureExtension(options: {
           if (capability === 'none') throw new Error('当前发起客户端不支持内置浏览器或已断开')
           const rawTopic = (input as { topic?: DisclosureTopic }).topic
           const topic: DisclosureTopic = rawTopic ?? 'overview'
-          const canWrite = options.accessMode() === 'turbo'
+          const canWrite = isBuiltinAgentToolAllowed(browserRunToolName, options.accessMode())
           const supportsImage = ctx.model ? ctx.model.input.includes('image') : true
           pi.appendEntry(browserGuideEntry, { topic, capability })
           if (topic === 'script') {
@@ -158,7 +158,7 @@ export function createBrowserDisclosureExtension(options: {
                 content: [
                   {
                     type: 'text',
-                    text: 'browser_run 仅在支持交互的 Desktop 内置浏览器客户端且处于极速（turbo）权限下可用，当前未激活。',
+                    text: 'browser_run 仅在支持交互的 Desktop 内置浏览器客户端下可用，当前未激活。',
                   },
                 ],
                 details: { topic, capability, canWrite, scriptEnabled: false },
@@ -184,7 +184,7 @@ export function createBrowserDisclosureExtension(options: {
       })
       pi.on('before_agent_start', (event, ctx) => {
         const capability = options.capability()
-        const canWrite = options.accessMode() === 'turbo'
+        const canWrite = isBuiltinAgentToolAllowed(browserRunToolName, options.accessMode())
         if (!(capability === 'interactive' && canWrite)) {
           const active = pi.getActiveTools()
           if (active.includes(browserRunToolName)) {

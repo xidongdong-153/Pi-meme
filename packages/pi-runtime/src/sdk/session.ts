@@ -36,7 +36,12 @@ import type {
   RpcSessionState,
   SessionEntry,
 } from '@earendil-works/pi-coding-agent'
-import { canLoadCodePlugins, canUseMcpTools, type PermissionPreset } from '@pi-meme/contracts/permissions'
+import {
+  canLoadCodePlugins,
+  canUseMcpTools,
+  isBuiltinAgentToolAllowed,
+  type PermissionPreset,
+} from '@pi-meme/contracts/permissions'
 import type { BrowserClientCapability } from '@pi-meme/contracts/browser-agent'
 import type {
   CollaborationContinuationMeta,
@@ -626,19 +631,28 @@ export class SdkSession {
     const sdk = (this.sdk ??= await loadPiSdk())
     this.piVersion = sdk.VERSION
     if (executionAccess !== 'turbo') {
-      if (this.policy.requireRestrictedPolicy && (!this.policy.createSandbox || !this.policy.createAccessExtension))
-        throw new Error('受限权限插件或沙箱不可用，执行已拒绝')
-      this.accessTemporary = await mkdtemp(path.join(tmpdir(), 'pi-desktop-access-'))
-      try {
-        this.sandbox = await (this.policy.createSandbox ?? AccessSandbox.create)({
-          mode: executionAccess,
-          cwd: this.cwd,
-          temporary: this.accessTemporary,
-          dataRoot: this.paths.dataRoot,
-        })
-      } catch (cause) {
-        await this.discardAccessTemporary()
-        throw new Error(`受限权限无法启用：${String(cause)}`)
+      if (this.policy.requireRestrictedPolicy && !this.policy.createAccessExtension)
+        throw new Error('权限守卫扩展不可用，执行已拒绝')
+      if (this.policy.requireRestrictedPolicy && !this.policy.createSandbox) {
+        if (executionAccess === 'auto') throw new Error('自动权限需要可用的 OS 沙箱')
+        this.sandbox = null
+      } else {
+        this.accessTemporary = await mkdtemp(path.join(tmpdir(), 'pi-desktop-access-'))
+        try {
+          this.sandbox = await (this.policy.createSandbox ?? AccessSandbox.create)({
+            writable: true,
+            cwd: this.cwd,
+            temporary: this.accessTemporary,
+            dataRoot: this.paths.dataRoot,
+          })
+        } catch (cause) {
+          await this.discardAccessTemporary()
+          if (executionAccess === 'auto') {
+            throw new Error(`自动权限需要可用的 OS 沙箱：${String(cause)}`)
+          }
+          // 请求审查（review）在沙箱不可用时降级为逐条确认模式（sandboxActive = false，仅工作区自动放行）。
+          this.sandbox = null
+        }
       }
     }
     const sessionDirectory = this.paths.sessionDirectory(this.cwd)
@@ -743,7 +757,7 @@ export class SdkSession {
           pi.on('tool_call', (event, context) => goalGate(event, context, true))
         },
         ...(!this.inlineExtensions.some((extension) => extension.name === 'pi-meme-codemode')
-          ? [createRuntimeCodemode(sdk, executionAccess !== 'read-only')]
+          ? [createRuntimeCodemode(sdk, isBuiltinAgentToolAllowed('image_gen', executionAccess))]
           : []),
         sdk.createToolSearchExtension(),
         ...(mcpAllowed && this.capabilities.mcpEnabled
@@ -906,6 +920,7 @@ export class SdkSession {
           requestApproval: (request, opts) => this.requestPermissionApproval(request, { signal: opts?.signal }),
           getRunAbortSignal: () => this.runAbortController?.signal,
           getInteractionMode: () => this.interactionMode,
+          getTaskMode: () => this.getTaskMode(),
           appendTrace: (trace) => {
             this.runtime?.session.sessionManager.appendCustomEntry('pi-meme.permission-trace', trace)
           },
@@ -2029,7 +2044,6 @@ export class SdkSession {
         if (continuation || !this.policy.resolvePlan) throw new Error('当前入口不支持计划操作')
         const { intent, reference } = options.plan
         if (normalized.mode !== (intent === 'execute' ? 'default' : 'plan')) throw new Error('计划操作模式不匹配')
-        if (intent === 'execute' && this.accessMode === 'read-only') throw new Error('请先选择允许实施的访问权限')
         const document = await this.policy.resolvePlan(reference, this.admission.signal)
         planDocument = document
         const instruction = intent === 'execute' ? '请实施此计划。' : '请根据以下要求调整当前计划并保存。'
@@ -2396,7 +2410,7 @@ export class SdkSession {
     if (/^\/mcp(?:\s|$)/.test(message.trimStart())) throw new Error(mcpSettingsHint)
     const refs = mcpReferences(message)
     if (!refs.length) return
-    if (!canUseMcpTools(this.accessMode)) throw new Error('MCP 引用需要请求审查或极速权限，请移除引用或调整权限')
+    if (!canUseMcpTools(this.accessMode)) throw new Error('当前权限不允许使用 MCP 引用，请移除引用或调整权限')
     if (!this.policy.validateMcpReferences) throw new Error('此会话尚未加载 MCP，请重新连接后发送')
     this.policy.validateMcpReferences(refs)
   }

@@ -37,6 +37,7 @@ import {
 import {
   canUseMcpTools,
   defaultPermissionPreset,
+  isBuiltinAgentToolAllowed,
   type NetworkAccessRule,
   type PermissionPreset,
   type PermissionRule,
@@ -1289,6 +1290,7 @@ function AppContent({
       mobile
       preset={chat.connection.accessMode}
       presetSource={chat.presetSource}
+      downgradedFrom={chat.downgradedFrom}
       busy={chat.accessBusy}
       supported={chat.connection.restrictedAccessSupported === true}
       sandboxCapability={sandboxCapability}
@@ -1505,6 +1507,7 @@ function AppContent({
         key={chat.connection.sessionKey}
         preset={chat.connection.accessMode}
         presetSource={chat.presetSource}
+        downgradedFrom={chat.downgradedFrom}
         busy={chat.accessBusy}
         supported={chat.connection.restrictedAccessSupported === true}
         sandboxCapability={sandboxCapability}
@@ -1807,7 +1810,7 @@ function AppContent({
                 visible={!chat.busy && !chat.navigationBusy && !interaction && !permissionApproval}
                 draft={chat.planDraft}
                 onDraftChange={chat.setPlanDraft}
-                readOnly={chat.connection.accessMode === 'read-only'}
+                readOnly={false}
                 model={composerProps.model}
                 access={composerProps.access}
                 onSubmit={chat.submitPlan}
@@ -1956,7 +1959,7 @@ function AppContent({
     busy: false,
     editingQueue: false,
     hasInteraction: false,
-    effectiveAccess: 'read-only' as PermissionPreset,
+    effectiveAccess: defaultPermissionPreset as PermissionPreset,
     submitBrowserFeedback: async (_text: string) => false,
   })
   const formatHandoffResumeMessage = (event: BrowserHandoffResumeEvent) => {
@@ -1975,7 +1978,7 @@ function AppContent({
     if (runtime.busy) return '当前会话正在运行或同步中'
     if (runtime.editingQueue) return '正在编辑排队消息'
     if (runtime.hasInteraction) return '有待处理的交互问答'
-    if (runtime.effectiveAccess !== 'turbo') return '当前会话不是极速权限模式'
+    if (!isBuiltinAgentToolAllowed('browser_run', runtime.effectiveAccess)) return '当前权限不允许继续浏览器操作'
     return null
   }
   const executeHandoffResume = useCallback(async (event: BrowserHandoffResumeEvent) => {
@@ -2105,8 +2108,7 @@ function AppContent({
             turnChanges: turnChanges.turns,
             onViewChanges: viewChanges,
             onUndoChanges: turnChanges.undo,
-            changesDisabled:
-              chat.busy || chat.navigationBusy || remoteOffline || chat.connection.accessMode === 'read-only',
+            changesDisabled: chat.busy || chat.navigationBusy || remoteOffline,
             renderPlan: (document) => (
               <PlanCard
                 document={document}
@@ -2410,7 +2412,7 @@ function AppContent({
     ),
     editingQueue: Boolean(chat.editingQueue),
     hasInteraction: Boolean(interaction),
-    effectiveAccess: chat.connection.accessMode ?? 'read-only',
+    effectiveAccess: chat.connection.accessMode ?? defaultPermissionPreset,
     submitBrowserFeedback: chat.submitBrowserFeedback,
   }
   const agentBrowserTabCount = browser.tabs.filter((tab) => tab.openedBy === 'agent').length
@@ -3618,6 +3620,7 @@ function AppContent({
                   preset={configuration.accessMode}
                   busy={false}
                   supported={Boolean(chat.connection.restrictedAccessSupported)}
+                  sandboxCapability={sandboxCapability}
                   onChange={(accessMode) => onChange({ ...configuration, accessMode })}
                 />
               )}
@@ -3826,6 +3829,7 @@ function AppContent({
             preset={configuration.accessMode}
             busy={false}
             supported={Boolean(chat.connection.restrictedAccessSupported)}
+            sandboxCapability={sandboxCapability}
             onChange={(accessMode) => onChange({ ...configuration, accessMode })}
           />
         )}

@@ -21,7 +21,7 @@ web
 ## Positioning
 
 - **同一唯一 Host，多端同构协议**：Electron Desktop、独立 Web（含 `< 768px` 移动端精简模式）、HTTPS / SSH 远程 Host 与本机常驻 MCP 共享同一个 Node Host 与同一套 HTTP/WebSocket 协议；Desktop 仅作平台壳，不另存一份聊天、配置或插件状态。
-- **系统级 fail-closed 沙箱与本地优先控制权**：模型凭据、会话 JSONL、配置与执行数据留在所属 Host；默认工作区写入权限，沙箱不可用时直接报错拒绝降级，不把远端路径交给本机选择器。
+- **OS 沙箱与本地优先控制权**：模型凭据、会话 JSONL、配置与执行数据留在所属 Host；默认采用 `review`（请求审查）权限，受限模式启用操作系统原生沙箱，沙箱不可用时 `review` 降级为逐条确认、`auto` 禁用并可降级为 `review`，不把远端路径交给本机选择器。
 - **对话与工作台原生一体化**：内置多 Tab 双编辑器组文件工作台、Desktop 原生浏览器与元素/区域截图批注、沙箱化可导出离线 HTML 的可视化、上下文窗口透视以及 Swarm 多 Agent 蜂群协作，避免依赖外部 UI 插件插槽或云端托管。
 
 ## Operating Context
@@ -45,7 +45,7 @@ web
   - **自动化与记忆**：按 Host 时区执行的定时任务、默认关闭的项目/通用记忆与自动学习（仅针对合格的完全权限正式根会话）。
   - **外观与个性化**：明暗模式、内置与用户/插件 JSON 主题、分模式代码配色混搭、本机字体枚举与字形选择、字号与对比度调节、减少动态效果、可选输入框装饰效果、透明侧栏与工作区布局切换。
 - **明确技术与安全约束**：
-  - **三档权限沙箱**：`read-only`、`workspace-write`（默认）、`full-access`；Plan 始终强制本地只读；受限模式依赖操作系统原生沙箱（macOS Seatbelt、Linux/WSL2 `bubblewrap`、Windows 11 PSEC），不可用时直接报错，不自动降级。
+  - **三档权限体系**：`review`（请求审查，默认）、`auto`（自动，需可用 OS 沙箱）、`turbo`（完全权限，关闭 OS 沙箱但保留硬拒与显式 `Deny > Ask > Allow` 规则、浏览器上传单次确认及 `/plan` 审批暂停）；`/plan` 与权限预设解耦，在策略层对 `write`/`edit`/`manage_service` 启停施加单次确认保护；OS 沙箱不可用时 `review` 降级为逐条确认、`auto` 在 UI 中禁用且继承的 `auto` 降级为 `review`（`downgradedFrom: 'auto'`）。P1 沙箱隔离文件系统与凭据，出站网络由策略层与 `networkRules`（`read_url`/`execute_url`/`download_url`）控制；外部 JS/TS 代码插件仍仅在 `turbo` 下加载，MCP 与 `browser_run`/`system_write` 在三档均开放（`review`/`auto` 走交互确认，`turbo` 默认放行）。
   - **凭据与隐私隔离**：模型、MCP、生图与远程令牌加密存于 Host `runtime/auth/auth.json`；Desktop 内置浏览器密码库加密存于 Electron `userData`，不经 Host API 或 Agent 工具暴露；不自动迁移旧布局，不改写原生 Pi `~/.pi/agent`。
   - **插件与资源边界**：外部插件统一由 `@pi-meme/plugins`（`plugins/core`）加载为 Headless 能力单元（`definePlugin` / `defineTool` 或原生 Pi 扩展）与声明式资源（`package.json#piMeme.resources` 的 `themes`、`skills`、`assets`）。主题为纯 JSON 加包内素材，不执行 JS 或任意 CSS；不保留旧版 SDK 2/3、Chord、双路 JS 沙箱或外部浏览器 UI 插槽/面板/业务页；Headless 适配层对交互/接管型终端 API 立即报错。
   - **无云端同步**：记忆、布局、浏览器数据、快捷键与会话均归属本地或对应 Host/浏览器来源，不提供跨设备账号云同步。
@@ -71,7 +71,7 @@ web
 ## Product Principles
 
 1. **本地优先与显式归属**：数据、凭据与执行属于明确的 Host 与稳定引用（`ProjectRef` / `SessionRef`）；切换窗口、项目或远端服务不隐式改变目标与归属。
-2. **安全默认，故障显式**：权限默认工作区写入，沙箱或配置失败直接说明原因并拒绝降级，不吞错误、不伪造空状态或成功结果。
+2. **安全默认，显式边界**：默认请求审查（`review`），高风险与越界操作显式询问确认；沙箱不可用时明确标识降级状态（`review` 逐条确认、`auto` 禁用或降级），配置失败直接说明原因，不吞错误、不伪造空状态或成功结果。
 3. **响应即时，状态稳定**：高频操作立即给予确定反馈，不锁住菜单，不因切换、加载或修饰而丢失草稿、阅读位置与已保留的工作区实例。
 4. **结构自解释，克制不喧哗**：界面与操作靠清晰命名、层级和反馈表达，把视觉注意力留给代码、对话与任务内容，不堆叠冗余装饰与无意义说明。
 5. **同构降维，互不污染**：Desktop、独立 Web 与移动端 Web 共享同一业务契约与核心流程，按运行环境显式收口差异，桌面行为不被窄视口误触发。

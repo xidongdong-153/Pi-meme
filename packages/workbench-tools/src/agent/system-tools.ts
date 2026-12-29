@@ -55,7 +55,7 @@ export function createSystemTools(
           name: write ? 'system_write' : 'system_read',
           label: write ? '操作工作台' : '读取工作台',
           description: write
-            ? '普通任务完全权限下，按 system_read 的 capabilities 目录中 write:true 的操作修改 Host 或发起客户端。关键写入需回读，遇权限拒绝、用户停止或结果不确定时勿盲目重放。'
+            ? '按 system_read 的 capabilities 目录中 write:true 的操作修改 Host 或发起客户端。请求审查与自动权限下写入需确认，完全权限下直接执行。关键写入需回读，遇权限拒绝、用户停止或结果不确定时勿盲目重放。'
             : systemReadDescription,
           outputSchema: systemToolResultSchema,
           parameters: {
@@ -69,7 +69,7 @@ export function createSystemTools(
           } as ToolDefinition['parameters'],
           execute: async (callId, parameters, signal) => {
             if (!isBuiltinAgentToolAllowed(write ? 'system_write' : 'system_read', access()))
-              throw new Error('工作台写操作需要极速（turbo）权限')
+              throw new Error('当前权限不允许执行工作台写操作')
             const input = parameters as { operation: string; args: unknown[] }
             const browser = typeof input.operation === 'string' && input.operation.startsWith('browser.')
             let result: unknown

@@ -103,7 +103,7 @@ await host.sessions.setPinned(chat, true, { idempotencyKey: 'bot-pin-42' })
 // 独立聊天：host.sessions.create({}, { idempotencyKey: 'bot-standalone-42' })
 ```
 
-Agent 通过 `system_read/system_write` 调用同一业务 API，写操作仍要求普通任务与完全权限。工具目录、参数顺序及执行中自删限制见 [Host 内置工具](host-system-tools.md#项目与会话管理)。
+Agent 通过 `system_read/system_write` 调用同一业务 API，`system_write` 在全部三档权限下均开放（`review`/`auto` 经策略引擎询问确认，`turbo` 默认放行）。工具目录、参数顺序及执行中自删限制见 [Host 内置工具](host-system-tools.md#项目与会话管理)。
 
 Agent 的扩展读取目录通过显式业务适配提供会话树、历史分片、配置投影、资源包文件、输入框与客户端状态；不会把任意 RPC 或内部对象暴露为 HostApi。完整映射见 [Agent 读取覆盖](agent-read-coverage.md)。HTTP HostApi 仍按本页的具体接口签名调用，其 `capabilities()` 与 Agent 的分页操作目录不是同一个协议。注册客户端在 HTTP control 与 RPC 中携带 `connectionId`，Host 校验当前连接；Agent 客户端读取进一步固定注册与文档代次，不读取当前界面选择来重定向任务。
 
@@ -155,9 +155,9 @@ if (capabilities.features.includes('models') && client.models) {
 - `environment(root)`、`snapshot(root)`、`diff(root, {path,staged?,kind?})` 读取显式 `WorkspaceRef` 的仓库环境、工作区状态和文件差异。
 - `review(root, {scope,ref?})` 与 `reviewFile(root, {query,path})` 读取指定范围的变更列表和文件内容。`scope` 为 `uncommitted`、`unstaged`、`staged`、`commit` 或 `branch`；`reviewOptions(root, {search?,offset?})` 提供本地分支和提交候选，不 fetch。
 - `turnChangeSummaries(session, entryIds)` 与 `turnFile(session, entryId, path)` 读取保存的轮次快照，`entryId` 为原生用户消息 ID，摘要一次最多 200 个 ID。非 Git 目录也可有轮次记录；已撤销轮次仍可读取历史差异。
-- `undoTurn(session, entryId, options)` 使用幂等键恢复该轮记录的文件。Host 拒绝只读会话，工作区修改权限只允许工作目录内路径；还需会话、子任务和相关后台服务满足空闲检查。文件冲突会拒绝撤销，成功不改 Git 暂存区。记录范围与冲突条件见[本轮文件变更](sessions.md#本轮文件变更)。
+- `undoTurn(session, entryId, options)` 使用幂等键恢复该轮记录的文件。需会话、子任务和相关后台服务满足空闲检查。文件冲突会拒绝撤销，成功不改 Git 暂存区。记录范围与冲突条件见[本轮文件变更](sessions.md#本轮文件变更)。
 
-这些是已认证管理客户端的正式接口；Agent 的 `system_write` 另有普通任务和完全权限要求，不能用该工具门槛替代 `git.undoTurn` 自身的权限规则。内置读取映射见 [Agent 读取覆盖](agent-read-coverage.md)。
+这些是已认证管理客户端的正式接口；Agent 的 `system_write` 另有权限策略引擎判定（`review`/`auto` 询问确认，`turbo` 默认放行），不能用该工具门槛替代 `git.undoTurn` 自身的权限规则。内置读取映射见 [Agent 读取覆盖](agent-read-coverage.md)。
 
 ## HTTP 与认证
 

@@ -15,7 +15,7 @@ import {
   type PermissionRiskLevel,
   type PermissionRule,
 } from '@pi-meme/contracts/permissions'
-import type { InteractionMode } from '@pi-meme/contracts/plan'
+import type { InteractionMode, TaskMode } from '@pi-meme/contracts/plan'
 import { ExecutionGrantMap, computeInputDigest, type ExecutionGrant } from '../permissions/execution-grant'
 import {
   evaluatePermissionPolicy,
@@ -73,6 +73,7 @@ export type PermissionGuardOptions = {
   ) => Promise<PiPermissionApprovalResponse>
   getRunAbortSignal?: () => AbortSignal | undefined
   getInteractionMode?: () => InteractionMode
+  getTaskMode?: () => TaskMode
   appendTrace?: (trace: ToolPermissionTrace) => void
   onTrace?: (trace: ToolPermissionTrace) => void
   onAudit?: (event: PermissionAuditEvent) => Promise<void> | void
@@ -112,7 +113,7 @@ async function runOnHost(
 
 /**
  * 权限守卫扩展：
- * - 在全部 3 个档位（read-only / review / turbo）均挂载，且注册在扩展链最末，防止后续钩子篡改 event.input；
+ * - 在全部 3 个档位（review / auto / turbo）均挂载，且注册在扩展链最末，防止后续钩子篡改 event.input；
  * - 统一执行 Layer 2 硬红线、Layer 3 规则与三类高危风险分类、同 Turn 敏感污点追踪；
  * - 内置会话级串行 approvalMutex（解决 codemode Promise.all 并发审批风暴，锁内重检 abort 与重跑 evaluate）；
  * - 使用 ExecutionGrantMap 绑定 toolCallId + inputDigest 一次性消费票据；
@@ -281,24 +282,34 @@ export function createPermissionGuardExtension(options: PermissionGuardOptions):
         pendingSensitiveReads.clear()
       })
       pi.on('before_agent_start', ({ systemPromptOptions }) => {
+        const taskMode = options.getTaskMode?.() ?? 'default'
+        const planNote =
+          taskMode === 'plan'
+            ? ' Plan mode (/plan) is active: file writes and service start/stop require explicit user confirmation.'
+            : ''
+        if (mode === 'turbo') {
+          systemPromptOptions.sections.app_access = `Permission preset: 完全权限 (turbo, OS sandbox disabled). Ordinary commands, files, MCP, browser, and system tools proceed unless blocked by explicit Deny/Ask rules, private host storage guards, or mandatory single-confirm browser uploads. Static shell guards are best-effort, not a sandbox.${planNote}`
+          return
+        }
+        const presetDesc =
+          mode === 'auto'
+            ? '自动 (auto): workspace/temp ops and safe reversible commands or non-overwriting / other-VCS edits proceed automatically; risky, destructive, sensitive, MCP, browser, and system_write actions ask.'
+            : '请求审查 (review): workspace ops and safe sandboxed commands proceed; outside-workspace reads/writes, outbound or risky commands, MCP, browser, and system_write actions ask.'
         if (sandbox) {
-          const access =
-            mode === 'read-only'
-              ? 'read-only, no project writes'
-              : 'write only in the workspace and session temp directory'
-          systemPromptOptions.sections.app_access =
+          const sandboxDesc =
             process.platform === 'win32'
-              ? `Windows sandbox: ${access}. Read access is limited to the project, system and runtime directories. Network access depends on sandbox policy.`
-              : `Host sandbox: ${access}. This file policy does not restrict network access.`
+              ? 'Windows sandbox isolates local writes to the workspace and session temp dir and blocks host credentials.'
+              : 'Host OS sandbox isolates local writes to the workspace and session temp dir and blocks host credentials.'
+          systemPromptOptions.sections.app_access = `Permission preset: ${presetDesc} ${sandboxDesc} Outbound network commands are currently governed by policy-layer classification and approval rules rather than OS-level network blocking.${planNote}`
         } else {
-          systemPromptOptions.sections.app_access =
-            'Host access: full access (OS sandbox disabled). File tools still block private host config and permission storage, browser uploads require single confirmation, and basic static checks guard against catastrophic shell commands (best-effort, not a sandbox).'
+          systemPromptOptions.sections.app_access = `Permission preset: ${presetDesc} OS sandbox is unavailable on this host (degraded confirmation mode): only workspace file access auto-allows, and every non-allowlisted terminal command requires per-command confirmation.${planNote}`
         }
       })
 
       pi.on('tool_call', async (event, context) => {
         const input = (event.input && typeof event.input === 'object' ? event.input : {}) as Record<string, unknown>
         const rules = await loadRules()
+        const taskMode = options.getTaskMode?.() ?? 'default'
         const decision = await evaluatePermissionPolicy({
           toolCallId: event.toolCallId,
           toolName: event.toolName,
@@ -307,6 +318,7 @@ export function createPermissionGuardExtension(options: PermissionGuardOptions):
           temporary,
           dataRoot,
           mode,
+          taskMode,
           sandboxActive: Boolean(sandbox),
           turnSensitiveTainted,
           rules,
@@ -349,6 +361,7 @@ export function createPermissionGuardExtension(options: PermissionGuardOptions):
             temporary,
             dataRoot,
             mode,
+            taskMode: options.getTaskMode?.() ?? 'default',
             sandboxActive: Boolean(sandbox),
             turnSensitiveTainted,
             rules: latestRules,

@@ -8,7 +8,7 @@ paths:
   - 'apps/desktop/forge.config.ts'
   - 'apps/desktop/src/main/local-host.ts'
   - 'apps/desktop/src/main/user-login-path.ts'
-  - 'packages/agent-capabilities/src/ui/permissions/agent-access-selector.tsx'
+  - 'packages/agent-capabilities/src/ui/permissions/permission-preset-selector.tsx'
   - 'scripts/package-host.mts'
   - 'apps/server/README.md'
   - 'apps/server/Dockerfile'
@@ -42,7 +42,7 @@ Get-FileHash -Algorithm SHA256 "pi-meme-desktop-<版本>-windows-x64.zip"
 
 应用数据默认位于 `%USERPROFILE%\.pi\meme`。升级前先退出 Desktop 并备份。旧布局不会自动导入，详见[升级](#升级)。
 
-Windows 本机 Host 的只读、工作区写入和受限插件使用原生 PSEC 沙箱，无需管理员账户。需要已更新的 Windows 11 24H2（26100.9278）、25H2（26200.9278）或更新版本；应用启动时探测实际系统能力，不支持时明确报错，不自动改为完全权限。项目中的外部硬链接和应用数据目录等限制见 [Windows 隔离](configuration.md#windows-隔离)。命令与 Agent 项目服务默认使用 PowerShell 7，缺失时使用 Windows PowerShell 5.1。项目打开菜单识别已安装编辑器，外观设置读取 Windows 系统字体。
+Windows 本机 Host 的 `review`/`auto` 沙箱和受限插件使用原生 PSEC 沙箱，无需管理员账户。需要已更新的 Windows 11 24H2（26100.9278）、25H2（26200.9278）或更新版本；应用启动时探测实际系统能力，不支持时 `review` 降级为逐条确认、`auto` 禁用并可降级为 `review`，不会自动改为完全权限（`turbo`）。项目中的外部硬链接和应用数据目录等限制见 [Windows 隔离](configuration.md#windows-隔离)。命令与 Agent 项目服务默认使用 PowerShell 7，缺失时使用 Windows PowerShell 5.1。项目打开菜单识别已安装编辑器，外观设置读取 Windows 系统字体。
 
 Windows 入口 Host 支持应用内 SSH 管理，需要 Windows 原生 OpenSSH 客户端。缺失时先安装 Windows 可选功能“OpenSSH 客户端”，重启应用；配置和密钥要求见 [Remote](remote.md#ssh-配置和非交互限制)。已运行的远程 Host 也可通过 HTTPS 连接。
 
@@ -188,7 +188,7 @@ curl --retry 5 --retry-all-errors --retry-delay 1 --cacert pi-meme-local.crt \
 
 收到 HTTP `200` 后，浏览器打开 `https://localhost:13185`，核对证书并输入令牌，项目目录选 `/workspace`。从 Desktop 登记 HTTPS 远程连接时，发起请求的本机 Node Host 也需信任这张证书。可在启动该 Host 前将 `NODE_EXTRA_CA_CERTS` 指向 `pi-meme-local.crt` 的绝对路径。
 
-容器以 UID 1000 运行，根文件系统只读，所有外层 Linux capabilities 均已移除。Compose 针对该容器解除 Docker 的默认系统路径遮罩，让 bubblewrap 能挂载私有 `/proc`，同时以空只读挂载遮蔽 `/sys`。外层 seccomp 保留 Moby 默认策略并增加 bubblewrap 所需规则。Host 启动时探测实际沙箱能力，Plan、只读和工作区修改取决于该探测结果。见 [Linux 与 WSL 隔离](configuration.md#linux-与-wsl-隔离)。
+容器以 UID 1000 运行，根文件系统只读，所有外层 Linux capabilities 均已移除。Compose 针对该容器解除 Docker 的默认系统路径遮罩，让 bubblewrap 能挂载私有 `/proc`，同时以空只读挂载遮蔽 `/sys`。外层 seccomp 保留 Moby 默认策略并增加 bubblewrap 所需规则。Host 启动时探测实际沙箱能力，`review` 沙箱隔离与 `auto` 档位取决于该探测结果（沙箱不可用时 `review` 降级为逐条确认、`auto` 禁用或降级为 `review`）。见 [Linux 与 WSL 隔离](configuration.md#linux-与-wsl-隔离)。
 
 ### 升级
 

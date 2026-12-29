@@ -43,7 +43,7 @@ export function createActivityBridge(options: Options) {
       if (!request || !['start', 'list', 'logs', 'stop'].includes(request.action)) throw new Error('活动服务操作无效')
       const mutating = request.action === 'start' || request.action === 'stop'
       if (mutating && !isBuiltinAgentToolAllowed('write', actor.accessMode))
-        throw new Error('仅只读模式不能启动或停止项目服务')
+        throw new Error('当前权限不允许启动或停止项目服务')
       const pendingCwd = request.action === 'start' ? path.resolve(actor.cwd, request.cwd ?? '.') : undefined
       const pendingId = Symbol('activity-start')
       let completeStart: (() => void) | undefined

@@ -977,7 +977,7 @@ export function McpSettings({
                 </DialogTitle>
                 <DialogDescription>
                   {confirm === 'authorize'
-                    ? `允许「${selected?.name}」在完全权限会话中${selected?.transport === 'stdio' ? '启动以下本地进程' : '连接以下地址'}并提供工具？`
+                    ? `允许「${selected?.name}」在会话中${selected?.transport === 'stdio' ? '启动以下本地进程' : '连接以下地址'}并提供工具？`
                     : confirm === 'delete'
                       ? `确定删除全局服务「${selected?.name}」？后续聊天将无法再使用此配置。`
                       : `确定退出「${selected?.name}」的授权登录？使用此地址和账号的聊天需要重新登录。`}

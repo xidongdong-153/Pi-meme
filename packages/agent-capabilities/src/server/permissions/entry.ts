@@ -51,8 +51,8 @@ export function create(context: ServerPluginContext) {
       text(sessionKey)
       if (!isPermissionPreset(mode)) throw new Error('Agent 权限无效')
       if (expectedRevision !== undefined && !isPermissionRevision(expectedRevision)) throw new Error('会话权限修订无效')
-      if (mode !== 'turbo' && !sandbox.available())
-        throw new Error(sandbox.capability().reason ?? '受限权限沙箱不可用；不能启动该会话')
+      if (mode === 'auto' && !sandbox.available())
+        throw new Error(sandbox.capability().reason ?? '自动权限需要可用的 OS 沙箱')
       return pi.setAccessMode(sessionKey, mode, expectedRevision)
     },
     'pi:reset-session-permission-preset': (sessionKey) => {

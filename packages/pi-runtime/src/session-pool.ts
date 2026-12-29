@@ -157,6 +157,7 @@ type RuntimeSession = {
   temporaryRoot?: string
   accessMode: PermissionPreset
   presetSource: PermissionPresetSource
+  downgradedFrom?: PermissionPreset
   hasExplicitSessionOverride: boolean
   accessReady: Promise<void>
   accessChanging: boolean
@@ -828,6 +829,7 @@ export class PiSessionPool implements PiRuntime {
   private restrictedAccess?: SandboxCapability
   configureRestrictedAccess(capability: SandboxCapability) {
     this.restrictedAccess = { ...capability }
+    this.syncInheritedIdleSessions()
   }
   private defaultMode: PermissionPreset = defaultPermissionPreset
   private maxPreset?: PermissionPreset
@@ -838,12 +840,29 @@ export class PiSessionPool implements PiRuntime {
     return this.maxPreset ? narrowPermissionPreset(preset, this.maxPreset) : preset
   }
 
-  private resolveInheritedPolicy(cwd: string): { preset: PermissionPreset; source: PermissionPresetSource } {
+  private resolveEffectivePreset(rawPreset: PermissionPreset): {
+    preset: PermissionPreset
+    downgradedFrom?: PermissionPreset
+  } {
+    const clamped = this.clampPreset(rawPreset)
+    if (clamped === 'auto' && !this.restrictedAccess?.supported) {
+      return { preset: 'review', downgradedFrom: 'auto' }
+    }
+    return { preset: clamped }
+  }
+
+  private resolveInheritedPolicy(cwd: string): {
+    preset: PermissionPreset
+    source: PermissionPresetSource
+    downgradedFrom?: PermissionPreset
+  } {
     const projectPreset = this.projectOverridesCache.get(this.runtimePaths.workspaceKey(cwd))
     if (projectPreset !== undefined) {
-      return { preset: this.clampPreset(projectPreset), source: 'project' }
+      const effective = this.resolveEffectivePreset(projectPreset)
+      return { ...effective, source: 'project' }
     }
-    return { preset: this.clampPreset(this.defaultMode), source: 'host' }
+    const effective = this.resolveEffectivePreset(this.defaultMode)
+    return { ...effective, source: 'host' }
   }
 
   private syncInheritedIdleSessions(filterCwdHash?: string) {
@@ -852,11 +871,11 @@ export class PiSessionPool implements PiRuntime {
       if (filterCwdHash && this.runtimePaths.workspaceKey(record.cwd) !== filterCwdHash) continue
       if (record.running || record.accessChanging || record.starting || record.stopping) continue
       if (!this.isSessionIdle(record.key, true) || this.hasPendingGoalInput(record.key)) continue
-      const { preset, source } = this.resolveInheritedPolicy(record.cwd)
-      if (record.accessMode === preset && record.presetSource === source) continue
+      const { preset, source, downgradedFrom } = this.resolveInheritedPolicy(record.cwd)
+      if (record.accessMode === preset && record.presetSource === source && record.downgradedFrom === downgradedFrom)
+        continue
       if (record.accessMode !== preset && !record.dormant) {
         if (record.session.connection().status === 'connecting') continue
-        if (preset !== 'turbo' && !this.restrictedAccess?.supported) continue
         void record.session
           .stopAndWait()
           .then(() => {
@@ -867,15 +886,16 @@ export class PiSessionPool implements PiRuntime {
             const latest = this.resolveInheritedPolicy(record.cwd)
             record.presetSource = latest.source
             record.state = { ...record.state, presetSource: latest.source }
-            this.commitExecutionPolicy(record, latest.preset, record.state.mode)
+            this.commitExecutionPolicy(record, latest.preset, record.state.mode, latest.downgradedFrom)
           })
           .catch(() => {})
         continue
       }
       record.presetSource = source
+      record.downgradedFrom = downgradedFrom
       record.state = { ...record.state, presetSource: source }
       if (record.accessMode !== preset) {
-        this.commitExecutionPolicy(record, preset, record.state.mode)
+        this.commitExecutionPolicy(record, preset, record.state.mode, downgradedFrom)
       } else {
         record.modeRevision = (record.modeRevision ?? 0) + 1
         this.handleEvent(record, {
@@ -884,6 +904,7 @@ export class PiSessionPool implements PiRuntime {
             type: 'access_mode_changed',
             mode: preset,
             presetSource: source,
+            ...(downgradedFrom ? { downgradedFrom } : {}),
             taskMode: record.state.mode,
             revision: record.modeRevision,
           },
@@ -898,8 +919,8 @@ export class PiSessionPool implements PiRuntime {
     for (const record of this.sessions.values()) {
       if (record.running || record.accessChanging || record.starting || record.stopping) continue
       if (!this.isSessionIdle(record.key, true) || this.hasPendingGoalInput(record.key)) continue
-      const clamped = this.clampPreset(record.accessMode)
-      if (clamped === record.accessMode) continue
+      const resolved = this.resolveEffectivePreset(record.accessMode)
+      if (resolved.preset === record.accessMode && resolved.downgradedFrom === record.downgradedFrom) continue
       if (!record.dormant) {
         void record.session
           .stopAndWait()
@@ -908,12 +929,13 @@ export class PiSessionPool implements PiRuntime {
             record.dormant = true
             record.extensions.clear()
             record.extensionError = undefined
-            this.commitExecutionPolicy(record, this.clampPreset(record.accessMode), record.state.mode)
+            const latest = this.resolveEffectivePreset(record.accessMode)
+            this.commitExecutionPolicy(record, latest.preset, record.state.mode, latest.downgradedFrom)
           })
           .catch(() => {})
         continue
       }
-      this.commitExecutionPolicy(record, clamped, record.state.mode)
+      this.commitExecutionPolicy(record, resolved.preset, record.state.mode, resolved.downgradedFrom)
     }
   }
 
@@ -949,10 +971,17 @@ export class PiSessionPool implements PiRuntime {
     for (const record of this.sessions.values()) record.session.configureInlineExtensions(this.inlineExtensions)
   }
   private assertExecutionAccess(access: PermissionPreset) {
-    if (access !== 'turbo' && !this.restrictedAccess?.supported)
-      throw new Error(this.restrictedAccess?.reason ?? '受限权限沙箱不可用')
+    if (access === 'auto' && !this.restrictedAccess?.supported)
+      throw new Error(
+        this.restrictedAccess?.reason
+          ? `自动权限需要可用的 OS 沙箱（${this.restrictedAccess.reason}）`
+          : '自动权限需要可用的 OS 沙箱',
+      )
   }
   private configureSession(record: RuntimeSession) {
+    if (record.accessMode === 'auto' && !this.restrictedAccess?.supported) {
+      this.commitExecutionPolicy(record, 'review', record.state.mode, 'auto')
+    }
     this.assertExecutionAccess(record.accessMode)
     record.extensionError = undefined
     record.session.configureInlineExtensions(this.inlineExtensions)
@@ -1004,7 +1033,15 @@ export class PiSessionPool implements PiRuntime {
       generation: this.generation,
       workspaceKind: this.workspaceOptions?.kind(this.cwd) ?? 'project',
       sessionKey: this.active?.key,
-      ...(this.active ? this.executionPolicy(this.active) : { accessMode: this.defaultMode }),
+      ...(this.active
+        ? this.executionPolicy(this.active)
+        : (() => {
+            const effective = this.resolveEffectivePreset(this.defaultMode)
+            return {
+              accessMode: effective.preset,
+              ...(effective.downgradedFrom ? { downgradedFrom: effective.downgradedFrom } : {}),
+            }
+          })()),
       accessChanging: this.active?.accessChanging || this.active?.stopping,
       restrictedAccessSupported: this.restrictedAccess?.supported ?? false,
       restrictedAccessReason: this.restrictedAccess?.reason,
@@ -1089,10 +1126,15 @@ export class PiSessionPool implements PiRuntime {
     const key = options?.key ?? `runtime:${randomUUID()}`
     const inherited =
       inheritedMode !== undefined
-        ? { preset: this.clampPreset(inheritedMode), source: 'session' as const, explicit: true }
+        ? { ...this.resolveEffectivePreset(inheritedMode), source: 'session' as const, explicit: true }
         : (() => {
             const resolved = this.resolveInheritedPolicy(cwd)
-            return { preset: resolved.preset, source: resolved.source, explicit: false }
+            return {
+              preset: resolved.preset,
+              downgradedFrom: resolved.downgradedFrom,
+              source: resolved.source,
+              explicit: false,
+            }
           })()
     const record: RuntimeSession = {
       key,
@@ -1100,6 +1142,7 @@ export class PiSessionPool implements PiRuntime {
       temporaryRoot: options?.temporaryRoot,
       accessMode: inherited.preset,
       presetSource: inherited.source,
+      downgradedFrom: inherited.downgradedFrom,
       hasExplicitSessionOverride: inherited.explicit,
       accessReady: Promise.resolve(),
       accessChanging: false,
@@ -1232,21 +1275,29 @@ export class PiSessionPool implements PiRuntime {
           record.state = { ...record.state, sessionRuleCount: saved.sessionRules.length }
         }
         if (inheritedMode !== undefined) {
+          const resolved = this.resolveEffectivePreset(inheritedMode)
           record.hasExplicitSessionOverride = true
           record.presetSource = 'session'
-          record.accessMode = this.clampPreset(inheritedMode)
+          record.accessMode = resolved.preset
+          record.downgradedFrom = resolved.downgradedFrom
         } else if (saved?.presetOverride !== undefined) {
+          const resolved = this.resolveEffectivePreset(saved.presetOverride)
           record.hasExplicitSessionOverride = true
           record.presetSource = 'session'
-          record.accessMode = this.clampPreset(saved.presetOverride)
+          record.accessMode = resolved.preset
+          record.downgradedFrom = resolved.downgradedFrom
         } else if (projectPreset !== undefined) {
+          const resolved = this.resolveEffectivePreset(projectPreset)
           record.hasExplicitSessionOverride = false
           record.presetSource = 'project'
-          record.accessMode = this.clampPreset(projectPreset)
+          record.accessMode = resolved.preset
+          record.downgradedFrom = resolved.downgradedFrom
         } else {
+          const resolved = this.resolveEffectivePreset(this.defaultMode)
           record.hasExplicitSessionOverride = false
           record.presetSource = 'host'
-          record.accessMode = this.clampPreset(this.defaultMode)
+          record.accessMode = resolved.preset
+          record.downgradedFrom = resolved.downgradedFrom
         }
         record.state = { ...record.state, presetSource: record.presetSource }
       })()
@@ -2238,6 +2289,7 @@ export class PiSessionPool implements PiRuntime {
     return {
       accessMode: record.accessMode,
       presetSource: record.presetSource,
+      ...(record.downgradedFrom ? { downgradedFrom: record.downgradedFrom } : {}),
       taskMode: record.state.mode,
       accessRevision: record.modeRevision ?? 0,
     }
@@ -2261,13 +2313,20 @@ export class PiSessionPool implements PiRuntime {
     return this.executionPolicy(record)
   }
 
-  private commitExecutionPolicy(record: RuntimeSession, access: PermissionPreset, mode: TaskMode) {
+  private commitExecutionPolicy(
+    record: RuntimeSession,
+    access: PermissionPreset,
+    mode: TaskMode,
+    downgradedFrom?: PermissionPreset,
+  ) {
     const accessChanged = record.accessMode !== access
+    const downgradedChanged = record.downgradedFrom !== downgradedFrom
     const modeChanged = record.state.mode !== mode
-    if (accessChanged) {
+    if (accessChanged || downgradedChanged) {
       this.commands.delete(`${record.cwd}:${record.accessMode}`)
       this.commands.delete(`${record.cwd}:${access}`)
       record.accessMode = access
+      record.downgradedFrom = downgradedFrom
       record.state = { ...record.state, mode, presetSource: record.presetSource }
       record.modeRevision = (record.modeRevision ?? 0) + 1
       this.handleEvent(record, {
@@ -2276,6 +2335,7 @@ export class PiSessionPool implements PiRuntime {
           type: 'access_mode_changed',
           mode: access,
           presetSource: record.presetSource,
+          ...(downgradedFrom ? { downgradedFrom } : {}),
           taskMode: mode,
           revision: record.modeRevision,
         },
@@ -2319,28 +2379,38 @@ export class PiSessionPool implements PiRuntime {
       throw new Error('只能为未启动且空闲的会话恢复已保存的权限或模式')
     const previous = { accessMode: record.accessMode, mode: record.state.mode }
     let access: PermissionPreset
+    let downgradedFrom: PermissionPreset | undefined
     if (savedState?.presetOverride !== undefined) {
+      const resolved = this.resolveEffectivePreset(savedState.presetOverride)
       record.hasExplicitSessionOverride = true
       record.presetSource = 'session'
-      access = this.clampPreset(savedState.presetOverride)
+      access = resolved.preset
+      downgradedFrom = resolved.downgradedFrom
     } else if (projectPreset !== undefined) {
+      const resolved = this.resolveEffectivePreset(projectPreset)
       record.hasExplicitSessionOverride = false
       record.presetSource = 'project'
-      access = this.clampPreset(projectPreset)
+      access = resolved.preset
+      downgradedFrom = resolved.downgradedFrom
     } else if (record.sessionFile && !record.temporary) {
+      const resolved = this.resolveEffectivePreset(this.defaultMode)
       record.hasExplicitSessionOverride = false
       record.presetSource = 'host'
-      access = this.clampPreset(this.defaultMode)
+      access = resolved.preset
+      downgradedFrom = resolved.downgradedFrom
     } else if (policy.accessMode !== undefined && record.hasExplicitSessionOverride) {
-      access = this.clampPreset(policy.accessMode)
+      const resolved = this.resolveEffectivePreset(policy.accessMode)
+      access = resolved.preset
+      downgradedFrom = resolved.downgradedFrom
     } else {
       const inherited = this.resolveInheritedPolicy(record.cwd)
       record.presetSource = inherited.source
       access = inherited.preset
+      downgradedFrom = inherited.downgradedFrom
     }
     record.state = { ...record.state, presetSource: record.presetSource }
     const mode = policy.mode ?? previous.mode
-    return { revision: this.commitExecutionPolicy(record, access, mode).accessRevision, previous }
+    return { revision: this.commitExecutionPolicy(record, access, mode, downgradedFrom).accessRevision, previous }
   }
 
   async setExecutionPolicy(
@@ -2358,10 +2428,12 @@ export class PiSessionPool implements PiRuntime {
     this.assertExecutionPolicyRevision(sessionKey, expectedRevision)
     const access = policy.accessMode !== undefined ? this.clampPreset(policy.accessMode) : record.accessMode
     const mode = policy.mode ?? record.state.mode
+    if (policy.accessMode !== undefined) this.assertExecutionAccess(access)
     if (record.accessMode === access && record.state.mode === mode) {
-      if (policy.accessMode !== undefined && !record.hasExplicitSessionOverride) {
+      if (policy.accessMode !== undefined && (!record.hasExplicitSessionOverride || record.downgradedFrom)) {
         record.hasExplicitSessionOverride = true
         record.presetSource = 'session'
+        record.downgradedFrom = undefined
         record.state = { ...record.state, presetSource: 'session' }
         if (record.sessionFile && !record.temporary) await this.accessStore.set(record.sessionFile, access)
         record.modeRevision = (record.modeRevision ?? 0) + 1
@@ -2408,16 +2480,21 @@ export class PiSessionPool implements PiRuntime {
     const previousMode = record.state.mode
     try {
       await this.collaboration?.beforePolicyChange?.(sessionKey, access, mode)
-      if (access !== 'turbo') {
+      if (access === 'auto' || (access === 'review' && this.restrictedAccess?.supported)) {
         const temporary = await mkdtemp(path.join(tmpdir(), 'pi-access-preflight-'))
         try {
           const sandbox = await AccessSandbox.create({
-            mode: access,
+            writable: true,
             cwd: record.cwd,
             temporary,
             dataRoot: this.runtimePaths.dataRoot,
           })
           await sandbox.stopAll()
+        } catch (cause) {
+          if (access === 'auto') {
+            throw new Error(`自动权限需要可用的 OS 沙箱：${String(cause)}`)
+          }
+          throw cause
         } finally {
           await rm(temporary, { recursive: true, force: true })
         }
@@ -2469,12 +2546,15 @@ export class PiSessionPool implements PiRuntime {
     else if (this.projectOverrideReader) this.projectOverridesCache.delete(hash)
     const rawTarget = projectPreset ?? this.defaultMode
     const targetSource: PermissionPresetSource = projectPreset !== undefined ? 'project' : 'host'
-    const targetAccess = this.clampPreset(rawTarget)
+    const resolvedTarget = this.resolveEffectivePreset(rawTarget)
+    const targetAccess = resolvedTarget.preset
+    const targetDowngradedFrom = resolvedTarget.downgradedFrom
 
     if (
       !record.hasExplicitSessionOverride &&
       record.accessMode === targetAccess &&
-      record.presetSource === targetSource
+      record.presetSource === targetSource &&
+      record.downgradedFrom === targetDowngradedFrom
     ) {
       if (record.sessionFile && !record.temporary) await this.accessStore.clearPresetOverride(record.sessionFile)
       record.state = { ...record.state, presetSource: targetSource }
@@ -2485,6 +2565,7 @@ export class PiSessionPool implements PiRuntime {
       if (record.sessionFile && !record.temporary) await this.accessStore.clearPresetOverride(record.sessionFile)
       record.hasExplicitSessionOverride = false
       record.presetSource = targetSource
+      record.downgradedFrom = targetDowngradedFrom
       record.state = { ...record.state, presetSource: targetSource }
       record.modeRevision = (record.modeRevision ?? 0) + 1
       this.handleEvent(record, {
@@ -2493,6 +2574,7 @@ export class PiSessionPool implements PiRuntime {
           type: 'access_mode_changed',
           mode: targetAccess,
           presetSource: targetSource,
+          ...(targetDowngradedFrom ? { downgradedFrom: targetDowngradedFrom } : {}),
           taskMode: record.state.mode,
           revision: record.modeRevision,
         },
@@ -2511,16 +2593,21 @@ export class PiSessionPool implements PiRuntime {
     this.notify.connection(this.withSession(record.key, () => this.connection()))
     try {
       await this.collaboration?.beforePolicyChange?.(sessionKey, targetAccess, record.state.mode)
-      if (targetAccess !== 'turbo') {
+      if (targetAccess === 'auto' || (targetAccess === 'review' && this.restrictedAccess?.supported)) {
         const temporary = await mkdtemp(path.join(tmpdir(), 'pi-access-preflight-'))
         try {
           const sandbox = await AccessSandbox.create({
-            mode: targetAccess,
+            writable: true,
             cwd: record.cwd,
             temporary,
             dataRoot: this.runtimePaths.dataRoot,
           })
           await sandbox.stopAll()
+        } catch (cause) {
+          if (targetAccess === 'auto') {
+            throw new Error(`自动权限需要可用的 OS 沙箱：${String(cause)}`)
+          }
+          throw cause
         } finally {
           await rm(temporary, { recursive: true, force: true })
         }
@@ -2536,7 +2623,7 @@ export class PiSessionPool implements PiRuntime {
         record.hasExplicitSessionOverride = false
         record.presetSource = targetSource
         record.state = { ...record.state, presetSource: targetSource }
-        return this.commitExecutionPolicy(record, targetAccess, record.state.mode)
+        return this.commitExecutionPolicy(record, targetAccess, record.state.mode, targetDowngradedFrom)
       }, true)
     } finally {
       record.accessChanging = false
@@ -2577,16 +2664,6 @@ export class PiSessionPool implements PiRuntime {
       record.cwd,
       record.accessMode === 'turbo',
     )
-    if (preview.hasFileChanges && record.accessMode === 'read-only') {
-      return {
-        entryId,
-        removedTurnCount,
-        hasFileChanges: true,
-        files: preview.files,
-        canRevertFiles: false,
-        revertUnavailableReason: '当前为只读权限，无法回退文件更改',
-      }
-    }
     return {
       entryId,
       removedTurnCount,
@@ -2630,7 +2707,6 @@ export class PiSessionPool implements PiRuntime {
           record.accessMode === 'turbo',
         )
         if (preview.hasFileChanges) {
-          if (record.accessMode === 'read-only') throw new Error('当前为只读权限，无法回退文件更改')
           if (!this.fileUndo) throw new Error('当前服务不支持回退文件变更')
           const sessionFile = record.sessionFile
           await this.fileUndo(

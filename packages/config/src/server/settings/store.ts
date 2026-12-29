@@ -9,7 +9,7 @@ import {
 import { writeAtomicFile, writeConfigFile } from '@pi-meme/pi-runtime/config-file'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import path from 'node:path'
-import { isHostPermissionPreferences } from '@pi-meme/contracts/permissions'
+import { isHostPermissionPreferences, normalizePermissionPreset } from '@pi-meme/contracts/permissions'
 import { projectAppIds } from '@pi-meme/contracts/desktop'
 import type {
   AppearanceMigration,
@@ -210,6 +210,18 @@ export class SettingsStore {
       if (value && typeof value === 'object' && 'memory' in value) {
         const memory = value.memory
         if (memory && typeof memory === 'object' && 'dailyTokenBudget' in memory) delete memory.dailyTokenBudget
+      }
+      if (value && typeof value === 'object' && 'permissions' in value) {
+        const permissions = (value as Record<string, unknown>).permissions
+        if (permissions && typeof permissions === 'object' && !Array.isArray(permissions)) {
+          const record = permissions as Record<string, unknown>
+          for (const key of ['localPreset', 'remotePreset', 'maxPreset'] as const) {
+            if (record[key] !== undefined) {
+              const normalized = normalizePermissionPreset(record[key])
+              if (normalized) record[key] = normalized
+            }
+          }
+        }
       }
       return this.parseAppPreferences(value)
     }, initialAppPreferences)

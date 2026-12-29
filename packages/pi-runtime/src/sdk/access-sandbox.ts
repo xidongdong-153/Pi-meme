@@ -6,7 +6,7 @@ import { linuxSandboxLaunch } from './linux-sandbox'
 import { resolvePotentialFile } from './private-host-files'
 import { assertSandboxWorkspace, containsCanonicalPath, pathsOverlap, sandboxReadDirectories } from './sandbox-paths'
 import { serviceProcessEnvironment, spawnManagedProcess, type ManagedProcess } from './managed-process'
-import type { PermissionPreset, SandboxBackend, SandboxCapability } from '@pi-meme/contracts/permissions'
+import type { SandboxBackend, SandboxCapability } from '@pi-meme/contracts/permissions'
 import { spawnWindowsProcess, type WindowsSandboxPolicy } from '../platform/process'
 import { requireWindowsSandbox, windowsSandboxEnvironment } from '../platform/sandbox'
 import {
@@ -23,7 +23,8 @@ import { windowsNodeExecutable } from '../platform/runtime'
 export type { SandboxBackend, SandboxCapability, SandboxGrantPaths }
 
 export type AccessSandboxOptions = {
-  mode: Exclude<PermissionPreset, 'turbo'>
+  /** 是否允许在沙箱内写入工作区；默认 true（保留内部只读能力以便按需复用）。 */
+  writable?: boolean
   cwd: string
   /** 会话临时目录，工作区写入白名单之一。 */
   temporary: string
@@ -78,7 +79,10 @@ function detectSandboxBackend(): SandboxBackend {
 }
 
 /** macOS SBPL 遵循 last-match-wins；dataRoot 与公开目录必须放在 cwd 之前。 */
-async function macSandboxProfile({ mode, cwd, temporary, dataRoot }: AccessSandboxOptions, grant?: SandboxGrantPaths) {
+async function macSandboxProfile(
+  { writable = true, cwd, temporary, dataRoot }: AccessSandboxOptions,
+  grant?: SandboxGrantPaths,
+) {
   const subpath = (directory: string) => `(subpath ${JSON.stringify(directory)})`
   const literal = (file: string) => `(literal ${JSON.stringify(file)})`
   const credentials = hostCredentialPaths(homedir(), 'darwin')
@@ -91,7 +95,7 @@ async function macSandboxProfile({ mode, cwd, temporary, dataRoot }: AccessSandb
   ])
   const { gitHooksDir, gitConfigFile, envExemptFiles } = workspaceTamperPaths(cwd)
   const envRegex = `^${escapePosixEre(cwd)}/\\.env(\\..*)?$`
-  const cwdAccess = mode === 'review' ? 'file-read* file-write*' : 'file-read*'
+  const cwdAccess = writable ? 'file-read* file-write*' : 'file-read*'
   const rules = [
     '(version 1)',
     '(allow default)',
@@ -125,7 +129,7 @@ class SandboxProcess implements AccessSandboxOperations {
   private stopGeneration = 0
 
   constructor(
-    private readonly mode: AccessSandboxOptions['mode'],
+    private readonly writable: boolean,
     private readonly cwd: string,
     private readonly temporary: string,
     private readonly launch: SandboxLaunch,
@@ -141,7 +145,7 @@ class SandboxProcess implements AccessSandboxOperations {
     result.TMPDIR = this.temporary
     result.TMP = this.temporary
     result.TEMP = this.temporary
-    if (this.mode === 'read-only') {
+    if (!this.writable) {
       result.GIT_OPTIONAL_LOCKS = '0'
       result.GIT_PAGER = 'cat'
       result.PAGER = 'cat'
@@ -345,9 +349,9 @@ class SandboxProcess implements AccessSandboxOperations {
     await Promise.allSettled([...this.executions, ...this.managed])
   }
 
-  /** 写入白名单：会话工作区与临时目录；只读模式全部拒绝。 */
+  /** 写入白名单：会话工作区与临时目录；只读配置全部拒绝。 */
   async assertWritable(target: string) {
-    if (this.mode === 'read-only') throw new Error(`当前权限禁止修改本地文件：${target}`)
+    if (!this.writable) throw new Error(`当前权限禁止修改本地文件：${target}`)
     const current = await resolvePotentialFile(target)
     if (!containsCanonicalPath(this.cwd, current) && !containsCanonicalPath(this.temporary, current))
       throw new Error(`当前权限不允许写入项目外路径：${target}`)
@@ -407,7 +411,8 @@ export const AccessSandbox = {
     const dataRoot = await realpath(options.dataRoot)
     await assertSandboxWorkspace(cwd, dataRoot)
     if (pathsOverlap(dataRoot, temporary)) throw new Error('会话临时目录不能与应用数据目录重叠')
-    const resolved = { ...options, cwd, temporary, dataRoot }
+    const writable = options.writable !== false
+    const resolved = { ...options, writable, cwd, temporary, dataRoot }
     let launch: SandboxLaunch
     if (process.platform === 'darwin') {
       await access('/usr/bin/sandbox-exec')
@@ -426,7 +431,7 @@ export const AccessSandbox = {
         windows: (executable, grant) => windowsSandboxPolicy(resolved, executable, grant),
       }
     } else throw new Error(`当前平台不支持受限权限：${process.platform}`)
-    const sandbox = new SandboxProcess(options.mode, cwd, temporary, launch)
+    const sandbox = new SandboxProcess(writable, cwd, temporary, launch)
     let diagnostic = ''
     const result = await sandbox.run(
       process.platform === 'win32' ? launch.executable : '/usr/bin/true',
@@ -467,7 +472,7 @@ export async function probeAccessSandbox(): Promise<SandboxCapability> {
     await Promise.all([mkdir(cwd), mkdir(temporary), mkdir(dataRoot)])
     await writeFile(path.join(outside, 'original'), 'original')
     sandbox = await AccessSandbox.create({
-      mode: 'review',
+      writable: true,
       cwd,
       temporary,
       dataRoot,

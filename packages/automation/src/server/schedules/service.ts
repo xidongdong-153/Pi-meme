@@ -12,7 +12,7 @@ import {
   type ScheduleRun,
 } from '@pi-meme/contracts/schedules'
 import type { PiSessionSummary } from '@pi-meme/contracts/sessions'
-import { isPermissionPreset } from '@pi-meme/contracts/permissions'
+import { isPermissionPreset, normalizePermissionPreset } from '@pi-meme/contracts/permissions'
 import { thinkingLevels } from '@pi-meme/contracts/pi'
 import { missedOccurrences, nextOccurrence, validateRule } from '../../shared/schedules/rules'
 import { draftScheduleFromPrompt, type ScheduleDraftComplete } from './draft'
@@ -62,6 +62,10 @@ export class ScheduleService {
     if (value.version !== 1 || !Array.isArray(value.tasks) || !Array.isArray(value.runs))
       throw new Error('定时任务数据格式无效')
     for (const task of value.tasks) {
+      if (task?.configuration && typeof task.configuration === 'object') {
+        const normalized = normalizePermissionPreset(task.configuration.accessMode)
+        if (normalized) task.configuration.accessMode = normalized
+      }
       this.validateInput(task)
       if (
         task.hostId !== this.options.hostId ||
@@ -79,7 +83,11 @@ export class ScheduleService {
         !['starting', 'running', 'completed', 'failed', 'interrupted', 'cancelled', 'skipped'].includes(run.status)
       )
         throw new Error('任务运行记录无效')
-      if (run.configuration) run.configuration = projectScheduleConfiguration(run.configuration)
+      if (run.configuration) {
+        const normalized = normalizePermissionPreset(run.configuration.accessMode)
+        if (normalized) run.configuration.accessMode = normalized
+        run.configuration = projectScheduleConfiguration(run.configuration)
+      }
     }
     this.state = value
   }

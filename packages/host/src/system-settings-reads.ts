@@ -1,9 +1,12 @@
 import { readPage, readRecord, readText, SystemReadError, type ReadQuery } from '@pi-meme/contracts/system-read'
 import type { SessionRef } from '@pi-meme/contracts/app-host'
 import {
+  canLoadCodePlugins,
+  canUseMcpTools,
   defaultHostPermissionPreferences,
   defaultPermissionPreset,
   isHostPermissionPreferences,
+  isPermissionPreset,
   permissionPresets,
 } from '@pi-meme/contracts/permissions'
 import type { SystemOperation } from '@pi-meme/contracts/system-tools'
@@ -380,7 +383,7 @@ function permissionsProjection(value: unknown) {
     ui: strings(source.ui),
     beforeSend: strings(source.beforeSend),
     restricted: {
-      maxAccess: selected(restricted.maxAccess, ['read-only', 'review']) ?? 'unknown',
+      maxAccess: selected(restricted.maxAccess, [...permissionPresets]) ?? 'unknown',
       capabilities: strings(restricted.capabilities),
       network: rows(restricted.network).map((entry) => ({
         id: text(entry.id),
@@ -539,18 +542,18 @@ export function createSettingsReads(context: SettingsReadContext) {
             const captured = await capture()
             const execution = row(await read(context.execution))
             const mode = selected(execution.mode, ['default', 'plan']) ?? 'unknown'
-            const accessMode = selected(execution.accessMode, [...permissionPresets]) ?? 'unknown'
-            const allowed = accessMode === 'turbo'
+            const preset = isPermissionPreset(execution.accessMode) ? execution.accessMode : undefined
+            const accessMode = preset ?? 'unknown'
             return {
               configured,
               captured: captured.tools ? toolsProjection(captured.tools) : { status: 'unknown' },
               effective: {
                 mode,
                 accessMode,
-                mcpAllowed: accessMode === 'unknown' ? 'unknown' : accessMode !== 'read-only',
-                codePluginsAllowed: accessMode === 'unknown' ? 'unknown' : allowed,
+                mcpAllowed: preset ? canUseMcpTools(preset) : 'unknown',
+                codePluginsAllowed: preset ? canLoadCodePlugins(preset) : 'unknown',
                 codemodeEnabled: bool(row(captured.tools).codemodeEnabled) ?? 'unknown',
-                mcpEnabled: accessMode === 'read-only' ? false : (bool(row(captured.tools).mcpEnabled) ?? 'unknown'),
+                mcpEnabled: bool(row(captured.tools).mcpEnabled) ?? 'unknown',
                 source: 'execution-permissions',
               },
             }

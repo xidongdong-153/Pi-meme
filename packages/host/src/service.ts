@@ -1097,7 +1097,7 @@ export async function createHost(options: HostOptions = {}) {
               )
                 throw new SystemReadError('cancelled', '工作台请求来自已结束或过期执行')
               if (!isBuiltinAgentToolAllowed(request.write ? 'system_write' : 'system_read', current.accessMode))
-                throw new Error('工作台写操作需要普通模式和完全权限')
+                throw new Error('当前权限不允许执行工作台写操作')
             }
             assertActive()
             const ref = request.write
@@ -1555,7 +1555,7 @@ export async function createHost(options: HostOptions = {}) {
                     configuration: {
                       model: '{provider,id}，使用 models.list 查询',
                       thinkingLevel: 'off | minimal | low | medium | high | xhigh | max',
-                      accessMode: 'read-only | review | turbo',
+                      accessMode: 'review | auto | turbo',
                       agentPlugins: 'string[]',
                     },
                   }

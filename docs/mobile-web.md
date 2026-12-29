@@ -31,7 +31,7 @@ paths:
   - packages/automation/src/ui/memory/memory-settings.tsx
   - packages/config/src/ui/models/model-config/model-config-settings.tsx
   - packages/config/src/ui/models/model-picker-popover.tsx
-  - packages/agent-capabilities/src/ui/permissions/agent-access-selector.tsx
+  - packages/agent-capabilities/src/ui/permissions/permission-preset-selector.tsx
   - packages/config/src/ui/settings/general-settings.tsx
   - packages/config/src/ui/settings/instruction-settings.tsx
   - packages/config/src/ui/settings/settings-page.tsx
@@ -96,7 +96,7 @@ Pi meme 的移动端模式面向手机浏览器与主屏 PWA 访问独立 Web（
 ### 4. 底部输入卡、嵌套肩条与 `+` 动作菜单
 
 - **统一吸底与软键盘避让**：无论首页还是已有对话态，输入卡固定吸附视口底部并适配 `env(safe-area-inset-bottom)`；`useVisualViewportHeight` 同步软键盘可视高度，运行中交互卡片（`UserInputPanel`、`PlanDecision`、`ComposerQueues`）在 `[data-mobile-web]` 下约束 `max-height: 42dvh` 内滚，防止软键盘弹起后挤出输入框。
-- **首页嵌套肩条**：新聊天首页在悬浮输入卡正上方呈现左右内缩的嵌套肩条，承载 [ProjectSelector](../packages/conversation/src/ui/workspace/project-selector.tsx)（`mobile = true`）、计划模式快切、[AgentAccessSelector](../packages/agent-capabilities/src/ui/permissions/agent-access-selector.tsx)（`mobile = true`，保留完全权限确认与 Plan 只读锁定）及按需展示的技能选择；对话开始后肩条自动退场。
+- **首页嵌套肩条**：新聊天首页在悬浮输入卡正上方呈现左右内缩的嵌套肩条，承载 [ProjectSelector](../packages/conversation/src/ui/workspace/project-selector.tsx)（`mobile = true`）、计划模式快切、[PermissionPresetSelector](../packages/agent-capabilities/src/ui/permissions/permission-preset-selector.tsx)（`mobile = true`，保留完全权限确认与沙箱不可用时的 `auto` 禁用提示）及按需展示的技能选择；对话开始后肩条自动退场。
 - **卡内状态芯片与 `+` 动作浮层**：[Composer](../packages/conversation/src/ui/chat/composer/composer.tsx) 与 [ComposerToolbar](../packages/conversation/src/ui/chat/composer/composer-toolbar.tsx) 在移动端开启计划模式或选择技能时，于输入框顶部展示可一键移除的胶囊芯片；点击左侧 `+` 展开向上动作菜单，统一收口「添加图片和文件」「计划模式」「发起 Swarm」「访问权限」「选择技能」「上下文用量与压缩」。
 - **回车换行、输入防缩放与去胶囊模型触发**：`ComposerEditor` 在 `mobile = true` 时 `Enter` 换行且字号固定 `16px`；[ModelPickerPopover](../packages/config/src/ui/models/model-picker-popover.tsx) 移动端触发器采用去胶囊轻触态，展示模型名、思考强度与 Fast 闪电标，点击弹出触屏滑块与 `44px` 行高列表。
 

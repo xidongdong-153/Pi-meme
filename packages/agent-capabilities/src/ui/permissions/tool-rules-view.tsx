@@ -17,7 +17,7 @@ import { SettingsCard, settingsControlClassName } from '@pi-meme/ui/components/s
 import { cn } from '@pi-meme/ui/lib/utils'
 
 export type ToolRuleKind = Exclude<PermissionResourceKind, 'url'>
-export type ToolRuleMatchMode = Exclude<PermissionRuleMatchMode, 'regex'>
+export type ToolRuleMatchMode = PermissionRuleMatchMode
 
 export type ToolRuleDraft = {
   action: PermissionAction
@@ -40,7 +40,7 @@ export type ToolRulesViewProps = {
 }
 
 const TOOL_RULE_KINDS = permissionResourceKinds.filter((kind): kind is ToolRuleKind => kind !== 'url')
-const MATCH_MODES: readonly ToolRuleMatchMode[] = ['exact', 'prefix', 'glob']
+const MATCH_MODES: readonly ToolRuleMatchMode[] = ['exact', 'prefix', 'glob', 'regex']
 
 const ACTION_LABELS: Record<PermissionAction, string> = {
   deny: '拒绝',
@@ -56,14 +56,14 @@ const KIND_LABELS: Record<ToolRuleKind, string> = {
   plugin: '插件',
   browser: '浏览器',
   system_tool: '系统工具',
-  unsandboxed: '沙箱外命令',
+  unsandboxed: '沙箱外命令（高级）',
 }
 
 const MATCH_MODE_LABELS: Record<PermissionRuleMatchMode, string> = {
   exact: '精确',
   prefix: '前缀',
   glob: '通配',
-  regex: '正则',
+  regex: '正则匹配',
 }
 
 const ACTION_PLACEHOLDERS: Record<ToolRuleKind, string> = {
@@ -314,7 +314,7 @@ export function ToolRulesView({
                 setTarget(event.target.value)
                 if (formError) setFormError('')
               }}
-              placeholder={ACTION_PLACEHOLDERS[kind]}
+              placeholder={matchMode === 'regex' ? '例如 ^git\\s+push\\b' : ACTION_PLACEHOLDERS[kind]}
               className={cn('font-mono', mobile ? 'min-h-11 text-base' : 'h-9 text-[var(--code-size)]')}
             />
           </label>

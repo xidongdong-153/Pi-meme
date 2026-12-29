@@ -40,7 +40,7 @@ paths:
   - 'packages/pi-runtime/native/**'
   - 'packages/pi-runtime/src/sdk/windows-sandbox.ts'
   - 'packages/host/src/sandbox-platform.ts'
-  - 'packages/contracts/src/agent-access.ts'
+  - 'packages/contracts/src/permissions.ts'
 ---
 
 # 配置与安全
@@ -137,7 +137,7 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 根 `image-generation.json` 保存名称、`baseUrl`、模型、尺寸、质量和默认项。通过设置页保存时仅 API Key 写入凭据库，文件里的 `apiKey` 变为 `$PI_MEME_SECRET_IMG_<24位十六进制>`，绑定图片配置 ID 与目标 origin。换目标或引用无效时不会使用旧 Key；在详情中重填或清除。保存和读取规则见[图片模型配置](../packages/agent-capabilities/src/server/image-generation/config-store.ts)。
 
-配置完成后，普通任务在“工作区内修改”或“完全权限”下自动获得内置 `image_gen` 工具；规划与只读模式不可使用。参数如下：
+配置完成后，所有三档权限的普通任务均可使用内置 `image_gen` 工具（由 `builtinAgentToolRequirements` 登记为 `review`）；参数如下：
 
 | 参数                         | 用途                                                                  |
 | ---------------------------- | --------------------------------------------------------------------- |
@@ -160,7 +160,7 @@ HTTP 接入使用 `POST /api/auth` 登录后返回的 Cookie，向 `POST /api/rp
 
 Host 按全局 `mcp.json`、项目 `.pi/mcp.json`、`runtime/state/workspaces/<cwd-hash>/mcp-overrides.json` 合并。后两者**不展开 Host 凭据占位符**；对已定义全局服务的项目局部覆盖只允许 `enabled`、`exposure` 和 `toolExposure`。启用不是授权：项目来源（含项目覆盖）总是按配置指纹确认；全局服务在要求授权的模式下，或借用服务商账号时也须确认。授权保存在 `runtime/state/mcp-authorizations.json`：`global` 和 `workspace:<cwd-hash>` 各自记录服务名到指纹的映射。把授权字段写进 `mcp.json` 无效，需授权的配置改动后须重新确认。
 
-MCP 只在完全权限的普通任务中装配。连接目标或凭据字段变动后若提示绑定无效，到全局服务详情重填或移除该字段，再授权、检查；不会把旧凭据发给新目标。`auth.provider` 借用模型账号时，实际连接的 URL 也必须与该账号允许的 origin 相符。日志位于 `runtime/logs/mcp.log`；损坏配置保留原文件并报错。见[配置合并](../packages/agent-capabilities/src/server/mcp/config-loader.ts)、[凭据绑定](../packages/agent-capabilities/src/server/mcp/private-config.ts)和[运行时连接](../packages/agent-capabilities/src/server/mcp/runtime-config.ts)。
+MCP 在全部三档权限中均允许装配（`review`/`auto` 默认先询问确认，`turbo` 默认放行；项目来源或需授权的配置仍须按配置指纹确认，与 `/plan` 解耦）。连接目标或凭据字段变动后若提示绑定无效，到全局服务详情重填或移除该字段，再授权、检查；不会把旧凭据发给新目标。`auth.provider` 借用模型账号时，实际连接的 URL 也必须与该账号允许的 origin 相符。日志位于 `runtime/logs/mcp.log`；损坏配置保留原文件并报错。见[配置合并](../packages/agent-capabilities/src/server/mcp/config-loader.ts)、[凭据绑定](../packages/agent-capabilities/src/server/mcp/private-config.ts)和[运行时连接](../packages/agent-capabilities/src/server/mcp/runtime-config.ts)。
 
 ## 指令、资源与主题
 
@@ -220,15 +220,17 @@ Bash、会话 Worker、MCP 和项目终端继承本机 Host 的 PATH；MCP 显�
 
 ## 权限与沙箱
 
-默认权限为 `workspace-write`，沿用输入框选择器、新会话默认设置和各会话保存的选择，无需迁移。三档枚举、有效权限计算与内置工具要求集中在 [agent-access.ts](../packages/contracts/src/agent-access.ts)。越界直接返回原因，不逐次审批、不自动重试提权，也不提供自定义目录或联网开关。
+默认权限为 `review`（**请求审查**），沿用输入框选择器、新会话默认设置和各会话保存的选择。历史持久化值在读取时通过 `normalizePermissionPreset` 无损归一化（`read-only` / `workspace-write` → `review`，`full-access` → `turbo`），对外写接口仍通过 `isPermissionPreset` 严校验。三档枚举、规则校验、内置工具要求与策略契约集中在 [permissions.ts](../packages/contracts/src/permissions.ts)，策略求值与风险分类见 [policy-engine.ts](../packages/pi-runtime/src/permissions/policy-engine.ts) 和 [risk-classifier.ts](../packages/pi-runtime/src/permissions/risk-classifier.ts)。应用不提供 `/permissions` 斜杠命令。
 
-| 模式              | 文件写入与执行边界                                                      |
-| ----------------- | ----------------------------------------------------------------------- |
-| `read-only`       | 本地只读；命令在只读沙箱运行，私有临时目录可写，不加载插件 Agent 或 MCP |
-| `workspace-write` | 工作区内修改；命令在工作区沙箱运行，不加载插件 Agent 或 MCP             |
-| `full-access`     | 完全权限；命令不使用 Agent 沙箱，可加载已选择且获准的插件 Agent 和 MCP  |
+| 预设     | 中文标签 | 文件、命令与能力边界                                                                                                                                                                                                                                       |
+| -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review` | 请求审查 | 默认档位。在 OS 沙箱中运行工作区操作与常规命令；越界读写、外发或高风险命令、`mcp`、`browser_run`、`system_write` 先询问确认。沙箱不可用时降级为逐条确认（`沙箱不可用 · 逐条确认`）。                                                                       |
+| `auto`   | 自动     | 需要可用的 OS 沙箱（不可用时在 UI 禁用，继承的 `auto` 自动降级为 `review` 并记录 `downgradedFrom: 'auto'`）。沙箱内安全可逆命令、非覆盖或跨 `.git` 仓库的受控写入自动放行；高风险、不可逆、敏感、被污点标记、`mcp`、`browser_run`、`system_write` 仍询问。 |
+| `turbo`  | 完全权限 | 关闭 OS 沙箱，默认跳过普通确认，可加载已选择的同进程 JS/TS 外部代码插件；仍保留 Layer 2 硬拒、显式 `Deny > Ask > Allow` 规则、浏览器上传单次确认以及 `/plan` 审批暂停。                                                                                    |
 
-Plan 始终按本地只读执行，覆盖会话保存的完全权限；选择器显示实际只读状态，退出 Plan 后恢复原选择。用户主动选择完全权限时确认一次，恢复已有会话或已保存的默认选择不重复确认。
+P1 OS 沙箱负责文件系统与凭据隔离；出站网络当前由策略层与 `networkRules` 控制（支持 `read_url`、`execute_url`、`download_url`，并隐含 `Deny read_url => Deny download_url`）。`tool_rules` 支持 `exact`、`prefix`、`glob`、`regex` 四种匹配方式。
+
+`/plan` 与权限预设解耦，进入或退出不再重建沙箱；规划态在策略层对 `write`、`edit` 及 `manage_service` 的 `start`/`stop` 施加写入保护（强制询问确认且禁用会话/全局授权范围），执行已保存计划时始终暂停等待确认。用户主动选择 `turbo`（完全权限）时确认一次，恢复已有会话或已保存的默认选择不重复确认。
 
 权限或任务模式改变前，主任务及子任务树必须结束，包括等待、排队、暂停待启动和清理中的任务；存在权限高于目标的后台服务时，需要先停止服务。先检查、释放旧运行时与连接，再提交状态；检查失败保留原选择。设置、RPC、消息、队列和恢复入口使用同一规则。
 
@@ -236,29 +238,32 @@ Plan 始终按本地只读执行，覆盖会话保存的完全权限；选择器
 
 受限命令不能读取整个 Host 数据根。[只读开放的资源目录](../packages/pi-runtime/src/sdk/sandbox-paths.ts)是 `skills/`、`prompts/`、`subagents/`、`themes/`、`runtime/builtin-skills/`、`runtime/snapshots/` 和 `runtime/data/attachments/`。技能通过软链接引用外部目录时，Host 把允许的文件放入执行快照，不因此把外部目标目录授权给命令。选中受管工作区时，命令按当前权限访问具体的 standalone 或 worktree 子目录，而非整个 `workspaces/`。
 
-这份资源清单不授予受限插件：插件只获得自身代码、固定运行时、私有临时目录及显式授权的工作区。完全权限的命令和可信插件仍具有相应系统账号的访问能力。
+外部 JS/TS 代码插件（`@pi-meme/plugins`）仅在 `turbo`（完全权限）下加载；声明式资源插件在全部三档允许。`turbo` 的命令与代码插件仍具有相应系统账号的访问能力。
 
 三档权限仍受 Host 操作系统的文件授权限制。App 内的“完全权限”不会授予 macOS 的“完全磁盘访问权限”；开发态终端与 Finder 启动的应用也可能具有不同授权。系统提示与处理方法见[首次打开与目录授权的区别](getting-started.md#首次打开与目录授权的区别)。
 
 ```mermaid
 %%{init: {"theme": "dark"}}%%
 flowchart TD
-  Task["会话权限、任务模式与父级上限计算有效权限"] --> Access{"是否受限权限"}
-  Access -->|是| Probe["验证内置权限与平台沙箱"]
-  Probe -->|通过| Plan{"是否规划模式"}
-  Probe -->|失败| Reject["拒绝受限任务并返回原因"]
-  Access -->|否| Plan
-  Plan -->|是| Read["只读工具、协作、提问与保存计划"]
-  Plan -->|否| Run["按会话权限与授权执行"]
+  Task["会话权限、任务模式与父级上限计算有效权限"] --> Access{"是否需要 OS 沙箱"}
+  Access -->|是（review/auto）| Probe["探测平台沙箱"]
+  Probe -->|通过| Policy["按策略引擎求值（Deny > Ask > Allow）"]
+  Probe -->|失败| Fallback{"当前预设"}
+  Fallback -->|review| Degraded["降级为逐条确认（沙箱不可用）"]
+  Fallback -->|auto| Downgrade["禁用或降级为 review（downgradedFrom: auto）"]
+  Access -->|否（turbo）| Policy
+  Policy --> Plan{"是否规划模式（/plan）"}
+  Plan -->|是| PlanGuard["策略层写保护：write/edit/manage_service 启停强制询问"]
+  Plan -->|否| Run["按策略结果允许、询问或硬拒"]
 ```
 
-根据执行 Host 选择唯一受限后端：macOS 使用 Seatbelt / `sandbox-exec`，Linux/WSL2 使用 bubblewrap 与现有 seccomp。Host 启动探测实际隔离能力，通过 `restrictedAccessSupported/restrictedAccessReason` 返回结果；受限 Worker 创建时还验证实际命令。内置权限、工厂或沙箱失效时禁止本地只读、工作区修改和 Plan，返回具体原因，不自动授予完全权限。设置与历史仍可用；用户可以修复环境、使用 WSL2 Host，或主动选择完全权限。
+根据执行 Host 选择唯一沙箱后端：macOS 使用 Seatbelt / `sandbox-exec`，Linux/WSL2 使用 bubblewrap 与现有 seccomp，Windows 11 x64 使用 PSEC。Host 启动探测实际隔离能力，通过 `restrictedAccessSupported/restrictedAccessReason` 返回结果。OS 沙箱不可用时：`review`（请求审查）可正常启动并降级为逐条确认模式（未加白终端命令需逐条确认在宿主机无沙箱运行）；显式切换 `auto`（自动）直接报错拒绝，继承或恢复的 `auto` 自动降级为 `review` 并携带 `downgradedFrom: 'auto'`。
 
-Windows 11 x64 本机 Host 使用 PSEC 执行受限命令、插件和 Agent 受管服务。实际能力探测失败时保留原因，不自动切换完全权限。
+Windows 11 x64 本机 Host 使用 PSEC 执行沙箱命令、插件和 Agent 受管服务。实际能力探测失败时保留原因，不自动切换完全权限。
 
 路径校验与工具执行见 [access-sandbox.ts](../packages/pi-runtime/src/sdk/access-sandbox.ts)，平台选择见 [sandbox-platform.ts](../packages/host/src/sandbox-platform.ts)。Linux namespace、socket 与 WSL 互操作边界见下节。
 
-受限会话只装配内置工具，在导入、初始化、发现外部工具和连接 MCP 之前检查有效权限。已保存的插件选择保留并标记不可用，切回完全权限后恢复；历史会话选过插件不阻止受限执行。codemode 的每个嵌套调用仍检查同一工具要求。子任务继承父级有效权限和工作区，排队或恢复后实际启动时重新核对父级上限，不能换目录扩大写入范围。文件写入、命令与受管服务统一经过 [AccessSandbox](../packages/pi-runtime/src/sdk/access-sandbox.ts)，工作区按真实路径确定，符号链接不能扩大写入范围。
+内置工具在全部三档均注册（详见 `builtinAgentToolRequirements`）；MCP 在全部三档允许装配（`review`/`auto` 走交互询问，`turbo` 默认放行），外部 JS/TS 代码插件仅在 `turbo` 档位导入与加载（已保存的插件选择保留，切回 `turbo` 后恢复）。codemode 的每个嵌套调用仍检查同一权限策略。子任务继承父级有效权限上限（`narrowPermissionPreset`）和工作区，排队或恢复后实际启动时重新核对父级上限，不能换目录扩大写入范围。文件写入、命令与受管服务统一经过 [AccessSandbox](../packages/pi-runtime/src/sdk/access-sandbox.ts)，工作区按真实路径确定，符号链接不能扩大写入范围。
 
 ### Windows 隔离
 
@@ -276,7 +281,7 @@ Windows 11 x64 本机 Host 使用 PSEC 执行受限命令、插件和 Agent 受�
 
 ### Linux 与 WSL 隔离
 
-内置受限工具通过 `/usr/bin/bwrap` 执行，文件写入另有路径校验。根文件系统只读，`workspace-write` 只开放真实工作区和会话临时目录；Host 根默认被遮蔽，再单独开放允许的资源和工作目录。无项目会话的工作区为 `workspaces/standalone/<id>`。根目录、用户主目录、Pi 配置与系统临时目录不能整体授权，符号链接不能扩大写入范围。
+内置受限工具通过 `/usr/bin/bwrap` 执行，文件写入另有路径校验。根文件系统只读，`review`/`auto` 的可写沙箱只开放真实工作区和会话临时目录；Host 根默认被遮蔽，再单独开放允许的资源和工作目录。无项目会话的工作区为 `workspaces/standalone/<id>`。根目录、用户主目录、Pi 配置与系统临时目录不能整体授权，符号链接不能扩大写入范围。
 
 每次启动命令或后台服务前，重新扫描可写目录，将链接数大于 1 的普通文件挂为只读，防止通过预先存在的硬链接改写工作区外的同一 inode。Linux 不能枚举一个 inode 的全部名称，因此工作区内部互相硬链接的文件也只读；需要修改时先在沙箱外替换为独立副本。`node_modules/.pnpm` 和已安装依赖目录整体只读，跳过依赖逐文件扫描，`.vite` 等点号缓存目录仍可写。受限插件使用同一规则。seccomp 同时禁止 `link`、`linkat` 和 `io_uring`，不能在运行期间新建可写硬链接别名；需要硬链接的安装操作可能失败，应使用复制方式。此边界不防御沙箱外的可信进程主动向可写目录并发注入或移动共享 inode。
 

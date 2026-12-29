@@ -457,7 +457,7 @@ export function createBrowserRunTool(options: {
         name: browserRunToolName,
         label: '运行浏览器脚本',
         description:
-          'Run an async JavaScript workflow against the built-in Desktop browser in an isolated QuickJS-WASM sandbox (browser/page API, text(), image(), exit(), return). Requires turbo permission and an interactive Desktop browser client; call enable_browser({topic:"script"}) for full API docs. Limits: 128 MiB memory, 90s default timeout (max 180s), 40 browser ops, max 1 running script per session.',
+          'Run an async JavaScript workflow against the built-in Desktop browser in an isolated QuickJS-WASM sandbox (browser/page API, text(), image(), exit(), return). Requires an interactive Desktop browser client (asks for approval under review/auto, runs directly under turbo); call enable_browser({topic:"script"}) for full API docs. Limits: 128 MiB memory, 90s default timeout (max 180s), 40 browser ops, max 1 running script per session.',
         exposure: 'model-only',
         defaultActive: false,
         parameters: {
@@ -479,7 +479,7 @@ export function createBrowserRunTool(options: {
         } as ToolDefinition['parameters'],
         execute: async (callId, parameters, signal) => {
           if (!isBuiltinAgentToolAllowed(browserRunToolName, options.accessMode())) {
-            throw new Error('browser_run 需要极速（turbo）权限')
+            throw new Error('当前权限不允许执行 browser_run')
           }
           if (options.capability() !== 'interactive') {
             throw new Error('browser_run 需要支持交互的内置浏览器客户端')

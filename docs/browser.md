@@ -82,7 +82,7 @@ macOS 上可在网页区域用触控板双指张开或合拢（`setVisualZoomLev
 - Desktop 进程重启后默认恢复网页地址与批注草稿（`restore: true`）；恢复的网页在选中时重新加载，不恢复未提交的网页表单。
 - 下载位置默认是系统下载目录（`downloadDirectory: ''`），默认询问保存位置（`askDownload: true`）；关闭询问后，同名文件使用递增编号保存。
 - 网站权限默认询问（`ask`），可按来源与配置单独设置为 `allow` / `deny`（涵盖 `media`、`geolocation`、`clipboard-read`、`notifications`、`fullscreen`，统一定义于 `browserSupportedPermissions`）。权限弹窗队列按 `(profileId, origin)` 隔离（限长并超时自动拒绝），避免后台标签误拒前台请求。摄像头和麦克风还需要 macOS 的系统授权（用途说明声明在 [forge.config.ts](../apps/desktop/forge.config.ts)）。
-- 完全权限下默认允许 Agent 使用 `browser.evaluate`、`browser.fetch` 与 `browser_run`（无需单独开关）。
+- `review`/`auto` 下通过交互确认、`turbo`（完全权限）下默认允许 Agent 使用 `browser.evaluate`、`browser.fetch` 与 `browser_run`（无需单独开关；`browser.upload` 仍保留单次上传确认）。
 
 设置页中的书签、历史、下载、网站权限、按站点清理与全分区清理均随所选配置切换。书签支持编辑名称、固定到新标签页与删除。历史记录支持搜索、重新打开和删除。下载记录支持查看进度、取消、打开文件、在 Finder 显示和删除记录。
 
@@ -109,10 +109,10 @@ Agent 截图默认返回视口或元素的可见部分，按 1:1 CSS 像素输�
 
 打开网页后可从 `documentProgress` 查看导航阶段和已耗时，从 `contentState` 查看当时的主内容状态。`readAfter: true` 默认等价于 `{ format: 'tree', scope: 'viewport', settle: true }`，短暂等待内容 DOM 和浮层有限动画稳定。`contentSignals` 也会报告已捕获的后台请求等活动。站点有异步内容时，在 `waitFor` 中指定目标文字或控件，首屏下方的内容可用 `visible` 或 `attached` 等待。操作前后的可见 CSS 视口发生变化时，回执会附上 `viewportChange`。
 
-完全权限下支持**双轨编排**与全量交互：
+三档权限均支持**双轨编排**与全量交互（`review`/`auto` 经策略引擎询问确认，`turbo` 默认放行；显式 `Deny > Ask > Allow` 与 `browser.upload` 单次确认始终生效）：
 
 - **轨道 A（增强声明式 `browser.batch`）**：在既有操作上新增 `assert`（失败即 `assertion-failed` 早停）、`extract` 与 `switchToOpenedTab`（切换至前序 `openedTabs` 并转移浮层与共享中止信号，默认第一个 `index: 0`；不含 `screenshot` 子步），客户端写锁升级为会话 `owner` 级。
-- **轨道 B（受控 JS 编排 `browser_run`）**：基于 QuickJS-WASM `CodemodeSandbox`（[browser-run.ts](../packages/browser/src/agent/browser-run.ts)），经 `enable_browser({ topic: 'script' })` 在完全权限且 `interactive` 下动态激活，提供 `browser`/`page` 高层 API、48 KiB 文本截断与独立原生图片块，遇 `user-takeover`/`handOff` 时宿主在结果返回 VM 前直接强杀 Worker。详见 [Host 内置工具](host-system-tools.md#desktop-网页)。
+- **轨道 B（受控 JS 编排 `browser_run`）**：基于 QuickJS-WASM `CodemodeSandbox`（[browser-run.ts](../packages/browser/src/agent/browser-run.ts)），经 `enable_browser({ topic: 'script' })` 在 `interactive` 客户端下动态激活（`review`/`auto` 经策略引擎询问确认，`turbo` 默认放行），提供 `browser`/`page` 高层 API、48 KiB 文本截断与独立原生图片块，遇 `user-takeover`/`handOff` 时宿主在结果返回 VM 前直接强杀 Worker。详见 [Host 内置工具](host-system-tools.md#desktop-网页)。
 
 动作 options 与 `batch` 步骤支持可选 `intent`（≤60 字符），优先显示在操作光标、辉光胶囊与右侧标签 Tooltip。Agent 无法通过 `browser.close` 关闭用户手动打开的标签（返回 `permission-denied` + `reason: 'user-tab-protected'`）；任务结束后 Agent 创建的标签默认保留，可通过 `browser.cleanup`（保护 `userTakeover` 与 `agentHandoff` 标签）或右侧面板菜单「清理 Agent 临时标签」清理。
 

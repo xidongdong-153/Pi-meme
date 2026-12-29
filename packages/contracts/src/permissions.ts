@@ -1,4 +1,4 @@
-export const permissionPresets = ['read-only', 'review', 'turbo'] as const
+export const permissionPresets = ['review', 'auto', 'turbo'] as const
 export type PermissionPreset = (typeof permissionPresets)[number]
 export const defaultPermissionPreset: PermissionPreset = 'review'
 
@@ -6,9 +6,17 @@ export function isPermissionPreset(value: unknown): value is PermissionPreset {
   return typeof value === 'string' && (permissionPresets as readonly string[]).includes(value)
 }
 
+/** 读取历史持久化值时无损归一化到新三档；对外写接口仍须使用 isPermissionPreset 严校验。 */
+export function normalizePermissionPreset(value: unknown): PermissionPreset | undefined {
+  if (isPermissionPreset(value)) return value
+  if (value === 'read-only' || value === 'workspace-write') return 'review'
+  if (value === 'full-access') return 'turbo'
+  return undefined
+}
+
 const presetRank: Record<PermissionPreset, number> = {
-  'read-only': 0,
-  review: 1,
+  review: 0,
+  auto: 1,
   turbo: 2,
 }
 
@@ -21,12 +29,12 @@ export function narrowPermissionPreset(a: PermissionPreset, b: PermissionPreset)
   return presetRank[a] <= presetRank[b] ? a : b
 }
 
-/** 是否允许加载 HTTP / 受控 stdio MCP（仅依据权限档位，与 Plan/Goal 模式零耦合）。 */
-export function canUseMcpTools(preset: PermissionPreset): boolean {
-  return preset !== 'read-only'
+/** 是否允许加载 HTTP / 受控 stdio MCP（全档允许，由策略引擎决定 ask 或 allow；与 Plan/Goal 模式零耦合）。 */
+export function canUseMcpTools(_preset: PermissionPreset): boolean {
+  return true
 }
 
-/** 是否允许加载同进程 JS/TS 外部代码插件（仅 turbo 档放行，声明式资源插件全档允许）。 */
+/** 是否允许加载同进程 JS/TS 外部代码插件（仅 turbo / 完全权限档放行，声明式资源插件全档允许）。 */
 export function canLoadCodePlugins(preset: PermissionPreset): boolean {
   return preset === 'turbo'
 }
@@ -63,7 +71,8 @@ export type PermissionRule = {
   createdAt: number
 }
 
-export type NetworkUrlAction = 'read_url' | 'execute_url'
+export const networkUrlActions = ['read_url', 'execute_url', 'download_url'] as const
+export type NetworkUrlAction = (typeof networkUrlActions)[number]
 export type NetworkAccessRule = {
   id: string
   action: PermissionAction
@@ -156,7 +165,7 @@ export type NetworkAccessRuleInput = {
 
 const VALID_RULE_MATCH_MODES = new Set<string>(['exact', 'prefix', 'glob', 'regex'])
 const VALID_RULE_KINDS = new Set<string>(permissionResourceKinds.filter((kind) => kind !== 'url'))
-const VALID_URL_ACTIONS = new Set<string>(['read_url', 'execute_url'])
+const VALID_URL_ACTIONS = new Set<string>(networkUrlActions)
 
 /**
  * 前后端共享的工具权限规则输入校验：
@@ -244,40 +253,40 @@ export type SessionPermissionState = {
   revision: number
 }
 
-/** manage_service 的 list/logs 可读；start/stop 还须在执行入口检查工作区写入权限。 */
+/** manage_service 的 list/logs 可读；start/stop 还须在执行入口检查工作区写入权限与 /plan 规划态。 */
 export const builtinAgentToolRequirements: Readonly<Record<string, PermissionPreset>> = {
-  read: 'read-only',
-  bash: 'read-only',
-  powershell: 'read-only',
-  grep: 'read-only',
-  find: 'read-only',
-  ls: 'read-only',
-  codemode: 'read-only',
-  tool_search: 'read-only',
-  read_tool_output: 'read-only',
-  read_skill: 'read-only',
-  read_model_guide: 'read-only',
-  enable_browser: 'read-only',
-  enable_swarm: 'read-only',
-  browser_run: 'turbo',
-  system_read: 'read-only',
-  system_write: 'turbo',
+  read: 'review',
+  bash: 'review',
+  powershell: 'review',
+  grep: 'review',
+  find: 'review',
+  ls: 'review',
+  codemode: 'review',
+  tool_search: 'review',
+  read_tool_output: 'review',
+  read_skill: 'review',
+  read_model_guide: 'review',
+  enable_browser: 'review',
+  enable_swarm: 'review',
+  browser_run: 'review',
+  system_read: 'review',
+  system_write: 'review',
   write: 'review',
   edit: 'review',
   image_gen: 'review',
-  manage_service: 'read-only',
+  manage_service: 'review',
   // Host 按动作校验有效执行权限和独立工作副本的创建权限。
-  swarm: 'read-only',
-  post_message: 'read-only',
-  read_board: 'read-only',
-  swarm_wait: 'read-only',
-  request_user_input: 'read-only',
-  save_visualization: 'read-only',
-  read_visualization: 'read-only',
-  save_plan: 'read-only',
-  update_plan: 'read-only',
-  get_goal: 'read-only',
-  update_goal: 'read-only',
+  swarm: 'review',
+  post_message: 'review',
+  read_board: 'review',
+  swarm_wait: 'review',
+  request_user_input: 'review',
+  save_visualization: 'review',
+  read_visualization: 'review',
+  save_plan: 'review',
+  update_plan: 'review',
+  get_goal: 'review',
+  update_goal: 'review',
 }
 
 const legacyAgentNames = new Set([
@@ -307,6 +316,8 @@ export function isPermissionRevision(value: unknown): value is number {
 export type SessionExecutionPolicy = {
   accessMode: PermissionPreset
   presetSource?: PermissionPresetSource
+  /** 继承或目标档位因沙箱不可用自动降级时，记录降级前档位。 */
+  downgradedFrom?: PermissionPreset
   taskMode: import('./plan').TaskMode
   accessRevision: number
 }
@@ -315,6 +326,7 @@ export type PermissionEvent = {
   type: 'access_mode_changed'
   mode: PermissionPreset
   presetSource?: PermissionPresetSource
+  downgradedFrom?: PermissionPreset
   taskMode?: import('./plan').TaskMode
   revision?: number
 }

@@ -168,11 +168,12 @@ export async function linuxSandboxLaunch(options: AccessSandboxOptions): Promise
     seccomp: unixSocketFilter(),
     hiddenRoots,
     prepare: async (grant?: SandboxGrantPaths) => {
+      const writable = options.writable !== false
       const [dns, publicDirectories, readonly, credentials, workspaceSensitive, extraReads, extraWrites] =
         await Promise.all([
           resolverMounts(),
           sandboxReadDirectories(options.dataRoot),
-          linuxReadonlyMounts([...(options.mode === 'review' ? [options.cwd] : []), options.temporary]),
+          linuxReadonlyMounts([...(writable ? [options.cwd] : []), options.temporary]),
           existingHostCredentialPaths(undefined, 'linux'),
           existingWorkspaceSensitivePaths(options.cwd, 'linux'),
           resolveGrantTargets(grant?.extraReadPaths, options.dataRoot),
@@ -204,7 +205,7 @@ export async function linuxSandboxLaunch(options: AccessSandboxOptions): Promise
           '--tmpfs',
           options.dataRoot,
           ...publicDirectories.flatMap((directory) => ['--ro-bind', directory, directory]),
-          options.mode === 'review' ? '--bind' : '--ro-bind',
+          writable ? '--bind' : '--ro-bind',
           options.cwd,
           options.cwd,
           '--remount-ro',

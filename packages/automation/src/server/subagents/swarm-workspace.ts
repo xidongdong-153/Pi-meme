@@ -1,5 +1,5 @@
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
-import type { PermissionPreset } from '@pi-meme/contracts/permissions'
+import { isPermissionPreset, type PermissionPreset } from '@pi-meme/contracts/permissions'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -190,7 +190,7 @@ async function workspaceBinding(
   return {
     mode: record.mode,
     cwd,
-    ...(limitedGit ? { notice: '当前 Windows 受限权限允许访问成员文件，Git 管理目录在授权范围外' } : {}),
+    ...(limitedGit ? { notice: '当前 Windows 权限允许访问成员文件，Git 管理目录在授权范围外' } : {}),
   }
 }
 
@@ -312,8 +312,8 @@ export class SwarmWorkspaceManager {
         await verifyCheckout(root, record)
         return workspaceBinding(root, record, input.accessMode)
       }
-      if (input.accessMode !== 'review' && input.accessMode !== 'turbo')
-        throw new Error('当前权限只能继承现有工作目录，创建独立副本需要工作区写入权限')
+      if (!isPermissionPreset(input.accessMode))
+        throw new Error('当前权限只能继承现有工作目录，创建独立副本需要有效执行权限')
       if (!record) {
         const source = await resolveSource(sourceCwd, dataRoot)
         paths = await this.paths(dataRoot, key, true)

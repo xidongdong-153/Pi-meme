@@ -105,7 +105,7 @@ system_write({ operation: 'visualizations.export', args: [{ id, revision }, { fo
 
 调用前用能力目录和 describe 确认支持与参数。引用必须在执行会话当前分支可访问，不接受任意会话、客户端 ID、路径或前台选择替代目标。读取返回 `{ reference, state, source }`，source 区分 `live/saved/initial`；未打开预览时不会为了读取挂载面板，初始值必须明确标注为 `initial`，不能描述成用户已操作的状态。
 
-导出沿用普通任务与完全权限要求，Plan 可保存可视化但不能使用系统写操作。PNG 需要该版本已挂载并就绪的可见预览，未加载返回 `not-loaded`，不自动打开面板；HTML 可使用当前浏览器可取得的状态生成。成功结果为 `{ status: 'download-started', fileName, mimeType }`，只表示发起客户端下载，不表示文件已写入指定磁盘目录。复制 PNG 由用户通过宿主操作发起，不新增 iframe API。
+导出通过 `system_write` 调用（`review`/`auto` 经策略引擎询问确认，`turbo` 默认放行），Plan 可保存可视化。PNG 需要该版本已挂载并就绪的可见预览，未加载返回 `not-loaded`，不自动打开面板；HTML 可使用当前浏览器可取得的状态生成。成功结果为 `{ status: 'download-started', fileName, mimeType }`，只表示发起客户端下载，不表示文件已写入指定磁盘目录。复制 PNG 由用户通过宿主操作发起，不新增 iframe API。
 
 Host 先校验执行会话、临时会话归属和分支访问，再向固定客户端委托；连接、注册或执行代次过期时失败，不借另一窗口或其他会话的状态，不自动重放。无客户端、断线和不支持均返回实际原因，不以默认值冒充当前用户状态。完整系统权限与路由见 [Host 内置工具](host-system-tools.md#可视化)。
 

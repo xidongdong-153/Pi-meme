@@ -195,6 +195,7 @@ export function SideChatSession({
       key={chat.connection.sessionKey}
       preset={chat.connection.accessMode}
       presetSource={chat.presetSource}
+      downgradedFrom={chat.downgradedFrom}
       busy={chat.accessBusy || locked}
       busyReason={closing ? '侧聊正在关闭' : closeError ? '关闭侧聊失败，请重试关闭' : undefined}
       supported={chat.connection.restrictedAccessSupported === true}
@@ -368,7 +369,7 @@ export function SideChatSession({
           visible={!chat.busy && !chat.navigationBusy && !interaction && !permissionApproval && !locked}
           draft={chat.planDraft}
           onDraftChange={chat.setPlanDraft}
-          readOnly={chat.connection.accessMode === 'read-only'}
+          readOnly={false}
           model={model}
           access={access}
           onSubmit={chat.submitPlan}

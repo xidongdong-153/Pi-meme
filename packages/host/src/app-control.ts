@@ -1103,8 +1103,6 @@ export async function createAppControl(options: Options) {
       await options.bindRoot(key, { hostId, sessionId: session.sessionId })
       if (!collaboration.resolveSessionPlan) throw new Error('当前服务不支持计划引用提交')
       await collaboration.resolveSessionPlan(key, input.plan.reference)
-      if (input.plan.intent === 'execute' && pi.getSessionContext(key).accessMode === 'read-only')
-        throw new Error('请先选择允许实施的访问权限')
     }
     if (input.visualization) {
       if (!options.visualizations) throw new Error('当前服务不支持可视化')
@@ -2322,7 +2320,6 @@ export async function createAppControl(options: Options) {
             (key, session) =>
               serial(session.sessionId, async () => {
                 const context = pi.getSessionContext(key)
-                if (context.accessMode === 'read-only') throw new Error('只读权限不允许撤销文件变更')
                 if (!context.sessionFile) throw new Error('会话尚未保存变更记录')
                 if (!options.withFileUndo) throw new Error('当前服务不支持撤销文件变更')
                 await options.withFileUndo(context.cwd, async () => {

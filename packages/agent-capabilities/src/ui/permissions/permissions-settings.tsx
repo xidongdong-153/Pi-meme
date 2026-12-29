@@ -28,9 +28,9 @@ import { ToolRulesView, type ToolRuleDraft } from './tool-rules-view'
 const labels = permissionPresetChoices.map((choice) => choice.label)
 
 const MAX_PRESET_CHOICES: readonly { value: PermissionPreset; label: string; description: string }[] = [
-  { value: 'turbo', label: '不限（极速）', description: '允许请求或切换至任意权限档位。' },
-  { value: 'review', label: '请求审查', description: '禁止任何远程或会话请求升级至极速权限。' },
-  { value: 'read-only', label: '仅只读', description: '强制所有会话保持只读审计模式。' },
+  { value: 'turbo', label: '不限（完全权限）', description: '允许请求或切换至任意权限档位。' },
+  { value: 'auto', label: '自动', description: '禁止任何远程或会话请求升级至完全权限。' },
+  { value: 'review', label: '请求审查', description: '强制所有会话保持请求审查模式。' },
 ]
 
 const MAX_PRESET_LABELS = MAX_PRESET_CHOICES.map((choice) => choice.label)
@@ -55,6 +55,7 @@ function PresetSelect({
   ariaLabel,
   value,
   maxPreset,
+  sandboxUnavailable = false,
   loading,
   disabled,
   mobile,
@@ -63,18 +64,20 @@ function PresetSelect({
   ariaLabel: string
   value: PermissionPreset
   maxPreset?: PermissionPreset
+  sandboxUnavailable?: boolean
   loading: boolean
   disabled: boolean
   mobile: boolean
   onSelect: (preset: PermissionPreset) => void
 }) {
-  const selected = permissionPresetChoices.find((choice) => choice.preset === value)!
+  const selected = permissionPresetChoices.find((choice) => choice.preset === value) ?? permissionPresetChoices[0]!
   return (
     <Select
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
         if (!isPermissionPreset(next) || next === value) return
+        if (next === 'auto' && sandboxUnavailable) return
         onSelect(next)
       }}
     >
@@ -101,18 +104,22 @@ function PresetSelect({
         {permissionPresetChoices.map((choice) => {
           const exceedsMax =
             maxPreset !== undefined && permissionPresetRank(choice.preset) > permissionPresetRank(maxPreset)
+          const autoUnavailable = choice.preset === 'auto' && sandboxUnavailable
           return (
             <SelectItem
               key={choice.preset}
               value={choice.preset}
               textValue={choice.label}
-              disabled={exceedsMax}
+              disabled={exceedsMax || autoUnavailable}
               className={cn('rounded-xl py-2', mobile && 'min-h-11')}
             >
               <span className="flex flex-col gap-1">
                 <span className="font-medium text-foreground">
                   {choice.label}
                   {exceedsMax && <span className="ml-2 text-[11px] font-normal text-muted-foreground">超出上限</span>}
+                  {!exceedsMax && autoUnavailable && (
+                    <span className="ml-2 text-[11px] font-normal text-muted-foreground">需要可用的 OS 沙箱</span>
+                  )}
                 </span>
                 <span className="text-xs text-muted-foreground">{choice.description}</span>
               </span>
@@ -326,6 +333,7 @@ export function PermissionsSettings({
                   ariaLabel="此计算机默认权限"
                   value={permissions.localPreset}
                   maxPreset={permissions.maxPreset}
+                  sandboxUnavailable={sandboxUnavailable}
                   loading={loading}
                   disabled={disabled}
                   mobile={mobile}
@@ -366,6 +374,7 @@ export function PermissionsSettings({
                   ariaLabel="此主机默认权限"
                   value={permissions.localPreset}
                   maxPreset={permissions.maxPreset}
+                  sandboxUnavailable={sandboxUnavailable}
                   loading={loading}
                   disabled={disabled}
                   mobile={mobile}
@@ -400,7 +409,7 @@ export function PermissionsSettings({
                   >
                     <CrossfadeText reserve={MAX_PRESET_LABELS} textClassName="truncate">
                       {MAX_PRESET_CHOICES.find((choice) => choice.value === effectiveMaxPreset)?.label ??
-                        '不限（极速）'}
+                        '不限（完全权限）'}
                     </CrossfadeText>
                   </SelectTrigger>
                   <SelectContent
@@ -558,6 +567,7 @@ export function PermissionsSettings({
                           return
                         }
                         if (!isPermissionPreset(next)) return
+                        if (next === 'auto' && sandboxUnavailable) return
                         if (next === 'turbo') setConfirmState({ kind: 'project', cwd: project.cwd })
                         else void commitProjectOverride(project.cwd, next)
                       }}
@@ -599,12 +609,13 @@ export function PermissionsSettings({
                           const exceedsMax =
                             permissions.maxPreset !== undefined &&
                             permissionPresetRank(choice.preset) > permissionPresetRank(permissions.maxPreset)
+                          const autoUnavailable = choice.preset === 'auto' && sandboxUnavailable
                           return (
                             <SelectItem
                               key={choice.preset}
                               value={choice.preset}
                               textValue={choice.label}
-                              disabled={exceedsMax}
+                              disabled={exceedsMax || autoUnavailable}
                               className={cn('rounded-xl py-2', mobile && 'min-h-11')}
                             >
                               <span className="flex flex-col gap-1">
@@ -612,6 +623,11 @@ export function PermissionsSettings({
                                   {choice.label}
                                   {exceedsMax && (
                                     <span className="ml-2 text-[11px] font-normal text-muted-foreground">超出上限</span>
+                                  )}
+                                  {!exceedsMax && autoUnavailable && (
+                                    <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                                      需要可用的 OS 沙箱
+                                    </span>
                                   )}
                                 </span>
                                 <span className="text-xs text-muted-foreground">{choice.description}</span>

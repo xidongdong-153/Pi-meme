@@ -34,7 +34,7 @@ export function create(context: Context): InlineExtension[] {
             '需要透明背景时设置 transparent_background=true；编辑省略时尽量保留背景属性。',
             '用户已要求生图或编辑时直接调用。失败后不要自动重试或更换模型，可能产生重复费用。',
             '返回图片已保存到附件目录，可直接在最终回复中用 Markdown 图片语法引用返回的绝对路径，无需复制到项目目录或重复读取。',
-            '工具不可用于仅只读模式。路径属于执行设备，可能与客户端不在同一台机器。',
+            '路径属于执行设备，可能与客户端不在同一台机器。',
           ].join('\n'),
           parameters: Type.Object(
             {

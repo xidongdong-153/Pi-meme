@@ -3,6 +3,8 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   isPermissionPreset,
+  networkUrlActions,
+  normalizePermissionPreset,
   permissionActions,
   permissionResourceKinds,
   validateNetworkAccessRuleInput,
@@ -41,7 +43,7 @@ export type PermissionAuditRecord = {
 const VALID_MATCH_MODES = new Set<PermissionRuleMatchMode>(['exact', 'prefix', 'glob', 'regex'])
 const VALID_ACTIONS = new Set<string>(permissionActions)
 const VALID_RULE_KINDS = new Set<string>(permissionResourceKinds.filter((kind) => kind !== 'url'))
-const VALID_URL_ACTIONS = new Set<NetworkUrlAction>(['read_url', 'execute_url'])
+const VALID_URL_ACTIONS = new Set<NetworkUrlAction>(networkUrlActions)
 
 const SECRET_REDACTION_PATTERNS = [
   /(Bearer\s+)[\w.~+/=-]{8,}/gi,
@@ -403,6 +405,11 @@ export class ProjectPermissionOverridesStore {
       throw cause
     }
     const parsed: unknown = JSON.parse(contents)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>
+      const normalized = normalizePermissionPreset(record.preset)
+      if (normalized) record.preset = normalized
+    }
     if (!isStoredProjectPermissionOverride(parsed)) {
       throw new Error(`项目权限覆写文件无效：${cwdHash}`)
     }

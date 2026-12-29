@@ -44,12 +44,14 @@ import { ComposerDrafts, newChatDraftKey } from './composer-drafts'
 
 type ExecutionPolicyProjection = Pick<Connection, 'accessMode' | 'taskMode' | 'accessRevision'> & {
   presetSource?: PermissionPresetSource
+  downgradedFrom?: PermissionPreset
 }
 
 function eventPolicy(event: PermissionEvent): ExecutionPolicyProjection {
   return {
     accessMode: event.mode,
     presetSource: event.presetSource,
+    downgradedFrom: event.downgradedFrom,
     taskMode: event.taskMode,
     accessRevision: event.revision,
   }
@@ -58,19 +60,23 @@ function eventPolicy(event: PermissionEvent): ExecutionPolicyProjection {
 function projectPolicy(connection: Connection, policy: ExecutionPolicyProjection): Connection {
   const { accessMode, accessRevision } = policy
   const taskMode = policy.taskMode ?? connection.taskMode
+  const downgradedFrom = Object.hasOwn(policy, 'downgradedFrom') ? policy.downgradedFrom : connection.downgradedFrom
   if ((accessRevision ?? -1) < (connection.accessRevision ?? -1)) return connection
   if (
     accessRevision === connection.accessRevision &&
     accessMode === connection.accessMode &&
-    taskMode === connection.taskMode
+    taskMode === connection.taskMode &&
+    downgradedFrom === connection.downgradedFrom
   )
     return connection
-  return { ...connection, accessMode, taskMode, accessRevision }
+  return { ...connection, accessMode, taskMode, accessRevision, downgradedFrom }
 }
 
 function retainNewerPolicy(next: Connection, current?: Connection): Connection {
   if (!next.sessionKey || next.sessionKey !== current?.sessionKey) return next
-  return (current.accessRevision ?? -1) > (next.accessRevision ?? -1) ? projectPolicy(next, current) : next
+  return (current.accessRevision ?? -1) > (next.accessRevision ?? -1)
+    ? projectPolicy(next, { ...current, downgradedFrom: current.downgradedFrom })
+    : next
 }
 
 function modelIsAvailable(models: PiModel[], model?: PiModel) {
@@ -256,8 +262,12 @@ export function useAppSession(
     hostId,
   )
   const [readVisible, setReadVisible] = useState(false)
+  const downgradedFromBySession = useRef(new Map<string, PermissionPreset | undefined>())
+  const [downgradedFrom, setDowngradedFrom] = useState<PermissionPreset | undefined>(undefined)
   const receivePolicy = useCallback((key: string, policy: ExecutionPolicyProjection) => {
     const cached = views.current.get(key)
+    const staleForCached =
+      cached !== undefined && (policy.accessRevision ?? -1) < (cached.snapshot.connection.accessRevision ?? -1)
     if (cached) {
       const connection = projectPolicy(cached.snapshot.connection, policy)
       const nextPresetSource = policy.presetSource ?? cached.snapshot.state.presetSource
@@ -270,9 +280,18 @@ export function useAppSession(
         }
       }
     }
+    const staleForCurrent =
+      current.current.sessionKey === key && (policy.accessRevision ?? -1) < (current.current.accessRevision ?? -1)
+    if (Object.hasOwn(policy, 'downgradedFrom') && !staleForCached && !staleForCurrent) {
+      if (policy.downgradedFrom) downgradedFromBySession.current.set(key, policy.downgradedFrom)
+      else downgradedFromBySession.current.delete(key)
+    }
     if (!mounted.current || current.current.sessionKey !== key) return
     current.current = projectPolicy(current.current, policy)
     if (selection.current.current || preview.current || displayed.current.sessionKey !== key) return
+    if (Object.hasOwn(policy, 'downgradedFrom') && !staleForCurrent) {
+      setDowngradedFrom(policy.downgradedFrom)
+    }
     if (policy.presetSource !== undefined) {
       setState((previous) =>
         previous && previous.presetSource !== policy.presetSource
@@ -306,7 +325,7 @@ export function useAppSession(
             snapshot.eventSequence === undefined ||
             record.sequence > snapshot.eventSequence)
         ) {
-          if (record.event.type === 'access_mode_changed')
+          if (record.event.type === 'access_mode_changed') {
             snapshot = {
               ...snapshot,
               connection: projectPolicy(snapshot.connection, eventPolicy(record.event)),
@@ -315,6 +334,7 @@ export function useAppSession(
                   ? { ...snapshot.state, presetSource: record.event.presetSource }
                   : snapshot.state,
             }
+          }
           if (record.event.type === 'task_mode_changed')
             snapshot = {
               ...snapshot,
@@ -335,6 +355,13 @@ export function useAppSession(
         retainNewerPolicy(snapshot.connection, current.current),
         retained?.snapshot.connection,
       )
+      if (confirmedConnection.sessionKey) {
+        if (confirmedConnection.downgradedFrom) {
+          downgradedFromBySession.current.set(confirmedConnection.sessionKey, confirmedConnection.downgradedFrom)
+        } else {
+          downgradedFromBySession.current.delete(confirmedConnection.sessionKey)
+        }
+      }
       snapshot = {
         ...snapshot,
         connection: confirmedConnection,
@@ -413,6 +440,7 @@ export function useAppSession(
         status: snapshot.connection.status,
       }
       setState(snapshot.state)
+      setDowngradedFrom(key ? downgradedFromBySession.current.get(key) : undefined)
       setModels(snapshot.models)
       setThinkingLevels(snapshot.thinkingLevels ?? [])
       statsRequest.current++
@@ -2069,6 +2097,7 @@ export function useAppSession(
       await extensions.answerExtensionDialog(...args)
     },
     presetSource: state?.presetSource,
+    downgradedFrom,
     resetPermissionPreset: async () => {
       if (!host) throw new Error('当前没有连接的服务')
       const key = current.current.sessionKey

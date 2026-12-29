@@ -111,7 +111,7 @@ export async function draftScheduleFromPrompt(
     '- projectId (string, 可选): 若明确关联某个可用项目，填其 id；否则省略。',
     '- newSessionEachRun (boolean, 可选): 每次执行是否新建会话，默认 true。',
     "- notification ('all' | 'failures' | 'off', 可选): 默认 'all'。",
-    "- accessMode ('read-only' | 'review' | 'turbo', 可选): 默认按最小权限选择（仅检查/总结用 'read-only'，需要修改工作区用 'review'）。",
+    "- accessMode ('review' | 'auto' | 'turbo', 可选): 默认按最小权限选择（常规检查或需确认的修改用 'review'，需要沙箱内自动执行用 'auto'）。",
     '- rule (object, 必填): 必须严格符合以下五种之一：',
     '  1) { "kind": "once", "at": "<ISO-8601 UTC string in future>", "timeZone": "<IANA>" }',
     '  2) { "kind": "daily", "time": "HH:MM", "timeZone": "<IANA>" }',

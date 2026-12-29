@@ -170,7 +170,7 @@ export class ActivityService {
                 onData,
               })
           : await AccessSandbox.create({
-              mode: caller.accessMode,
+              writable: true,
               cwd: workspace,
               temporary: record.temporary,
               dataRoot: this.options.dataRoot,

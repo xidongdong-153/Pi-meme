@@ -1549,7 +1549,7 @@ export function formatBrowserGuide(
     ? interactive
       ? '当前模式支持读写与页面交互（localhost 指用户本机）。'
       : `当前客户端仅支持基础网页操作（${supportsImage ? 'list/read/screenshot' : 'list/read'} 与 open/navigate/close，不支持点击/输入等交互；localhost 指用户本机）。`
-    : '当前模式为浏览器只读（仅可使用 system_read；写入与交互需要普通模式且完全权限；localhost 指用户本机）。'
+    : '当前模式为浏览器只读（仅可使用 system_read；写入与交互需要普通模式，在请求审查/自动下需确认授权，在完全权限下默认可用；localhost 指用户本机）。'
   if (topic === 'overview') {
     lines.push(
       modeNote,
@@ -1596,7 +1596,7 @@ export function formatBrowserGuide(
   }
   if (topic === 'interact') {
     if (!canWrite)
-      return '当前模式不允许网页写操作或交互，请先切回普通模式并授予完全权限。可读页面请用 enable_browser({topic:"page"})。'
+      return '当前模式不允许网页写操作或交互，请先切回普通模式并在请求审查/自动下确认授权，或切换为完全权限。可读页面请用 enable_browser({topic:"page"})。'
     if (!interactive) return '当前客户端不支持网页点击/输入/滚动/脚本等交互操作，仅支持 open/navigate/close 与读取。'
     return [
       modeNote,
@@ -1617,7 +1617,7 @@ export function formatBrowserGuide(
   }
   if (topic === 'files') {
     if (!canWrite || !interactive)
-      return '文件上传（browser.upload）与下载保存至工作区（browser.downloads.saveToWorkspace）需要支持交互的 Desktop 客户端及普通模式完全权限。'
+      return '文件上传（browser.upload）与下载保存至工作区（browser.downloads.saveToWorkspace）需要支持交互的 Desktop 客户端及普通模式（上传始终需单次确认）。'
     return [
       'browser.upload([tabId,documentId,target,paths])：上传当前工作区内相对路径的普通文件（单文件 ≤ 16 MiB、单次总计 ≤ 32 MiB、最多 10 个），禁止越出工作区或符号链接越界。',
       'browser.downloads.saveToWorkspace([downloadId,relativePath])：将已完成的浏览器下载保存至当前工作区相对路径（≤ 16 MiB）。先用 browser.downloads.list 获取 downloadId。',

@@ -88,7 +88,7 @@ const templates = [
     ].join('\n'),
     weekly: true,
     requiresProject: true,
-    accessMode: 'read-only' as const,
+    accessMode: 'review' as const,
     icon: ListChecks,
   },
 ]

@@ -46,7 +46,7 @@ export function createMcpHandlers(
         const connection = pi.connection()
         const actor = pi.getSessionContext(sessionKey)
         if (connection.sessionKey !== sessionKey || !canUseMcpTools(actor.accessMode) || connection.accessChanging)
-          throw new Error('仅请求审查或极速权限的当前会话可以检查 MCP 服务')
+          throw new Error('仅当前会话可以检查 MCP 服务')
         return manager.diagnose()
       }, true)
     },

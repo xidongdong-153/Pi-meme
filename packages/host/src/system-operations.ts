@@ -1140,7 +1140,7 @@ export function createSystemOperations(context: SystemOperationContext) {
           `请通过 ${operation.definition.write ? 'system_write' : 'system_read'} 调用 ${operation.definition.name}`,
         )
       if (request.write) {
-        if (!context.canWrite) throw new SystemReadError('permission-denied', '工作台写操作需要普通模式和完全权限')
+        if (!context.canWrite) throw new SystemReadError('permission-denied', '当前权限不允许执行工作台写操作')
         return operation.run(request.args, { idempotencyKey: request.callId })
       }
       if (Buffer.byteLength(JSON.stringify(request.args)) > 64 * 1024)

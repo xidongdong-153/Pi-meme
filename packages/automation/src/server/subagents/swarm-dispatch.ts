@@ -711,8 +711,8 @@ export class SwarmDispatch {
     const scope = this.scope(rootId, operation)
     if (workspace !== 'inherit' && workspace !== 'share' && workspace !== 'branch')
       throw new Error('成员工作区类型无效')
-    if (workspace !== 'inherit' && (scope.accessMode === 'read-only' || this.root(rootId).temporary))
-      throw new Error('独立工作副本需要持久会话和工作区写入权限')
+    if (workspace !== 'inherit' && (scope.mode === 'plan' || this.root(rootId).temporary))
+      throw new Error('独立工作副本需要持久会话和执行模式')
     const previous = input.taskId ? taskOf(board, input.taskId) : undefined
     if (previous?.memberId) this.canManage(board, actor, memberOf(board, previous.memberId))
     if (previous && ['completed', 'running', 'waiting', 'queued'].includes(previous.status))

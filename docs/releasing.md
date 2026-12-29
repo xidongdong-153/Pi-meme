@@ -123,7 +123,7 @@ tar -xzf "out/release/pi-meme-host-${release_version}-macos-arm64.tar.gz" -C "$b
 
 解压后人工核对版本、commit、平台、包内 Node、许可与软链接。运行时使用临时 HOME，PATH 不带开发环境的 Node，不传 NODE_PATH/NODE_OPTIONS。
 
-人工验收检查静态页面与脚本、未认证请求拒绝、原生 PTY、Worker、JSONL、插件、MCP、codemode、Swarm、计划、默认受限权限、只读与重启恢复，以及 SIGTERM 正常退出。Linux 必须真实通过 bubblewrap 探测，不能以跳过或完全权限绕过。
+人工验收检查静态页面与脚本、未认证请求拒绝、原生 PTY、Worker、JSONL、插件、MCP、codemode、Swarm、计划、默认 `review`（请求审查）与 `auto`/`turbo` 权限及重启恢复，以及 SIGTERM 正常退出。Linux 必须真实通过 bubblewrap 探测，不能以跳过或完全权限绕过。
 
 ### Desktop
 
@@ -158,8 +158,8 @@ Windows x64 已接入本机受限权限、受限插件和 Agent 受管服务。�
 发布前需在真实 Windows 机器、隔离数据目录和临时项目中人工检查：
 
 - 完成首次打开、文件选择、Git、PowerShell、终端、编辑器打开、系统字体与 SSH 连接；核对完全权限会话的基本操作。
-- 分别运行只读与工作区写入会话，检查允许的读写、项目外写入拒绝、共享硬链接及应用数据目录保护；在不具备所需 PSEC 能力的系统上核对明确报错且不自动放宽权限。
-- 以明确授权的受限插件检查工作区读写、原始网络与派生进程拒绝，以及取消、关闭和撤权后的进程清理。受限会话不加载插件 Agent 入口，使用完全权限会话检查受限 Agent 插件时，仍需核对其独立沙箱边界。
+- 分别运行 `review`（请求审查）与 `auto`（自动）会话，检查允许的读写、项目外写入控制、共享硬链接及应用数据目录保护；在不具备所需 PSEC 能力的系统上核对 `review` 降级逐条确认、`auto` 禁用或降级为 `review`（`downgradedFrom: 'auto'`），且不自动放宽为 `turbo`（完全权限）。
+- 以明确授权的受限插件检查工作区读写、原始网络与派生进程拒绝，以及取消、关闭和撤权后的进程清理。`review`/`auto` 会话不加载外部 JS/TS 代码插件，使用 `turbo`（完全权限）会话检查插件时，仍需核对其自身边界。
 - 通过 Agent 启动 PowerShell 项目服务，查看日志并停止；检查取消和超时后的进程树清理。需要本机监听端口的开发服务使用完全权限，受限模式按上述 Windows 网络边界拒绝入站和本机服务访问。
 
 ### 汇总

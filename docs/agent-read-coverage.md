@@ -109,7 +109,7 @@ ID 与标题以 [settings-page.tsx](../packages/app-ui/src/settings/settings-pag
 
 `visualizations.previewState([{id,revision}])` 读取发起客户端的状态；Host 先校验执行会话、临时会话归属与当前分支引用，不取前台选中会话。来源为 `initial` 的值只是保存初值，不冒充用户已操作的状态；读取不重置、不保存、不发起聊天。`visualizations.list/read` 仍是 Host 保存产物的会话范围读取，两类来源不能混用。
 
-相关写操作 `visualizations.export([ref,{format:'png'|'html'}])` 同为 client scope 并绑定执行会话，沿用完全权限要求。它发起客户端下载当前状态；PNG 需要已挂载且就绪的可见预览，否则返回 `not-loaded`，不为了导出自动挂载。HTML 含离线运行时和当前状态，成功结果只表示下载已发起；导出不属于纯读取。标题、PNG 复制/下载、放大和反馈属于宿主 UI，片段不提供业务 API。旧 Host 走既有预览回退，不伪装支持新增能力，详见 [可视化](visualize.md)。
+相关写操作 `visualizations.export([ref,{format:'png'|'html'}])` 同为 client scope 并绑定执行会话，经 `system_write` 校验（`review`/`auto` 询问确认，`turbo` 默认放行）。它发起客户端下载当前状态；PNG 需要已挂载且就绪的可见预览，否则返回 `not-loaded`，不为了导出自动挂载。HTML 含离线运行时和当前状态，成功结果只表示下载已发起；导出不属于纯读取。标题、PNG 复制/下载、放大和反馈属于宿主 UI，片段不提供业务 API。旧 Host 走既有预览回退，不伪装支持新增能力，详见 [可视化](visualize.md)。
 
 执行 Host、外观 Host、本地浏览器 Host 和发起客户端是不同来源。浏览器档案中的历史、下载、权限为该客户端共享档案；会话网页、批注和输入框仍校验明确会话身份。下载不返回本机路径，元数据 URL 移除 userInfo、query、fragment。客户端作用域操作仍校验明确来源与身份。
 

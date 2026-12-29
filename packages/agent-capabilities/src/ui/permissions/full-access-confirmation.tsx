@@ -21,15 +21,16 @@ export function FullAccessConfirmation({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>启用极速权限？</DialogTitle>
+          <DialogTitle>启用「完全权限」？</DialogTitle>
           <DialogDescription>
-            将关闭 OS 本地文件沙箱，允许修改当前系统用户有权修改的文件，并加载已授权的同进程外部代码插件与 MCP。
+            将关闭 OS
+            沙箱并默认直接执行操作（跳过默认审批），允许修改当前系统用户有权修改的文件，并加载已授权的同进程外部代码插件。
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2 rounded-xl border border-[color-mix(in_srgb,var(--warning)_32%,transparent)] bg-[color-mix(in_srgb,var(--warning)_8%,transparent)] p-3 text-xs leading-relaxed text-foreground">
           <p>
-            <strong className="font-medium">仍强制生效：</strong>非 shell
-            文件工具对应用配置、凭据与权限存储的硬保护、所有显式拒绝规则，以及浏览器文件上传的单次确认。
+            <strong className="font-medium">仍强制生效：</strong>显式拒绝/询问规则、非 shell
+            文件工具对应用配置、凭据与权限存储的硬保护，以及浏览器文件上传的单次确认。
           </p>
           <p className="text-muted-foreground">
             <strong className="font-medium text-foreground">诚实边界：</strong>
@@ -46,7 +47,7 @@ export function FullAccessConfirmation({
               onConfirm()
             }}
           >
-            启用极速权限
+            启用完全权限
           </Button>
         </DialogFooter>
       </DialogContent>

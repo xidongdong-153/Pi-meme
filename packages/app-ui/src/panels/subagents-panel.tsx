@@ -572,7 +572,7 @@ function SwarmContent({
       : undefined
   const hasPermissions =
     connection?.sessionKey === sessionKey &&
-    (connection?.accessMode === 'review' || connection?.accessMode === 'turbo') &&
+    (connection?.accessMode === 'review' || connection?.accessMode === 'auto' || connection?.accessMode === 'turbo') &&
     !connection.accessChanging
   const workspaceCheck = useMemo(
     () =>
@@ -585,8 +585,8 @@ function SwarmContent({
     [hasPermissions, connection?.sessionFile, fileSession, gitAvailability],
   )
   const workspaceUnavailableReason =
-    connection?.taskMode === 'plan' || connection?.accessMode === 'read-only'
-      ? '当前会话为只读权限。'
+    connection?.taskMode === 'plan'
+      ? '规划模式下无法创建独立工作副本。'
       : !connection?.sessionFile
         ? '保存会话后可创建独立工作副本。'
         : '当前 Host 无法检查 Git 工作区。'

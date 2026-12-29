@@ -5,7 +5,8 @@ import WebSocket from 'ws'
 import { isHostRpcRequest, isHostRpcResponse, type HostService } from '@pi-meme/contracts/host'
 import {
   defaultPermissionPreset,
-  isHostPermissionPreferences,
+  narrowPermissionPreset,
+  normalizePermissionPreset,
   type PermissionPreset,
 } from '@pi-meme/contracts/permissions'
 import { storageLayoutRelativePaths } from '@pi-meme/contracts/storage-paths'
@@ -484,8 +485,10 @@ export class RemoteServices {
     try {
       const raw = await readFile(path.join(this.root, storageLayoutRelativePaths.appConfigFile), 'utf8')
       const parsed: unknown = JSON.parse(raw)
-      if (record(parsed) && isHostPermissionPreferences(parsed.permissions)) {
-        return parsed.permissions.remotePreset
+      if (record(parsed) && record(parsed.permissions)) {
+        const remote = normalizePermissionPreset(parsed.permissions.remotePreset)
+        const max = normalizePermissionPreset(parsed.permissions.maxPreset)
+        if (remote) return max ? narrowPermissionPreset(remote, max) : remote
       }
     } catch {
       // 文件不存在或暂不可读时回退 conservative 默认值 'review'

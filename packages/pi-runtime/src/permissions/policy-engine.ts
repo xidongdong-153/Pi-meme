@@ -18,9 +18,18 @@ import {
   type PermissionRiskLevel,
   type PermissionRule,
 } from '@pi-meme/contracts/permissions'
+import type { TaskMode } from '@pi-meme/contracts/plan'
 import { agentFilePath, assertPublicHostPath, resolvePotentialFile } from '../sdk/private-host-files'
 import { parseShellCommand, type ParsedCommand } from './command-parser'
-import { classifyFileRisk, classifyShellRisk, maxRiskLevel, type RiskFinding } from './risk-classifier'
+import {
+  classifyFileRisk,
+  classifyOutsideReadSafety,
+  classifyOutsideWriteSafety,
+  classifyShellRisk,
+  evaluateAutoCommandSafety,
+  maxRiskLevel,
+  type RiskFinding,
+} from './risk-classifier'
 import { buildCandidateAndScopes } from './rule-generator'
 
 export type McpToolIdentity = {
@@ -49,6 +58,7 @@ export type PolicyCallInput = {
   temporary?: string
   dataRoot?: string
   mode: PermissionPreset
+  taskMode?: TaskMode
   sandboxActive: boolean
   turnSensitiveTainted: boolean
   rules: PolicyRuleSet
@@ -183,9 +193,14 @@ function findMatchingRule(
 
 function matchesNetworkRule(rule: NetworkAccessRule, urlAction: NetworkUrlAction, target: string): boolean {
   const direct = rule.urlAction === urlAction
-  // Implicit derivation: Deny read_url(D) => Deny execute_url(D)
-  const implicitDenyExec = rule.action === 'deny' && urlAction === 'execute_url' && rule.urlAction === 'read_url'
-  if (!direct && !implicitDenyExec) return false
+  // Implicit derivations:
+  // - Deny read_url(D) => Deny execute_url(D)
+  // - Deny read_url(D) => Deny download_url(D)
+  const implicitDenyFromRead =
+    rule.action === 'deny' &&
+    (urlAction === 'execute_url' || urlAction === 'download_url') &&
+    rule.urlAction === 'read_url'
+  if (!direct && !implicitDenyFromRead) return false
   const pattern = rule.pattern.trim().toLowerCase()
   const value = target.trim().toLowerCase()
   if (!pattern || !value) return false
@@ -221,14 +236,31 @@ function evaluateExplicitRules(
   return undefined
 }
 
-function resolveFileTarget(rawPath: string, cwd: string): string {
-  return agentFilePath(rawPath || '.', cwd)
+function extractCommandUrls(parsed: ParsedCommand): string[] {
+  const urls: string[] = []
+  for (const segment of parsed.segments) {
+    if (segment.executable !== 'curl' && segment.executable !== 'wget') continue
+    for (const arg of segment.args) {
+      if (/^https?:\/\//i.test(arg)) {
+        urls.push(arg)
+      } else if (/^--url=https?:\/\//i.test(arg)) {
+        urls.push(arg.slice('--url='.length))
+      }
+    }
+  }
+  return urls
 }
 
-function isBrowserUploadCall(toolName: string, input: Record<string, unknown>): boolean {
-  if (toolName !== 'browser_run') return false
-  const action = typeof input.action === 'string' ? input.action : ''
-  return action === 'upload' || action === 'set_input_files'
+async function canonicalizePath(target: string): Promise<string> {
+  try {
+    return await resolvePotentialFile(target)
+  } catch {
+    return path.resolve(target)
+  }
+}
+
+function resolveFileTarget(rawPath: string, cwd: string): string {
+  return agentFilePath(rawPath || '.', cwd)
 }
 
 function extractUrlTarget(input: Record<string, unknown>): string | undefined {
@@ -262,8 +294,10 @@ function toolDisplayTitle(resourceKind: PermissionResourceKind, toolName: string
 }
 
 export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<PolicyDecision> {
-  const { toolName, input, cwd, temporary, dataRoot, mode, sandboxActive, turnSensitiveTainted, rules, ownership } =
-    call
+  const { toolName, input, mode, sandboxActive, turnSensitiveTainted, rules, ownership } = call
+  const cwd = await canonicalizePath(call.cwd)
+  const temporary = call.temporary ? await canonicalizePath(call.temporary) : undefined
+  const dataRoot = call.dataRoot ? await canonicalizePath(call.dataRoot) : undefined
   const allRules = [...rules.globalRules, ...rules.sessionRules]
   const deniedScopes: PiPermissionApprovalRequest['allowedScopes'] = {
     session: false,
@@ -339,43 +373,33 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
     }
   }
 
-  // Layer 2: read-only manage_service write guard
-  if (mode === 'read-only' && toolName === 'manage_service' && input.action !== 'list' && input.action !== 'logs') {
-    return {
-      decision: 'deny',
-      outcome: 'denied-policy',
-      reason: '仅只读权限不允许启动或停止服务',
-      resourceKind,
-      riskLevel: 'medium',
-      hardDeny: true,
-      sandboxed: sandboxActive,
-      title: toolDisplayTitle(resourceKind, toolName),
-      targetPreview: resourceTarget,
-      allowedScopes: deniedScopes,
-    }
-  }
+  const taskMode: TaskMode = call.taskMode ?? 'default'
 
   // Layer 2: Strong-guarantee private host files & permission storage protection
-  if (dataRoot && (FILE_READ_TOOLS.has(toolName) || FILE_WRITE_TOOLS.has(toolName))) {
-    try {
-      const recursive = toolName === 'grep'
-      assertPublicHostPath(dataRoot, resourceTarget, recursive)
-      const resolved = await resolvePotentialFile(resourceTarget)
-      assertPublicHostPath(dataRoot, resolved, recursive)
-      resourceTarget = resolved
-    } catch (error) {
-      return {
-        decision: 'deny',
-        outcome: 'denied-policy',
-        reason: error instanceof Error ? error.message : '应用私有配置和凭据不能通过文件工具访问',
-        resourceKind,
-        riskLevel: 'critical',
-        hardDeny: true,
-        sandboxed: sandboxActive,
-        title: toolDisplayTitle(resourceKind, toolName),
-        targetPreview: resourceTarget,
-        allowedScopes: deniedScopes,
+  if (FILE_READ_TOOLS.has(toolName) || FILE_WRITE_TOOLS.has(toolName)) {
+    if (dataRoot) {
+      try {
+        const recursive = toolName === 'grep'
+        assertPublicHostPath(dataRoot, resourceTarget, recursive)
+        const resolved = await resolvePotentialFile(resourceTarget)
+        assertPublicHostPath(dataRoot, resolved, recursive)
+        resourceTarget = resolved
+      } catch (error) {
+        return {
+          decision: 'deny',
+          outcome: 'denied-policy',
+          reason: error instanceof Error ? error.message : '应用私有配置和凭据不能通过文件工具访问',
+          resourceKind,
+          riskLevel: 'critical',
+          hardDeny: true,
+          sandboxed: sandboxActive,
+          title: toolDisplayTitle(resourceKind, toolName),
+          targetPreview: resourceTarget,
+          allowedScopes: deniedScopes,
+        }
       }
+    } else {
+      resourceTarget = await canonicalizePath(resourceTarget)
     }
   }
 
@@ -394,7 +418,7 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
 
     // Layer 2 catastrophic command block (hard guarantee in restricted modes, best-effort static guard in turbo)
     if (catastrophic) {
-      const suffix = mode === 'turbo' ? '（极速档静态护栏，best-effort，不防对抗性绕过）' : ''
+      const suffix = mode === 'turbo' ? '（完全权限档静态护栏，best-effort，不防对抗性绕过）' : ''
       return {
         decision: 'deny',
         outcome: 'denied-policy',
@@ -418,7 +442,7 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
           return {
             decision: 'deny',
             outcome: 'denied-policy',
-            reason: `检测到命令直接访问宿主权限存储（${file}），已由极速档静态护栏拦截（best-effort，不防对抗性脚本绕过）`,
+            reason: `检测到命令直接访问宿主权限存储（${file}），已由完全权限档静态护栏拦截（best-effort，不防对抗性脚本绕过）`,
             resourceKind,
             riskLevel: 'critical',
             hardDeny: true,
@@ -433,7 +457,7 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
     }
 
     const degraded = parsed.unparsed || parsed.degradations.size > 0
-    const checkUnsandboxedRules = Boolean(call.requiresUnsandboxed || (!sandboxActive && mode === 'review'))
+    const checkUnsandboxedRules = Boolean(call.requiresUnsandboxed || (!sandboxActive && mode !== 'turbo'))
     const ruleKindsToCheck: Array<'command' | 'unsandboxed'> = call.requiresUnsandboxed
       ? ['unsandboxed', 'command']
       : checkUnsandboxedRules
@@ -566,7 +590,7 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
       return {
         decision: 'allow',
         outcome: 'allowed-preset',
-        reason: '极速档默认放行',
+        reason: '完全权限档默认放行',
         resourceKind,
         riskLevel,
         sandboxed: false,
@@ -578,7 +602,115 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
       }
     }
 
-    // Explicit unsandboxed request without an explicit Allow unsandboxed(...) rule must ALWAYS ask.
+    // Sandbox unavailable fallback for non-turbo presets: force Ask with unsandboxed exact rule (option 3 disabled).
+    if (!sandboxActive) {
+      const unsandboxedResult = buildCandidateAndScopes({
+        resourceKind: 'unsandboxed',
+        target: resourceTarget,
+        parsedCommand: parsed,
+        findings,
+        riskLevel: maxRiskLevel(riskLevel, 'medium'),
+        requiresUnsandboxed: true,
+      })
+      return {
+        decision: 'ask',
+        outcome: 'approved-once',
+        reason: '当前 OS 沙箱不可用，未加白终端命令需逐条确认（将在宿主机无沙箱运行）',
+        resourceKind: 'unsandboxed',
+        riskLevel: maxRiskLevel(riskLevel, 'medium'),
+        sandboxed: false,
+        requiresUnsandboxed: true,
+        unsandboxedBypass: true,
+        sensitiveTainted,
+        isSensitiveRead,
+        title: toolDisplayTitle('unsandboxed', toolName),
+        targetPreview: command,
+        candidateRule: unsandboxedResult.candidateRule,
+        allowedScopes: unsandboxedResult.allowedScopes,
+        parsedCommand: parsed,
+      }
+    }
+
+    // Auto preset deterministic command evaluation (requires active sandbox)
+    if (mode === 'auto') {
+      const commandUrls = extractCommandUrls(parsed)
+      for (const url of commandUrls) {
+        const denyNet = rules.networkRules.find((r) => r.action === 'deny' && matchesNetworkRule(r, 'read_url', url))
+        if (denyNet) {
+          return {
+            decision: 'deny',
+            outcome: 'denied-policy',
+            reason: `命中网络拒绝规则：${denyNet.pattern}`,
+            resourceKind,
+            riskLevel: maxRiskLevel(riskLevel, 'medium'),
+            ruleId: denyNet.id,
+            sandboxed: sandboxActive,
+            title: toolDisplayTitle(resourceKind, toolName),
+            targetPreview: command,
+            allowedScopes: deniedScopes,
+            parsedCommand: parsed,
+          }
+        }
+        const askNet = rules.networkRules.find((r) => r.action === 'ask' && matchesNetworkRule(r, 'read_url', url))
+        if (askNet) {
+          return {
+            decision: 'ask',
+            outcome: 'approved-once',
+            reason: askNet.note ?? `命中网络询问规则：${askNet.pattern}`,
+            resourceKind,
+            riskLevel: maxRiskLevel(riskLevel, 'medium'),
+            ruleId: askNet.id,
+            sandboxed: sandboxActive,
+            requiresUnsandboxed: call.requiresUnsandboxed,
+            unsandboxedBypass: call.requiresUnsandboxed,
+            sensitiveTainted,
+            isSensitiveRead,
+            title: toolDisplayTitle(resourceKind, toolName),
+            targetPreview: command,
+            candidateRule,
+            allowedScopes,
+            parsedCommand: parsed,
+          }
+        }
+      }
+
+      const autoEval = evaluateAutoCommandSafety(parsed, findings, { cwd, turnSensitiveTainted })
+      if (autoEval.decision === 'ask') {
+        return {
+          decision: 'ask',
+          outcome: 'approved-once',
+          reason: autoEval.reason,
+          resourceKind,
+          riskLevel: call.requiresUnsandboxed ? maxRiskLevel(riskLevel, 'high') : riskLevel,
+          sandboxed: !call.requiresUnsandboxed && sandboxActive,
+          requiresUnsandboxed: call.requiresUnsandboxed,
+          unsandboxedBypass: call.requiresUnsandboxed,
+          sensitiveTainted,
+          isSensitiveRead,
+          title: toolDisplayTitle(resourceKind, toolName),
+          targetPreview: command,
+          candidateRule,
+          allowedScopes,
+          parsedCommand: parsed,
+        }
+      }
+      return {
+        decision: 'allow',
+        outcome: 'allowed-preset',
+        reason: autoEval.reason,
+        resourceKind,
+        riskLevel,
+        sandboxed: !call.requiresUnsandboxed && sandboxActive,
+        unsandboxedBypass: Boolean(call.requiresUnsandboxed),
+        isSensitiveRead,
+        title: toolDisplayTitle(resourceKind, toolName),
+        targetPreview: command,
+        parsedCommand: parsed,
+        allowedScopes,
+      }
+    }
+
+    // Explicit unsandboxed request without an explicit Allow unsandboxed(...) rule must ALWAYS ask in review.
     if (call.requiresUnsandboxed) {
       return {
         decision: 'ask',
@@ -599,7 +731,7 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
       }
     }
 
-    // Risk classifier escalation in read-only / review
+    // Risk classifier escalation in review
     const significantFinding = findings.find(
       (f) =>
         f.category === 'destructive_command' ||
@@ -631,38 +763,10 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
       }
     }
 
-    // Sandbox unavailable fallback in review preset: force Ask with unsandboxed exact rule (option 3 disabled).
-    if (!sandboxActive && mode === 'review') {
-      const unsandboxedResult = buildCandidateAndScopes({
-        resourceKind: 'unsandboxed',
-        target: resourceTarget,
-        parsedCommand: parsed,
-        findings,
-        riskLevel: maxRiskLevel(riskLevel, 'medium'),
-        requiresUnsandboxed: true,
-      })
-      return {
-        decision: 'ask',
-        outcome: 'approved-once',
-        reason: '当前 OS 沙箱不可用，未加白终端命令需逐条确认（将在宿主机无沙箱运行）',
-        resourceKind: 'unsandboxed',
-        riskLevel: maxRiskLevel(riskLevel, 'medium'),
-        sandboxed: false,
-        requiresUnsandboxed: true,
-        unsandboxedBypass: true,
-        isSensitiveRead,
-        title: toolDisplayTitle('unsandboxed', toolName),
-        targetPreview: command,
-        candidateRule: unsandboxedResult.candidateRule,
-        allowedScopes: unsandboxedResult.allowedScopes,
-        parsedCommand: parsed,
-      }
-    }
-
     return {
       decision: 'allow',
       outcome: 'allowed-preset',
-      reason: sandboxActive ? '沙箱内安全命令放行' : '档位默认放行',
+      reason: '沙箱内安全命令放行',
       resourceKind,
       riskLevel,
       sandboxed: sandboxActive,
@@ -678,7 +782,7 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
   if (FILE_READ_TOOLS.has(toolName) || FILE_WRITE_TOOLS.has(toolName)) {
     const fileAction = FILE_WRITE_TOOLS.has(toolName) ? 'write' : 'read'
     const kind = fileAction === 'write' ? 'write_file' : 'read_file'
-    const findings = classifyFileRisk(fileAction, resourceTarget, { cwd, temporary })
+    const findings = classifyFileRisk(fileAction, resourceTarget, { cwd, temporary, sandboxActive, dataRoot })
     const isSensitiveRead = findings.some((f) => f.taintsTurn)
     const riskLevel = findings.reduce<PermissionRiskLevel>((acc, f) => maxRiskLevel(acc, f.riskLevel), 'low')
     const matchedRule = evaluateExplicitRules(allRules, kind, resourceTarget, cwd)
@@ -695,6 +799,27 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
         title: toolDisplayTitle(kind, toolName),
         targetPreview: resourceTarget,
         allowedScopes: deniedScopes,
+      }
+    }
+
+    // Plan mode write guard: intercept file mutations without rebuilding sandbox.
+    if (taskMode === 'plan' && fileAction === 'write') {
+      return {
+        decision: 'ask',
+        outcome: 'approved-once',
+        reason: '当前处于规划模式（/plan），修改文件需人工确认',
+        resourceKind: kind,
+        riskLevel: maxRiskLevel(riskLevel, 'medium'),
+        sandboxed: sandboxActive,
+        extraWritePaths: findings.length > 0 ? [resourceTarget] : undefined,
+        title: toolDisplayTitle(kind, toolName),
+        targetPreview: resourceTarget,
+        allowedScopes: {
+          session: false,
+          sessionDisabledReason: '规划模式下写入仅支持单次确认',
+          global: false,
+          globalDisabledReason: '规划模式下写入不支持全局始终允许',
+        },
       }
     }
 
@@ -746,7 +871,7 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
       return {
         decision: 'allow',
         outcome: 'allowed-preset',
-        reason: '极速档默认放行',
+        reason: '完全权限档默认放行',
         resourceKind: kind,
         riskLevel,
         sandboxed: false,
@@ -754,6 +879,76 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
         title: toolDisplayTitle(kind, toolName),
         targetPreview: resourceTarget,
         allowedScopes,
+      }
+    }
+
+    if (mode === 'auto' && findings.length > 0) {
+      if (fileAction === 'read') {
+        const hasSensitiveRead = findings.some((f) => f.category === 'sensitive_read')
+        if (!hasSensitiveRead) {
+          const readSafety = classifyOutsideReadSafety(resourceTarget, { cwd, dataRoot })
+          if (readSafety.safe) {
+            return {
+              decision: 'allow',
+              outcome: 'allowed-preset',
+              reason: '自动权限放行安全的工作区外文件读取',
+              resourceKind: kind,
+              riskLevel: 'low',
+              sandboxed: sandboxActive,
+              isSensitiveRead: false,
+              extraReadPaths: [resourceTarget],
+              title: toolDisplayTitle(kind, toolName),
+              targetPreview: resourceTarget,
+              allowedScopes,
+            }
+          }
+          return {
+            decision: 'ask',
+            outcome: 'approved-once',
+            reason: readSafety.reason ?? findings[0]!.reason,
+            resourceKind: kind,
+            riskLevel: maxRiskLevel(riskLevel, 'high'),
+            sandboxed: sandboxActive,
+            isSensitiveRead,
+            extraReadPaths: [resourceTarget],
+            title: toolDisplayTitle(kind, toolName),
+            targetPreview: resourceTarget,
+            candidateRule,
+            allowedScopes,
+          }
+        }
+      } else {
+        const hasSensitiveConfig = findings.some((f) => f.category === 'sensitive_config_write')
+        if (!hasSensitiveConfig) {
+          const writeSafety = await classifyOutsideWriteSafety(resourceTarget, { cwd, dataRoot })
+          if (writeSafety.decision === 'allow') {
+            return {
+              decision: 'allow',
+              outcome: 'allowed-preset',
+              reason: writeSafety.reason,
+              resourceKind: kind,
+              riskLevel: 'low',
+              sandboxed: sandboxActive,
+              extraWritePaths: [resourceTarget],
+              title: toolDisplayTitle(kind, toolName),
+              targetPreview: resourceTarget,
+              allowedScopes,
+            }
+          }
+          return {
+            decision: 'ask',
+            outcome: 'approved-once',
+            reason: writeSafety.reason,
+            resourceKind: kind,
+            riskLevel: maxRiskLevel(riskLevel, 'high'),
+            sandboxed: sandboxActive,
+            extraWritePaths: [resourceTarget],
+            title: toolDisplayTitle(kind, toolName),
+            targetPreview: resourceTarget,
+            candidateRule,
+            allowedScopes,
+          }
+        }
       }
     }
 
@@ -789,84 +984,120 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
     }
   }
 
-  // Handle browser_run (including network rules & forced single-confirm upload)
+  // Handle browser_run network rules & tool rules with strict Deny > Ask > Allow across BOTH rule spaces.
+  // (Real single-confirm upload gate lives in Host browserFiles.prepareUpload.)
   if (resourceKind === 'browser') {
-    const upload = isBrowserUploadCall(toolName, input)
-    if (upload) {
-      const { allowedScopes } = buildCandidateAndScopes({
+    const urlTarget = extractUrlTarget(input)
+    const urlAction: NetworkUrlAction =
+      input.action === 'download'
+        ? 'download_url'
+        : input.action === 'navigate' || input.action === 'read'
+          ? 'read_url'
+          : 'execute_url'
+    const denyNet = urlTarget
+      ? rules.networkRules.find((r) => r.action === 'deny' && matchesNetworkRule(r, urlAction, urlTarget))
+      : undefined
+    const denyTool = findMatchingRule(allRules, 'deny', 'browser', resourceTarget, cwd)
+    if (denyNet) {
+      return {
+        decision: 'deny',
+        outcome: 'denied-policy',
+        reason: `命中网络拒绝规则：${denyNet.pattern}`,
+        resourceKind: 'url',
+        riskLevel: 'medium',
+        ruleId: denyNet.id,
+        sandboxed: false,
+        title: '访问网络地址',
+        targetPreview: urlTarget!,
+        allowedScopes: deniedScopes,
+      }
+    }
+    if (denyTool) {
+      return {
+        decision: 'deny',
+        outcome: 'denied-policy',
+        reason: `命中显式拒绝规则：${denyTool.target}`,
+        resourceKind: 'browser',
+        riskLevel: 'medium',
+        ruleId: denyTool.id,
+        sandboxed: false,
+        title: toolDisplayTitle('browser', toolName),
+        targetPreview: resourceTarget,
+        allowedScopes: deniedScopes,
+      }
+    }
+
+    const askNet = urlTarget
+      ? rules.networkRules.find((r) => r.action === 'ask' && matchesNetworkRule(r, urlAction, urlTarget))
+      : undefined
+    const askTool = findMatchingRule(allRules, 'ask', 'browser', resourceTarget, cwd)
+    if (askNet) {
+      return {
+        decision: 'ask',
+        outcome: 'approved-once',
+        reason: `命中网络询问规则：${askNet.pattern}`,
+        resourceKind: 'url',
+        riskLevel: 'medium',
+        ruleId: askNet.id,
+        sandboxed: false,
+        title: '访问网络地址',
+        targetPreview: urlTarget!,
+        allowedScopes: {
+          session: true,
+          global: false,
+          globalDisabledReason: '请在设置 → 网络访问规则中配置 URL 规则',
+        },
+      }
+    }
+    if (askTool) {
+      const browserFindings: RiskFinding[] = turnSensitiveTainted
+        ? [
+            {
+              category: 'sensitive_tainted_egress',
+              riskLevel: 'high',
+              reason: '本轮已读取敏感信息，外部工具调用需确认',
+              sensitiveTainted: true,
+            },
+          ]
+        : []
+      const browserRisk: PermissionRiskLevel = browserFindings.length ? 'high' : 'medium'
+      const { candidateRule, allowedScopes } = buildCandidateAndScopes({
         resourceKind: 'browser',
         target: resourceTarget,
-        findings: [{ category: 'browser_upload', riskLevel: 'high', reason: '浏览器文件上传需单次确认' }],
-        riskLevel: 'high',
-        isBrowserUpload: true,
+        findings: browserFindings,
+        riskLevel: browserRisk,
       })
       return {
         decision: 'ask',
         outcome: 'approved-once',
-        reason: '浏览器文件上传在全部权限档位均需单次确认',
+        reason: askTool.note ?? `命中显式询问规则：${askTool.target}`,
         resourceKind: 'browser',
-        riskLevel: 'high',
+        riskLevel: browserRisk,
+        ruleId: askTool.id,
         sandboxed: false,
-        title: '确认上传文件到浏览器',
+        sensitiveTainted: turnSensitiveTainted || undefined,
+        title: toolDisplayTitle('browser', toolName),
         targetPreview: resourceTarget,
+        candidateRule,
         allowedScopes,
       }
     }
 
-    const urlTarget = extractUrlTarget(input)
-    if (urlTarget) {
-      const urlAction: NetworkUrlAction =
-        input.action === 'navigate' || input.action === 'read' ? 'read_url' : 'execute_url'
-      const denyNet = rules.networkRules.find((r) => r.action === 'deny' && matchesNetworkRule(r, urlAction, urlTarget))
-      if (denyNet) {
-        return {
-          decision: 'deny',
-          outcome: 'denied-policy',
-          reason: `命中网络拒绝规则：${denyNet.pattern}`,
-          resourceKind: 'url',
-          riskLevel: 'medium',
-          ruleId: denyNet.id,
-          sandboxed: false,
-          title: '访问网络地址',
-          targetPreview: urlTarget,
-          allowedScopes: deniedScopes,
-        }
-      }
-      const askNet = rules.networkRules.find((r) => r.action === 'ask' && matchesNetworkRule(r, urlAction, urlTarget))
-      if (askNet) {
-        return {
-          decision: 'ask',
-          outcome: 'approved-once',
-          reason: `命中网络询问规则：${askNet.pattern}`,
-          resourceKind: 'url',
-          riskLevel: 'medium',
-          ruleId: askNet.id,
-          sandboxed: false,
-          title: '访问网络地址',
-          targetPreview: urlTarget,
-          allowedScopes: {
-            session: true,
-            global: false,
-            globalDisabledReason: '请在设置 → 网络访问规则中配置 URL 规则',
-          },
-        }
-      }
-      const allowNet = rules.networkRules.find(
-        (r) => r.action === 'allow' && matchesNetworkRule(r, urlAction, urlTarget),
-      )
-      if (allowNet) {
-        return {
-          decision: 'allow',
-          outcome: 'allowed-rule',
-          reason: `命中网络允许规则：${allowNet.pattern}`,
-          resourceKind: 'url',
-          riskLevel: 'low',
-          ruleId: allowNet.id,
-          sandboxed: false,
-          title: '访问网络地址',
-          targetPreview: urlTarget,
-          allowedScopes: { session: true, global: true },
-        }
+    const allowNet = urlTarget
+      ? rules.networkRules.find((r) => r.action === 'allow' && matchesNetworkRule(r, urlAction, urlTarget))
+      : undefined
+    if (allowNet && !turnSensitiveTainted) {
+      return {
+        decision: 'allow',
+        outcome: 'allowed-rule',
+        reason: `命中网络允许规则：${allowNet.pattern}`,
+        resourceKind: 'url',
+        riskLevel: 'low',
+        ruleId: allowNet.id,
+        sandboxed: false,
+        title: '访问网络地址',
+        targetPreview: urlTarget!,
+        allowedScopes: { session: true, global: true },
       }
     }
   }
@@ -889,6 +1120,26 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
     }
   }
 
+  // Plan mode write guard for manage_service start/stop
+  if (taskMode === 'plan' && toolName === 'manage_service' && input.action !== 'list' && input.action !== 'logs') {
+    return {
+      decision: 'ask',
+      outcome: 'approved-once',
+      reason: '当前处于规划模式（/plan），启动或停止服务需人工确认',
+      resourceKind,
+      riskLevel: 'medium',
+      sandboxed: sandboxActive,
+      title: toolDisplayTitle(resourceKind, toolName),
+      targetPreview: resourceTarget,
+      allowedScopes: {
+        session: false,
+        sessionDisabledReason: '规划模式下服务变更仅支持单次确认',
+        global: false,
+        globalDisabledReason: '规划模式下服务变更不支持全局始终允许',
+      },
+    }
+  }
+
   const findings: RiskFinding[] =
     turnSensitiveTainted && (resourceKind === 'mcp' || resourceKind === 'browser')
       ? [
@@ -900,7 +1151,11 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
           },
         ]
       : []
-  const riskLevel: PermissionRiskLevel = findings.length ? 'high' : resourceKind === 'mcp' ? 'medium' : 'low'
+  const riskLevel: PermissionRiskLevel = findings.length
+    ? 'high'
+    : resourceKind === 'mcp' || resourceKind === 'browser' || toolName === 'system_write'
+      ? 'medium'
+      : 'low'
   const sensitiveTainted = findings.some((f) => f.sensitiveTainted)
   const { candidateRule, allowedScopes } = buildCandidateAndScopes({
     resourceKind,
@@ -941,17 +1196,52 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
     }
   }
 
-  // Review preset defaults MCP calls to Ask
-  if (mode === 'review' && resourceKind === 'mcp') {
+  // Review & Auto presets default MCP, browser_run, and system_write calls to Ask
+  if (mode !== 'turbo' && resourceKind === 'mcp') {
+    const presetLabel = mode === 'auto' ? '自动权限' : '请求审查权限'
     return {
       decision: 'ask',
       outcome: 'approved-once',
-      reason: sensitiveTainted ? '本轮已读取敏感信息，调用 MCP 工具需人工确认' : '请求审查档默认确认 MCP 工具调用',
+      reason: sensitiveTainted ? '本轮已读取敏感信息，调用 MCP 工具需人工确认' : `${presetLabel}默认确认 MCP 工具调用`,
       resourceKind,
       riskLevel,
       sandboxed: sandboxActive,
       sensitiveTainted,
       title: mcpMeta ? `调用 MCP：${mcpMeta.server}` : '调用 MCP 工具',
+      targetPreview: resourceTarget,
+      candidateRule,
+      allowedScopes,
+    }
+  }
+
+  if (mode !== 'turbo' && resourceKind === 'browser') {
+    const presetLabel = mode === 'auto' ? '自动权限' : '请求审查权限'
+    return {
+      decision: 'ask',
+      outcome: 'approved-once',
+      reason: sensitiveTainted ? '本轮已读取敏感信息，操作浏览器需人工确认' : `${presetLabel}默认确认浏览器操作`,
+      resourceKind,
+      riskLevel,
+      sandboxed: false,
+      sensitiveTainted,
+      title: toolDisplayTitle(resourceKind, toolName),
+      targetPreview: resourceTarget,
+      candidateRule,
+      allowedScopes,
+    }
+  }
+
+  if (mode !== 'turbo' && toolName === 'system_write') {
+    const presetLabel = mode === 'auto' ? '自动权限' : '请求审查权限'
+    return {
+      decision: 'ask',
+      outcome: 'approved-once',
+      reason: `${presetLabel}默认确认系统写入操作`,
+      resourceKind,
+      riskLevel,
+      sandboxed: false,
+      sensitiveTainted,
+      title: toolDisplayTitle(resourceKind, toolName),
       targetPreview: resourceTarget,
       candidateRule,
       allowedScopes,
@@ -977,10 +1267,10 @@ export async function evaluatePermissionPolicy(call: PolicyCallInput): Promise<P
   return {
     decision: 'allow',
     outcome: 'allowed-preset',
-    reason: '档位默认放行',
+    reason: mode === 'turbo' ? '完全权限档默认放行' : '档位默认放行',
     resourceKind,
     riskLevel,
-    sandboxed: sandboxActive && !mcpMeta && !pluginOwner && resourceKind !== 'browser',
+    sandboxed: sandboxActive && !mcpMeta && !pluginOwner && resourceKind !== 'browser' && toolName !== 'system_write',
     title: toolDisplayTitle(resourceKind, toolName),
     targetPreview: resourceTarget,
     allowedScopes,

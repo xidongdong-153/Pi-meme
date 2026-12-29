@@ -57,7 +57,7 @@ export function CommandSuggestions({
     const description =
       (item.kind === 'mcp'
         ? item.action === 'unavailable'
-          ? '完全权限的普通任务可用'
+          ? '普通任务可用'
           : item.action === 'settings'
             ? server?.check?.state === 'needs-auth'
               ? '去设置认证'

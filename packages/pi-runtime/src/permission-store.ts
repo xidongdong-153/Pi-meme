@@ -5,18 +5,27 @@ import {
   defaultPermissionPreset,
   isPermissionPreset,
   isPermissionRevision,
+  normalizePermissionPreset,
   type PermissionPreset,
   type PermissionRule,
   type SessionPermissionState,
 } from '@pi-meme/contracts/permissions'
 
-function isSessionPermissionState(value: unknown): value is SessionPermissionState {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+function normalizeSessionPermissionState(value: unknown): SessionPermissionState | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const record = value as Record<string, unknown>
-  if (record.presetOverride !== undefined && !isPermissionPreset(record.presetOverride)) return false
-  if (!Array.isArray(record.sessionRules)) return false
-  if (!isPermissionRevision(record.revision)) return false
-  return true
+  let presetOverride: PermissionPreset | undefined
+  if (record.presetOverride !== undefined) {
+    presetOverride = normalizePermissionPreset(record.presetOverride)
+    if (!presetOverride) return undefined
+  }
+  if (!Array.isArray(record.sessionRules)) return undefined
+  if (!isPermissionRevision(record.revision)) return undefined
+  return {
+    ...(presetOverride ? { presetOverride } : {}),
+    sessionRules: record.sessionRules as PermissionRule[],
+    revision: record.revision,
+  }
 }
 
 /**
@@ -43,8 +52,9 @@ export class PermissionStore {
       const data: unknown = JSON.parse(contents)
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('会话权限记录无效')
       for (const [key, value] of Object.entries(data)) {
-        if (!path.isAbsolute(key) || !isSessionPermissionState(value)) throw new Error('会话权限记录无效')
-        this.records[key] = value
+        const normalized = normalizeSessionPermissionState(value)
+        if (!path.isAbsolute(key) || !normalized) throw new Error('会话权限记录无效')
+        this.records[key] = normalized
       }
     })())
   }
@@ -126,6 +136,7 @@ export class PermissionStore {
   }
 
   async set(sessionFile: string, preset: PermissionPreset) {
+    if (!isPermissionPreset(preset)) throw new Error('Agent 权限无效')
     const write = this.writes.then(async () => {
       await this.load()
       const key = await this.key(sessionFile)
