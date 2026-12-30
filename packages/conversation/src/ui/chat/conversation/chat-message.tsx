@@ -141,7 +141,7 @@ function ChatMessageContent({
             className={cn(
               'text-sm',
               isUser
-                ? cn('leading-[1.55]', userMessageBubbleClassName)
+                ? cn('leading-[1.5]', userMessageBubbleClassName)
                 : 'leading-[var(--conversation-line-height,1.62)] bg-transparent p-0 w-full text-foreground',
             )}
           >

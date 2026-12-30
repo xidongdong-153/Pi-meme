@@ -68,7 +68,7 @@ function FileReferencePill({ reference }: { reference: FileCodeReference }) {
         !canOpen && 'hover:bg-[color-mix(in_srgb,var(--chat-token-resource)_11%,transparent)]',
       )}
     >
-      <FileIcon path={reference.path} className="size-3.5 shrink-0" />
+      <FileIcon path={reference.path} className="size-[1em] shrink-0" />
       <span className="composer-file-ref-text">
         <span className="composer-file-ref-name">{fileReferenceBasename(reference.path)}</span>
         {location && (

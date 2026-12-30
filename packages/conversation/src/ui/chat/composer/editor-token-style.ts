@@ -1,11 +1,11 @@
 export const inlineTokenBaseClassName =
-  'inline-flex max-w-full items-center gap-[3px] align-middle rounded-sm px-0.5 select-none'
+  'inline-flex max-w-full items-center gap-[3px] align-top rounded-sm px-0.5 select-none'
 
 export const inlineTokenResourceClassName = `${inlineTokenBaseClassName} font-medium text-[color:var(--chat-token-resource)]`
 
-export const inlineTokenCommandClassName = `${inlineTokenBaseClassName} font-semibold text-foreground`
+export const inlineTokenCommandClassName = `${inlineTokenBaseClassName} font-medium text-foreground`
 
-export const inlineTokenIconClassName = 'size-3.5 shrink-0 object-contain'
+export const inlineTokenIconClassName = 'size-[1em] shrink-0 object-contain'
 
 export const inlineTokenLabelClassName = 'min-w-0 [overflow-wrap:anywhere]'
 
@@ -24,8 +24,8 @@ export type InlineTokenTone = 'resource' | 'command'
 export function editorResourceIcon(kind: 'skill' | 'plugin' | 'mcp', name: string) {
   return {
     ariaLabel: kind === 'mcp' ? `MCP 服务 ${name}` : kind === 'skill' ? `已选择技能：${name}` : `插件：${name}`,
-    viewBox: '0 0 24 24',
-    strokeWidth: '1.8',
+    viewBox: kind === 'skill' ? '0.5 2.5 23 19' : '0 0 24 24',
+    strokeWidth: kind === 'skill' ? '1.9' : '1.8',
     path:
       kind === 'mcp'
         ? 'M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4'

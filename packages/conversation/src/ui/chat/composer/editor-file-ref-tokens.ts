@@ -29,7 +29,7 @@ export function createFileRefEditorToken(ref: FileCodeReference, options?: { fla
 
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 16 16')
-  svg.setAttribute('class', 'pi-file-icon size-3.5 shrink-0')
+  svg.setAttribute('class', 'pi-file-icon size-[1em] shrink-0')
   svg.setAttribute('aria-hidden', 'true')
   svg.setAttribute('focusable', 'false')
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')
