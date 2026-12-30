@@ -141,7 +141,7 @@ export function FileQuickOpen({
         <DialogTitle className="sr-only">快速打开文件</DialogTitle>
         <DialogDescription className="sr-only">搜索并打开工作区中的文件</DialogDescription>
         <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
           <Input
             ref={inputRef}
             aria-label="快速打开文件"
@@ -164,7 +164,7 @@ export function FileQuickOpen({
                 confirm(items[selectedIndex])
               }
             }}
-            className={cn('pl-8', mobile ? 'h-10 text-base' : 'h-9 text-xs')}
+            className={cn('pl-8', mobile ? 'h-10 text-base' : 'h-8 text-chrome-base')}
           />
         </div>
 
@@ -191,23 +191,23 @@ export function FileQuickOpen({
                     selected ? 'bg-primary/15 text-foreground' : 'hover:bg-secondary/50',
                   )}
                 >
-                  <FileIcon path={name} className="size-4 shrink-0" />
+                  <FileIcon path={name} className="size-3.5 shrink-0" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-medium text-foreground">{name}</span>
-                    <span className="block truncate text-[10px] text-muted-foreground">{item.path}</span>
+                    <span className="block truncate text-chrome-base font-medium text-foreground">{name}</span>
+                    <span className="block truncate text-chrome-xs text-muted-foreground">{item.path}</span>
                   </span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 text-chrome-xs text-muted-foreground">
                     {item.source === 'open' ? '已打开' : item.source === 'recent' ? '最近' : ''}
                   </span>
                 </button>
               )
             })
           ) : searching ? (
-            <p role="status" className="ui-loading-delayed p-4 text-center text-xs text-muted-foreground">
+            <p role="status" className="ui-loading-delayed p-4 text-center text-chrome-sm text-muted-foreground">
               正在搜索工作区文件…
             </p>
           ) : (
-            <p className="p-4 text-center text-xs text-muted-foreground">
+            <p className="p-4 text-center text-chrome-sm text-muted-foreground">
               {query.trim() ? '没有匹配的文件。' : '输入文件名开始搜索。'}
             </p>
           )}

@@ -199,14 +199,14 @@ export function ComposerAttachments({
                         <>
                           <span
                             aria-hidden="true"
-                            className="relative min-w-0 truncate text-[11.5px] font-medium leading-none text-foreground"
+                            className="relative min-w-0 truncate text-chrome-xs font-medium leading-none text-foreground"
                           >
                             {display.label}
                           </span>
                           <span className="sr-only">{name}</span>
                         </>
                       ) : (
-                        <span className="relative min-w-0 truncate text-[11.5px] font-medium leading-none text-foreground">
+                        <span className="relative min-w-0 truncate text-chrome-xs font-medium leading-none text-foreground">
                           {display.label}
                         </span>
                       )}

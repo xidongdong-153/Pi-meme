@@ -125,12 +125,12 @@ export function TerminalConsole({
         className="h-full min-h-24 w-full [&_:is(.xterm-viewport,.xterm-scrollable-element)]:bg-transparent!"
       />
       {loading && (
-        <p role="status" className="absolute left-0 top-0 text-xs text-muted-foreground">
+        <p role="status" className="absolute left-0 top-0 text-chrome-sm text-muted-foreground">
           正在连接终端…
         </p>
       )}
       {error && (
-        <p role="alert" className="break-words text-xs text-destructive">
+        <p role="alert" className="break-words text-chrome-sm text-destructive">
           {error}
         </p>
       )}

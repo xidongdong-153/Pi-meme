@@ -16,17 +16,14 @@ export function ResourceSettingsHeader({
         <div className="flex max-w-full flex-wrap items-center gap-2">{props.actions}</div>
       </div>
       {!hideSearch && (
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-          />
+        <div className="flex h-8 items-center gap-2 rounded-lg border border-border/80 bg-secondary/50 px-3 transition-colors focus-within:bg-secondary/80">
+          <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           <Input
             aria-label={props.searchLabel}
             placeholder={props.searchLabel}
             value={props.query}
             onChange={(event) => props.onQuery(event.target.value)}
-            className="h-9 rounded-lg border-border/80 bg-secondary/50 pl-9 pr-3 text-xs shadow-none focus-visible:bg-secondary/80"
+            className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-chrome-base shadow-none focus-visible:ring-0"
           />
         </div>
       )}

@@ -449,7 +449,7 @@ export function BrowserSettings({
         </SelectTrigger>
         <SelectContent side="bottom" align="end">
           {profiles.map((profile) => (
-            <SelectItem key={profile.id} value={profile.id} className="text-xs">
+            <SelectItem key={profile.id} value={profile.id} className="text-chrome-sm">
               <span className="inline-flex items-center gap-2">
                 <span
                   aria-hidden="true"
@@ -458,7 +458,7 @@ export function BrowserSettings({
                 />
                 <span>{profile.name}</span>
                 {profile.id === snapshot?.activeProfileId ? (
-                  <span className="text-[10px] text-muted-foreground">默认</span>
+                  <span className="text-chrome-xs text-muted-foreground">默认</span>
                 ) : null}
               </span>
             </SelectItem>
@@ -470,7 +470,7 @@ export function BrowserSettings({
     <SettingsRow>
       <div className="flex min-w-0 flex-1 basis-52 flex-col gap-1">
         <p className="font-medium">{title}</p>
-        <p className="break-words text-[11px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="break-words text-chrome-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
           <CrossfadeText>{description}</CrossfadeText>
         </p>
       </div>
@@ -504,7 +504,7 @@ export function BrowserSettings({
       </SelectTrigger>
       <SelectContent side="bottom" align="end">
         {choices.map(([value, label]) => (
-          <SelectItem key={String(value)} value={String(value)} className="text-xs">
+          <SelectItem key={String(value)} value={String(value)} className="text-chrome-sm">
             {label}
           </SelectItem>
         ))}
@@ -545,7 +545,7 @@ export function BrowserSettings({
       {error ? (
         <p
           role="alert"
-          className="break-words rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-xs text-destructive"
+          className="break-words rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-chrome-sm text-destructive"
         >
           {error}
         </p>
@@ -555,7 +555,7 @@ export function BrowserSettings({
           {platform.profileCreate ? (
             <SettingsGroup title="浏览器配置">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <p className="text-chrome-xs leading-relaxed text-muted-foreground">
                   每个配置拥有独立的登录态、Cookie、历史、书签和权限。切换默认配置仅影响新打开的标签页。
                 </p>
                 <Button
@@ -591,18 +591,18 @@ export function BrowserSettings({
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <p className="truncate font-medium">{profile.name}</p>
                             {isActive ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-chrome-xs font-medium text-primary">
                                 <Check className="size-2.5" />
                                 当前默认
                               </span>
                             ) : null}
                             {isDefault ? (
-                              <span className="rounded-full bg-secondary px-1 py-0.5 text-[10px] text-muted-foreground">
+                              <span className="rounded-full bg-secondary px-1 py-0.5 text-chrome-xs text-muted-foreground">
                                 内置
                               </span>
                             ) : null}
                           </div>
-                          <p className="text-[11px] text-muted-foreground">
+                          <p className="text-chrome-xs text-muted-foreground">
                             {isDefault ? '复用默认浏览器登录态' : '独立 Cookie 与本地存储分区'}
                           </p>
                         </div>
@@ -785,10 +785,10 @@ export function BrowserSettings({
             {platform.listOrigins && platform.clearOrigin ? (
               <div className="flex flex-col gap-3 pt-1">
                 <div className="flex flex-col gap-1">
-                  <p className="text-xs font-medium text-foreground">
+                  <p className="text-chrome-sm font-medium text-foreground">
                     按站点清理{selectedProfile ? `（${selectedProfile.name}）` : ''}
                   </p>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="text-chrome-xs leading-relaxed text-muted-foreground">
                     清单来自 Cookie 域、历史记录、网站权限与当前打开标签（不含无 Cookie 的纯本地存储站点）。此操作仅清理
                     Cookie 与本地存储（保留历史记录与网站权限）；清理单子域不会误删父域通配（如 .example.com）Cookie。
                   </p>
@@ -804,7 +804,7 @@ export function BrowserSettings({
                       placeholder="按域名或 Origin 搜索"
                       value={originQuery}
                       onChange={(event) => setOriginQuery(event.target.value)}
-                      className="h-9 rounded-lg border-border/80 bg-secondary/50 pl-9 text-xs shadow-none focus-visible:bg-secondary/80"
+                      className="h-8 rounded-lg border-border/80 bg-secondary/50 pl-9 text-chrome-base shadow-none focus-visible:bg-secondary/80"
                     />
                   </div>
                   <Button
@@ -833,7 +833,7 @@ export function BrowserSettings({
                             <Globe aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                             <div className="flex min-w-0 flex-1 flex-col gap-1">
                               <p className="break-all font-medium">{item.origin}</p>
-                              <p className="text-[11px] text-muted-foreground">
+                              <p className="text-chrome-xs text-muted-foreground">
                                 {badges.length ? badges.join(' · ') : '无已知数据'}
                                 {item.hasWildcardParentCookie ? ' · 含父域通配 Cookie（需单独清理父域）' : ''}
                               </p>
@@ -857,7 +857,7 @@ export function BrowserSettings({
                     </SettingsCard>
                   ) : (
                     <SettingsCard role="status" className="divide-y-0 px-4 py-6 text-center">
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-chrome-sm text-muted-foreground">
                         {origins.length ? '没有匹配的站点' : '暂无可清理的站点数据'}
                       </p>
                     </SettingsCard>
@@ -915,7 +915,7 @@ export function BrowserSettings({
                   </FormField>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-chrome-sm">
                     <Switch
                       checked={bookmarkPinned}
                       disabled={saving}
@@ -959,7 +959,7 @@ export function BrowserSettings({
               placeholder="搜索书签"
               value={bookmarkQuery}
               onChange={(event) => setBookmarkQuery(event.target.value)}
-              className="h-9 rounded-lg border-border/80 bg-secondary/50 pl-9 text-xs shadow-none focus-visible:bg-secondary/80"
+              className="h-8 rounded-lg border-border/80 bg-secondary/50 pl-9 text-chrome-base shadow-none focus-visible:bg-secondary/80"
             />
           </div>
           <RevealContent ready={Boolean(snapshot)}>
@@ -979,7 +979,7 @@ export function BrowserSettings({
                       onClick={() => onOpen(item.url, selectedProfileId)}
                     >
                       <p className="font-medium [overflow-wrap:anywhere]">{item.title || item.url}</p>
-                      <p className="mt-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
+                      <p className="mt-1 text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
                     </button>
                     <div className="flex shrink-0 items-center gap-1">
                       {platform.bookmarkSave ? (
@@ -1033,7 +1033,7 @@ export function BrowserSettings({
               <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                 <Star aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                 <p className="font-medium">{activeBucket.bookmarks.length ? '没有匹配的书签' : '暂无书签'}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-chrome-xs text-muted-foreground">
                   {activeBucket.bookmarks.length ? '试试其他名称或网址。' : '点击地址栏星标即可收藏并固定到新标签页。'}
                 </p>
               </SettingsCard>
@@ -1054,7 +1054,7 @@ export function BrowserSettings({
                 placeholder="搜索浏览历史"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                className="h-9 rounded-lg border-border/80 bg-secondary/50 pl-9 text-xs shadow-none focus-visible:bg-secondary/80"
+                className="h-8 rounded-lg border-border/80 bg-secondary/50 pl-9 text-chrome-base shadow-none focus-visible:bg-secondary/80"
               />
             </div>
             <Button
@@ -1083,9 +1083,9 @@ export function BrowserSettings({
                     >
                       <p className="font-medium [overflow-wrap:anywhere]">{item.title || item.url}</p>
                       {item.title && item.title !== item.url && (
-                        <p className="mt-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
+                        <p className="mt-1 text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">{item.url}</p>
                       )}
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-chrome-xs text-muted-foreground">
                         {new Date(item.visitedAt).toLocaleString()}
                       </p>
                     </button>
@@ -1105,7 +1105,7 @@ export function BrowserSettings({
               <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                 <History aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                 <p className="font-medium">{activeBucket.history.length ? '没有匹配的浏览记录' : '暂无浏览记录'}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-chrome-xs text-muted-foreground">
                   {activeBucket.history.length ? '试试其他标题或网址。' : '访问过的网页会显示在这里。'}
                 </p>
               </SettingsCard>
@@ -1167,7 +1167,7 @@ export function BrowserSettings({
                       <File aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0 flex-1">
                         <p className="font-medium [overflow-wrap:anywhere]">{item.name}</p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-chrome-xs text-muted-foreground">
                           <CrossfadeText>{`${{ progressing: '下载中', completed: '已完成', cancelled: '已取消', interrupted: '已中断' }[item.state]} · ${(item.received / 1024 / 1024).toFixed(1)} / ${(item.total / 1024 / 1024).toFixed(1)} MB`}</CrossfadeText>
                         </p>
                         {item.state === 'progressing' && item.total > 0 ? (
@@ -1234,7 +1234,7 @@ export function BrowserSettings({
                 <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                   <Download aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                   <p className="font-medium">暂无下载记录</p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">下载的文件和进度会显示在这里。</p>
+                  <p className="mt-1 text-chrome-xs text-muted-foreground">下载的文件和进度会显示在这里。</p>
                 </SettingsCard>
               )}
             </RevealContent>
@@ -1244,7 +1244,7 @@ export function BrowserSettings({
       {section === 'permissions' ? (
         <div className="flex flex-col gap-6">
           <SettingsGroup title="添加网站权限">
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <p className="text-chrome-xs leading-relaxed text-muted-foreground">
               未单独设置的网站默认询问。系统权限仍由 macOS 控制。
             </p>
             <form
@@ -1278,7 +1278,7 @@ export function BrowserSettings({
                     </SelectTrigger>
                     <SelectContent side="bottom">
                       {Object.entries(permissionNames).map(([id, name]) => (
-                        <SelectItem key={id} value={id} className="text-xs">
+                        <SelectItem key={id} value={id} className="text-chrome-sm">
                           {name}
                         </SelectItem>
                       ))}
@@ -1292,7 +1292,7 @@ export function BrowserSettings({
                     </SelectTrigger>
                     <SelectContent side="bottom">
                       {Object.entries(permissionValues).map(([value, label]) => (
-                        <SelectItem key={value} value={value} className="text-xs">
+                        <SelectItem key={value} value={value} className="text-chrome-sm">
                           {label}
                         </SelectItem>
                       ))}
@@ -1313,7 +1313,7 @@ export function BrowserSettings({
                     <SettingsRow key={`${item.origin}:${item.permission}`}>
                       <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
                         <p className="break-all font-medium">{item.origin}</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-chrome-xs text-muted-foreground">
                           {permissionNames[item.permission] || item.permission} · {permissionValues[item.value]}
                         </p>
                       </div>
@@ -1334,7 +1334,7 @@ export function BrowserSettings({
                 <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                   <ShieldCheck aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                   <p className="font-medium">暂无网站权限设置</p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">网站请求权限时会先询问。</p>
+                  <p className="mt-1 text-chrome-xs text-muted-foreground">网站请求权限时会先询问。</p>
                 </SettingsCard>
               )}
             </RevealContent>
@@ -1346,19 +1346,19 @@ export function BrowserSettings({
           {passwordAvailable === false ? (
             <SettingsCard
               role="alert"
-              className="flex items-start gap-3 divide-y-0 border-amber-500/30 bg-amber-500/8 px-4 py-3 text-xs text-foreground"
+              className="flex items-start gap-3 divide-y-0 border-amber-500/30 bg-amber-500/8 px-4 py-3 text-chrome-sm text-foreground"
             >
               <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-500" />
               <div className="flex flex-col gap-1">
                 <p className="font-medium">系统安全加密存储当前不可用</p>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <p className="text-chrome-xs leading-relaxed text-muted-foreground">
                   已禁用密码保存与加密写入，绝不会降级为明文落盘。请检查系统钥匙串或安全存储服务状态后重试。
                 </p>
               </div>
             </SettingsCard>
           ) : null}
           <SettingsGroup title={`已保存的密码${selectedProfile ? `（${selectedProfile.name}）` : ''}`}>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <p className="text-chrome-xs leading-relaxed text-muted-foreground">
               密码仅使用系统安全存储加密保存在当前浏览器配置中，不写入应用配置目录；查看明文后 15
               秒自动隐藏，不提供批量导出。
             </p>
@@ -1373,7 +1373,7 @@ export function BrowserSettings({
                   placeholder="按站点或用户名搜索"
                   value={passwordQuery}
                   onChange={(event) => setPasswordQuery(event.target.value)}
-                  className="h-9 rounded-lg border-border/80 bg-secondary/50 pl-9 text-xs shadow-none focus-visible:bg-secondary/80"
+                  className="h-8 rounded-lg border-border/80 bg-secondary/50 pl-9 text-chrome-base shadow-none focus-visible:bg-secondary/80"
                 />
               </div>
               <Button
@@ -1404,15 +1404,15 @@ export function BrowserSettings({
                           <KeyRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                           <div className="flex min-w-0 flex-1 flex-col gap-1">
                             <p className="break-all font-medium">{item.origin}</p>
-                            <p className="break-all text-[11px] text-muted-foreground">
+                            <p className="break-all text-chrome-xs text-muted-foreground">
                               {item.username || '未设置用户名'} · 更新于 {new Date(item.updatedAt).toLocaleString()}
                             </p>
                             {isRevealed ? (
                               <div className="mt-2 flex flex-wrap items-center gap-2">
-                                <code className="select-all break-all rounded-md border border-border/70 bg-secondary/80 px-2 py-0.5 font-mono text-xs text-foreground">
+                                <code className="select-all break-all rounded-md border border-border/70 bg-secondary/80 px-2 py-0.5 font-mono text-chrome-sm text-foreground">
                                   {revealed}
                                 </code>
-                                <span className="text-[11px] text-muted-foreground">15 秒后自动隐藏</span>
+                                <span className="text-chrome-xs text-muted-foreground">15 秒后自动隐藏</span>
                               </div>
                             ) : null}
                           </div>
@@ -1480,7 +1480,7 @@ export function BrowserSettings({
                 <SettingsCard role="status" className="divide-y-0 px-4 py-8 text-center">
                   <KeyRound aria-hidden="true" className="mx-auto mb-2 size-5 text-muted-foreground" />
                   <p className="font-medium">{passwordEntries.length ? '没有匹配的已保存密码' : '暂无已保存的密码'}</p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-chrome-xs text-muted-foreground">
                     {passwordEntries.length
                       ? '试试其他站点或用户名。'
                       : '在 HTTPS 或本地地址登录并确认保存后，条目会显示在这里。'}
@@ -1513,7 +1513,7 @@ export function BrowserSettings({
                 </SettingsCard>
               ) : (
                 <SettingsCard role="status" className="divide-y-0 px-4 py-6 text-center">
-                  <p className="text-xs text-muted-foreground">暂无忽略的站点</p>
+                  <p className="text-chrome-sm text-muted-foreground">暂无忽略的站点</p>
                 </SettingsCard>
               )}
             </RevealContent>
@@ -1521,12 +1521,10 @@ export function BrowserSettings({
         </div>
       ) : null}
       <Dialog open={clearing} onOpenChange={setClearing}>
-        <DialogContent className="gap-4">
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle className="text-sm">
-              清理浏览数据{selectedProfile ? `（${selectedProfile.name}）` : ''}
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
+            <DialogTitle>清理浏览数据{selectedProfile ? `（${selectedProfile.name}）` : ''}</DialogTitle>
+            <DialogDescription>
               清理所选配置的网站数据会退出对应网站登录。下载文件、聊天批注和应用登录信息会保留。
             </DialogDescription>
           </DialogHeader>
@@ -1584,12 +1582,10 @@ export function BrowserSettings({
         </DialogContent>
       </Dialog>
       <Dialog open={confirmClearStorage} onOpenChange={setConfirmClearStorage}>
-        <DialogContent className="gap-4">
+        <DialogContent size="confirm">
           <DialogHeader>
-            <DialogTitle className="text-sm">
-              确认清理{selectedProfile ? `「${selectedProfile.name}」的` : '全部'}网站数据？
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
+            <DialogTitle>确认清理{selectedProfile ? `「${selectedProfile.name}」的` : '全部'}网站数据？</DialogTitle>
+            <DialogDescription>
               你勾选了「Cookie
               和网站存储」，继续操作将清除所选配置中所有网站的登录状态与本地存储。若只想清理某个网站，请取消后使用「按站点清理」。
             </DialogDescription>
@@ -1621,14 +1617,10 @@ export function BrowserSettings({
         </DialogContent>
       </Dialog>
       <Dialog open={Boolean(profileDialog)} onOpenChange={(open) => !open && setProfileDialog(null)}>
-        <DialogContent className="gap-4">
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle className="text-sm">
-              {profileDialog?.mode === 'edit' ? '编辑浏览器配置' : '新建浏览器配置'}
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
-              配置用于隔离不同账号的 Cookie、历史记录、书签与网站权限。
-            </DialogDescription>
+            <DialogTitle>{profileDialog?.mode === 'edit' ? '编辑浏览器配置' : '新建浏览器配置'}</DialogTitle>
+            <DialogDescription>配置用于隔离不同账号的 Cookie、历史记录、书签与网站权限。</DialogDescription>
           </DialogHeader>
           {profileDialog ? (
             <form
@@ -1663,7 +1655,7 @@ export function BrowserSettings({
                 />
               </FormField>
               <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-foreground">色标</p>
+                <p className="text-chrome-sm font-medium text-foreground">色标</p>
                 <div className="flex flex-wrap gap-2">
                   {profileColors.map((color) => {
                     const selected = profileDialog.color === color
@@ -1709,10 +1701,10 @@ export function BrowserSettings({
         </DialogContent>
       </Dialog>
       <Dialog open={Boolean(deletingProfile)} onOpenChange={(open) => !open && setDeletingProfile(null)}>
-        <DialogContent className="gap-4">
+        <DialogContent size="confirm">
           <DialogHeader>
-            <DialogTitle className="text-sm">删除配置「{deletingProfile?.name}」？</DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
+            <DialogTitle>删除配置「{deletingProfile?.name}」？</DialogTitle>
+            <DialogDescription>
               将关闭该配置所有标签并清空存储（包括 Cookie、历史记录、书签、下载记录与网站权限），此操作不可恢复。
             </DialogDescription>
           </DialogHeader>

@@ -183,7 +183,7 @@ function PostText({
   }, [post.text])
 
   return (
-    <div className="min-w-0 text-[13px] leading-[1.6]">
+    <div className="min-w-0 text-chrome-base leading-[1.6]">
       <div
         data-collapsed={collapsed || undefined}
         className={cn('swarm-post-preview', !expanded && 'overflow-clip')}
@@ -299,13 +299,13 @@ export const SwarmBoardPost = memo(
             <header className="mb-1 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
               {member ? (
                 <SwarmTextButton
-                  className="min-w-0 text-[13px] font-semibold text-foreground hover:text-primary"
+                  className="min-w-0 text-chrome-base font-semibold text-foreground hover:text-primary"
                   onClick={() => onOpenMember(member.memberId)}
                 >
                   <span className="truncate">{sender}</span>
                 </SwarmTextButton>
               ) : (
-                <span className="text-[13px] font-semibold [overflow-wrap:anywhere]">{sender}</span>
+                <span className="text-chrome-base font-semibold [overflow-wrap:anywhere]">{sender}</span>
               )}
               {post.mentions.length > 0 && (
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
@@ -333,9 +333,9 @@ export const SwarmBoardPost = memo(
                   })}
                 </span>
               )}
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-mono text-chrome-xs text-muted-foreground tabular-nums">
                 <SwarmTextButton
-                  className="font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                  className="font-mono text-chrome-xs text-muted-foreground hover:text-foreground"
                   onClick={() => onOpenPost(post.seq)}
                 >
                   #{post.seq}

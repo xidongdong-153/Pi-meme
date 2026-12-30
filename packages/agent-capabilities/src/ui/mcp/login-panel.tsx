@@ -20,7 +20,7 @@ const statusMeta: Record<McpLogin['status'], { label: string; tone: string }> = 
   starting: { label: '正在联系授权服务…', tone: 'text-muted-foreground' },
   waiting: { label: '等待浏览器完成授权', tone: 'text-foreground' },
   checking: { label: '正在确认授权并检查连接…', tone: 'text-muted-foreground' },
-  done: { label: '授权已保存', tone: 'text-emerald-600 dark:text-emerald-400' },
+  done: { label: '授权已保存', tone: 'text-[var(--color-success)]' },
   failed: { label: '授权失败', tone: 'text-destructive' },
   cancelled: { label: '已取消授权', tone: 'text-muted-foreground' },
 }
@@ -159,7 +159,7 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
               type="button"
               aria-expanded={showManual}
               onClick={() => setShowManual((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
+              className="inline-flex cursor-pointer items-center gap-1 text-chrome-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
             >
               <ChevronDown
                 aria-hidden="true"
@@ -189,7 +189,7 @@ export function McpLoginPanel({ bridge, id, onFinished }: { bridge: McpBridge; i
                   aria-label="完整回调地址"
                   placeholder="粘贴浏览器地址栏中的完整回调地址"
                   autoComplete="off"
-                  className={cn(settingsControlClassName, 'min-w-44 flex-1 bg-background font-mono text-[11px]')}
+                  className={cn(settingsControlClassName, 'min-w-44 flex-1 bg-background font-mono text-chrome-xs')}
                   value={redirect}
                   onChange={(event) => setRedirect(event.target.value)}
                 />

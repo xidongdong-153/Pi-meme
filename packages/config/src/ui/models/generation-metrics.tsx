@@ -58,18 +58,18 @@ export function GenerationMetrics({ source }: { source: GenerationMetricsSource 
 
   return (
     <section aria-label="模型生成指标" className="flex flex-col gap-1 border-t border-[var(--surface-hairline)] pt-2">
-      <div className="flex items-center justify-between text-[length:var(--text-chrome-xs)] text-muted-foreground">
+      <div className="flex items-center justify-between text-chrome-xs text-muted-foreground">
         <span>{running ? '本次生成' : '上次生成'}</span>
         <span>{metrics ? phaseLabels[metrics.phase] : '暂无记录'}</span>
       </div>
       <div className="flex items-baseline gap-2 tabular-nums">
-        <span className="text-[length:var(--text-chrome-xs)] text-muted-foreground">{metricLabels.tps}</span>
-        <span className="text-[length:var(--text-chrome-base)] font-medium leading-none text-foreground tabular-nums">
+        <span className="text-chrome-xs text-muted-foreground">{metricLabels.tps}</span>
+        <span className="text-chrome-base font-medium leading-none text-foreground tabular-nums">
           {tps === undefined ? '—' : `${approximate}${tps.toFixed(1)}`}
         </span>
-        <span className="text-[length:var(--text-chrome-xs)] text-muted-foreground">tok/s</span>
+        <span className="text-chrome-xs text-muted-foreground">tok/s</span>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[length:var(--text-chrome-xs)] tabular-nums">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-chrome-xs tabular-nums">
         <div className="flex items-center justify-between gap-1">
           <dt className="whitespace-nowrap text-muted-foreground">{metricLabels.ttft}</dt>
           <dd className="text-foreground shrink-0 whitespace-nowrap">

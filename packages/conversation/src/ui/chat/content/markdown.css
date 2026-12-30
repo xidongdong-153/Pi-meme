@@ -300,7 +300,7 @@
   gap: var(--space-2);
   margin-top: var(--space-3);
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: var(--text-chrome-xs);
 }
 
 .pi-link-preview-address > span {

@@ -58,20 +58,20 @@ export function ExtensionDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && void respond({ cancelled: true })}>
-      <DialogContent aria-label="Pi 扩展请求" className="max-w-lg p-6 bg-card border-border shadow-2xl">
+      <DialogContent aria-label="Pi 扩展请求" size="lg" className="bg-card border-border">
         <DialogHeader>
-          <div className="flex items-center gap-2.5">
-            <BrandMark size={28} />
-            <DialogTitle className="text-base font-semibold leading-snug break-words">{title}</DialogTitle>
+          <div className="flex items-center gap-2">
+            <BrandMark size={24} />
+            <DialogTitle className="break-words">{title}</DialogTitle>
           </div>
-          <DialogDescription className="text-xs text-muted-foreground">
+          <DialogDescription>
             {sourceName ? `来自 Swarm 成员「${sourceName}」的交互请求。` : '来自当前 Agent 的交互请求。'}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="py-2 space-y-3 min-w-0 max-h-[60vh] overflow-y-auto">
+        <div className="py-1 space-y-3 min-w-0 max-h-[60vh] overflow-y-auto">
           {request.method === 'confirm' && (
-            <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words bg-secondary/30 p-3 rounded-lg border border-border/60">
+            <p className="text-chrome-base text-foreground leading-relaxed whitespace-pre-wrap break-words bg-secondary/30 p-3 rounded-lg border border-border/60">
               {request.message}
             </p>
           )}
@@ -81,13 +81,13 @@ export function ExtensionDialog({
               <Select value={selected} onValueChange={setSelected} disabled={submitting}>
                 <SelectTrigger
                   aria-label="扩展选择项"
-                  className="h-auto min-h-9 w-full text-left text-xs [&>span]:whitespace-pre-wrap! [&>span]:[overflow-wrap:anywhere]"
+                  className="h-auto min-h-8 w-full text-left [&>span]:whitespace-pre-wrap! [&>span]:[overflow-wrap:anywhere]"
                 >
                   <SelectValue placeholder="点击选择选项" />
                 </SelectTrigger>
                 <SelectContent className="max-w-[var(--radix-select-trigger-width)]">
                   {request.options.map((option) => (
-                    <SelectItem key={option} value={option} className="text-xs">
+                    <SelectItem key={option} value={option}>
                       {option}
                     </SelectItem>
                   ))}
@@ -113,14 +113,13 @@ export function ExtensionDialog({
                     void respond({ value })
                   }
                 }}
-                className="text-xs"
               />
             </FormField>
           )}
 
           {request.method === 'editor' && <ExtensionEditor request={request} valueRef={editorValue} />}
 
-          {error && <ErrorLine message={error} className="text-xs" />}
+          {error && <ErrorLine message={error} className="text-chrome-xs" />}
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">
@@ -128,19 +127,17 @@ export function ExtensionDialog({
             <div className="flex w-full items-center justify-end gap-2">
               <Button
                 variant="outline"
-                size="sm"
+                className="px-3.5 text-chrome-sm"
                 disabled={submitting}
                 onClick={() => void respond({ confirmed: false })}
-                className="text-xs"
               >
                 否
               </Button>
               <Button
                 variant="default"
-                size="sm"
+                className="px-3.5 text-chrome-sm"
                 disabled={submitting}
                 onClick={() => void respond({ confirmed: true })}
-                className="text-xs"
               >
                 确认
               </Button>
@@ -149,16 +146,15 @@ export function ExtensionDialog({
             <div className="flex w-full items-center justify-end gap-2">
               <Button
                 variant="outline"
-                size="sm"
+                className="px-3.5 text-chrome-sm"
                 disabled={submitting}
                 onClick={() => void respond({ cancelled: true })}
-                className="text-xs"
               >
                 取消
               </Button>
               <Button
                 variant="default"
-                size="sm"
+                className="px-3.5 text-chrome-sm"
                 disabled={submitting || (request.method === 'select' && !request.options.length)}
                 onClick={() =>
                   void respond({
@@ -170,7 +166,6 @@ export function ExtensionDialog({
                           : value,
                   })
                 }
-                className="text-xs"
               >
                 完成
               </Button>

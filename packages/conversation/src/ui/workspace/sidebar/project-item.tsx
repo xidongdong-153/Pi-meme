@@ -78,10 +78,10 @@ export function ProjectItem({
         <div
           {...dragProps}
           className={cn(
-            'group sidebar-row-fade relative flex min-h-7 w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
+            'group sidebar-row-fade relative flex min-h-7 w-full min-w-0 items-center rounded-lg px-2 py-1 text-chrome-sm font-normal transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
             isCurrentCwd
               ? 'bg-secondary/50 text-foreground'
-              : 'text-foreground/90 hover:bg-secondary/45 hover:text-foreground',
+              : 'text-muted-foreground hover:bg-secondary/45 hover:text-foreground',
             'has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
             source && !source.connected && 'opacity-65',
             dragProps?.['data-list-sortable'] === 'true' && 'cursor-grab active:cursor-grabbing',
@@ -95,15 +95,11 @@ export function ProjectItem({
             className="sidebar-title-fade flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left rounded cursor-[inherit] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             {!onSelectProject && isExpanded ? (
-              <FolderOpen
-                data-project-folder-icon
-                aria-hidden="true"
-                className="size-3.5 shrink-0 text-muted-foreground"
-              />
+              <FolderOpen data-project-folder-icon aria-hidden="true" className="size-[13px] shrink-0" />
             ) : (
-              <Folder data-project-folder-icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              <Folder data-project-folder-icon aria-hidden="true" className="size-[13px] shrink-0" />
             )}
-            <SidebarTitle className="font-semibold">{project.name}</SidebarTitle>
+            <SidebarTitle>{project.name}</SidebarTitle>
           </button>
 
           {source && (
@@ -116,11 +112,11 @@ export function ProjectItem({
                 role="img"
                 aria-label={`远程：${source.label}`}
                 className={cn(
-                  'inline-flex size-4 shrink-0 items-center justify-center',
+                  'inline-flex size-3.5 shrink-0 items-center justify-center',
                   source.connected ? 'text-primary' : 'text-muted-foreground/70',
                 )}
               >
-                <Globe aria-hidden="true" className="size-3.5" />
+                <Globe aria-hidden="true" className="size-3" />
               </span>
             </span>
           )}
@@ -136,7 +132,7 @@ export function ProjectItem({
               'transition-opacity duration-150 ease-out motion-reduce:transition-none',
             )}
           >
-            <SidebarMoreMenu target={target} className="opacity-100" />
+            <SidebarMoreMenu target={target} className="opacity-100" iconClassName="size-[13px]" />
             <button
               type="button"
               disabled={Boolean(source?.disabledReason)}
@@ -147,7 +143,7 @@ export function ProjectItem({
               }}
               className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary/80 hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <Plus className="size-3.5" />
+              <Plus className="size-[13px]" />
             </button>
           </div>
         </div>
@@ -171,7 +167,7 @@ export function ProjectItem({
               enabled={sortable?.enabled ?? false}
               getLabel={(session) => formatSessionTitle(session)}
               onReorder={(keys) => sortable?.onReorder(keys)}
-              className="pl-6 pb-1"
+              className="pl-[20px] pb-1"
               renderItem={(session, sessionDragProps) => (
                 <SessionItem
                   dragProps={sessionDragProps}
@@ -193,7 +189,7 @@ export function ProjectItem({
                   <button
                     type="button"
                     onClick={() => onToggleItems()}
-                    className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+                    className="flex items-center gap-1 rounded px-2 py-1 text-chrome-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
                   >
                     <span>{isItemsExpandedAll ? '收起' : `再显示 ${hiddenSessionsCount} 项`}</span>
                   </button>

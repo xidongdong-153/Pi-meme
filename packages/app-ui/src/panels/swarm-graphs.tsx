@@ -100,7 +100,7 @@ function ReplayPost({ state, onOpen }: { state: SwarmGraphState; onOpen: (seq: n
           #{post.seq} <ArrowUpRight aria-hidden="true" />
         </Button>
       </header>
-      <p className="line-clamp-4 text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <p className="line-clamp-4 text-chrome-base leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         {post.text}
       </p>
     </article>

@@ -236,11 +236,11 @@ export function BuiltinProviders({
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h4 className="whitespace-nowrap text-xs font-medium">{provider.name}</h4>
-              <span className="truncate font-mono text-[11px] text-muted-foreground">{provider.id}</span>
+              <span className="truncate font-mono text-chrome-xs text-muted-foreground">{provider.id}</span>
               {statusBadge(provider)}
             </div>
             {!interactiveMethods.length && (
-              <p className="text-[11px] text-muted-foreground">仅支持通过环境变量或外部配置</p>
+              <p className="text-chrome-xs text-muted-foreground">仅支持通过环境变量或外部配置</p>
             )}
           </div>
         </div>
@@ -308,7 +308,7 @@ export function BuiltinProviders({
                 aria-pressed={filter === item.id}
                 onClick={() => setFilter(item.id)}
                 className={cn(
-                  'whitespace-nowrap rounded-md px-2 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                  'whitespace-nowrap rounded-md px-2 py-1 text-chrome-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                   filter === item.id
                     ? 'bg-card font-medium text-foreground shadow-xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -363,7 +363,7 @@ export function BuiltinProviders({
       )}
 
       {loading && !providers && (
-        <p role="status" className="px-1 text-[11px] text-muted-foreground">
+        <p role="status" className="px-1 text-chrome-xs text-muted-foreground">
           正在读取内置服务商…
         </p>
       )}
@@ -380,7 +380,7 @@ export function BuiltinProviders({
           <div className="space-y-4">
             {!matched.length ? (
               <SettingsCard>
-                <div className="px-4 py-8 text-center text-[11px] text-muted-foreground">
+                <div className="px-4 py-8 text-center text-chrome-xs text-muted-foreground">
                   {filter === 'connected' && !search
                     ? '尚未连接内置服务商，可切换至“全部”进行登录或配置 API Key。'
                     : '没有匹配的内置服务商'}
@@ -390,7 +390,7 @@ export function BuiltinProviders({
               <>
                 {connectedList.length > 0 && (
                   <div className="space-y-2">
-                    <p className="px-1 text-[11px] font-medium text-muted-foreground">
+                    <p className="px-1 text-chrome-xs font-medium text-muted-foreground">
                       已连接 · {connectedList.length}
                     </p>
                     <SettingsCard>{connectedList.map(renderProviderRow)}</SettingsCard>
@@ -399,7 +399,7 @@ export function BuiltinProviders({
                 {unconnectedList.length > 0 && (
                   <div className="space-y-2">
                     {connectedList.length > 0 && (
-                      <p className="px-1 text-[11px] font-medium text-muted-foreground">
+                      <p className="px-1 text-chrome-xs font-medium text-muted-foreground">
                         更多服务商 · {unconnectedList.length}
                       </p>
                     )}
@@ -475,7 +475,7 @@ export function BuiltinProviders({
                 </div>
               ))}
               {login.status === 'running' && !prompt && (
-                <p role="status" className="text-[11px] text-muted-foreground">
+                <p role="status" className="text-chrome-xs text-muted-foreground">
                   正在等待服务商…
                 </p>
               )}
@@ -502,7 +502,9 @@ export function BuiltinProviders({
                           <span>
                             {option.label}
                             {option.description && (
-                              <span className="mt-1 block text-[11px] text-muted-foreground">{option.description}</span>
+                              <span className="mt-1 block text-chrome-xs text-muted-foreground">
+                                {option.description}
+                              </span>
                             )}
                           </span>
                         </Button>
@@ -572,7 +574,7 @@ export function BuiltinProviders({
                 </div>
               )}
               {login.status === 'done' && !login.reconnectError && (
-                <p role="status" className="text-[11px] text-muted-foreground">
+                <p role="status" className="text-chrome-xs text-muted-foreground">
                   登录已保存。
                 </p>
               )}

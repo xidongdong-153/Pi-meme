@@ -25,7 +25,7 @@ export type ScheduleModelPicker = (
 ) => ReactNode
 const frequencies = { once: '单次', daily: '每天', weekdays: '工作日', weekly: '每周', interval: '固定间隔' } as const
 const selectClass =
-  'h-9 w-auto min-w-28 justify-end gap-2 border-0 bg-transparent px-2 text-sm text-muted-foreground shadow-none hover:bg-secondary/70 focus-visible:ring-1'
+  'h-8 w-auto min-w-28 justify-end gap-2 border-0 bg-transparent px-2 text-chrome-sm text-muted-foreground shadow-none hover:bg-secondary/70 focus-visible:ring-1'
 
 function Choice({
   value,
@@ -55,8 +55,8 @@ function Choice({
 }
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-2">
-      <span className="shrink-0 text-sm font-medium">{label}</span>
+    <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2">
+      <span className="shrink-0 text-chrome-sm font-medium">{label}</span>
       <div className="flex min-w-0 items-center justify-end gap-2">{children}</div>
     </div>
   )
@@ -230,7 +230,7 @@ export function TaskDialog({
       }}
     >
       <DialogContent
-        className="flex w-[calc(100vw-2rem)] max-w-[680px] flex-col gap-0 rounded-[28px] border-border/60 bg-card p-0 shadow-2xl sm:rounded-[32px]"
+        className="flex w-[calc(100vw-2rem)] max-w-[600px] flex-col gap-0 rounded-2xl border-border/60 bg-card p-0 shadow-2xl"
         onEscapeKeyDown={(event) => {
           if (saving) event.preventDefault()
         }}
@@ -238,12 +238,12 @@ export function TaskDialog({
           if (saving) event.preventDefault()
         }}
       >
-        <div className="shrink-0 px-6 pt-6 pb-4">
-          <DialogTitle className="text-xl tracking-normal">{task ? '编辑定时任务' : '设置定时任务'}</DialogTitle>
+        <div className="shrink-0 px-5 pt-5 pb-3 ui-clear-end-close">
+          <DialogTitle>{task ? '编辑定时任务' : '设置定时任务'}</DialogTitle>
           <DialogDescription className="sr-only">填写任务内容和执行时间。</DialogDescription>
         </div>
         <form
-          className="min-h-0 overflow-y-auto px-6"
+          className="min-h-0 overflow-y-auto px-5"
           id="schedule-task-form"
           onSubmit={(event) => {
             event.preventDefault()
@@ -257,7 +257,7 @@ export function TaskDialog({
               maxLength={200}
               value={name}
               onChange={(event) => setName(event.target.value)}
-              className="h-11 rounded-xl border-border/70 bg-transparent px-4 shadow-none"
+              className="h-8 rounded-lg border-border/70 bg-transparent px-3 text-chrome-base shadow-none"
               autoFocus
             />
             <textarea
@@ -265,7 +265,7 @@ export function TaskDialog({
               placeholder="说明任务需要做什么…"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              className="min-h-32 w-full resize-y rounded-[20px] border border-border/70 bg-transparent px-4 py-3 text-sm leading-7 outline-none placeholder:text-muted-foreground/65 focus-visible:ring-1 focus-visible:ring-ring"
+              className="min-h-28 w-full resize-y rounded-xl border border-border/70 bg-transparent px-3 py-2 text-chrome-base leading-relaxed outline-none placeholder:text-muted-foreground/65 focus-visible:ring-1 focus-visible:ring-ring"
             />
             <div className="overflow-hidden rounded-[20px] border border-border/70">
               {template?.requiresProject && (
@@ -524,13 +524,13 @@ export function TaskDialog({
             )}
           </fieldset>
         </form>
-        <div className="flex shrink-0 justify-end gap-3 px-6 pt-4 pb-6">
+        <div className="flex shrink-0 justify-end gap-2 px-5 pt-3 pb-5">
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             disabled={saving}
             onClick={onClose}
-            className="h-10 rounded-full px-6"
+            className="h-8 rounded-full px-4 text-chrome-sm"
           >
             取消
           </Button>
@@ -538,9 +538,9 @@ export function TaskDialog({
             type="submit"
             form="schedule-task-form"
             disabled={!valid || saving}
-            className="h-10 rounded-full px-6"
+            className="h-8 rounded-full px-4 text-chrome-sm"
           >
-            {saving && <Loader2 className="size-4 animate-spin" />}
+            {saving && <Loader2 className="size-3.5 animate-spin" />}
             {task ? '保存' : '创建'}
           </Button>
         </div>
@@ -562,7 +562,7 @@ function TimePresets({ value, onChange }: { value: string; onChange: (value: str
           <ChevronDown className="size-4" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="end" className="w-40 rounded-2xl p-1">
+      <PopoverContent side="bottom" align="end" variant="menu" className="w-36 rounded-xl">
         <div className="max-h-60 overflow-y-auto">
           {Array.from({ length: 96 }, (_, index) => {
             const time = `${String(Math.floor(index / 4)).padStart(2, '0')}:${String((index % 4) * 15).padStart(2, '0')}`
@@ -579,12 +579,12 @@ function TimePresets({ value, onChange }: { value: string; onChange: (value: str
                   setOpen(false)
                 }}
                 className={cn(
-                  'flex h-9 w-full items-center justify-between rounded-lg px-3 text-sm hover:bg-secondary',
+                  'flex min-h-7 w-full items-center justify-between rounded-lg px-2 py-1 text-chrome-sm tabular-nums hover:bg-secondary',
                   value === time && 'bg-secondary',
                 )}
               >
                 {time}
-                {value === time && <Check aria-hidden="true" className="size-4" />}
+                {value === time && <Check aria-hidden="true" className="size-3" />}
               </button>
             )
           })}

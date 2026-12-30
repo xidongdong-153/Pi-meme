@@ -244,7 +244,7 @@ export function SidebarMenus({
       {notice && (
         <div
           role="alert"
-          className="fixed bottom-4 left-4 z-50 max-w-sm rounded-lg border border-border bg-card px-3 py-2 text-xs text-destructive whitespace-pre-wrap break-all"
+          className="fixed bottom-4 left-4 z-50 max-w-sm rounded-lg border border-border bg-card px-3 py-2 text-chrome-xs text-destructive whitespace-pre-wrap break-all"
         >
           {notice}
         </div>
@@ -256,6 +256,7 @@ export function SidebarMenus({
         }}
       >
         <DialogContent
+          size={isDetails ? 'lg' : isRename ? 'default' : 'confirm'}
           className={isDetails ? 'w-[calc(100vw-2rem)] overflow-y-auto' : undefined}
           onCloseAutoFocus={(event) => {
             const trigger = dialogTrigger.current
@@ -304,7 +305,11 @@ export function SidebarMenus({
                     : '将停止此会话中正在运行或暂停的任务及活动服务，并永久删除会话及其全部消息分支。此操作无法撤销。'}
             </DialogDescription>
           </DialogHeader>
-          {project && !isDetails && <p className="text-xs text-muted-foreground break-all">{project.cwd}</p>}
+          {project && !isDetails && (
+            <p className="rounded-lg border border-border/60 bg-secondary/40 px-3 py-2 font-mono text-chrome-xs text-muted-foreground break-all">
+              {project.cwd}
+            </p>
+          )}
           {isDetails ? (
             action.target.kind === 'project' ? (
               (remoteProjectDetails ?? <ProjectDetails project={action.target.project} />)
@@ -339,26 +344,29 @@ export function SidebarMenus({
             </form>
           ) : (
             action?.target.kind === 'session' && (
-              <p className="text-sm break-words">{formatSessionTitle(action.target.session)}</p>
+              <p className="rounded-lg border border-border/60 bg-secondary/40 px-3 py-2 text-chrome-base font-medium text-foreground break-words [overflow-wrap:anywhere]">
+                {formatSessionTitle(action.target.session)}
+              </p>
             )
           )}
           {preview?.warnings.map((warning) => (
-            <p key={warning} className="text-xs text-muted-foreground break-all">
+            <p key={warning} className="text-chrome-xs text-muted-foreground break-all">
               {warning}
             </p>
           ))}
           {error && (
-            <p role="alert" className="text-sm text-destructive whitespace-pre-wrap break-all">
+            <p role="alert" className="text-chrome-sm text-destructive whitespace-pre-wrap break-all">
               {error}
             </p>
           )}
-          <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setAction(null)}>
+          <DialogFooter className="pt-1">
+            <Button variant="outline" className="px-3.5 text-chrome-sm" disabled={busy} onClick={() => setAction(null)}>
               {isDetails ? '关闭' : '取消'}
             </Button>
             {!isDetails && (
               <Button
                 variant={isRename ? 'default' : 'destructive'}
+                className="px-3.5 text-chrome-sm"
                 disabled={busy || (isRename ? !name.trim() : Boolean(project && !preview))}
                 onClick={() => void submit()}
               >
@@ -397,7 +405,7 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
     return (
       <>
         {menus.disabledReason && (
-          <p className="max-w-64 px-2 py-2 text-xs text-muted-foreground">{menus.disabledReason}</p>
+          <p className="max-w-64 px-2 py-2 text-chrome-xs text-muted-foreground">{menus.disabledReason}</p>
         )}
         <Item className={itemClassName} disabled={Boolean(menus.disabledReason)} onSelect={() => menus.rename(target)}>
           <Pencil />
@@ -476,7 +484,7 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
   return (
     <>
       {menus.disabledReason && (
-        <p className="max-w-64 px-2 py-2 text-xs text-muted-foreground">{menus.disabledReason}</p>
+        <p className="max-w-64 px-2 py-2 text-chrome-xs text-muted-foreground">{menus.disabledReason}</p>
       )}
       <Item
         className={itemClassName}
@@ -511,7 +519,7 @@ function MenuItems({ target, kind }: { target: MenuTarget; kind: 'context' | 'dr
               </Item>
             )}
             {menus.appsError && (
-              <div role="alert" className="px-2 py-2 text-xs text-destructive break-words">
+              <div role="alert" className="px-2 py-2 text-chrome-xs text-destructive break-words">
                 {menus.appsError}
               </div>
             )}
@@ -583,10 +591,12 @@ export function SidebarRowMenu({
 export function SidebarMoreMenu({
   target,
   className,
+  iconClassName = 'size-[13px]',
   onOpenChange,
 }: {
   target: MenuTarget
   className?: string
+  iconClassName?: string
   onOpenChange?: (open: boolean) => void
 }) {
   const menus = useSidebarMenus()
@@ -613,7 +623,7 @@ export function SidebarMoreMenu({
             className,
           )}
         >
-          <MoreVertical className="size-3.5" />
+          <MoreVertical className={iconClassName} />
         </button>
       </Dropdown.DropdownMenuTrigger>
       <Dropdown.DropdownMenuContent

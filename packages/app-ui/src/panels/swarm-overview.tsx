@@ -333,7 +333,7 @@ export function SwarmOverview({
   }
   return (
     <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-      <div className="swarm-column flex flex-col gap-4 py-4 text-[13px]">
+      <div className="swarm-column flex flex-col gap-4 py-4 text-chrome-base">
         <section aria-label="蜂群目标" className="swarm-card swarm-goal p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="swarm-caption">目标</h3>
@@ -348,7 +348,7 @@ export function SwarmOverview({
             ) : null}
           </div>
           <div className={cn('select-text [overflow-wrap:anywhere]', longGoal && !showGoal && 'line-clamp-3')}>
-            <p className="text-[15px] font-semibold leading-relaxed">{headline}</p>
+            <p className="text-chrome-title font-semibold leading-relaxed">{headline}</p>
             {goalDescription && (
               <p className="mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground">{goalDescription}</p>
             )}
@@ -368,7 +368,7 @@ export function SwarmOverview({
         {tasks.length > 0 && (
           <CollapsibleSection
             className="swarm-card"
-            triggerClassName="px-4 py-2 text-[13px]"
+            triggerClassName="px-4 py-2 text-chrome-base"
             contentClassName="gap-0 p-0"
             title={
               <span className="flex min-w-0 items-center gap-2">
@@ -491,7 +491,7 @@ export function SwarmOverview({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="group/topic block h-auto w-full min-w-0 rounded-[inherit] px-4 py-3 text-left text-[13px] focus-visible:ring-inset"
+                    className="group/topic block h-auto w-full min-w-0 rounded-[inherit] px-4 py-3 text-left text-chrome-base focus-visible:ring-inset"
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <span
@@ -502,7 +502,7 @@ export function SwarmOverview({
                       <span className="min-w-0 truncate font-medium" title={topic.title}>
                         {topic.title}
                       </span>
-                      {status && <span className="shrink-0 text-[11px] text-muted-foreground">{status.label}</span>}
+                      {status && <span className="shrink-0 text-chrome-xs text-muted-foreground">{status.label}</span>}
                       <span className="ml-auto inline-flex shrink-0 items-center gap-1">
                         {topic.tasks.length > 0 && (
                           <span
@@ -517,7 +517,7 @@ export function SwarmOverview({
                         )}
                         <span
                           aria-label={`已完成 ${completed} 项，共 ${topic.tasks.length} 项`}
-                          className="text-[11px] text-muted-foreground tabular-nums"
+                          className="text-chrome-xs text-muted-foreground tabular-nums"
                         >
                           {completed}/{topic.tasks.length}
                         </span>

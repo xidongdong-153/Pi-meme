@@ -35,9 +35,9 @@ function SyncedSpinner() {
     <span
       ref={ref}
       onAnimationStart={sync}
-      className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground sidebar-spin"
+      className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground sidebar-spin"
     >
-      <Loader2 aria-label="会话运行中" className="size-3.5" />
+      <Loader2 aria-label="会话运行中" className="size-3" />
     </span>
   )
 }
@@ -159,12 +159,12 @@ export function SessionItem({
           dragProps?.onPointerDown?.(event)
         }}
         className={cn(
-          'group sidebar-row-fade relative flex min-h-7 w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
+          'group sidebar-row-fade relative flex min-h-[30px] w-full min-w-0 items-center rounded-lg px-2 py-1 text-chrome-base font-normal transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
           isActive
             ? 'bg-secondary/60 text-foreground'
             : variant === 'project'
-              ? 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground'
-              : 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground',
+              ? 'text-foreground/90 hover:bg-secondary/45 hover:text-foreground'
+              : 'text-foreground/90 hover:bg-secondary/45 hover:text-foreground',
           'data-[state=open]:bg-secondary/45 data-[state=open]:text-foreground has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
           source && !source.connected && 'opacity-65',
           dragProps?.['data-list-sortable'] === 'true' && 'cursor-grab active:cursor-grabbing',
@@ -203,9 +203,9 @@ export function SessionItem({
               <span
                 role="img"
                 aria-label={`定时任务：${session.scheduledTask.name}`}
-                className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
               >
-                <Clock aria-hidden="true" className="size-3.5" />
+                <Clock aria-hidden="true" className="size-3" />
               </span>
             )}
             {source && variant !== 'project' && (
@@ -213,15 +213,15 @@ export function SessionItem({
                 role="img"
                 aria-label={`远程：${source.label}`}
                 className={cn(
-                  'inline-flex size-4 shrink-0 items-center justify-center',
+                  'inline-flex size-3.5 shrink-0 items-center justify-center',
                   source.connected ? 'text-primary' : 'text-muted-foreground/70',
                 )}
               >
-                <Globe aria-hidden="true" className="size-3.5" />
+                <Globe aria-hidden="true" className="size-3" />
               </span>
             )}
             {!needsInput && !unread && !isRunning && relativeTime && (
-              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/75">{relativeTime}</span>
+              <span className="shrink-0 text-chrome-sm tabular-nums text-muted-foreground/75">{relativeTime}</span>
             )}
           </div>
         )}
@@ -251,10 +251,15 @@ export function SessionItem({
                 pinned ? 'text-primary' : 'text-muted-foreground',
               )}
             >
-              {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+              {pinned ? <PinOff className="size-[13px]" /> : <Pin className="size-[13px]" />}
             </button>
           )}
-          <SidebarMoreMenu target={target} onOpenChange={handleMenuOpenChange} className="opacity-100" />
+          <SidebarMoreMenu
+            target={target}
+            onOpenChange={handleMenuOpenChange}
+            className="opacity-100"
+            iconClassName="size-[13px]"
+          />
         </div>
 
         <SessionPreviewCard

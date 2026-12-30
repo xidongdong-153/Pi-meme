@@ -182,7 +182,7 @@ function ChatMessageContent({
         {pending && (
           <span
             role="status"
-            className="ui-loading-delayed pointer-events-none absolute right-0 top-full mt-1 flex h-5 items-center text-[length:var(--text-chrome-xs)] text-muted-foreground"
+            className="ui-loading-delayed pointer-events-none absolute right-0 top-full mt-1 flex h-5 items-center text-chrome-xs text-muted-foreground"
           >
             等待确认
           </span>
@@ -243,14 +243,14 @@ function MessageAnnotationSummary({ annotations }: { annotations: BrowserAnnotat
           {annotations.map((annotation, index) => (
             <div key={annotation.id} className="px-3 py-3">
               <div className="flex items-center gap-1">
-                <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[11px] font-semibold tabular-nums text-primary">
+                <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-chrome-xs font-semibold tabular-nums text-primary">
                   {index + 1}
                 </span>
                 <span className="truncate rounded-md border border-border px-1 py-0.5 font-mono text-xs text-muted-foreground">
                   {annotationTargetLabel(annotation)}
                 </span>
               </div>
-              <p className="mt-1 truncate text-[11px] text-muted-foreground">{annotationSourceLabel(annotation)}</p>
+              <p className="mt-1 truncate text-chrome-xs text-muted-foreground">{annotationSourceLabel(annotation)}</p>
               <p
                 className={`mt-1 whitespace-pre-wrap break-words text-sm ${annotation.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
               >

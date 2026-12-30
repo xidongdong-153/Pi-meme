@@ -160,7 +160,7 @@ function MarkdownTable({ node, ...props }: React.ComponentPropsWithoutRef<'table
             }}
           >
             <div className="flex shrink-0 items-center border-b border-border/60 pl-4 pr-14 py-3">
-              <DialogTitle className="text-sm font-medium">表格视图</DialogTitle>
+              <DialogTitle>表格视图</DialogTitle>
             </div>
             <div className="pi-markdown pi-table-viewport min-h-0 flex-1 overflow-auto p-4">{table}</div>
           </DialogContent>

@@ -195,7 +195,7 @@ function ActivityCard({
               const element = event.currentTarget
               setFollow(element.scrollHeight - element.scrollTop - element.clientHeight < 24)
             }}
-            className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-background/70 p-2 font-mono text-[11px] select-text"
+            className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-background/70 p-2 font-mono text-chrome-xs select-text"
           >
             {logs?.output || (state.logsLoading.includes(activity.serviceId) ? '正在读取日志…' : '暂无日志输出。')}
           </pre>

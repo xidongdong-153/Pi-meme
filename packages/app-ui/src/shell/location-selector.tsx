@@ -59,7 +59,7 @@ export function LocationSelector({
             aria-description={disabledReason}
             disabled={Boolean(disabledReason)}
             className={cn(
-              'flex h-6 min-w-0 max-w-[180px] shrink items-center gap-1 rounded-md px-2 text-[length:var(--text-chrome-sm)] text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
+              'flex h-6 min-w-0 max-w-[180px] shrink items-center gap-1 rounded-md px-2 text-chrome-sm text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
               showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
             )}
           >
@@ -87,7 +87,7 @@ export function LocationSelector({
                 setQuery('')
                 searchRef.current?.focus()
               }}
-              className="flex h-7 max-w-full items-center gap-1 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] text-muted-foreground hover:bg-secondary"
+              className="flex h-7 max-w-full items-center gap-1 rounded-lg px-2 py-1 text-left text-chrome-sm text-muted-foreground hover:bg-secondary"
             >
               <ArrowLeft className="size-3.5 shrink-0" />
               <span className="min-w-0 truncate whitespace-nowrap">{serviceLabel(targetService)}</span>
@@ -99,7 +99,7 @@ export function LocationSelector({
             placeholder={targetService ? '搜索项目' : '搜索远程服务'}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="h-7 text-[length:var(--text-chrome-sm)]"
+            className="h-7 text-chrome-sm"
           />
           <div className="max-h-72 space-y-1 overflow-y-auto">
             {targetService
@@ -129,7 +129,7 @@ export function LocationSelector({
                         })
                         setOpen(false)
                       }}
-                      className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
+                      className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary disabled:opacity-50"
                     >
                       <span className="min-w-0 truncate whitespace-nowrap">{project.name}</span>
                     </button>
@@ -149,7 +149,7 @@ export function LocationSelector({
                           setQuery('')
                           searchRef.current?.focus()
                         }}
-                        className="flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary"
+                        className="flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary"
                       >
                         {service.local ? (
                           <Monitor className="size-3.5 shrink-0" />
@@ -158,7 +158,7 @@ export function LocationSelector({
                         )}
                         <span className="min-w-0 flex-1 truncate whitespace-nowrap">{name}</span>
                         {status && (
-                          <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap text-right text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                          <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap text-right text-chrome-xs text-muted-foreground">
                             {status}
                           </span>
                         )}
@@ -174,17 +174,23 @@ export function LocationSelector({
           if (!value && !busy) setPending(undefined)
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>切换工作位置</DialogTitle>
           <DialogDescription>
             在{pending?.service.local ? '此计算机' : `远程 ${pending ? serviceLabel(pending.service) : ''}`}的“
             {pending?.name}”中创建新对话，带上文字、图片和输入模式。旧对话继续保留。
           </DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" disabled={busy} onClick={() => setPending(undefined)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="outline"
+              className="px-3.5 text-chrome-sm"
+              disabled={busy}
+              onClick={() => setPending(undefined)}
+            >
               取消
             </Button>
             <Button
+              className="px-3.5 text-chrome-sm"
               disabled={busy}
               onClick={() => {
                 if (!pending) return

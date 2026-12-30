@@ -28,14 +28,14 @@ export function VisualizationControls({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-medium">设计参数</span>
+        <span className="text-chrome-base font-medium">设计参数</span>
         <Button
           variant="ghost"
           size="icon-sm"
           aria-label="重置设计状态"
           onClick={() => store.replace(document.initialState)}
         >
-          <RotateCcw className="size-4" />
+          <RotateCcw className="size-3" />
         </Button>
       </div>
       {document.controls.map((control) => (
@@ -76,7 +76,7 @@ export function VisualizationControls({
                 value={Number(state[control.key])}
                 onChange={(event) => change(control.key, Number(event.target.value))}
               />
-              <output className="text-sm tabular-nums">
+              <output className="text-chrome-sm tabular-nums">
                 {state[control.key]}
                 {control.unit}
               </output>
@@ -93,7 +93,7 @@ export function VisualizationControls({
         </div>
       ))}
       {error && (
-        <p role="alert" className="break-words text-sm text-destructive">
+        <p role="alert" className="break-words text-chrome-sm text-destructive">
           {error}
         </p>
       )}

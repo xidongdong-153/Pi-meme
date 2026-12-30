@@ -28,13 +28,13 @@ export function SidebarSection({
   const contentId = useId()
   return (
     <section data-sidebar-section={id} className="min-w-0">
-      <div className="group/section-header flex min-h-6 items-center gap-1 pl-2 pr-1 pb-1">
+      <div className="group/section-header flex min-h-6 items-center gap-1 pl-2 pr-1 pb-[5px]">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={!collapsed}
           aria-controls={contentId}
-          className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded cursor-pointer"
+          className="flex min-w-0 flex-1 items-center gap-1 text-left text-chrome-xs font-medium text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded cursor-pointer"
         >
           <span className="truncate">{title}</span>
           <span
@@ -99,9 +99,9 @@ export function SidebarPreferencesMenu({
           type="button"
           aria-label="侧边栏显示选项"
           disabled={disabled}
-          className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
+          className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground/80 hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
         >
-          <SlidersHorizontal className="size-3.5" />
+          <SlidersHorizontal className="size-3" />
         </button>
       </Dropdown.DropdownMenuTrigger>
       <Dropdown.DropdownMenuContent
@@ -111,7 +111,7 @@ export function SidebarPreferencesMenu({
         className="w-56 min-w-56 rounded-2xl p-1"
       >
         <Dropdown.DropdownMenuSub>
-          <Dropdown.DropdownMenuSubTrigger className="min-h-7 gap-2 rounded-xl py-1 text-sm data-[state=open]:bg-secondary">
+          <Dropdown.DropdownMenuSubTrigger className="rounded-xl data-[state=open]:bg-secondary">
             <PanelLeft />
             整理侧边栏
           </Dropdown.DropdownMenuSubTrigger>
@@ -122,11 +122,11 @@ export function SidebarPreferencesMenu({
                 if (value === 'projects' || value === 'merged') onChange({ groupMode: value })
               }}
             >
-              <Dropdown.DropdownMenuRadioItem value="projects" className="min-h-7 gap-2 rounded-xl py-1 text-sm">
+              <Dropdown.DropdownMenuRadioItem value="projects" className="rounded-xl">
                 <Folder />
                 分项目显示
               </Dropdown.DropdownMenuRadioItem>
-              <Dropdown.DropdownMenuRadioItem value="merged" className="min-h-7 gap-2 rounded-xl py-1 text-sm">
+              <Dropdown.DropdownMenuRadioItem value="merged" className="rounded-xl">
                 <List />
                 合并显示
               </Dropdown.DropdownMenuRadioItem>
@@ -134,7 +134,7 @@ export function SidebarPreferencesMenu({
           </Dropdown.DropdownMenuSubContent>
         </Dropdown.DropdownMenuSub>
         <Dropdown.DropdownMenuSub>
-          <Dropdown.DropdownMenuSubTrigger className="min-h-7 gap-2 rounded-xl py-1 text-sm data-[state=open]:bg-secondary">
+          <Dropdown.DropdownMenuSubTrigger className="rounded-xl data-[state=open]:bg-secondary">
             <ArrowDownUp />
             聊天排序方式
           </Dropdown.DropdownMenuSubTrigger>
@@ -145,14 +145,14 @@ export function SidebarPreferencesMenu({
                 if (value === 'recent' || value === 'manual') onChange({ sortMode: value })
               }}
             >
-              <Dropdown.DropdownMenuRadioItem value="recent" className="min-h-7 rounded-xl py-1 text-sm">
+              <Dropdown.DropdownMenuRadioItem value="recent" className="rounded-xl">
                 最近更新
               </Dropdown.DropdownMenuRadioItem>
-              <Dropdown.DropdownMenuRadioItem value="manual" className="min-h-7 rounded-xl py-1 text-sm">
+              <Dropdown.DropdownMenuRadioItem value="manual" className="rounded-xl">
                 手动排序
               </Dropdown.DropdownMenuRadioItem>
             </Dropdown.DropdownMenuRadioGroup>
-            <p className="px-2 py-1 text-xs text-muted-foreground">可排序项支持拖动或方向键上下移动。</p>
+            <p className="px-2 py-1 text-chrome-xs text-muted-foreground">可排序项支持拖动或方向键上下移动。</p>
           </Dropdown.DropdownMenuSubContent>
         </Dropdown.DropdownMenuSub>
       </Dropdown.DropdownMenuContent>

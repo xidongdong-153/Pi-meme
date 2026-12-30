@@ -4,6 +4,7 @@ import type { DesktopStorageInfo, HostStorageInfo, StorageTarget } from '@pi-mem
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { SettingsCard, SettingsGroup, settingsControlClassName } from '@pi-meme/ui/components/settings'
+import { cn } from '@pi-meme/ui/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 
 function size(bytes: number) {
@@ -133,14 +134,14 @@ export function StorageSettings({
         <SettingsCard className="flex flex-col gap-3 divide-y-0 px-4 py-3" aria-busy={loading && !info}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
-              <h4 className="font-medium">应用数据目录</h4>
-              <p role="status" className="font-mono text-xs select-text" data-testid="storage-root">
+              <h4 className="text-chrome-base font-medium">应用数据目录</h4>
+              <p role="status" className="font-mono text-chrome-sm select-text" data-testid="storage-root">
                 <CrossfadeText className="grid min-h-4" textClassName="[overflow-wrap:anywhere]">
                   {info?.dataRoot ?? (loading ? '正在读取存储信息…' : '存储信息不可用')}
                 </CrossfadeText>
               </p>
               {bridge.storage && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-chrome-xs text-muted-foreground">
                   <CrossfadeText className="grid min-h-4">
                     {desktop
                       ? (desktop.maintenanceDisabledReason ?? (desktop.source === 'custom' ? '自定义目录' : '默认目录'))
@@ -176,11 +177,11 @@ export function StorageSettings({
               </div>
             )}
           </div>
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
+          <p className="text-chrome-sm leading-relaxed text-muted-foreground">
             保存会话、设置、模型凭据、技能、插件和应用创建的工作目录。不会移动外部项目目录。
           </p>
           {!bridge.storage && (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">当前连接仅支持查看存储目录。</p>
+            <p className="text-chrome-sm leading-relaxed text-muted-foreground">当前连接仅支持查看存储目录。</p>
           )}
           {!loading && !info && (
             <Button className={settingsControlClassName} variant="outline" size="sm" onClick={() => void load()}>
@@ -194,8 +195,8 @@ export function StorageSettings({
           <SettingsCard className="space-y-3 divide-y-0 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
-                <h4 className="font-medium">可清理缓存</h4>
-                <p role="status" className="text-[11px] text-muted-foreground">
+                <h4 className="text-chrome-base font-medium">可清理缓存</h4>
+                <p role="status" className="text-chrome-sm text-muted-foreground tabular-nums">
                   <CrossfadeText className="min-h-4 min-w-28">
                     {loading && !desktop
                       ? '正在统计…'
@@ -226,7 +227,7 @@ export function StorageSettings({
                 </Button>
               </div>
             </div>
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <p className="text-chrome-sm leading-relaxed text-muted-foreground">
               清理临时缓存，不会删除会话、设置、技能、插件或项目文件。
             </p>
             {desktop?.cacheError && (
@@ -240,7 +241,7 @@ export function StorageSettings({
       {!mobile && desktop && desktop.backupPaths.length > 0 && (
         <SettingsGroup title="迁移备份">
           <SettingsCard className="space-y-3 divide-y-0 px-4 py-3">
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <p className="text-chrome-sm leading-relaxed text-muted-foreground">
               原目录保留了会话和凭据，不会被缓存清理删除。旧 Worktree 副本仅作文件备份，不再作为活动 Worktree 使用。
             </p>
             {desktop.backupPaths.map((path) => (
@@ -279,7 +280,7 @@ export function StorageSettings({
           }
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>{confirmation === 'migrate' ? '迁移应用数据目录？' : '清理缓存并重启？'}</DialogTitle>
           <DialogDescription>
             {confirmation === 'migrate'
@@ -287,31 +288,31 @@ export function StorageSettings({
               : '仅清理可重新生成的缓存，然后重启应用。会话、模型凭据、技能、插件和项目文件不会删除。缓存可能在重启后重新生成。'}
           </DialogDescription>
           {confirmation === 'migrate' && target && (
-            <dl className="space-y-2 text-xs">
+            <dl className="space-y-2 text-chrome-xs">
               <dt className="text-muted-foreground">当前目录</dt>
               <dd className="break-all font-mono">{info?.dataRoot}</dd>
               <dt className="text-muted-foreground">新目录</dt>
               <dd className="break-all font-mono">{target.path}</dd>
               <dt className="text-muted-foreground">复制大小 / 目标可用空间</dt>
-              <dd>
+              <dd className="tabular-nums">
                 {size(target.bytes)} / {size(target.availableBytes)}
               </dd>
             </dl>
           )}
           {confirmation === 'cache' && desktop?.cacheBytes != null && (
-            <p className="text-sm">当前可清理：{size(desktop.cacheBytes)}</p>
+            <p className="text-chrome-base tabular-nums">当前可清理：{size(desktop.cacheBytes)}</p>
           )}
-          <p className="text-xs text-muted-foreground">
+          <p className="text-chrome-xs text-muted-foreground">
             请先保存草稿和文件，并结束本机任务及终端。重启会关闭当前窗口，并断开连接到此设备的其他窗口。
           </p>
           {error && (
-            <p role="alert" className="break-words text-sm text-destructive">
+            <p role="alert" className="break-words text-chrome-sm text-destructive">
               {error}
             </p>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <Button
-              className={settingsControlClassName}
+              className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
               variant="outline"
               disabled={action === 'restart'}
               onClick={() => {
@@ -321,7 +322,11 @@ export function StorageSettings({
             >
               取消
             </Button>
-            <Button className={settingsControlClassName} disabled={disabled} onClick={() => void confirm()}>
+            <Button
+              className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
+              disabled={disabled}
+              onClick={() => void confirm()}
+            >
               <CrossfadeText reserve={['正在准备重启…', '迁移并重启', '清理并重启']}>
                 {action === 'restart' ? '正在准备重启…' : confirmation === 'migrate' ? '迁移并重启' : '清理并重启'}
               </CrossfadeText>

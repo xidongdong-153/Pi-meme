@@ -591,7 +591,7 @@ export function SwarmBoard({
               rows={2}
               maxLength={32000}
               aria-label="消息正文"
-              className="min-h-10 resize-none border-0 bg-transparent py-1 ui-clear-end-close pl-2 text-[length:var(--text-chrome-sm)] leading-relaxed shadow-none focus-visible:ring-0"
+              className="min-h-10 resize-none border-0 bg-transparent py-1 ui-clear-end-close pl-2 text-chrome-sm leading-relaxed shadow-none focus-visible:ring-0"
               placeholder="写一条团队消息…"
               disabled={disabled}
               onChange={(event) => setText(event.target.value)}

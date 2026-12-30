@@ -45,7 +45,7 @@ export function ScheduleLocationSelector({
               onClick={() => onSelect(service.id)}
             >
               <span className="min-w-0 flex-1 truncate">{serviceLabel(service)}</span>
-              <span className="text-[11px] text-muted-foreground">{serviceStatus(service)}</span>
+              <span className="text-chrome-xs text-muted-foreground">{serviceStatus(service)}</span>
             </DropdownMenuItem>
           ))
         ) : (

@@ -155,11 +155,11 @@ export function GitMenu({
               title={currentBranch}
               disabled={busy || Boolean(disabledReason)}
               className={cn(
-                'flex h-6 max-w-[140px] min-w-0 shrink items-center gap-1 rounded-md px-2 text-[length:var(--text-chrome-sm)] text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
+                'flex h-6 max-w-[140px] min-w-0 shrink items-center gap-1 rounded-md px-2 text-chrome-sm text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
                 showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
               )}
             >
-              <GitBranch className="size-3.5 shrink-0" />
+              <GitBranch className="size-[13px] shrink-0" />
               <span className="min-w-0 truncate">{currentBranch}</span>
               <ChevronDown className="size-3 shrink-0" />
             </button>
@@ -174,15 +174,16 @@ export function GitMenu({
                 showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
               )}
             >
-              <Settings className="size-3.5" />
+              <Settings className="size-[13px]" />
             </button>
           )}
         </PopoverTrigger>
         <PopoverContent
+          variant="menu"
           side="top"
           align="end"
           aria-label="Git 工作位置"
-          className="flex w-60 max-w-[calc(100vw-24px)] flex-col gap-1 rounded-xl p-1"
+          className="flex w-60 max-w-[calc(100vw-24px)] flex-col gap-1"
           onOpenAutoFocus={(event) => {
             event.preventDefault()
             ;(searchRef.current ?? reviewRef.current)?.focus()
@@ -197,9 +198,9 @@ export function GitMenu({
                 setOpen(false)
                 onReview()
               }}
-              className="flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
+              className="flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary disabled:opacity-50"
             >
-              <FileDiff className="size-3.5 shrink-0" />
+              <FileDiff className="size-[13px] shrink-0" />
               查看变更
             </button>
           )}
@@ -207,7 +208,7 @@ export function GitMenu({
             <p
               role="status"
               title="当前目录非 Git 仓库。"
-              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+              className="truncate whitespace-nowrap px-2 py-1 text-chrome-xs text-muted-foreground"
             >
               当前目录非 Git 仓库。
             </p>
@@ -215,7 +216,7 @@ export function GitMenu({
             <p
               role="status"
               title={unavailable}
-              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+              className="truncate whitespace-nowrap px-2 py-1 text-chrome-xs text-muted-foreground"
             >
               {unavailable}
             </p>
@@ -223,7 +224,7 @@ export function GitMenu({
             <>
               <p
                 title={statusHint}
-                className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+                className="truncate whitespace-nowrap px-2 py-1 text-chrome-xs text-muted-foreground"
               >
                 {statusHint}
               </p>
@@ -233,7 +234,7 @@ export function GitMenu({
                 placeholder="搜索分支"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                className="h-7 text-[length:var(--text-chrome-sm)]"
+                className="h-7 text-chrome-sm"
               />
               <div
                 className="flex min-h-[72px] max-h-52 flex-col gap-1 overflow-y-auto py-1"
@@ -260,17 +261,17 @@ export function GitMenu({
                         if (branch.current) setOpen(false)
                         else void run(() => onSwitch(branch.ref), true)
                       }}
-                      className="flex min-h-7 w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
+                      className="flex min-h-7 w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary disabled:opacity-50"
                     >
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate whitespace-nowrap">{branchLabel}</span>
                         {occupiedLabel && (
-                          <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                          <span className="truncate whitespace-nowrap text-chrome-xs text-muted-foreground">
                             {occupiedLabel}
                           </span>
                         )}
                       </span>
-                      {branch.current && <Check className="size-3.5 shrink-0" />}
+                      {branch.current && <Check className="size-[13px] shrink-0" />}
                     </button>
                   )
                 })}
@@ -280,7 +281,7 @@ export function GitMenu({
                   type="button"
                   disabled={busy || !environment?.headSha || environment?.dirty}
                   onClick={() => startCreate('branch')}
-                  className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
+                  className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary disabled:opacity-50"
                 >
                   新建分支…
                 </button>
@@ -288,7 +289,7 @@ export function GitMenu({
                   type="button"
                   disabled={busy || !environment?.headSha}
                   onClick={() => startCreate('worktree')}
-                  className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
+                  className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary disabled:opacity-50"
                 >
                   新建 Worktree…
                 </button>
@@ -299,7 +300,7 @@ export function GitMenu({
             <p
               role="alert"
               title={operationError || error}
-              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-destructive"
+              className="truncate whitespace-nowrap px-2 py-1 text-chrome-xs text-destructive"
             >
               {operationError || error}
             </p>
@@ -320,7 +321,7 @@ export function GitMenu({
               : '从所选提交创建并切换分支，继续当前对话。'}
           </DialogDescription>
           {create === 'branch' && (
-            <FormField label="分支名称" className="text-sm">
+            <FormField label="分支名称">
               <Input
                 autoFocus
                 aria-label="新分支名称"
@@ -329,7 +330,7 @@ export function GitMenu({
               />
             </FormField>
           )}
-          <FormField label="起点" className="text-sm">
+          <FormField label="起点">
             <Select value={base} onValueChange={setBase}>
               <SelectTrigger
                 autoFocus={create === 'worktree'}
@@ -351,7 +352,7 @@ export function GitMenu({
             </Select>
           </FormField>
           {(operationError || error) && (
-            <p role="alert" className="break-words text-sm text-destructive">
+            <p role="alert" className="break-words text-chrome-sm text-destructive">
               {operationError || error}
             </p>
           )}

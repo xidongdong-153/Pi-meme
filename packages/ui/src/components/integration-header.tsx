@@ -24,7 +24,10 @@ export function IntegrationHeader({
 }) {
   const search = (
     <div className="relative min-w-0 flex-1">
-      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+      />
       <Input
         aria-label={searchLabel}
         placeholder={searchLabel}
@@ -40,8 +43,8 @@ export function IntegrationHeader({
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-            {description && <p className="mt-2 text-sm text-muted-foreground">{description}</p>}
+            <h1 className="text-chrome-page font-semibold tracking-tight">{title}</h1>
+            {description && <p className="mt-1 text-chrome-sm text-muted-foreground">{description}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-48 sm:w-56">{search}</div>

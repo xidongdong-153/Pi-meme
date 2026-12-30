@@ -131,7 +131,7 @@ export function PermissionPresetSelector({
           className={cn(
             'w-auto max-w-full shrink-0 cursor-pointer justify-center gap-1 border-0 bg-transparent text-muted-foreground shadow-none transition-colors enabled:hover:bg-muted/70 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted/70 data-[state=open]:text-foreground disabled:cursor-pointer disabled:opacity-100',
             showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
-            mobile ? 'min-h-9 rounded-lg px-2 text-xs' : 'h-6 rounded-md px-2 text-[length:var(--text-chrome-sm)]',
+            mobile ? 'min-h-9 rounded-lg px-2 text-xs' : 'h-6 rounded-md px-2 text-chrome-sm',
           )}
         >
           <Icon aria-hidden className="size-3.5 shrink-0" />
@@ -153,13 +153,11 @@ export function PermissionPresetSelector({
           )}
         >
           <SelectGroup>
-            <SelectLabel className="px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground">
-              Agent 权限
-            </SelectLabel>
+            <SelectLabel className="px-2 py-1 text-chrome-xs font-medium text-muted-foreground">Agent 权限</SelectLabel>
             {sandboxUnavailable && (
               <div
                 title={sandboxCapability?.reason || '沙箱不可用 · 逐条确认'}
-                className="mx-1 mb-1 flex min-w-0 items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-2 py-1 text-[length:var(--text-chrome-xs)] text-foreground"
+                className="mx-1 mb-1 flex min-w-0 items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-2 py-1 text-chrome-xs text-foreground"
               >
                 <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0 text-[var(--warning)]" />
                 <span className="min-w-0 truncate whitespace-nowrap">
@@ -172,7 +170,7 @@ export function PermissionPresetSelector({
               <div
                 role="status"
                 title="因 OS 沙箱不可用，「自动」已自动降级为「请求审查」。"
-                className="mx-1 mb-1 truncate whitespace-nowrap rounded-lg border border-border/70 bg-secondary/50 px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+                className="mx-1 mb-1 truncate whitespace-nowrap rounded-lg border border-border/70 bg-secondary/50 px-2 py-1 text-chrome-xs text-muted-foreground"
               >
                 沙箱不可用，「自动」已降级。
               </div>
@@ -192,7 +190,7 @@ export function PermissionPresetSelector({
                     <choice.icon aria-hidden className="mt-1 size-3.5 shrink-0" />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-                        <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                        <span className="truncate whitespace-nowrap text-chrome-base leading-snug text-foreground">
                           {choice.label}
                         </span>
                         {autoUnavailable && (
@@ -208,7 +206,7 @@ export function PermissionPresetSelector({
                       </span>
                       <span
                         title={choice.description}
-                        className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground"
+                        className="truncate whitespace-nowrap text-chrome-xs leading-snug text-muted-foreground"
                       >
                         {choice.description}
                       </span>
@@ -227,7 +225,7 @@ export function PermissionPresetSelector({
                 onKeyDown={(event) => event.stopPropagation()}
               >
                 <div className="flex min-w-0 items-center justify-between gap-2">
-                  <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground tabular-nums">
+                  <span className="truncate whitespace-nowrap text-chrome-xs text-muted-foreground tabular-nums">
                     已允许 {sessionRuleCount} 项
                   </span>
                   <button
@@ -235,7 +233,7 @@ export function PermissionPresetSelector({
                     disabled={clearingRules || !onClearSessionRules}
                     onClick={() => void handleClearSessionRules()}
                     className={cn(
-                      'inline-flex shrink-0 cursor-pointer items-center rounded-md px-2 text-[length:var(--text-chrome-xs)] text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+                      'inline-flex shrink-0 cursor-pointer items-center rounded-md px-2 text-chrome-xs text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
                       mobile ? 'min-h-9' : 'h-6',
                     )}
                   >
@@ -248,7 +246,7 @@ export function PermissionPresetSelector({
                   <p
                     role="alert"
                     title={`清除失败：${clearError}`}
-                    className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-[var(--destructive)]"
+                    className="truncate whitespace-nowrap text-chrome-xs text-[var(--destructive)]"
                   >
                     清除失败：{clearError}
                   </p>

@@ -48,7 +48,7 @@ export function HostDirectoryDialog({
         if (!open) onSelect(null)
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>选择项目目录</DialogTitle>
           <DialogDescription className="sr-only">在当前连接的设备上选择文件夹。</DialogDescription>
@@ -66,7 +66,7 @@ export function HostDirectoryDialog({
           </Button>
         </form>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-chrome-sm text-destructive">
             {error}
           </p>
         )}
@@ -74,10 +74,10 @@ export function HostDirectoryDialog({
           {directory?.parent && (
             <button
               type="button"
-              className="flex w-full items-center gap-2 rounded px-2 py-2 text-sm hover:bg-secondary"
+              className="flex min-h-7 w-full items-center gap-2 rounded px-2 py-1 text-chrome-sm hover:bg-secondary"
               onClick={() => void navigate(directory.parent!)}
             >
-              <ArrowUp className="size-4" />
+              <ArrowUp className="size-[13px]" />
               上一级
             </button>
           )}
@@ -85,22 +85,26 @@ export function HostDirectoryDialog({
             <button
               key={entry.path}
               type="button"
-              className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-secondary"
+              className="flex min-h-7 w-full items-center gap-2 rounded px-2 py-1 text-left text-chrome-sm hover:bg-secondary"
               onClick={() => void navigate(entry.path)}
             >
-              <Folder className="size-4 shrink-0 text-muted-foreground" />
+              <Folder className="size-[13px] shrink-0 text-muted-foreground" />
               {entry.name}
             </button>
           ))}
           {directory && !directory.entries.length && (
-            <p className="px-2 py-4 text-sm text-muted-foreground">没有子目录</p>
+            <p className="px-2 py-4 text-chrome-sm text-muted-foreground">没有子目录</p>
           )}
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => onSelect(null)}>
+          <Button variant="outline" className="px-3.5 text-chrome-sm" onClick={() => onSelect(null)}>
             取消
           </Button>
-          <Button disabled={!directory || loading} onClick={() => onSelect(directory!.path)}>
+          <Button
+            className="px-3.5 text-chrome-sm"
+            disabled={!directory || loading}
+            onClick={() => onSelect(directory!.path)}
+          >
             选择当前目录
           </Button>
         </div>

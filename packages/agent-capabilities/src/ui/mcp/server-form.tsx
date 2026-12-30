@@ -96,7 +96,7 @@ function KeyValueEditor({
                   onChange={(event) =>
                     onChange(rows.map((item) => (item.id === row.id ? { ...item, key: event.target.value } : item)))
                   }
-                  className={cn(settingsControlClassName, 'w-[38%] shrink-0 bg-background font-mono text-[11px]')}
+                  className={cn(settingsControlClassName, 'w-[38%] shrink-0 bg-background font-mono text-chrome-xs')}
                 />
                 <div className="relative min-w-0 flex-1">
                   <Input
@@ -111,7 +111,7 @@ function KeyValueEditor({
                     }
                     className={cn(
                       settingsControlClassName,
-                      'w-full bg-background font-mono text-[11px]',
+                      'w-full bg-background font-mono text-chrome-xs',
                       isSensitive && 'pr-8',
                     )}
                   />
@@ -143,7 +143,7 @@ function KeyValueEditor({
           })}
         </div>
       ) : (
-        <div className="rounded-lg border border-dashed border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+        <div className="rounded-lg border border-dashed border-border/60 px-3 py-2 text-chrome-xs text-muted-foreground">
           暂未添加，点击右上角「{addLabel}」按需配置。
         </div>
       )}
@@ -175,7 +175,7 @@ function ArgsListEditor({
         <div className="flex flex-col gap-2">
           {rows.map((row, index) => (
             <div key={row.id} className="flex items-center gap-2">
-              <span className="w-5 shrink-0 text-right font-mono text-[11px] text-muted-foreground select-none">
+              <span className="w-5 shrink-0 text-right font-mono text-chrome-xs text-muted-foreground select-none">
                 {index + 1}
               </span>
               <Input
@@ -187,7 +187,7 @@ function ArgsListEditor({
                 onChange={(event) =>
                   onChange(rows.map((item) => (item.id === row.id ? { ...item, value: event.target.value } : item)))
                 }
-                className={cn(settingsControlClassName, 'min-w-0 flex-1 bg-background font-mono text-[11px]')}
+                className={cn(settingsControlClassName, 'min-w-0 flex-1 bg-background font-mono text-chrome-xs')}
               />
               <Button
                 type="button"
@@ -204,7 +204,7 @@ function ArgsListEditor({
           ))}
         </div>
       ) : (
-        <div className="rounded-lg border border-dashed border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+        <div className="rounded-lg border border-dashed border-border/60 px-3 py-2 text-chrome-xs text-muted-foreground">
           无启动参数，点击右上角「添加参数」逐项填入。
         </div>
       )}
@@ -336,7 +336,7 @@ export function ServerForm({
   ) => (
     <FormField label={label} description={options?.description}>
       <Input
-        className={cn(settingsControlClassName, 'bg-background', options?.mono && 'font-mono text-[11px]')}
+        className={cn(settingsControlClassName, 'bg-background', options?.mono && 'font-mono text-chrome-xs')}
         aria-label={label}
         placeholder={options?.placeholder}
         value={typeof value === 'string' ? value : ''}
@@ -430,13 +430,13 @@ export function ServerForm({
           <Textarea
             id="mcp-advanced-json"
             aria-label="MCP 高级 JSON"
-            className="min-h-60 rounded-lg bg-background font-mono text-[11px] leading-relaxed select-text"
+            className="min-h-60 rounded-lg bg-background font-mono text-chrome-xs leading-relaxed select-text"
             rows={14}
             value={json}
             onChange={(event) => setJson(event.target.value)}
             disabled={busy}
           />
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-chrome-xs text-muted-foreground">
             支持配置 <code className="rounded bg-secondary px-1 py-0.5 font-mono">timeout</code>、
             <code className="rounded bg-secondary px-1 py-0.5 font-mono">exposure</code>、
             <code className="rounded bg-secondary px-1 py-0.5 font-mono">toolExposure</code> 与 OAuth 回调地址。
@@ -491,7 +491,7 @@ export function ServerForm({
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-foreground">{option.title}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">{option.hint}</span>
+                      <span className="block truncate text-chrome-xs text-muted-foreground">{option.hint}</span>
                     </span>
                   </button>
                 )
@@ -570,7 +570,7 @@ export function ServerForm({
                           <Input
                             disabled={busy}
                             autoComplete="off"
-                            className={cn(settingsControlClassName, 'bg-background font-mono text-[11px]')}
+                            className={cn(settingsControlClassName, 'bg-background font-mono text-chrome-xs')}
                             value={object(config.oauth) ? String(config.oauth.clientId ?? '') : ''}
                             onChange={(event) => {
                               const oauth = { ...(object(config.oauth) ? config.oauth : {}) }
@@ -586,7 +586,7 @@ export function ServerForm({
                               disabled={busy}
                               type={showSecret ? 'text' : 'password'}
                               autoComplete="off"
-                              className={cn(settingsControlClassName, 'bg-background pr-8 font-mono text-[11px]')}
+                              className={cn(settingsControlClassName, 'bg-background pr-8 font-mono text-chrome-xs')}
                               value={object(config.oauth) ? String(config.oauth.clientSecret ?? '') : ''}
                               onChange={(event) => {
                                 const oauth = { ...(object(config.oauth) ? config.oauth : {}) }
@@ -610,7 +610,7 @@ export function ServerForm({
                             disabled={busy}
                             autoComplete="off"
                             placeholder="空格分隔的权限范围"
-                            className={cn(settingsControlClassName, 'bg-background font-mono text-[11px]')}
+                            className={cn(settingsControlClassName, 'bg-background font-mono text-chrome-xs')}
                             value={object(config.oauth) ? String(config.oauth.scope ?? '') : ''}
                             onChange={(event) => {
                               const oauth = { ...(object(config.oauth) ? config.oauth : {}) }
@@ -698,7 +698,9 @@ export function ServerForm({
             取消
           </Button>
         </div>
-        {!advanced && <span className="text-[11px] text-muted-foreground">超时、暴露方式等可在高级 JSON 中设置</span>}
+        {!advanced && (
+          <span className="text-chrome-xs text-muted-foreground">超时、暴露方式等可在高级 JSON 中设置</span>
+        )}
       </div>
     </form>
   )

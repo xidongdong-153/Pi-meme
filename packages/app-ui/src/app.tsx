@@ -1630,7 +1630,7 @@ function AppContent({
   const composer = (
     <div data-testid="composer-area">
       {modelFallback && (
-        <p role="status" className="break-words px-3 pb-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+        <p role="status" className="break-words px-3 pb-1 text-chrome-xs text-muted-foreground">
           {modelFallback.previous.provider}/{modelFallback.previous.id} 已不可用。
           {modelFallback.replacement
             ? `当前使用 ${modelFallback.replacement.provider}/${modelFallback.replacement.id}。`
@@ -1639,7 +1639,7 @@ function AppContent({
       )}
       {!mobileWeb && chat.chat.running && liveChanges && <LiveTurnChanges changes={liveChanges} onView={viewChanges} />}
       {!mobileWeb && turnChanges.error && (
-        <p role="status" className="px-3 pb-1 text-[length:var(--text-chrome-xs)] text-destructive">
+        <p role="status" className="px-3 pb-1 text-chrome-xs text-destructive">
           {turnChanges.error}
         </p>
       )}
@@ -2156,7 +2156,7 @@ function AppContent({
               <Hand aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="truncate font-medium text-foreground">网页操作待续接：{item.title || item.url}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{item.reason}</p>
+                <p className="truncate text-chrome-xs text-muted-foreground">{item.reason}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Button
@@ -3719,14 +3719,16 @@ function AppContent({
           if (!open) navigation.cancelLeave()
         }}
       >
-        <DialogContent className="w-[min(calc(100vw-32px),360px)] rounded-2xl p-4">
+        <DialogContent size="confirm">
           <DialogTitle>放弃未保存的更改？</DialogTitle>
           <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={navigation.cancelLeave}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="outline" className="px-3.5 text-chrome-sm" onClick={navigation.cancelLeave}>
               继续编辑
             </Button>
-            <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
+            <Button className="px-3.5 text-chrome-sm" onClick={navigation.discardAndLeave}>
+              放弃修改并离开
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -3772,9 +3774,9 @@ function AppContent({
 
   const desktopSubpageHeader =
     route.kind === 'schedules' ? (
-      <span className="text-sm font-medium text-foreground">定时任务</span>
+      <span className="text-chrome-sm font-medium text-foreground">定时任务</span>
     ) : customizationOpen ? (
-      <span className="text-sm font-medium text-foreground">插件</span>
+      <span className="text-chrome-sm font-medium text-foreground">插件</span>
     ) : undefined
 
   const desktopSubpage =
@@ -4138,6 +4140,7 @@ function AppContent({
         }}
       >
         <DialogContent
+          size="confirm"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             const opener = confirmationReturnFocus.current
@@ -4154,11 +4157,13 @@ function AppContent({
         >
           <DialogTitle>放弃未保存的更改？</DialogTitle>
           <DialogDescription>离开后，当前未保存的修改将被丢弃。</DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={navigation.cancelLeave}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="outline" className="px-3.5 text-chrome-sm" onClick={navigation.cancelLeave}>
               继续编辑
             </Button>
-            <Button onClick={navigation.discardAndLeave}>放弃修改并离开</Button>
+            <Button className="px-3.5 text-chrome-sm" onClick={navigation.discardAndLeave}>
+              放弃修改并离开
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -4259,7 +4264,7 @@ function AppContent({
             if (!open) dismissCloseFilesGuard(false)
           }}
         >
-          <DialogContent>
+          <DialogContent size="confirm">
             <DialogTitle>关闭文件面板前保存修改？</DialogTitle>
             <DialogDescription>
               {closeFilesGuard
@@ -4272,23 +4277,29 @@ function AppContent({
                 : ''}
             </DialogDescription>
             {closeFilesGuard?.error ? (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="text-chrome-xs text-destructive">
                 {closeFilesGuard.error}
               </p>
             ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
               <Button
                 variant="outline"
+                className="px-3.5 text-chrome-sm"
                 disabled={Boolean(closeFilesGuard?.saving)}
                 onClick={() => dismissCloseFilesGuard(false)}
               >
                 取消
               </Button>
-              <Button variant="destructive" disabled={Boolean(closeFilesGuard?.saving)} onClick={discardAndCloseFiles}>
+              <Button
+                variant="destructive"
+                className="px-3.5 text-chrome-sm"
+                disabled={Boolean(closeFilesGuard?.saving)}
+                onClick={discardAndCloseFiles}
+              >
                 丢弃并关闭
               </Button>
               <Button
-                className="min-w-28"
+                className="min-w-28 px-3.5 text-chrome-sm"
                 disabled={Boolean(closeFilesGuard?.saving)}
                 onClick={() => void saveAllAndCloseFiles()}
               >

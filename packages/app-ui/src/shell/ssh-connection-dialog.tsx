@@ -96,9 +96,9 @@ export function SshConnectionDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent className="min-w-0 max-w-xl gap-4">
-        <div className="space-y-2 pr-6">
-          <DialogTitle className="text-base">{connection ? '编辑 SSH 连接' : '添加 SSH 连接'}</DialogTitle>
-          <DialogDescription className="text-[11px] leading-relaxed">
+        <div className="space-y-1.5 ui-clear-end-close">
+          <DialogTitle>{connection ? '编辑 SSH 连接' : '添加 SSH 连接'}</DialogTitle>
+          <DialogDescription>
             {step === 'discover' ? '选择已保存的 SSH 配置，或手动填写连接信息。' : '修改 SSH 连接信息。'}
           </DialogDescription>
         </div>
@@ -106,12 +106,12 @@ export function SshConnectionDialog({
           <>
             <div className={cn(settingsCardClassName, 'max-h-[min(24rem,50vh)] overflow-y-auto')}>
               {loading && candidates.length === 0 && (
-                <p role="status" className="px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
+                <p role="status" className="px-4 py-3 text-chrome-sm leading-relaxed text-muted-foreground">
                   正在读取 SSH 配置…
                 </p>
               )}
               {!loading && !candidates.length && !error && (
-                <p className="px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="px-4 py-3 text-chrome-sm leading-relaxed text-muted-foreground">
                   没有找到具体 SSH 别名，可以手动添加主机。
                 </p>
               )}
@@ -122,21 +122,21 @@ export function SshConnectionDialog({
                   <div key={candidate.target} className="min-w-0">
                     <label
                       className={cn(
-                        'flex min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-xs hover:bg-secondary/60',
+                        'flex min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-chrome-base hover:bg-secondary/60',
                         (exists || saving) && 'cursor-default opacity-60',
                       )}
                     >
-                      <Laptop aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                      <Laptop aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium [overflow-wrap:anywhere]">{candidate.target}</span>
                         <span
                           id={sourceId}
-                          className="mt-0.5 block text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
+                          className="mt-0.5 block text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]"
                         >
                           {candidate.source}
                         </span>
                       </span>
-                      {exists && <span className="shrink-0 text-[11px] text-muted-foreground">已添加</span>}
+                      {exists && <span className="shrink-0 text-chrome-xs text-muted-foreground">已添加</span>}
                       <input
                         type="checkbox"
                         aria-label={`选择 ${candidate.target}`}
@@ -156,7 +156,7 @@ export function SshConnectionDialog({
                       />
                     </label>
                     {candidateErrors[candidate.target] && (
-                      <p role="alert" className="break-words px-4 pb-3 text-[11px] text-destructive">
+                      <p role="alert" className="break-words px-4 pb-3 text-chrome-xs text-destructive">
                         {candidateErrors[candidate.target]}
                       </p>
                     )}
@@ -320,7 +320,7 @@ function SshConnectionForm({
         </div>
       </FormField>
       {parametersLocked && (
-        <p className="rounded-lg bg-secondary/60 p-3 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="rounded-lg bg-secondary/60 p-3 text-chrome-xs leading-relaxed text-muted-foreground">
           连接保持启用时只能修改名称。修改主机、SSH 端口或身份文件前，请先关闭连接开关。
         </p>
       )}
@@ -370,7 +370,7 @@ function SshConnectionForm({
             value={identityFile}
             onChange={(event) => setIdentityFile(event.target.value)}
           />
-          <span className="block text-[11px] font-normal leading-relaxed text-muted-foreground">
+          <span className="block text-chrome-xs font-normal leading-relaxed text-muted-foreground">
             留空使用已有 SSH 配置。私钥路径位于发起连接的设备，不会上传或复制。
           </span>
         </FormField>

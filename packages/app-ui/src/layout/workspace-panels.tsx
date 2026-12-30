@@ -1416,7 +1416,9 @@ export function WorkspacePanels({
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" side="bottom" className="w-56">
-                              <p className="px-2 py-1 text-[11px] text-muted-foreground">全局默认配置（新标签使用）</p>
+                              <p className="px-2 py-1 text-chrome-xs text-muted-foreground">
+                                全局默认配置（新标签使用）
+                              </p>
                               {browserProfiles.map((profile) => {
                                 const selected = profile.id === activeProfileId
                                 return (
@@ -1437,7 +1439,7 @@ export function WorkspacePanels({
                                 )
                               })}
                               <DropdownMenuSeparator />
-                              <p className="px-2 py-1 text-[11px] text-muted-foreground">以指定配置新建标签</p>
+                              <p className="px-2 py-1 text-chrome-xs text-muted-foreground">以指定配置新建标签</p>
                               {browserProfiles.map((profile) => (
                                 <DropdownMenuItem
                                   key={`new:${profile.id}`}
@@ -1638,7 +1640,7 @@ export function WorkspacePanels({
                               <button
                                 type="button"
                                 onClick={() => onBrowserSettings('bookmarks')}
-                                className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                                className="text-chrome-xs text-muted-foreground hover:text-foreground cursor-pointer"
                               >
                                 管理
                               </button>
@@ -1673,7 +1675,7 @@ export function WorkspacePanels({
                                         <span className="truncate">{site.title}</span>
                                       </p>
                                       {site.subtitle ? (
-                                        <p className="truncate text-[11px] leading-4 text-muted-foreground">
+                                        <p className="truncate text-chrome-xs leading-4 text-muted-foreground">
                                           {site.subtitle}
                                         </p>
                                       ) : null}
@@ -1747,7 +1749,7 @@ export function WorkspacePanels({
                                         {site.title}
                                       </p>
                                       {site.subtitle ? (
-                                        <p className="truncate text-[11px] leading-4 text-muted-foreground">
+                                        <p className="truncate text-chrome-xs leading-4 text-muted-foreground">
                                           {site.subtitle}
                                         </p>
                                       ) : null}

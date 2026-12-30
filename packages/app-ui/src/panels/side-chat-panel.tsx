@@ -52,7 +52,7 @@ export function SideChatPanel({
               size="sm"
               variant="ghost"
               onClick={onRetryClose}
-              className="h-6 shrink-0 gap-1 px-2 text-[11px] text-destructive hover:bg-destructive/20 hover:text-destructive"
+              className="h-6 shrink-0 gap-1 px-2 text-chrome-xs text-destructive hover:bg-destructive/20 hover:text-destructive"
             >
               <RefreshCw className="size-3" />
               重试

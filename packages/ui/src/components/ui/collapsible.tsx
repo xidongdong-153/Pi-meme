@@ -61,8 +61,8 @@ export function CollapsibleSection({
           : cn(
               'ui-disclosure-trigger flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl text-left text-foreground transition-colors duration-200 hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset disabled:cursor-default disabled:opacity-50 motion-reduce:transition-none',
               variant === 'panel'
-                ? cn('py-2 text-sm', actions ? 'pl-4 pr-2' : 'px-4')
-                : cn('py-2 text-xs', actions ? 'pl-2 pr-1' : 'px-2'),
+                ? cn('py-2 text-chrome-base', actions ? 'pl-4 pr-2' : 'px-4')
+                : cn('py-2 text-chrome-sm', actions ? 'pl-2 pr-1' : 'px-2'),
             ),
         triggerClassName,
       )}
@@ -71,7 +71,9 @@ export function CollapsibleSection({
         <>
           <span className="min-w-0">
             <span className="block break-words [overflow-wrap:anywhere]">{title}</span>
-            {description && <span className="mt-1 block truncate text-xs text-muted-foreground">{description}</span>}
+            {description && (
+              <span className="mt-1 block truncate text-chrome-sm text-muted-foreground">{description}</span>
+            )}
           </span>
           <span
             aria-hidden="true"
@@ -87,12 +89,17 @@ export function CollapsibleSection({
         <>
           <span className="min-w-0 flex-1">
             <span className="block break-words font-medium [overflow-wrap:anywhere]">{title}</span>
-            {description && <span className="mt-1 block truncate text-xs text-muted-foreground">{description}</span>}
+            {description && (
+              <span className="mt-1 block truncate text-chrome-sm text-muted-foreground">{description}</span>
+            )}
           </span>
           <span className="ui-disclosure-icon flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary/50 text-muted-foreground transition-colors duration-200 group-data-[state=open]/disclosure:bg-primary/10 group-data-[state=open]/disclosure:text-primary motion-reduce:transition-none">
             <ChevronRight
               aria-hidden="true"
-              className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[state=open]/disclosure:rotate-90 motion-reduce:transition-none"
+              className={cn(
+                'transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-[state=open]/disclosure:rotate-90 motion-reduce:transition-none',
+                variant === 'panel' ? 'size-3.5' : 'size-3',
+              )}
             />
           </span>
         </>

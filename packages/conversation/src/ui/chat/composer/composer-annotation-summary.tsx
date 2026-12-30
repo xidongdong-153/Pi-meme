@@ -75,7 +75,7 @@ export function ComposerAnnotationSummary({
                 <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-medium tabular-nums text-primary">
                   {index + 1}
                 </span>
-                <span className="truncate whitespace-nowrap rounded-md border border-border px-1 py-0.5 font-mono text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                <span className="truncate whitespace-nowrap rounded-md border border-border px-1 py-0.5 font-mono text-chrome-xs text-muted-foreground">
                   {annotationTargetLabel(value)}
                 </span>
                 <span className="min-w-0 flex-1" />
@@ -106,14 +106,14 @@ export function ComposerAnnotationSummary({
                   <Trash2 className="size-3.5" />
                 </Button>
               </div>
-              <p className="mt-1 truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+              <p className="mt-1 truncate whitespace-nowrap text-chrome-xs text-muted-foreground">
                 {annotationSourceLabel(value)}
               </p>
               {editing === id ? (
                 <div className="mt-2 flex flex-col gap-2">
                   <textarea
                     aria-label="编辑批注说明"
-                    className="min-h-14 w-full resize-none rounded-md border border-border bg-background p-2 text-[length:var(--text-chrome-sm)] outline-none"
+                    className="min-h-14 w-full resize-none rounded-md border border-border bg-background p-2 text-chrome-sm outline-none"
                     value={comment}
                     maxLength={16000}
                     placeholder="补充说明（选填）…"
@@ -144,7 +144,7 @@ export function ComposerAnnotationSummary({
               ) : (
                 <p
                   title={value.comment.trim() || annotationEmptyComment(value)}
-                  className={`mt-1 truncate whitespace-nowrap text-[length:var(--text-chrome-sm)] ${value.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
+                  className={`mt-1 truncate whitespace-nowrap text-chrome-sm ${value.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
                 >
                   {value.comment.trim() || annotationEmptyComment(value)}
                 </p>

@@ -320,7 +320,7 @@ export function FileTabBar({
                     }
                   }}
                   className={cn(
-                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1 rounded-md px-2 text-xs transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                    'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1 rounded-md px-2 text-chrome-sm transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                     mobile ? 'min-h-9 py-1' : 'h-7',
                     active
                       ? 'bg-secondary/80 text-foreground'
@@ -334,7 +334,9 @@ export function FileTabBar({
                     {name}
                   </span>
                   {disambiguator && (
-                    <span className="max-w-[7rem] truncate text-[10px] text-muted-foreground/80">{disambiguator}</span>
+                    <span className="max-w-[7rem] truncate text-chrome-xs text-muted-foreground/80">
+                      {disambiguator}
+                    </span>
                   )}
                   <button
                     type="button"
@@ -389,20 +391,22 @@ export function FileTabBar({
                       <ContextMenuSeparator />
                       {!splitActive && onSplitRight && canSplitRight && (
                         <ContextMenuItem onSelect={() => onSplitRight()}>
-                          <SquareSplitHorizontal className="size-4" />
+                          <SquareSplitHorizontal className="size-[13px]" />
                           <span className="flex-1">向右拆分</span>
-                          <span className="ml-3 text-[10px] text-muted-foreground">{splitShortcut}</span>
+                          <span className="ml-3 text-chrome-xs tabular-nums text-muted-foreground">
+                            {splitShortcut}
+                          </span>
                         </ContextMenuItem>
                       )}
                       {splitActive && onMoveTabToOtherGroup && (
                         <ContextMenuItem onSelect={() => onMoveTabToOtherGroup(tab.path)}>
-                          <SquareSplitHorizontal className="size-4" />
+                          <SquareSplitHorizontal className="size-[13px]" />
                           移至{otherSideLabel}组
                         </ContextMenuItem>
                       )}
                       {onCopyTabToOtherGroup && (
                         <ContextMenuItem onSelect={() => onCopyTabToOtherGroup(tab.path)}>
-                          <FolderInput className="size-4" />在{otherSideLabel}组打开副本
+                          <FolderInput className="size-[13px]" />在{otherSideLabel}组打开副本
                         </ContextMenuItem>
                       )}
                       {splitActive && groupSide === 'right' && onRequestCloseGroup && (
@@ -412,22 +416,22 @@ export function FileTabBar({
                   )}
                 <ContextMenuSeparator />
                 <ContextMenuItem disabled={tab.deletedOnDisk} onSelect={() => onRevealInTree(tab.path)}>
-                  <FolderSearch className="size-3.5" />
+                  <FolderSearch className="size-[13px]" />
                   在目录中定位
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => onCopyPath(tab.path, 'relative')}>
-                  <Copy className="size-3.5" />
+                  <Copy className="size-[13px]" />
                   复制相对路径
                 </ContextMenuItem>
                 <ContextMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopyPath(tab.path, 'absolute')}>
-                  <Copy className="size-3.5" />
+                  <Copy className="size-[13px]" />
                   复制绝对路径
                 </ContextMenuItem>
                 {onOpenExternalFile && !tab.deletedOnDisk && (
                   <>
                     <ContextMenuSeparator />
                     <ContextMenuItem onSelect={() => onOpenExternalFile(tab.path)}>
-                      <ExternalLink className="size-3.5" />
+                      <ExternalLink className="size-[13px]" />
                       在外部应用打开
                     </ContextMenuItem>
                   </>
@@ -454,7 +458,7 @@ export function FileTabBar({
             onClick={() => onSplitRight?.()}
             className={cn('text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
           >
-            <SquareSplitHorizontal className="size-3.5" />
+            <SquareSplitHorizontal className="size-[13px]" />
           </Button>
         )}
         {tabs.length > 0 && (
@@ -465,17 +469,17 @@ export function FileTabBar({
                 size="sm"
                 aria-label={`已打开文件（${tabs.length}）`}
                 className={cn(
-                  'gap-1 px-2 text-xs text-muted-foreground hover:text-foreground',
+                  'gap-1 px-2 text-chrome-sm text-muted-foreground hover:text-foreground',
                   mobile ? 'min-h-9 min-w-9' : 'h-7',
                 )}
               >
-                <span>{tabs.length}</span>
+                <span className="tabular-nums">{tabs.length}</span>
                 <ChevronDown className="size-3" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="bottom" className="max-h-80 w-72 overflow-y-auto">
-              <div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                <span className="truncate">已打开文件（{tabs.length}）</span>
+              <div className="flex items-center justify-between gap-2 px-2 py-1 text-chrome-xs font-medium text-muted-foreground">
+                <span className="truncate tabular-nums">已打开文件（{tabs.length}）</span>
                 <div className="flex shrink-0 items-center gap-2">
                   {cleanTabPaths.length > 0 && (
                     <button
@@ -516,11 +520,14 @@ export function FileTabBar({
                     <FileIcon path={name} className="size-3.5 shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div
-                        className={cn('truncate text-xs', tab.deletedOnDisk && 'line-through text-muted-foreground')}
+                        className={cn(
+                          'truncate text-chrome-sm',
+                          tab.deletedOnDisk && 'line-through text-muted-foreground',
+                        )}
                       >
                         {name}
                       </div>
-                      {dir && <div className="truncate text-[10px] text-muted-foreground">{dir}</div>}
+                      {dir && <div className="truncate text-chrome-xs text-muted-foreground">{dir}</div>}
                     </div>
                     {dirty && <span aria-label="未保存" className="size-1.5 shrink-0 rounded-full bg-primary" />}
                     <button

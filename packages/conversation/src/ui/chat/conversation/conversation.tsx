@@ -530,7 +530,7 @@ export const Conversation = React.memo(
               className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3"
               aria-busy={historyLoading}
             >
-              <div className="pointer-events-auto flex min-h-7 items-center gap-2 rounded-xl border border-border/80 bg-popover/95 px-3 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground shadow-sm backdrop-blur-xs">
+              <div className="pointer-events-auto flex min-h-7 items-center gap-2 rounded-xl border border-border/80 bg-popover/95 px-3 py-1 text-chrome-xs text-muted-foreground shadow-sm backdrop-blur-xs">
                 <span role="status" className={historyLoading ? 'ui-loading-delayed' : undefined}>
                   {historyLoading ? '正在加载更早记录…' : historyError}
                 </span>

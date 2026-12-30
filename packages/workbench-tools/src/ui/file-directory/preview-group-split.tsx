@@ -155,7 +155,7 @@ export function PreviewGroupSplit({
         hidden={!isCollapsed}
         inert={!isCollapsed}
         style={isCollapsed ? undefined : { display: 'none' }}
-        className="flex shrink-0 items-center justify-end gap-1 border-b border-[var(--surface-hairline)] bg-card/45 px-2 py-1 text-[11px]"
+        className="flex shrink-0 items-center justify-end gap-1 border-b border-[var(--surface-hairline)] bg-card/45 px-2 py-1 text-chrome-xs"
       >
         <span className="mr-auto text-muted-foreground">面板较窄，已临时折叠为单组（拉宽后自动恢复左右布局）</span>
         <CollapsedGroupSwitcher activeGroupId={activeGroupId} onSwitch={onActiveGroupFallback} />
@@ -226,7 +226,7 @@ function CollapsedGroupSwitcher({
         type="button"
         onClick={() => onSwitch('left')}
         className={cn(
-          'rounded px-2 py-1 text-[11px]',
+          'rounded px-2 py-1 text-chrome-xs',
           activeGroupId === 'left' ? 'bg-secondary text-foreground' : 'text-muted-foreground',
         )}
       >
@@ -236,7 +236,7 @@ function CollapsedGroupSwitcher({
         type="button"
         onClick={() => onSwitch('right')}
         className={cn(
-          'rounded px-2 py-1 text-[11px]',
+          'rounded px-2 py-1 text-chrome-xs',
           activeGroupId === 'right' ? 'bg-secondary text-foreground' : 'text-muted-foreground',
         )}
       >

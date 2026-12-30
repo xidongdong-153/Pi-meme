@@ -8,8 +8,8 @@ import { cn } from '@pi-meme/ui/lib/utils'
 export function ChangeCounts({ insertions, deletions }: Pick<TurnChangeSummary, 'insertions' | 'deletions'>) {
   return (
     <span className="inline-flex shrink-0 gap-1 font-mono tabular-nums">
-      <span className="text-emerald-600 dark:text-emerald-400">+{insertions}</span>
-      <span className="text-rose-600 dark:text-rose-400">−{deletions}</span>
+      <span className="text-[var(--color-success)]">+{insertions}</span>
+      <span className="text-destructive">−{deletions}</span>
     </span>
   )
 }

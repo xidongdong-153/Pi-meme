@@ -740,7 +740,7 @@ export function MemorySettings({
           if (!open && !saving) setConfirmation(undefined)
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>{confirmation?.kind === 'clear' ? '清空当前 Host 的全部记忆？' : '删除这条记忆？'}</DialogTitle>
           <DialogDescription>
             {confirmation?.kind === 'clear'
@@ -748,21 +748,30 @@ export function MemorySettings({
               : '保留聊天记录，关联的旧消息不再参与自动学习。已进入会话的内容仍保留。'}
           </DialogDescription>
           {memory.writeError && (
-            <div role="alert" className="space-y-1 text-sm text-destructive">
+            <div role="alert" className="space-y-1 text-chrome-sm text-destructive">
               <p>{memory.writeError}</p>
               <p>若内容已经变化，请取消后重新读取并确认。</p>
             </div>
           )}
           {!connected && (
-            <p role="status" className="text-sm text-destructive">
+            <p role="status" className="text-chrome-sm text-destructive">
               服务未连接，无法提交。
             </p>
           )}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" disabled={saving} onClick={() => setConfirmation(undefined)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="outline"
+              className="px-3.5 text-chrome-sm"
+              disabled={saving}
+              onClick={() => setConfirmation(undefined)}
+            >
               取消
             </Button>
-            <Button disabled={!memory.writable} onClick={() => void confirmMutation()}>
+            <Button
+              className="px-3.5 text-chrome-sm"
+              disabled={!memory.writable}
+              onClick={() => void confirmMutation()}
+            >
               {saving ? '正在提交…' : confirmation?.kind === 'clear' ? '清空全部' : '删除'}
             </Button>
           </div>
@@ -774,14 +783,15 @@ export function MemorySettings({
           if (!open) setPendingLeave(null)
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>丢弃未保存的记忆修改？</DialogTitle>
           <DialogDescription>当前草稿尚未保存到 Host，离开后不会保留。</DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPendingLeave(null)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="outline" className="px-3.5 text-chrome-sm" onClick={() => setPendingLeave(null)}>
               继续编辑
             </Button>
             <Button
+              className="px-3.5 text-chrome-sm"
               onClick={() => {
                 resetDraft()
                 const action = pendingLeave

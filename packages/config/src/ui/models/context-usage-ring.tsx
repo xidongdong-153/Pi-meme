@@ -124,10 +124,10 @@ export function ContextUsageRing({
         className="flex w-[288px] max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl border border-border/70 p-3 select-none"
       >
         <div className="flex flex-col gap-1">
-          <div className="text-[length:var(--text-chrome-xs)] text-muted-foreground">{metricLabels.context}</div>
+          <div className="text-chrome-xs text-muted-foreground">{metricLabels.context}</div>
           <div className="flex items-baseline justify-between gap-2 tabular-nums">
-            <span className="text-[length:var(--text-chrome-sm)] font-medium text-foreground">{label}</span>
-            <span className="font-mono text-[length:var(--text-chrome-xs)] text-muted-foreground">{tokenLabel}</span>
+            <span className="text-chrome-sm font-medium text-foreground">{label}</span>
+            <span className="font-mono text-chrome-xs text-muted-foreground">{tokenLabel}</span>
           </div>
         </div>
         {parts.length > 0 && (
@@ -144,14 +144,14 @@ export function ContextUsageRing({
                 />
               ))}
             </div>
-            <div className="flex flex-col gap-1 text-[length:var(--text-chrome-xs)] tabular-nums">
+            <div className="flex flex-col gap-1 text-chrome-xs tabular-nums">
               {parts.map((part) => (
                 <div key={part.kind} className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
                     <span className="size-1.5 shrink-0 rounded-full" style={{ background: colors[part.kind] }} />
                     <span className="truncate whitespace-nowrap">{labels[part.kind]}</span>
                   </div>
-                  <span className="shrink-0 font-mono text-[length:var(--text-chrome-xs)] text-foreground">
+                  <span className="shrink-0 font-mono text-chrome-xs text-foreground">
                     {formatTokenCount(part.tokens)}
                   </span>
                 </div>
@@ -163,7 +163,7 @@ export function ContextUsageRing({
           <div className="border-t border-[var(--surface-hairline)] pt-1">
             <button
               type="button"
-              className="h-7 w-full rounded-lg px-2 text-left text-[length:var(--text-chrome-xs)] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-7 w-full rounded-lg px-2 text-left text-chrome-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 setOpen(false)
                 onOpenContext()

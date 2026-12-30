@@ -183,10 +183,10 @@ function ToolActivityRowContent({
 
           {fileChange && (
             <span className="inline-flex shrink-0 gap-1 font-mono tabular-nums">
-              <span className="group-hover/tool-toggle:text-emerald-600 group-focus-visible/tool-toggle:text-emerald-600 dark:group-hover/tool-toggle:text-emerald-400 dark:group-focus-visible/tool-toggle:text-emerald-400">
+              <span className="group-hover/tool-toggle:text-[var(--color-success)] group-focus-visible/tool-toggle:text-[var(--color-success)]">
                 +{fileChange.insertions}
               </span>
-              <span className="group-hover/tool-toggle:text-rose-600 group-focus-visible/tool-toggle:text-rose-600 dark:group-hover/tool-toggle:text-rose-400 dark:group-focus-visible/tool-toggle:text-rose-400">
+              <span className="group-hover/tool-toggle:text-destructive group-focus-visible/tool-toggle:text-destructive">
                 −{fileChange.deletions}
               </span>
             </span>

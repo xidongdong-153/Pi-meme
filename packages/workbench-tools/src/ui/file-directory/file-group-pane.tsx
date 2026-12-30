@@ -694,10 +694,10 @@ export const FileGroupPane = memo(
         {activeTab?.externalConflict && (
           <div
             role="status"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-secondary/60 px-3 py-2 text-xs"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-secondary/60 px-3 py-2 text-chrome-sm"
           >
             <span className="flex items-center gap-1 text-foreground">
-              <AlertTriangle className="size-3.5 shrink-0 text-primary" />
+              <AlertTriangle className="size-[13px] shrink-0 text-primary" />
               文件已被外部修改，本地仍有未保存改动。
             </span>
             <div className="flex items-center gap-1">
@@ -705,7 +705,7 @@ export const FileGroupPane = memo(
                 <Button
                   size="sm"
                   variant="outline"
-                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                  className={cn(mobile ? 'h-9' : 'h-6 px-2 text-chrome-xs')}
                   onClick={() => setConflictDiffOpen(true)}
                 >
                   查看差异
@@ -714,7 +714,7 @@ export const FileGroupPane = memo(
               <Button
                 size="sm"
                 variant="outline"
-                className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                className={cn(mobile ? 'h-9' : 'h-6 px-2 text-chrome-xs')}
                 onClick={() => store.resolveExternalConflict(root, activeTab.path, 'reload')}
               >
                 重新加载
@@ -722,7 +722,7 @@ export const FileGroupPane = memo(
               <Button
                 size="sm"
                 variant="ghost"
-                className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                className={cn(mobile ? 'h-9' : 'h-6 px-2 text-chrome-xs')}
                 onClick={() => store.resolveExternalConflict(root, activeTab.path, 'keep-local')}
               >
                 保留本地
@@ -734,7 +734,7 @@ export const FileGroupPane = memo(
         {activeTab?.preview && activeTab.error && (
           <div
             role="alert"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-destructive/10 px-3 py-2 text-chrome-sm text-destructive"
           >
             <span className="min-w-0 flex-1 break-words">{activeTab.error}</span>
             {activeDirty && activeCanWrite && (
@@ -742,7 +742,7 @@ export const FileGroupPane = memo(
                 size="sm"
                 variant="outline"
                 disabled={activeTab.saving}
-                className={cn(mobile ? 'h-9' : 'h-6 px-2 text-[11px]')}
+                className={cn(mobile ? 'h-9' : 'h-6 px-2 text-chrome-xs')}
                 onClick={() => void store.saveTab(root, activeTab.path)}
               >
                 重试保存
@@ -796,8 +796,8 @@ export const FileGroupPane = memo(
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
               <AlertTriangle className="size-8 text-destructive/80" />
               <div className="flex flex-col gap-1">
-                <p className="text-sm font-medium text-foreground">无法读取文件</p>
-                <p className="max-w-md break-words text-xs text-destructive">{activeTab.error}</p>
+                <p className="text-chrome-base font-medium text-foreground">无法读取文件</p>
+                <p className="max-w-md break-words text-chrome-sm text-destructive">{activeTab.error}</p>
               </div>
               <div className="flex items-center gap-2">
                 <Button size="sm" variant="outline" onClick={() => void store.reloadTab(root, activeTab.path)}>
@@ -909,7 +909,7 @@ function GroupEmptyPane({
       data-empty-group={groupId}
     >
       <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
-        <p className="text-sm text-foreground">
+        <p className="text-chrome-base text-foreground">
           {splitActive ? '从左侧目录选择文件，或点上方「快速打开」' : '从左侧目录选择文件开始浏览或编辑'}
         </p>
         <div className="mt-1 flex items-center gap-2">
@@ -926,7 +926,7 @@ function GroupEmptyPane({
 
       {recentPaths.length > 0 && (
         <div className="flex w-full max-w-sm flex-col gap-2">
-          <div className="flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground">
+          <div className="flex items-center gap-1 px-1 text-chrome-xs font-medium text-muted-foreground">
             <span>最近打开</span>
           </div>
           <ul className="rounded-xl bg-card/45 p-1">
@@ -941,8 +941,8 @@ function GroupEmptyPane({
                   )}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs text-foreground">{path.split('/').at(-1)}</span>
-                    <span className="block truncate text-[10px] text-muted-foreground">{path}</span>
+                    <span className="block truncate text-chrome-base text-foreground">{path.split('/').at(-1)}</span>
+                    <span className="block truncate text-chrome-xs text-muted-foreground">{path}</span>
                   </span>
                 </button>
               </li>

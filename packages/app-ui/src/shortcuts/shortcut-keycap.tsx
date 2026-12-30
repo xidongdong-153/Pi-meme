@@ -15,7 +15,7 @@ export function ShortcutKeycap({
   }
   const parts = keybindingDisplayParts(binding, platform)
   return (
-    <span className={cn('inline-flex items-center gap-1 font-mono text-[11px]', className)}>
+    <span className={cn('inline-flex items-center gap-1 font-mono text-chrome-xs', className)}>
       {parts.map((part, index) => (
         <kbd
           key={`${part}-${index}`}

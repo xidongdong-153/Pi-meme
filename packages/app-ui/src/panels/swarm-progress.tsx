@@ -160,7 +160,10 @@ export function SwarmProgress({
   const frameSummary = (
     <div className="flex flex-col gap-1">
       {caption && (
-        <p className="line-clamp-2 text-[13px] font-medium leading-relaxed [overflow-wrap:anywhere]" title={caption}>
+        <p
+          className="line-clamp-2 text-chrome-base font-medium leading-relaxed [overflow-wrap:anywhere]"
+          title={caption}
+        >
           {caption}
         </p>
       )}
@@ -175,7 +178,7 @@ export function SwarmProgress({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="swarm-caption">进度</h3>
         {time && (
-          <time dateTime={timestamp} className="text-[11px] text-muted-foreground tabular-nums">
+          <time dateTime={timestamp} className="text-chrome-xs text-muted-foreground tabular-nums">
             {time}
           </time>
         )}
@@ -243,7 +246,7 @@ export function SwarmProgress({
           }}
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-8">
-            <DialogTitle className="text-sm">完整时间线</DialogTitle>
+            <DialogTitle>完整时间线</DialogTitle>
             <span className="text-xs text-muted-foreground tabular-nums">{position}</span>
             <time dateTime={timestamp} className="text-xs text-muted-foreground tabular-nums">
               {time}
@@ -335,7 +338,7 @@ export function SwarmProgress({
           {!isCurrent && (
             <div className="flex justify-end">
               <SwarmTextButton
-                className="text-[11px] text-muted-foreground hover:text-foreground"
+                className="text-chrome-xs text-muted-foreground hover:text-foreground"
                 onClick={() => selectFrame(lastIndex)}
               >
                 回到当前

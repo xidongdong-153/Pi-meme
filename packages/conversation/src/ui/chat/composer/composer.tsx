@@ -310,7 +310,7 @@ export function Composer({
         {!mobile && statusBadges}
 
         {editingQueue && (
-          <div className="mb-1 flex h-7 items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2 text-[length:var(--text-chrome-sm)]">
+          <div className="mb-1 flex h-7 items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2 text-chrome-sm">
             <span className="truncate text-foreground">正在编辑排队消息</span>
             <button
               type="button"

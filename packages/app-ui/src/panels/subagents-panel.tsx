@@ -145,7 +145,7 @@ const ReadOnlyConversation = memo(
                 className="swarm-avatar size-8"
               />
               <div className="min-w-0 flex-1">
-                <h3 className="truncate text-[13px] font-semibold" title={displayName}>
+                <h3 className="truncate text-chrome-base font-semibold" title={displayName}>
                   {displayName}
                 </h3>
                 {(status || model) && (
@@ -167,7 +167,7 @@ const ReadOnlyConversation = memo(
               </div>
               <Badge
                 variant="outline"
-                className="shrink-0 bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground"
+                className="shrink-0 bg-secondary/70 px-2 text-chrome-xs font-medium text-muted-foreground"
               >
                 只读
               </Badge>
@@ -649,18 +649,18 @@ function SwarmContent({
               <button
                 type="button"
                 onClick={onStartSwarm}
-                className="inline-flex cursor-pointer items-center rounded border border-border/80 bg-secondary/80 px-1.5 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex cursor-pointer items-center rounded border border-border/80 bg-secondary/80 px-1.5 py-0.5 font-mono text-chrome-xs text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 /swarm
               </button>
             ) : (
-              <code className="inline-flex items-center rounded border border-border/80 bg-secondary/80 px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+              <code className="inline-flex items-center rounded border border-border/80 bg-secondary/80 px-1.5 py-0.5 font-mono text-chrome-xs text-foreground">
                 /swarm
               </code>
             )}{' '}
             开始。
           </p>
-          <p role="status" className="mt-4 inline-flex items-center gap-1 text-[11px] text-muted-foreground/70">
+          <p role="status" className="mt-4 inline-flex items-center gap-1 text-chrome-xs text-muted-foreground/70">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground/50" />
             {connected ? '正在监听蜂群动态' : '离线，恢复连接后自动同步'}
           </p>
@@ -678,7 +678,7 @@ function SwarmContent({
                 {snapshot.team.title || '蜜蜂模式'}
               </h2>
               <span
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary/70 px-2 py-0.5 text-[11px] text-muted-foreground"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary/70 px-2 py-0.5 text-chrome-xs text-muted-foreground"
                 role="status"
               >
                 <span
@@ -736,7 +736,7 @@ function SwarmContent({
                   aria-controls={`${id}-panel-${key}`}
                   tabIndex={selected ? 0 : -1}
                   className={cn(
-                    'relative min-h-10 min-w-0 gap-1 rounded-none px-0 text-[13px] hover:bg-transparent focus-visible:ring-inset',
+                    'relative min-h-10 min-w-0 gap-1 rounded-none px-0 text-chrome-base hover:bg-transparent focus-visible:ring-inset',
                     selected
                       ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary'
                       : 'text-muted-foreground hover:text-foreground',

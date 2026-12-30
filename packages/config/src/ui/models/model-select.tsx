@@ -52,7 +52,7 @@ export function ModelSelect({
             <SelectItem
               key={key(model)}
               value={key(model)}
-              className="min-h-7 min-w-0 rounded-lg px-2 py-1 text-[length:var(--text-chrome-sm)] [&>span:first-child]:block [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1 [&>span:first-child]:overflow-hidden"
+              className="min-h-7 min-w-0 rounded-lg px-2 py-1 text-chrome-sm [&>span:first-child]:block [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1 [&>span:first-child]:overflow-hidden"
             >
               <span
                 title={`${model.provider} / ${model.name ?? model.id}`}

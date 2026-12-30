@@ -117,7 +117,7 @@ export function SessionSearchDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="gap-3 p-4 sm:max-w-2xl"
+        className="gap-3 p-5 sm:max-w-2xl"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           restoreFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -134,7 +134,7 @@ export function SessionSearchDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             搜索聊天
-            {shortcutLabel && <kbd className="text-xs font-normal text-muted-foreground">{shortcutLabel}</kbd>}
+            {shortcutLabel && <kbd className="text-chrome-xs font-normal text-muted-foreground">{shortcutLabel}</kbd>}
           </DialogTitle>
           <DialogDescription className="sr-only">
             搜索标题和聊天正文，可按服务或项目筛选。上下方向键选择，回车打开。
@@ -221,12 +221,12 @@ export function SessionSearchDialog({
           }}
         />
         {searching && (
-          <p role="status" className="text-xs text-muted-foreground">
+          <p role="status" className="text-chrome-xs text-muted-foreground">
             正在搜索历史正文…
           </p>
         )}
         {errors.map((error) => (
-          <p key={error.serviceId} role="alert" className="break-words text-xs text-destructive">
+          <p key={error.serviceId} role="alert" className="break-words text-chrome-xs text-destructive">
             {serviceLabels?.[error.serviceId] ?? '当前服务'}的正文搜索失败：{error.message}
           </p>
         ))}
@@ -247,19 +247,19 @@ export function SessionSearchDialog({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => select(entry)}
               className={cn(
-                'cursor-pointer rounded-lg px-3 py-2 text-sm',
+                'cursor-pointer rounded-lg px-3 py-2 text-chrome-base',
                 selectedIndex === index ? 'bg-secondary' : 'hover:bg-secondary/60',
               )}
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sidebarSessionTitle(entry.session)}</div>
-                <div className="max-w-[45%] shrink-0 truncate text-right text-xs text-muted-foreground">
+                <div className="max-w-[45%] shrink-0 truncate text-right text-chrome-xs text-muted-foreground">
                   {entry.projectName}
                   {serviceLabels?.[entry.serviceId] ? ` · ${serviceLabels[entry.serviceId]}` : ''}
                 </div>
               </div>
               {(matches.get(entry.key) || entry.session.firstMessage) && (
-                <p className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground">
+                <p className="mt-1 line-clamp-2 break-words text-chrome-xs text-muted-foreground">
                   {matches.get(entry.key) ??
                     skillMessageText(entry.session.firstMessage ?? '')
                       .replace(/\s+/g, ' ')
@@ -269,7 +269,7 @@ export function SessionSearchDialog({
             </div>
           ))}
           {!results.length && !searching && (
-            <p className="py-8 text-center text-sm text-muted-foreground">没有找到聊天</p>
+            <p className="py-8 text-center text-chrome-sm text-muted-foreground">没有找到聊天</p>
           )}
         </div>
         {allResults.length > limit && (

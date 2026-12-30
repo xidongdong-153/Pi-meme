@@ -44,8 +44,8 @@ export function CategoryTabs<T extends string>({
             document.getElementById(`${idPrefix}-${next.id}`)?.focus()
           }}
           className={cn(
-            'px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            compact ? 'h-8 rounded-lg text-xs' : 'rounded-xl py-2 text-sm',
+            'px-3 text-chrome-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            compact ? 'h-7 rounded-lg' : 'h-8 rounded-lg',
             value === entry.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >

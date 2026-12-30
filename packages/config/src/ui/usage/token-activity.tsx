@@ -192,7 +192,7 @@ export function TokenActivity({ daily, today }: { daily: DailyTokenUsage[]; toda
 
           <div
             className={cn(
-              'mt-2 grid text-[11px] text-muted-foreground',
+              'mt-2 grid text-chrome-xs text-muted-foreground',
               period === 'month' ? 'grid-cols-12 gap-1 text-center @min-[480px]/activity:gap-2' : '',
             )}
             style={period === 'month' ? undefined : { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
@@ -217,7 +217,7 @@ export function TokenActivity({ daily, today }: { daily: DailyTokenUsage[]; toda
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-chrome-xs text-muted-foreground">
         <div className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
           <span>{total ? `${year}年累计 ${total.toLocaleString('zh-CN')} Token` : `${year}年暂无 Token 活动`}</span>
           <span role="status" className="text-foreground">

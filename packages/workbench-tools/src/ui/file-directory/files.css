@@ -1123,17 +1123,17 @@
 
 /* ---- 文内查找高亮（CodeMirror & Markdown CSS Custom Highlight API 统一语义） ---- */
 :root {
-  --file-find-match-bg: rgba(234, 179, 8, 0.28);
-  --file-find-active-bg: rgba(245, 158, 11, 0.52);
-  --file-find-active-outline: rgba(217, 119, 6, 0.88);
-  --file-find-scope-bg: color-mix(in srgb, var(--primary) 12%, transparent);
-}
-
-.dark {
   --file-find-match-bg: rgba(234, 179, 8, 0.24);
   --file-find-active-bg: rgba(245, 158, 11, 0.46);
   --file-find-active-outline: rgba(251, 191, 36, 0.9);
   --file-find-scope-bg: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+:root[data-appearance='light'] {
+  --file-find-match-bg: rgba(234, 179, 8, 0.28);
+  --file-find-active-bg: rgba(245, 158, 11, 0.52);
+  --file-find-active-outline: rgba(217, 119, 6, 0.88);
+  --file-find-scope-bg: color-mix(in srgb, var(--primary) 12%, transparent);
 }
 
 .file-editor .cm-find-scope {

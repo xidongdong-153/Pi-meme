@@ -117,11 +117,13 @@ export function FileListPathMenu({
       </ContextMenuTrigger>
       {(target || canCreate) && (
         <ContextMenuContent className="max-w-[min(20rem,var(--radix-context-menu-content-available-width))]">
-          {target && <p className="px-2 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{target.path}</p>}
+          {target && (
+            <p className="px-2 py-2 text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">{target.path}</p>
+          )}
           {target && target.kind === 'file' && openPathSet?.has(target.path) && onCloseTab && (
             <>
               <ContextMenuItem onSelect={() => onCloseTab(target.path)}>
-                <X className="size-3.5" />
+                <X className="size-[13px]" />
                 关闭对应标签页
               </ContextMenuItem>
               <ContextMenuSeparator />
@@ -131,13 +133,13 @@ export function FileListPathMenu({
             <>
               {onNewFile && (
                 <ContextMenuItem onSelect={() => onNewFile(createParentDir)}>
-                  <FilePlus className="size-3.5" />
+                  <FilePlus className="size-[13px]" />
                   新建文件
                 </ContextMenuItem>
               )}
               {onNewFolder && (
                 <ContextMenuItem onSelect={() => onNewFolder(createParentDir)}>
-                  <FolderPlus className="size-3.5" />
+                  <FolderPlus className="size-[13px]" />
                   新建文件夹
                 </ContextMenuItem>
               )}
@@ -146,7 +148,7 @@ export function FileListPathMenu({
           )}
           {target && canRename && onRename && (
             <ContextMenuItem onSelect={() => onRename(target.path, target.kind)}>
-              <Pencil className="size-3.5" />
+              <Pencil className="size-[13px]" />
               重命名
             </ContextMenuItem>
           )}
@@ -155,7 +157,7 @@ export function FileListPathMenu({
               onSelect={() => onDelete(target.path, target.kind)}
               className="text-destructive focus:text-destructive"
             >
-              <Trash2 className="size-3.5" />
+              <Trash2 className="size-[13px]" />
               删除
             </ContextMenuItem>
           )}
@@ -163,11 +165,11 @@ export function FileListPathMenu({
           {target && (
             <>
               <ContextMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopy(target.path, 'absolute')}>
-                <Copy className="size-3.5" />
+                <Copy className="size-[13px]" />
                 复制绝对路径
               </ContextMenuItem>
               <ContextMenuItem onSelect={() => onCopy(target.path, 'relative')}>
-                <Copy className="size-3.5" />
+                <Copy className="size-[13px]" />
                 复制相对路径
               </ContextMenuItem>
             </>
@@ -177,13 +179,13 @@ export function FileListPathMenu({
               <ContextMenuSeparator />
               {onOpenInRight && (
                 <ContextMenuItem onSelect={() => onOpenInRight(target.path)}>
-                  <SquareSplitHorizontal className="size-4" />
+                  <SquareSplitHorizontal className="size-[13px]" />
                   在右侧打开
                 </ContextMenuItem>
               )}
               {onOpenInOtherGroup && (
                 <ContextMenuItem onSelect={() => onOpenInOtherGroup(target.path)}>
-                  <FolderInput className="size-4" />
+                  <FolderInput className="size-[13px]" />
                   在另一组打开
                 </ContextMenuItem>
               )}
@@ -193,7 +195,7 @@ export function FileListPathMenu({
             <>
               <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => onOpenExternalFile(target.path)}>
-                <ExternalLink className="size-3.5" />
+                <ExternalLink className="size-[13px]" />
                 在外部应用打开
               </ContextMenuItem>
             </>

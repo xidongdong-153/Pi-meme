@@ -64,10 +64,15 @@
   --text-ui: 14px;
   --text-body: 14px;
   --text-heading: 28px;
-  /* 独立于 .composer-dock / rem 的桌面控件字阶，Portal 浮层同样生效并带上限阻尼。 */
-  --text-chrome-base: clamp(11.5px, calc(var(--text-ui) - 1.5px), 15.5px);
-  --text-chrome-sm: clamp(11px, calc(var(--text-ui) - 2px), 15px);
-  --text-chrome-xs: clamp(10.5px, calc(var(--text-ui) - 3px), 13.5px);
+  /* 独立于 .composer-dock / rem 的 5 档桌面控件字阶，Portal 浮层同样生效并带上限阻尼。 */
+  --text-chrome-page: clamp(16px, calc(var(--text-ui) + 4px), 20px);
+  --text-chrome-title: clamp(13.5px, calc(var(--text-ui) + 0.5px), 17px);
+  --text-chrome-base: clamp(12px, calc(var(--text-ui) - 1px), 16px);
+  --text-chrome-sm: clamp(11px, calc(var(--text-ui) - 2px), 14.5px);
+  --text-chrome-xs: clamp(10.5px, calc(var(--text-ui) - 3px), 13px);
+  /* 桌面图文同重描边基准：12–13px 用 sm，14–16px 用 md。 */
+  --icon-stroke-sm: 1.55;
+  --icon-stroke-md: 1.75;
   font-family: var(--font-ui);
   color: var(--color-text);
   background: var(--color-background);
@@ -107,6 +112,47 @@
 input,
 textarea {
   caret-color: var(--primary);
+}
+
+@layer base {
+  /* 公共图文同重描边规范：仅收敛默认 stroke-width="2" 的 lucide-react 图标，不影响显式 strokeWidth、自定义 SVG、品牌图、FileIcon 或图表；Tailwind stroke-* 工具类可覆盖。 */
+  :where(
+    svg.lucide[stroke-width='2']:is(
+        .size-3\.5,
+        .size-\[14px\],
+        .size-\[15px\],
+        .size-4,
+        .size-\[16px\],
+        .w-3\.5.h-3\.5,
+        .w-4.h-4,
+        .w-\[14px\].h-\[14px\],
+        .w-\[15px\].h-\[15px\],
+        .w-\[16px\].h-\[16px\]
+      ),
+    [class~='[&_svg]:size-3.5'] svg.lucide[stroke-width='2'],
+    [class~='[&_svg]:size-4'] svg.lucide[stroke-width='2']
+  ) {
+    stroke-width: var(--icon-stroke-md);
+  }
+
+  :where(
+    svg.lucide[stroke-width='2']:is(
+        .size-3,
+        .size-\[12px\],
+        .size-\[13px\],
+        .w-3.h-3,
+        .h-3.w-3,
+        .w-\[12px\].h-\[12px\],
+        .h-\[12px\].w-\[12px\],
+        .w-\[13px\].h-\[13px\],
+        .h-\[13px\].w-\[13px\]
+      ),
+    [class~='[&_svg]:size-3'] svg.lucide[stroke-width='2'],
+    [class~='[&_svg]:size-[12px]'] svg.lucide[stroke-width='2'],
+    [class~='[&_svg]:size-[13px]'] svg.lucide[stroke-width='2']
+  ) {
+    stroke-width: var(--icon-stroke-sm);
+  }
 }
 
 :root {

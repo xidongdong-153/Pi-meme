@@ -10,7 +10,7 @@ export const ContextMenuSub = Primitive.Sub
 const contentClass =
   'z-50 min-w-48 max-h-[var(--radix-context-menu-content-available-height)] overflow-y-auto rounded-xl border border-border/80 bg-popover p-1 text-popover-foreground shadow-lg inset-shadow-[0_1px_0_var(--popover-rim)] origin-[var(--radix-context-menu-content-transform-origin)] duration-150 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-98 data-[state=closed]:zoom-out-98'
 const itemClass =
-  'flex min-h-7 items-center gap-2 rounded-lg px-2 py-1 text-[length:var(--text-chrome-sm)] outline-none cursor-pointer data-[highlighted]:bg-secondary data-[disabled]:opacity-40 data-[disabled]:pointer-events-none [&_svg]:size-3.5 [&_svg]:shrink-0'
+  'flex min-h-7 items-center gap-2 rounded-lg px-2 py-1 text-chrome-sm outline-none cursor-pointer data-[highlighted]:bg-secondary data-[disabled]:opacity-40 data-[disabled]:pointer-events-none [&_svg]:size-[13px] [&_svg]:shrink-0'
 
 export function ContextMenuContent({ className, ...props }: ComponentProps<typeof Primitive.Content>) {
   return (

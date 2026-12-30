@@ -877,12 +877,12 @@ export function ComposerEditor({
               }
             }}
             onPointerLeave={schedulePreviewClose}
-            className="w-80 max-w-[calc(100vw-32px)] rounded-xl p-2.5 text-[length:var(--text-chrome-sm)]"
+            className="w-80 max-w-[calc(100vw-32px)] rounded-xl p-2.5 text-chrome-sm"
           >
             {activePreviewRef && (
               <div className="flex flex-col gap-2">
                 <div className="flex items-start gap-2">
-                  <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-foreground">
+                  <span className="min-w-0 flex-1 break-all font-mono text-chrome-xs text-foreground">
                     {formatFileReferenceFullLabel(activePreviewRef)}
                   </span>
                   {(activePreviewRef.dirty || activePreviewRef.truncated) && (
@@ -892,48 +892,46 @@ export function ComposerEditor({
                   )}
                 </div>
                 {activePreviewRef.snippet ? (
-                  <pre className="max-h-44 overflow-auto rounded-md border border-border/70 bg-secondary/40 p-2 font-mono text-[11px] leading-relaxed text-foreground/90 whitespace-pre">
+                  <pre className="max-h-44 overflow-auto rounded-md border border-border/70 bg-secondary/40 p-2 font-mono text-chrome-xs leading-relaxed text-foreground/90 whitespace-pre">
                     {activePreviewRef.snippet}
                   </pre>
                 ) : (
-                  <p className="text-[11px] text-muted-foreground">无代码片段预览</p>
+                  <p className="text-chrome-xs text-muted-foreground">无代码片段预览</p>
                 )}
                 <div className="flex items-center justify-end gap-1 pt-1">
                   {onOpenFileReference && (
                     <Button
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="ghost"
-                      className="h-6 gap-1 px-2 text-[11px]"
                       onClick={() => {
                         setPreviewOpen(false)
                         onOpenFileReference(activePreviewRef)
                       }}
                     >
-                      <ExternalLink className="size-3" aria-hidden="true" />
+                      <ExternalLink aria-hidden="true" />
                       跳到文件
                     </Button>
                   )}
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="ghost"
-                    className="h-6 gap-1 px-2 text-[11px]"
                     onClick={() => {
                       void navigator.clipboard.writeText(formatFileReferenceClipboardText(activePreviewRef))
                       setFileRefNotice('已复制引用位置')
                       setPreviewOpen(false)
                     }}
                   >
-                    <Copy className="size-3" aria-hidden="true" />
+                    <Copy aria-hidden="true" />
                     复制位置
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="ghost"
                     disabled={disabled}
-                    className="h-6 gap-1 px-2 text-[11px] text-destructive hover:text-destructive"
+                    className="text-destructive hover:text-destructive"
                     onClick={() => {
                       const id = activePreviewRef.id
                       setPreviewOpen(false)
@@ -941,7 +939,7 @@ export function ComposerEditor({
                       else onRemoveFileReference?.(id)
                     }}
                   >
-                    <Trash2 className="size-3" aria-hidden="true" />
+                    <Trash2 aria-hidden="true" />
                     移除
                   </Button>
                 </div>

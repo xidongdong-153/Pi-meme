@@ -70,7 +70,7 @@ function LoadedPreview({
   }, [host, session.hostId, session.sessionId, reference.id, reference.revision, retryRevision])
   const failure = error && (
     <div className="flex min-w-0 items-start gap-2">
-      <p role="alert" className="min-w-0 flex-1 break-words text-sm text-destructive">
+      <p role="alert" className="min-w-0 flex-1 break-words text-chrome-sm text-destructive">
         {error}
       </p>
       <Button variant="outline" size="sm" onClick={() => setRetryRevision((value) => value + 1)}>
@@ -81,7 +81,7 @@ function LoadedPreview({
   if (error && !document) return failure
   if (!document || rich === undefined)
     return (
-      <p role="status" className="ui-loading-delayed text-sm text-muted-foreground">
+      <p role="status" className="ui-loading-delayed text-chrome-sm text-muted-foreground">
         正在读取可视化…
       </p>
     )
@@ -232,7 +232,7 @@ export function useVisualizations({
       {selected && session ? (
         <>
           <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-            <span className="text-sm text-muted-foreground">可视化</span>
+            <span className="text-chrome-sm text-muted-foreground">可视化</span>
             <Select
               value={selected.id}
               onValueChange={(value) => {
@@ -251,7 +251,7 @@ export function useVisualizations({
                 ))}
               </SelectContent>
             </Select>
-            <span className="text-sm text-muted-foreground">版本</span>
+            <span className="text-chrome-sm text-muted-foreground">版本</span>
             <Select
               value={String(selected.revision)}
               onValueChange={(value) => {
@@ -286,7 +286,7 @@ export function useVisualizations({
           />
         </>
       ) : !currentCatalog && !error && session ? (
-        <p role="status" className="ui-loading-delayed text-sm text-muted-foreground">
+        <p role="status" className="ui-loading-delayed text-chrome-sm text-muted-foreground">
           正在读取可视化…
         </p>
       ) : !error ? (

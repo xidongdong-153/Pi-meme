@@ -321,14 +321,14 @@ export function GitPanel({
           />
         )}
       </GitReviewToolbar>
-      <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-[11px] text-muted-foreground">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-chrome-xs text-muted-foreground">
         {mobile && files.length > 1 ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
                 aria-label="快速跳转变更文件"
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-secondary/70 px-3 text-xs font-medium text-foreground active:bg-secondary"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-secondary/70 px-3 text-chrome-sm font-medium text-foreground active:bg-secondary"
               >
                 <span>
                   {files.length} 个文件{agentScope && changes?.undone ? ' · 已撤销' : ''}
@@ -345,11 +345,11 @@ export function GitPanel({
                 <DropdownMenuItem
                   key={file.path}
                   onSelect={() => jumpToFile(file.path)}
-                  className="min-h-[38px] gap-2 rounded-lg text-xs"
+                  className="min-h-[38px] gap-2 rounded-lg text-chrome-sm"
                 >
                   <FileIcon path={file.path} className="size-3.5 shrink-0" />
                   <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-                  <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                  <span className="shrink-0 tabular-nums text-chrome-xs text-muted-foreground">
                     +{file.insertions} -{file.deletions}
                   </span>
                 </DropdownMenuItem>
@@ -357,7 +357,7 @@ export function GitPanel({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <span>
+          <span className="tabular-nums">
             {files.length} 个文件{agentScope && changes?.undone ? ' · 已撤销' : ''}
           </span>
         )}
@@ -372,7 +372,10 @@ export function GitPanel({
         </span>
       </div>
       {error && (
-        <div role="alert" className="flex items-start gap-2 border-y border-border px-3 py-2 text-xs text-destructive">
+        <div
+          role="alert"
+          className="flex items-start gap-2 border-y border-border px-3 py-2 text-chrome-sm text-destructive"
+        >
           <span className="min-w-0 flex-1 break-words">{error}</span>
           <button type="button" onClick={() => void refresh()} className="shrink-0 underline">
             重试
@@ -407,7 +410,7 @@ export function GitPanel({
             />
           ))}
           {currentSnapshot?.error && (
-            <div className="px-4 py-8 text-center text-xs leading-6 text-muted-foreground">
+            <div className="px-4 py-8 text-center text-chrome-sm leading-6 text-muted-foreground">
               <p>{currentSnapshot.error === 'not-repository' ? '当前项目未使用 Git。' : '当前环境未安装 Git。'}</p>
               <p>Agent 的本轮和上一轮修改仍可查看。</p>
               <Button
@@ -421,7 +424,7 @@ export function GitPanel({
             </div>
           )}
           {!files.length && !error && !currentSnapshot?.error && (
-            <p className="px-4 py-10 text-center text-xs leading-6 text-muted-foreground">
+            <p className="px-4 py-10 text-center text-chrome-sm leading-6 text-muted-foreground">
               {loading
                 ? '正在读取变更…'
                 : (scope === 'branch' || scope === 'commit') && !ref
@@ -437,7 +440,7 @@ export function GitPanel({
         {feedback && (
           <div
             role="status"
-            className="absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border/80 bg-popover/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-xs"
+            className="absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border/80 bg-popover/95 px-3 py-1.5 text-chrome-sm text-foreground shadow-sm backdrop-blur-xs"
           >
             <span className="min-w-0 truncate">{feedback}</span>
             <button
@@ -568,7 +571,7 @@ function ReviewFile({
           aria-description={file.oldPath ? `${status}：${pathLabel}` : status}
           aria-expanded={open}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded py-3 text-left text-xs focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded py-3 text-left text-chrome-base focus-visible:outline-2 focus-visible:outline-ring"
         >
           {open ? (
             <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
@@ -580,14 +583,12 @@ function ReviewFile({
             <span className="min-w-0 truncate text-muted-foreground">{directory}</span>
             <span className="max-w-full shrink-0 truncate font-medium">{name}</span>
           </span>
-          {file.status !== 'M' && <span className="shrink-0 text-[10px] text-muted-foreground">{status}</span>}
-          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-[11px] tabular-nums">
-            <span className="text-emerald-600 dark:text-emerald-400">
+          {file.status !== 'M' && <span className="shrink-0 text-chrome-xs text-muted-foreground">{status}</span>}
+          <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-chrome-xs tabular-nums">
+            <span className="text-[var(--color-success)]">
               {file.insertions === null ? '—' : `+${file.insertions}`}
             </span>
-            <span className="text-rose-600 dark:text-rose-400">
-              {file.deletions === null ? '—' : `−${file.deletions}`}
-            </span>
+            <span className="text-destructive">{file.deletions === null ? '—' : `−${file.deletions}`}</span>
           </span>
         </button>
         <Button
@@ -599,7 +600,7 @@ function ReviewFile({
           disabled={Boolean(openDisabledReason)}
           onClick={openFile}
         >
-          <ExternalLink className="size-3.5" />
+          <ExternalLink className="size-[13px]" />
         </Button>
         <DropdownMenu key={String(visible)}>
           <DropdownMenuTrigger asChild>
@@ -609,7 +610,7 @@ function ReviewFile({
               className="size-7 shrink-0 text-muted-foreground"
               aria-label={`${file.path} 的更多操作`}
             >
-              <MoreHorizontal className="size-3.5" />
+              <MoreHorizontal className="size-[13px]" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -617,7 +618,7 @@ function ReviewFile({
             side="bottom"
             className="w-64 max-w-[var(--radix-dropdown-menu-content-available-width)]"
           >
-            <p className="px-2 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{pathLabel}</p>
+            <p className="px-2 py-2 text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">{pathLabel}</p>
             <DropdownMenuItem onSelect={() => void copy(file.path, '相对路径')}>
               <Copy />
               复制相对路径
@@ -627,7 +628,9 @@ function ReviewFile({
               <ExternalLink />
               在编辑器中打开
             </DropdownMenuItem>
-            {openDisabledReason && <p className="px-2 pb-1 text-[11px] text-muted-foreground">{openDisabledReason}</p>}
+            {openDisabledReason && (
+              <p className="px-2 pb-1 text-chrome-xs text-muted-foreground">{openDisabledReason}</p>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onToggle}>{open ? '收起差异' : '展开差异'}</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void copyDiff()}>复制 Diff</DropdownMenuItem>
@@ -637,13 +640,13 @@ function ReviewFile({
       {open && (
         <>
           {loading && !content && (
-            <p role="status" className="flex items-center gap-2 px-4 py-4 text-xs text-muted-foreground">
+            <p role="status" className="flex items-center gap-2 px-4 py-4 text-chrome-sm text-muted-foreground">
               <RefreshCw className="size-3 animate-spin" />
               正在读取差异…
             </p>
           )}
           {error && (
-            <p role="alert" className="px-4 py-2 text-xs text-destructive">
+            <p role="alert" className="px-4 py-2 text-chrome-sm text-destructive">
               {error}
               <button type="button" onClick={() => setRetry((value) => value + 1)} className="ml-2 underline">
                 重试

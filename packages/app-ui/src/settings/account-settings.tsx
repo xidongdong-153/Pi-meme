@@ -100,7 +100,7 @@ export function AccountSettings({
             <h3 className="break-words text-sm font-medium text-foreground [overflow-wrap:anywhere]">
               <CrossfadeText>{loading ? '正在读取个人资料…' : profile.name}</CrossfadeText>
             </h3>
-            <div className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+            <div className="flex min-w-0 items-center gap-1 text-chrome-xs text-muted-foreground">
               <UserCheck aria-hidden="true" className="size-3 shrink-0" />
               <CrossfadeText className="min-w-0 break-all">{loading ? '读取中…' : profile.username}</CrossfadeText>
             </div>
@@ -144,7 +144,7 @@ export function AccountSettings({
             <div className="flex min-w-0 flex-col gap-1">
               <span className="block font-medium">电子邮箱</span>
               {!isEditingEmail && (
-                <CrossfadeText className="min-h-4 break-all text-[11px] text-muted-foreground">
+                <CrossfadeText className="min-h-4 break-all text-chrome-xs text-muted-foreground">
                   {loading ? '读取中…' : profile.email}
                 </CrossfadeText>
               )}

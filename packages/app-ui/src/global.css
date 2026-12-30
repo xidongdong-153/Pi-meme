@@ -276,6 +276,14 @@ button {
   }
 }
 
+@theme inline {
+  --text-chrome-page: var(--text-chrome-page);
+  --text-chrome-title: var(--text-chrome-title);
+  --text-chrome-base: var(--text-chrome-base);
+  --text-chrome-sm: var(--text-chrome-sm);
+  --text-chrome-xs: var(--text-chrome-xs);
+}
+
 @theme {
   --spacing: 4px;
   --font-sans: var(--font-ui);
@@ -856,6 +864,26 @@ body {
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
 [data-mobile-web] .mobile-settings-page textarea {
   font-size: 16px;
+}
+
+/* 移动端输入防 iOS 自动缩放与基础原语触控热区保护（覆盖 MobileChatShell 与 body 下 Portal 浮层；Electron Desktop 永不挂载 [data-mobile-web]） */
+:is([data-mobile-web], body:has([data-mobile-web]) :is([role='dialog'], [data-radix-popper-content-wrapper]))
+  :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), textarea) {
+  font-size: 16px;
+}
+
+:is([data-mobile-web], body:has([data-mobile-web]) :is([role='dialog'], [data-radix-popper-content-wrapper]))
+  :is(
+    [data-ui-control='button']:not([data-size='xs']):not([data-size='icon-sm']),
+    [data-ui-control='input'],
+    [data-ui-control='select-trigger']
+  ) {
+  min-height: 36px;
+}
+
+:is([data-mobile-web], body:has([data-mobile-web]) :is([role='dialog'], [data-radix-popper-content-wrapper]))
+  [data-ui-control='button'][data-size='icon'] {
+  min-width: 36px;
 }
 
 /* 移动端代码/表格全屏入口常驻可见，避免无 Hover 不可发现 */

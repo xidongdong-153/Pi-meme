@@ -213,15 +213,17 @@ export function PluginPage({
             <div className="flex min-w-0 items-center gap-3">
               <PluginIcon id={detail.id} builtin compact={view === 'settings'} />
               <div className="min-w-0">
-                <h3 className="min-w-0 break-words text-base font-semibold">{detail.name}</h3>
-                <p className="mt-2 text-[11px] text-muted-foreground">内置工具 · 始终启用</p>
+                <h3 className="min-w-0 break-words text-chrome-title font-semibold">{detail.name}</h3>
+                <p className="mt-1 text-chrome-xs text-muted-foreground">内置工具 · 始终启用</p>
               </div>
             </div>
-            <p className="whitespace-pre-wrap text-xs leading-relaxed [overflow-wrap:anywhere]">{detail.description}</p>
+            <p className="whitespace-pre-wrap text-chrome-sm leading-relaxed [overflow-wrap:anywhere]">
+              {detail.description}
+            </p>
             <SettingsCard>
-              <dl className="px-4 py-3 text-xs">
+              <dl className="px-4 py-3 text-chrome-sm">
                 <dt className="font-medium">标识</dt>
-                <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{detail.id}</dd>
+                <dd className="mt-1 break-all font-mono text-chrome-xs text-muted-foreground">{detail.id}</dd>
               </dl>
             </SettingsCard>
             <div className="space-y-3">
@@ -280,7 +282,7 @@ export function PluginPage({
                   <DropdownMenuTrigger asChild>
                     <Button aria-label="添加插件" disabled={busy || creating} className={settingsControlClassName}>
                       添加
-                      <ChevronDown className="size-4" />
+                      <ChevronDown className="size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent side="bottom" align="end">
@@ -367,25 +369,28 @@ export function PluginPage({
                         <PluginIcon id={entry.id} builtin={isBuiltin} compact={view === 'settings'} />
                         <span className="min-w-0">
                           <span className="flex min-w-0 items-center gap-2">
-                            <span className={cn('truncate font-medium', view === 'catalog' ? 'text-sm' : 'text-xs')}>
+                            <span
+                              className={cn(
+                                'truncate font-medium',
+                                view === 'catalog' ? 'text-chrome-base' : 'text-chrome-sm',
+                              )}
+                            >
                               {entry.name}
                             </span>
                             {entry.kind === 'plugin' && (
-                              <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                              <span className="shrink-0 font-mono text-chrome-xs text-muted-foreground tabular-nums">
                                 {entry.plugin.version}
                               </span>
                             )}
                             {warningCount > 0 && (
-                              <span className="shrink-0 text-[10px] text-amber-600 dark:text-amber-400">
-                                {warningCount} 警告
-                              </span>
+                              <span className="shrink-0 text-chrome-xs text-[var(--warning)]">{warningCount} 警告</span>
                             )}
                           </span>
                           <span
                             className={cn(
-                              'block truncate',
+                              'mt-1 block truncate',
                               hasError ? 'text-destructive' : 'text-muted-foreground',
-                              view === 'catalog' ? 'mt-1 text-sm' : 'mt-1 text-[11px]',
+                              view === 'catalog' ? 'text-chrome-sm' : 'text-chrome-xs',
                             )}
                           >
                             {entry.kind === 'plugin' && entry.plugin.error
@@ -520,12 +525,12 @@ export function PluginPage({
           if (!open && !busy) setRemoving(undefined)
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>卸载插件？</DialogTitle>
           <DialogDescription>将移除 {removing?.name || removing?.id} 的安装文件；已有会话记录保留。</DialogDescription>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-1">
             <Button
-              className={settingsControlClassName}
+              className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
               variant="outline"
               disabled={busy}
               onClick={() => setRemoving(undefined)}
@@ -533,7 +538,7 @@ export function PluginPage({
               取消
             </Button>
             <Button
-              className={settingsControlClassName}
+              className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
               variant="destructive"
               disabled={busy}
               onClick={() =>
@@ -588,33 +593,33 @@ function PluginDetail({
       <div className="flex min-w-0 items-center gap-3">
         <PluginIcon id={plugin.id} compact={compact} />
         <div className="min-w-0">
-          <h3 className="min-w-0 break-words text-base font-semibold">{plugin.name || plugin.id}</h3>
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <h3 className="min-w-0 break-words text-chrome-title font-semibold">{plugin.name || plugin.id}</h3>
+          <p className="mt-1 text-chrome-xs text-muted-foreground">
             <CrossfadeText>{`${plugin.version} · ${statusText}`}</CrossfadeText>
           </p>
         </div>
       </div>
-      <p className="whitespace-pre-wrap text-xs leading-relaxed [overflow-wrap:anywhere]">
+      <p className="whitespace-pre-wrap text-chrome-sm leading-relaxed [overflow-wrap:anywhere]">
         {plugin.description || '未提供说明'}
       </p>
       {plugin.error && (
-        <p role="alert" className="whitespace-pre-wrap break-words text-xs text-destructive">
+        <p role="alert" className="whitespace-pre-wrap break-words text-chrome-sm text-destructive">
           {plugin.error}
         </p>
       )}
       <SettingsCard>
-        <dl className="divide-y divide-border/40 text-xs">
+        <dl className="divide-y divide-border/40 text-chrome-sm">
           <div className="px-4 py-3">
             <dt className="font-medium">标识</dt>
-            <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{plugin.id}</dd>
+            <dd className="mt-1 break-all font-mono text-chrome-xs text-muted-foreground">{plugin.id}</dd>
           </div>
           <div className="px-4 py-3">
             <dt className="font-medium">安装路径</dt>
-            <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{plugin.installPath}</dd>
+            <dd className="mt-1 break-all font-mono text-chrome-xs text-muted-foreground">{plugin.installPath}</dd>
           </div>
           <div className="px-4 py-3">
             <dt className="font-medium">入口脚本</dt>
-            <dd className="mt-1 text-[11px] text-muted-foreground">
+            <dd className="mt-1 text-chrome-xs text-muted-foreground">
               {plugin.hasEntry ? '包含 Pi Headless 扩展入口' : '仅包含静态资源'}
             </dd>
           </div>
@@ -623,7 +628,7 @@ function PluginDetail({
       {(plugin.tools.length > 0 || plugin.commands.length > 0) && (
         <SettingsGroup title="扩展能力">
           <SettingsCard>
-            <dl className="divide-y divide-border/40 text-xs">
+            <dl className="divide-y divide-border/40 text-chrome-sm">
               {plugin.tools.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">工具 ({plugin.tools.length})</dt>
@@ -631,7 +636,7 @@ function PluginDetail({
                     {plugin.tools.map((tool) => (
                       <span
                         key={tool}
-                        className="rounded-md bg-secondary px-2 py-0.5 font-mono text-[11px] text-foreground"
+                        className="rounded-md bg-secondary px-2 py-0.5 font-mono text-chrome-xs text-foreground"
                       >
                         {tool}
                       </span>
@@ -646,7 +651,7 @@ function PluginDetail({
                     {plugin.commands.map((command) => (
                       <span
                         key={command}
-                        className="rounded-md bg-secondary px-2 py-0.5 font-mono text-[11px] text-foreground"
+                        className="rounded-md bg-secondary px-2 py-0.5 font-mono text-chrome-xs text-foreground"
                       >
                         /{command}
                       </span>
@@ -661,11 +666,11 @@ function PluginDetail({
       {hasResources && (
         <SettingsGroup title="包含资源">
           <SettingsCard>
-            <dl className="divide-y divide-border/40 text-xs">
+            <dl className="divide-y divide-border/40 text-chrome-sm">
               {plugin.resources.themes.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">主题 ({plugin.resources.themes.length})</dt>
-                  <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
+                  <dd className="mt-1 break-all font-mono text-chrome-xs text-muted-foreground">
                     {plugin.resources.themes.join(', ')}
                   </dd>
                 </div>
@@ -673,7 +678,7 @@ function PluginDetail({
               {plugin.resources.skills.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">技能 ({plugin.resources.skills.length})</dt>
-                  <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
+                  <dd className="mt-1 break-all font-mono text-chrome-xs text-muted-foreground">
                     {plugin.resources.skills.join(', ')}
                   </dd>
                 </div>
@@ -681,7 +686,7 @@ function PluginDetail({
               {plugin.resources.assets.length > 0 && (
                 <div className="px-4 py-3">
                   <dt className="font-medium">资源文件 ({plugin.resources.assets.length})</dt>
-                  <dd className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
+                  <dd className="mt-1 break-all font-mono text-chrome-xs text-muted-foreground">
                     {plugin.resources.assets.join(', ')}
                   </dd>
                 </div>
@@ -693,26 +698,26 @@ function PluginDetail({
       {plugin.diagnostics.length > 0 && (
         <SettingsGroup title="诊断信息">
           <SettingsCard>
-            <ul className="divide-y divide-border/40 text-xs">
+            <ul className="divide-y divide-border/40 text-chrome-sm">
               {plugin.diagnostics.map((item, index) => (
                 <li key={`${item.code}:${index}`} className="px-4 py-3">
                   <div className="flex items-center gap-2">
                     <span
                       className={cn(
                         'font-medium',
-                        item.level === 'error' ? 'text-destructive' : 'text-amber-600 dark:text-amber-400',
+                        item.level === 'error' ? 'text-destructive' : 'text-[var(--warning)]',
                       )}
                     >
                       {item.level === 'error' ? '错误' : '警告'}
                     </span>
-                    <span className="font-mono text-[11px] text-muted-foreground">{item.code}</span>
+                    <span className="font-mono text-chrome-xs text-muted-foreground">{item.code}</span>
                     {item.capability && (
-                      <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-chrome-xs text-muted-foreground">
                         {item.capability}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 break-words text-[11px] text-muted-foreground">{item.message}</p>
+                  <p className="mt-1 break-words text-chrome-xs text-muted-foreground">{item.message}</p>
                 </li>
               ))}
             </ul>

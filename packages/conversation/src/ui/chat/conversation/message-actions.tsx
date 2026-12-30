@@ -138,7 +138,7 @@ export function MessageActions({
             id={undoTooltipId}
             role="tooltip"
             className={cn(
-              'pointer-events-none absolute bottom-full z-30 mb-1 px-2 py-1 text-[11px] font-medium shadow-md',
+              'pointer-events-none absolute bottom-full z-30 mb-1 px-2 py-1 text-chrome-xs font-medium shadow-md',
               'bg-foreground text-background',
               'opacity-0 scale-95 transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none [[data-reduced-motion="true"]_&]:transition-none',
               'peer-hover:opacity-100 peer-hover:scale-100 peer-focus-visible:opacity-100 peer-focus-visible:scale-100',

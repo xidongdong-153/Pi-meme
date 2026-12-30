@@ -59,14 +59,14 @@ export function HostSettings({
           </span>
           <div className="min-w-0">
             <h3 className="font-medium">{local ? '此计算机' : '远程'}</h3>
-            <p className="mt-1 text-[11px] text-muted-foreground">当前设置和插件属于此执行服务。</p>
+            <p className="mt-1 text-chrome-xs text-muted-foreground">当前设置和插件属于此执行服务。</p>
           </div>
         </SettingsRow>
         {!local && (
           <SettingsRow>
             <dl className="flex min-w-0 flex-col gap-1">
               <dt className="font-medium">服务地址</dt>
-              <dd className="break-all text-[11px] text-muted-foreground select-text">{address || '未提供'}</dd>
+              <dd className="break-all text-chrome-xs text-muted-foreground select-text">{address || '未提供'}</dd>
             </dl>
           </SettingsRow>
         )}

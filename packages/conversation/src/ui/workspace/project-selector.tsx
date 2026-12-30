@@ -133,9 +133,7 @@ export function ProjectSelector({
             className={cn(
               'flex min-w-0 max-w-full items-center gap-1 text-foreground/85 transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
               showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
-              mobile
-                ? 'h-8 rounded-lg px-2 text-xs font-medium'
-                : 'h-6 rounded-md px-2 text-[length:var(--text-chrome-sm)]',
+              mobile ? 'h-8 rounded-lg px-2 text-xs font-medium' : 'h-6 rounded-md px-2 text-chrome-sm',
             )}
           >
             <Folder className={mobile ? 'size-4 shrink-0' : 'size-3.5 shrink-0'} />
@@ -201,7 +199,7 @@ export function ProjectSelector({
               }}
               className={cn(
                 'border-0 bg-transparent px-1 shadow-none focus-visible:ring-0',
-                mobile ? 'h-9 text-base' : 'h-7 text-[length:var(--text-chrome-sm)]',
+                mobile ? 'h-9 text-base' : 'h-7 text-chrome-sm',
               )}
             />
           </div>
@@ -209,17 +207,14 @@ export function ProjectSelector({
             {(standalone || showCurrentPath) && (
               <p
                 title={standalone ? '独立会话目录' : cwd}
-                className="truncate whitespace-nowrap px-2 pt-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+                className="truncate whitespace-nowrap px-2 pt-1 text-chrome-xs text-muted-foreground"
               >
                 {standalone ? '独立会话目录' : cwd}
               </p>
             )}
             <div role="listbox" aria-label="项目列表" aria-busy={loading} className="flex flex-col gap-1 py-1">
               {loadError || !filtered.length ? (
-                <p
-                  className="px-2 py-2 text-[length:var(--text-chrome-xs)] text-muted-foreground"
-                  role={loadError ? 'alert' : 'status'}
-                >
+                <p className="px-2 py-2 text-chrome-xs text-muted-foreground" role={loadError ? 'alert' : 'status'}>
                   {loading ? '正在读取项目' : loadError || '未找到项目'}
                 </p>
               ) : (
@@ -236,16 +231,14 @@ export function ProjectSelector({
                     onMouseEnter={() => setActiveIndex(index)}
                     className={cn(
                       'flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-secondary/60 disabled:opacity-50 cursor-pointer',
-                      mobile ? 'text-sm' : 'text-[length:var(--text-chrome-sm)]',
+                      mobile ? 'text-sm' : 'text-chrome-sm',
                       activeIndex === index && 'bg-secondary/70 text-foreground',
                     )}
                   >
                     <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
                     <span className="flex min-w-0 flex-1 flex-col leading-snug">
-                      <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-sm)] text-foreground">
-                        {project.name}
-                      </span>
-                      <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                      <span className="truncate whitespace-nowrap text-chrome-sm text-foreground">{project.name}</span>
+                      <span className="truncate whitespace-nowrap text-chrome-xs text-muted-foreground">
                         {project.unavailable ? '目录不可用 · ' : ''}
                         {project.cwd}
                       </span>
@@ -264,7 +257,7 @@ export function ProjectSelector({
                 disabled={blocked}
                 onClick={() => void choose(filtered.length)}
                 className={cn(
-                  'flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-[length:var(--text-chrome-sm)] hover:bg-secondary/60 disabled:opacity-50 cursor-pointer transition-colors',
+                  'flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-chrome-sm hover:bg-secondary/60 disabled:opacity-50 cursor-pointer transition-colors',
                   activeIndex === filtered.length && 'bg-secondary/70 text-foreground',
                 )}
               >
@@ -279,7 +272,7 @@ export function ProjectSelector({
               onClick={() => void choose(filtered.length + 1)}
               className={cn(
                 'flex w-full items-center gap-2 rounded-lg px-2 py-1 hover:bg-secondary/60 disabled:opacity-50 cursor-pointer transition-colors',
-                mobile ? 'min-h-11 text-sm' : 'h-7 text-[length:var(--text-chrome-sm)]',
+                mobile ? 'min-h-11 text-sm' : 'h-7 text-chrome-sm',
                 activeIndex === filtered.length + 1 && 'bg-secondary/70 text-foreground',
               )}
             >

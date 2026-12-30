@@ -56,8 +56,10 @@ type ServiceStatus = {
 }
 
 const tonePillClass: Record<StatusTone, string> = {
-  success: 'border-emerald-500/20 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
-  warning: 'border-amber-500/25 bg-amber-500/12 text-amber-600 dark:text-amber-400',
+  success:
+    'border-[color-mix(in_srgb,var(--color-success)_20%,transparent)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] text-[var(--color-success)]',
+  warning:
+    'border-[color-mix(in_srgb,var(--warning)_25%,transparent)] bg-[color-mix(in_srgb,var(--warning)_12%,transparent)] text-[var(--warning)]',
   destructive: 'border-destructive/25 bg-destructive/12 text-destructive',
   info: 'border-primary/25 bg-primary/12 text-primary',
   muted: 'border-border/60 bg-secondary/80 text-muted-foreground',
@@ -120,7 +122,7 @@ function StatusPill({ status, showDetail = false }: { status: ServiceStatus; sho
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none',
+        'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-chrome-xs font-medium leading-none',
         tonePillClass[status.tone],
       )}
     >
@@ -525,7 +527,7 @@ export function McpSettings({
             title={scope === 'project' ? '当前项目服务' : '全局服务'}
             action={
               catalog && sessionKey ? (
-                <span className="text-[11px] text-muted-foreground select-none">
+                <span className="text-chrome-xs text-muted-foreground select-none">
                   已启用 {enabledCount} / {allServices.length}
                 </span>
               ) : undefined
@@ -569,7 +571,9 @@ export function McpSettings({
 
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
                         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                          <strong className="truncate text-[13px] font-medium text-foreground">{service.name}</strong>
+                          <strong className="truncate text-chrome-base font-medium text-foreground">
+                            {service.name}
+                          </strong>
                           {scope === 'project' && (
                             <span className="shrink-0 rounded border border-border/60 bg-secondary/50 px-1 py-0.5 text-[10px] font-normal leading-none text-muted-foreground">
                               {service.source === 'global' ? '全局' : '项目'}
@@ -578,14 +582,14 @@ export function McpSettings({
                           <StatusPill status={status} showDetail />
                         </span>
                         {issue ? (
-                          <span className="block text-[11px] text-destructive/90 [overflow-wrap:anywhere]">
+                          <span className="block text-chrome-xs text-destructive/90 [overflow-wrap:anywhere]">
                             {issue}
                             {service.error && ' · 请先修复配置'}
                           </span>
                         ) : (
                           <span
                             className={cn(
-                              'block truncate text-[11px]',
+                              'block truncate text-chrome-xs',
                               service.description ? 'text-muted-foreground' : 'font-mono text-muted-foreground/85',
                             )}
                           >
@@ -785,7 +789,7 @@ export function McpSettings({
                       </h3>
                       <StatusPill status={getServiceStatus(selected)} showDetail />
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-chrome-xs text-muted-foreground">
                       <span>{selected.source === 'global' ? '全局配置' : '项目配置 (.pi/mcp.json)'}</span>
                       <span aria-hidden="true">·</span>
                       <span>{selected.transport === 'http' ? 'HTTP' : 'stdio 本地进程'}</span>
@@ -799,7 +803,7 @@ export function McpSettings({
 
                 {selected.endpoint && (
                   <div className="flex items-center gap-2 rounded-lg border border-border/50 bg-secondary/45 px-3 py-2">
-                    <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground select-text">
+                    <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-chrome-xs text-muted-foreground select-text">
                       {connectionTarget(selected)}
                     </code>
                     <Button
@@ -835,7 +839,7 @@ export function McpSettings({
                     <div className="flex min-w-0 flex-col gap-1">
                       <div className="font-medium text-foreground">{key ? '在当前项目启用' : '启用此服务'}</div>
                       {key && selected.source === 'project' && (
-                        <div className="text-[11px] text-muted-foreground">仅作用于当前项目</div>
+                        <div className="text-chrome-xs text-muted-foreground">仅作用于当前项目</div>
                       )}
                     </div>
                     <Switch
@@ -871,7 +875,7 @@ export function McpSettings({
                           </CrossfadeText>
                         </div>
                         {selected.check && (
-                          <time className="block text-[11px] text-muted-foreground">
+                          <time className="block text-chrome-xs text-muted-foreground">
                             上次检查：{new Date(selected.check.checkedAt).toLocaleString()}
                           </time>
                         )}

@@ -196,7 +196,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onNewSession}
-            className="flex h-8 w-full items-center gap-2 rounded-lg border border-border/50 bg-secondary/75 px-2 text-left text-xs font-medium text-foreground transition-colors duration-150 ease-out hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer group"
+            className="flex min-h-8 w-full items-center gap-2 rounded-lg border border-border/50 bg-secondary/75 px-2 text-left text-chrome-base font-medium text-foreground transition-colors duration-150 ease-out hover:bg-secondary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer group"
           >
             <Plus className="size-3.5 shrink-0 text-foreground/85 transition-colors group-hover:text-primary" />
             <span>新聊天</span>
@@ -207,10 +207,10 @@ export function Sidebar({
               aria-current={activeNav === 'schedules' ? 'page' : undefined}
               onClick={onSchedules}
               className={cn(
-                'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                'flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-chrome-base transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 activeNav === 'schedules'
-                  ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                  ? 'bg-secondary font-medium text-foreground'
+                  : 'font-normal text-foreground/90 hover:bg-secondary/60 hover:text-foreground',
               )}
             >
               <Clock className="size-3.5 shrink-0" />
@@ -226,10 +226,10 @@ export function Sidebar({
               aria-current={activeNav === 'customization' ? 'page' : undefined}
               onClick={onPlugins}
               className={cn(
-                'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                'flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-chrome-base transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 activeNav === 'customization'
-                  ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                  ? 'bg-secondary font-medium text-foreground'
+                  : 'font-normal text-foreground/90 hover:bg-secondary/60 hover:text-foreground',
               )}
             >
               <LayoutGrid className="size-3.5 shrink-0" />
@@ -245,10 +245,10 @@ export function Sidebar({
                 aria-current={current ? 'page' : undefined}
                 onClick={() => onPlugin?.(entry.pluginId)}
                 className={cn(
-                  'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                  'flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-chrome-base transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                   current
-                    ? 'bg-secondary text-foreground'
-                    : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                    ? 'bg-secondary font-medium text-foreground'
+                    : 'font-normal text-foreground/90 hover:bg-secondary/60 hover:text-foreground',
                 )}
               >
                 <span className="flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5">
@@ -278,21 +278,21 @@ export function Sidebar({
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center gap-3 py-16 px-2 text-center">
-                <span className="text-xs text-muted-foreground/70">Pi 核心服务未连接</span>
+                <span className="text-chrome-sm text-muted-foreground/70">Pi 核心服务未连接</span>
                 <Button
                   variant="outline"
                   size="xs"
                   onClick={onSettings}
-                  className="h-7 text-xs border-border/80 text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="border-border/80 text-muted-foreground hover:text-foreground cursor-pointer"
                 >
                   检查设置
                 </Button>
               </div>
             )
           ) : (
-            <div className="flex flex-col gap-4 py-2 w-full min-w-0">
+            <div className="flex flex-col py-2 w-full min-w-0 [&>section+section]:mt-[18px]">
               {error && (
-                <div role="alert" className="px-2 text-xs text-destructive">
+                <div role="alert" className="mb-3 px-2 text-chrome-sm text-destructive">
                   {error}
                 </div>
               )}
@@ -360,9 +360,9 @@ export function Sidebar({
                       type="button"
                       aria-label="新建会话"
                       onClick={onNewSession}
-                      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground/80 hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
-                      <Plus className="size-3.5" />
+                      <Plus className="size-3" />
                     </button>
                   </>
                 }
@@ -377,7 +377,7 @@ export function Sidebar({
             type="button"
             data-settings-trigger=""
             onClick={onSettings}
-            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs text-muted-foreground transition-colors duration-150 ease-out hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-chrome-base font-normal text-foreground/90 transition-colors duration-150 ease-out hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <Settings className="size-3.5 shrink-0" />
             <span>设置</span>

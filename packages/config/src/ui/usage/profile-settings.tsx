@@ -78,7 +78,7 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
   return (
     <div aria-label="个人资料统计" aria-busy={loading} className="@container flex min-w-0 flex-col gap-6">
       <div className="flex min-h-8 items-center justify-between gap-3 text-xs text-muted-foreground">
-        <p role="status" className="truncate whitespace-nowrap text-[11px]">
+        <p role="status" className="truncate whitespace-nowrap text-chrome-xs">
           <CrossfadeText reserve={['正在更新统计…', '统计读取失败', '正在读取统计…', '更新于 00:00']}>
             {snapshot
               ? loading
@@ -131,7 +131,7 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
                 key={metric.label}
                 className="flex min-w-0 flex-col px-2 py-1 text-center @min-[520px]:border-r @min-[520px]:border-border/40 @min-[520px]:last:border-r-0"
               >
-                <dt className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{metric.label}</dt>
+                <dt className="mt-1 whitespace-nowrap text-chrome-xs text-muted-foreground">{metric.label}</dt>
                 <dd className="-order-1 min-h-6 break-all text-base font-medium tabular-nums">
                   <CrossfadeText>{metric.value}</CrossfadeText>
                 </dd>

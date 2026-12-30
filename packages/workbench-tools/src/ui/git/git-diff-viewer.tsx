@@ -201,7 +201,7 @@ export function GitDiffViewer({
       <span
         className={cn(
           'w-4 shrink-0 select-none text-center',
-          line?.type === 'add' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
+          line?.type === 'add' ? 'text-[var(--color-success)]' : 'text-destructive',
         )}
       >
         {line?.type === 'add' ? '+' : line?.type === 'del' ? '−' : ''}
@@ -216,12 +216,12 @@ export function GitDiffViewer({
       </code>
     </div>
   )
-  if (notice) return <p className="px-4 py-4 text-xs text-muted-foreground">{notice}</p>
+  if (notice) return <p className="px-4 py-4 text-chrome-sm text-muted-foreground">{notice}</p>
   if (parsed.isNotice && !segments.some((s) => s.rows.length))
-    return <p className="px-4 py-4 text-xs text-muted-foreground">{parsed.noticeMessage}</p>
+    return <p className="px-4 py-4 text-chrome-sm text-muted-foreground">{parsed.noticeMessage}</p>
   return (
-    <div aria-label="Diff 变更详情" className="border-t border-border/60 bg-background text-xs">
-      <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+    <div aria-label="Diff 变更详情" className="border-t border-border/60 bg-background text-chrome-sm">
+      <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/30 px-3 py-2 text-chrome-xs text-muted-foreground">
         <span>
           {split ? '修改前 / 修改后' : '差异'}
           {before === undefined || after === undefined ? ' · 未保存完整上下文' : ''}
@@ -235,7 +235,7 @@ export function GitDiffViewer({
           {full ? '折叠未修改代码' : '展开完整文件'}
         </button>
       </div>
-      <div className="overflow-x-auto font-mono text-[11px] leading-6 select-text" style={surfaceVars}>
+      <div className="overflow-x-auto font-mono text-chrome-xs leading-6 tabular-nums select-text" style={surfaceVars}>
         <div className={cn(!wrap && 'min-w-full w-max')}>
           {segments.map((segment) => {
             const shown = !segment.gap || full ? segment.rows.length : (expanded[segment.id] ?? 0)
@@ -259,9 +259,9 @@ export function GitDiffViewer({
                     onClick={() =>
                       setExpanded((value) => ({ ...value, [segment.id]: Math.min(segment.rows.length, shown + 20) }))
                     }
-                    className="flex w-full items-center gap-2 border-y border-border/50 bg-muted/50 px-3 py-2 text-left font-sans text-xs text-muted-foreground hover:bg-secondary disabled:cursor-default"
+                    className="flex w-full items-center gap-2 border-y border-border/50 bg-muted/50 px-3 py-2 text-left font-sans text-chrome-sm text-muted-foreground hover:bg-secondary disabled:cursor-default"
                   >
-                    <ChevronsUpDown className="size-3.5" />
+                    <ChevronsUpDown className="size-3" />
                     {segment.rows.length - (segment.unavailable ? 0 : shown)} 行未修改
                     {segment.unavailable ? ' · 历史上下文不可用' : ' · 展开 20 行'}
                   </button>

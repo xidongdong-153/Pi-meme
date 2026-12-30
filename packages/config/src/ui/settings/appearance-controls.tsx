@@ -24,7 +24,7 @@ export function AppearanceRow({
     <SettingsRow>
       <div className="min-w-0">
         <p className="font-medium">{label}</p>
-        {description && <p className="mt-1 text-[11px] text-muted-foreground">{description}</p>}
+        {description && <p className="mt-1 text-chrome-xs text-muted-foreground">{description}</p>}
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{children}</div>
     </SettingsRow>

@@ -21,15 +21,16 @@ export const SelectTrigger = React.forwardRef<
 >(({ className, children, iconClassName, ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
+    data-ui-control="select-trigger"
     className={cn(
-      'flex h-9 w-full min-w-0 items-center justify-between gap-3 whitespace-nowrap rounded-lg border border-border bg-transparent px-3 py-2 text-sm text-foreground shadow-sm transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground/70 enabled:hover:border-foreground/25 enabled:hover:bg-secondary/50 focus:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 data-[state=open]:border-ring aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate [&>span]:min-w-0 cursor-pointer',
+      'flex h-8 w-full min-w-0 items-center justify-between gap-2 whitespace-nowrap rounded-lg border border-border bg-transparent px-3 py-1 text-chrome-base text-foreground shadow-sm transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground/70 enabled:hover:border-foreground/25 enabled:hover:bg-secondary/50 focus:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 data-[state=open]:border-ring aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate [&>span]:min-w-0 cursor-pointer',
       className,
     )}
     {...props}
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className={cn('size-3 shrink-0 text-muted-foreground', iconClassName)} />
+      <ChevronDown className={cn('size-3.5 shrink-0 text-muted-foreground', iconClassName)} />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ))
@@ -44,7 +45,7 @@ export const SelectScrollUpButton = React.forwardRef<
     className={cn('flex cursor-default items-center justify-center py-1', className)}
     {...props}
   >
-    <ChevronUp className="size-4" />
+    <ChevronUp className="size-3.5" />
   </SelectPrimitive.ScrollUpButton>
 ))
 SelectScrollUpButton.displayName = SelectPrimitive.ScrollUpButton.displayName
@@ -58,7 +59,7 @@ export const SelectScrollDownButton = React.forwardRef<
     className={cn('flex cursor-default items-center justify-center py-1', className)}
     {...props}
   >
-    <ChevronDown className="size-4" />
+    <ChevronDown className="size-3.5" />
   </SelectPrimitive.ScrollDownButton>
 ))
 SelectScrollDownButton.displayName = SelectPrimitive.ScrollDownButton.displayName
@@ -100,7 +101,7 @@ export const SelectLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Label
     ref={ref}
-    className={cn('px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground', className)}
+    className={cn('px-2 py-1 text-chrome-xs font-medium text-muted-foreground', className)}
     {...props}
   />
 ))
@@ -113,15 +114,15 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex min-h-7 w-full min-w-0 cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-2 py-1 text-[length:var(--text-chrome-sm)] outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:whitespace-nowrap',
+      'relative flex min-h-7 w-full min-w-0 cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-2 py-1 text-chrome-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-3 [&_svg]:shrink-0 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:whitespace-nowrap',
       className,
     )}
     {...props}
   >
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    <span className="flex size-3.5 shrink-0 items-center justify-center">
+    <span className="flex size-3 shrink-0 items-center justify-center">
       <SelectPrimitive.ItemIndicator>
-        <Check className="size-3.5 text-primary" />
+        <Check className="size-3 text-primary" />
       </SelectPrimitive.ItemIndicator>
     </span>
   </SelectPrimitive.Item>

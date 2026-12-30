@@ -87,13 +87,13 @@ export function VisualizationPreview({
               aria-label="放大查看可视化"
               onClick={() => setEnlarged(true)}
             >
-              <Maximize2 className="size-4" />
+              <Maximize2 className="size-3" />
             </Button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label="可视化操作">
-                <MoreHorizontal className="size-4" />
+                <MoreHorizontal className="size-3" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -108,7 +108,9 @@ export function VisualizationPreview({
                 else requestAnimationFrame(() => feedback.current?.focus())
               }}
             >
-              <div className="px-2 py-2 text-xs text-muted-foreground">第 {document.revision} 版</div>
+              <div className="px-2 py-2 text-chrome-xs tabular-nums text-muted-foreground">
+                第 {document.revision} 版
+              </div>
               {onOpen && (
                 <DropdownMenuItem onSelect={onOpen}>
                   <PanelRightOpen />
@@ -201,32 +203,32 @@ export function VisualizationPreview({
     >
       <header className={`flex min-w-0 items-start justify-between gap-3 ${expanded ? 'pr-6' : ''}`}>
         {expanded ? (
-          <DialogTitle className="min-w-0 break-words text-base font-medium">{document.title}</DialogTitle>
+          <DialogTitle className="min-w-0 break-words font-medium">{document.title}</DialogTitle>
         ) : (
-          <h3 className="min-w-0 break-words font-medium">{document.title}</h3>
+          <h3 className="min-w-0 break-words text-chrome-title font-medium">{document.title}</h3>
         )}
         {tools}
       </header>
       {unsupported ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-chrome-sm text-destructive">
           当前 Host 不支持此可视化所需的运行环境，请更新 Host。
         </p>
       ) : (
         <VisualizationFrame ref={frame} document={document} store={store} rich={rich} onEscape={onEscape} />
       )}
       {pending && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-chrome-sm text-muted-foreground">
           {pending === 'copy' ? '正在复制图像…' : pending === 'png' ? '正在生成 PNG…' : '正在导出 HTML…'}
         </p>
       )}
       {notice && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-chrome-sm text-muted-foreground">
           {notice}
         </p>
       )}
       {error && (
         <div className="flex flex-wrap items-center gap-2">
-          <p role="alert" className="min-w-0 break-words text-sm text-destructive">
+          <p role="alert" className="min-w-0 break-words text-chrome-sm text-destructive">
             {error}
           </p>
           {error.includes('下载 PNG') && (
@@ -290,7 +292,7 @@ export function VisualizationPreview({
         <Dialog open={enlarged} onOpenChange={setEnlarged}>
           <DialogContent
             aria-describedby={undefined}
-            className="w-[calc(100vw-2rem)] max-w-[1280px] overflow-y-auto p-6"
+            className="w-[calc(100vw-2rem)] max-w-[1280px] overflow-y-auto p-5"
             onCloseAutoFocus={(event) => {
               event.preventDefault()
               expandTrigger.current?.focus()

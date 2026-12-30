@@ -212,17 +212,17 @@ export function InstructionSettings({
             )}
           </div>
           <div>
-            <h3 className="text-xs font-semibold text-muted-foreground">
+            <h3 className="text-chrome-title font-semibold text-foreground">
               {titles[selected.kind].title}
               {selected.project ? ' · 项目' : ''}
             </h3>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-chrome-sm leading-relaxed text-muted-foreground">
               {titles[selected.kind].description}
               {selected.project ? ' 项目文件只读。' : ' 保存时要求所有会话空闲。'}
             </p>
           </div>
           {entry?.project && !selected.project && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-chrome-xs text-muted-foreground">
               {selected.kind === 'agents' ? '用户指令与项目指令共同生效。' : '项目已有同名指令，优先使用项目配置。'}
             </p>
           )}
@@ -237,7 +237,7 @@ export function InstructionSettings({
           />
           {!selected.project && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-chrome-xs text-muted-foreground">
                 保存空文本会保留空文件。移除文件后按 Pi 原有规则选择指令。
               </p>
               <Button
@@ -290,23 +290,23 @@ export function InstructionSettings({
                         aria-label={`编辑指令：${kind}`}
                         disabled={!item}
                         onClick={() => item && edit(kind, false, item.host)}
-                        className="flex w-full items-center gap-3 rounded-sm text-left text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+                        className="flex w-full items-center gap-3 rounded-sm text-left text-chrome-base focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
                       >
-                        <FileText className="size-4 shrink-0 text-muted-foreground" />
+                        <FileText className="size-3.5 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-baseline gap-2">
                             <span className="font-medium">{titles[kind].title}</span>
-                            <span className="min-w-0 break-all font-mono text-[11px] text-muted-foreground">
+                            <span className="min-w-0 break-all font-mono text-chrome-xs text-muted-foreground">
                               <CrossfadeText>
                                 {item ? fileName(item.host.path, titles[kind].file) : titles[kind].file}
                               </CrossfadeText>
                             </span>
                           </span>
-                          <span className="mt-1 block text-[11px] text-muted-foreground">
+                          <span className="mt-1 block text-chrome-sm text-muted-foreground">
                             {titles[kind].description}
                           </span>
                         </span>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                        <span className="shrink-0 text-chrome-xs text-muted-foreground">
                           <CrossfadeText
                             reserve={['正在读取…', '已配置', '未配置', '读取失败']}
                             className="text-right"
@@ -315,11 +315,11 @@ export function InstructionSettings({
                             {item ? (item.host.exists ? '已配置' : '未配置') : error ? '读取失败' : '正在读取…'}
                           </CrossfadeText>
                         </span>
-                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
                       </button>
                       <RevealContent ready={Boolean(item?.project)}>
                         {item?.project && (
-                          <div className="ml-7 mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                          <div className="ml-7 mt-2 flex flex-wrap items-center gap-2 text-chrome-xs text-muted-foreground">
                             <span>{item.effective === 'combined' ? '同时加载项目指令' : '当前使用项目指令'}</span>
                             <Button
                               className={settingsControlClassName}
@@ -346,17 +346,21 @@ export function InstructionSettings({
           if (!open) setConfirmation(null)
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>{confirmation === 'remove' ? '移除此指令文件？' : '丢弃未保存的指令？'}</DialogTitle>
           <DialogDescription>
             {confirmation === 'remove' ? '仅删除此用户指令，项目指令不受影响。' : '当前修改不会保存。'}
           </DialogDescription>
-          <div className="flex justify-end gap-2">
-            <Button className={settingsControlClassName} variant="outline" onClick={() => setConfirmation(null)}>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              className={`${settingsControlClassName} px-3.5 text-chrome-sm`}
+              variant="outline"
+              onClick={() => setConfirmation(null)}
+            >
               取消
             </Button>
             <Button
-              className={settingsControlClassName}
+              className={`${settingsControlClassName} px-3.5 text-chrome-sm`}
               onClick={() => {
                 const action = confirmation
                 setConfirmation(null)

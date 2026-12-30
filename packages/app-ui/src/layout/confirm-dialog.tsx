@@ -57,14 +57,16 @@ export function ConfirmDialog({ controller }: { controller: ConfirmController })
         if (!open) controller.respond(false)
       }}
     >
-      <DialogContent>
+      <DialogContent size="confirm">
         <DialogTitle>{current?.title}</DialogTitle>
         <DialogDescription>{current?.description}</DialogDescription>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => controller.respond(false)}>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="outline" className="px-3.5 text-chrome-sm" onClick={() => controller.respond(false)}>
             {current?.cancelLabel ?? '取消'}
           </Button>
-          <Button onClick={() => controller.respond(true)}>{current?.confirmLabel ?? '确认'}</Button>
+          <Button className="px-3.5 text-chrome-sm" onClick={() => controller.respond(true)}>
+            {current?.confirmLabel ?? '确认'}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

@@ -89,7 +89,7 @@ function AvailableRelease({ result, info }: { result: AppUpdateCheck; info: AppU
     <div className="flex flex-col gap-3 border-t border-border/60 bg-primary/[0.04] px-4 py-3">
       <div className="flex items-baseline gap-2">
         <span className="font-mono text-xs font-semibold text-foreground select-text">v{version}</span>
-        <span className="text-[11px] text-muted-foreground">新版本可用</span>
+        <span className="text-chrome-xs text-muted-foreground">新版本可用</span>
       </div>
       {notes.length === 1 && <p className="leading-relaxed break-words text-foreground/85">{notes[0]}</p>}
       {notes.length > 1 && (
@@ -103,7 +103,7 @@ function AvailableRelease({ result, info }: { result: AppUpdateCheck; info: AppU
         </ul>
       )}
       {applicable && info.kind === 'docker' && (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
+        <p className="text-chrome-xs leading-relaxed text-muted-foreground">
           下载后执行 <code className="font-mono break-all text-foreground select-text">docker load -i {filename}</code>
           ，并将 <code className="font-mono text-foreground">PI_MEME_IMAGE</code> 改为{' '}
           <code className="font-mono text-foreground select-text">pi-meme-host:{version}</code> 后重建容器。
@@ -121,10 +121,10 @@ function AvailableRelease({ result, info }: { result: AppUpdateCheck; info: AppU
               <Download aria-hidden="true" className="size-3.5" />
               <span>{info.kind === 'docker' ? '下载镜像' : '下载更新'}</span>
             </a>
-            <span className="text-[11px] text-muted-foreground">{formatSize(asset.size)}</span>
+            <span className="text-chrome-xs text-muted-foreground">{formatSize(asset.size)}</span>
           </div>
           <a
-            className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground hover:underline underline-offset-4"
+            className="inline-flex items-center gap-1 text-chrome-xs text-muted-foreground transition-colors hover:text-foreground hover:underline underline-offset-4"
             href={releaseTagUrl(version)}
             target="_blank"
             rel="noopener noreferrer"
@@ -135,7 +135,7 @@ function AvailableRelease({ result, info }: { result: AppUpdateCheck; info: AppU
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <span className="text-[11px] text-muted-foreground">此版本暂无适配当前系统和架构的安装包</span>
+          <span className="text-chrome-xs text-muted-foreground">此版本暂无适配当前系统和架构的安装包</span>
           <a
             className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), settingsControlClassName, 'gap-1')}
             href={releaseTagUrl(version)}
@@ -226,12 +226,17 @@ function UpdateCard({
           )}
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <p className={cn('break-words font-semibold tracking-tight', primary ? 'text-[15px]' : 'text-[13px]')}>
+              <p
+                className={cn(
+                  'break-words font-semibold tracking-tight',
+                  primary ? 'text-chrome-title' : 'text-chrome-base',
+                )}
+              >
                 {title}
               </p>
               {info && <span className="font-mono text-xs text-muted-foreground select-text">v{info.version}</span>}
             </div>
-            <div className="flex min-h-4 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+            <div className="flex min-h-4 flex-wrap items-center gap-x-2 gap-y-1 text-chrome-sm">
               {status && (
                 <span
                   role={error ? 'alert' : 'status'}
@@ -277,7 +282,7 @@ function UpdateCard({
       </div>
       <RevealContent ready={Boolean(error)}>
         {error && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-destructive/[0.05] px-4 py-3 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 bg-destructive/[0.05] px-4 py-3 text-chrome-xs text-muted-foreground">
             <span>也可以直接在发布页查看最新版本</span>
             <a
               href={releasesUrl}

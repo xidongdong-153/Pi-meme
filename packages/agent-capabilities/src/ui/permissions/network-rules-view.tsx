@@ -167,7 +167,7 @@ export function NetworkRulesView({
             /
           </span>
           <span className="truncate font-medium text-foreground">网络访问规则</span>
-          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-secondary px-2 text-[11px] font-medium text-muted-foreground tabular-nums">
+          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-secondary px-2 text-chrome-xs font-medium text-muted-foreground tabular-nums">
             {rules.length}
           </span>
         </nav>
@@ -367,14 +367,14 @@ export function NetworkRulesView({
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span
                     className={cn(
-                      'inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] font-medium',
+                      'inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-chrome-xs font-medium',
                       ACTION_BADGE_CLASS[rule.action],
                     )}
                   >
                     {ACTION_LABELS[rule.action]}
                   </span>
                   <span className="shrink-0 font-medium text-foreground">{rule.urlAction}</span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                  <span className="shrink-0 text-chrome-xs text-muted-foreground">
                     {rule.source === 'approval' ? '审批生成' : '手动'}
                   </span>
                 </div>
@@ -382,7 +382,9 @@ export function NetworkRulesView({
                   {rule.pattern}
                 </code>
                 {rule.note && (
-                  <p className="break-words text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{rule.note}</p>
+                  <p className="break-words text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {rule.note}
+                  </p>
                 )}
               </div>
               <button

@@ -283,16 +283,17 @@ export function SchedulesPage({
   return (
     <>
       <div className="theme-workspace flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-background">
-        <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-8">
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 pt-8 pb-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-semibold tracking-tight">定时任务</h1>
+              <h1 className="text-chrome-page font-semibold tracking-tight">定时任务</h1>
               {location}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
+                className="h-8 text-chrome-sm"
                 disabled={disabled}
                 onClick={() => {
                   setDraftError('')
@@ -303,7 +304,12 @@ export function SchedulesPage({
                 用对话创建
               </Button>
               <div className="flex items-center">
-                <Button size="sm" disabled={disabled} className="rounded-r-none" onClick={() => setDialog({})}>
+                <Button
+                  size="sm"
+                  disabled={disabled}
+                  className="h-8 rounded-r-none text-chrome-sm"
+                  onClick={() => setDialog({})}
+                >
                   <Plus className="size-3.5" />
                   新建
                 </Button>
@@ -313,15 +319,15 @@ export function SchedulesPage({
                       size="sm"
                       disabled={disabled}
                       aria-label="从模板新建任务"
-                      className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                      className="h-8 rounded-l-none border-l border-primary-foreground/20 px-2"
                     >
-                      <ChevronDown className="size-3.5" />
+                      <ChevronDown className="size-3" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     {templates.map((template) => (
                       <DropdownMenuItem key={template.name} onSelect={() => setDialog({ template })}>
-                        <template.icon className="size-4" />
+                        <template.icon className="size-[13px]" />
                         {template.name}
                       </DropdownMenuItem>
                     ))}
@@ -334,9 +340,9 @@ export function SchedulesPage({
           <RevealContent ready={Boolean(error || state.error || !connected || supported === false)}>
             <div
               role="alert"
-              className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/40 px-4 py-3 text-sm"
+              className="flex items-center gap-3 rounded-xl border border-border/70 bg-secondary/40 px-4 py-3 text-chrome-base"
             >
-              <CircleAlert className="size-4 shrink-0 text-muted-foreground" />
+              <CircleAlert className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 break-words">
                 <CrossfadeText>
                   {!connected
@@ -363,22 +369,22 @@ export function SchedulesPage({
 
           {tasks.length > 0 && (
             <div className="flex flex-wrap items-center gap-3">
-              <div className="relative min-w-52 flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <div className="flex h-8 min-w-52 flex-1 items-center gap-2 rounded-lg border border-border/60 bg-secondary/30 px-3 transition-colors focus-within:bg-secondary/50">
+                <Search className="size-3.5 shrink-0 text-muted-foreground" />
                 <Input
                   id={`${disclosureId}-search`}
                   aria-label="搜索定时任务"
                   placeholder="搜索定时任务…"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  className="h-9 rounded-lg border-border/60 bg-secondary/30 pl-9 text-sm shadow-none"
+                  className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-chrome-base shadow-none focus-visible:ring-0"
                 />
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-9 gap-1 text-xs">
+                  <Button variant="outline" size="sm" className="h-8 gap-1 text-chrome-sm">
                     {filter === 'all' ? '全部状态' : taskStatusLabels[filter as ScheduledTask['status']]}
-                    <ChevronDown className="size-3.5 text-muted-foreground" />
+                    <ChevronDown className="size-3 text-muted-foreground" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -431,20 +437,20 @@ export function SchedulesPage({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="truncate text-sm font-medium">{task.name}</span>
+                            <span className="truncate text-chrome-base font-medium">{task.name}</span>
                             {task.unreadCount > 0 && (
                               <span
                                 aria-label={`${task.unreadCount} 条未读运行记录`}
                                 className="size-1.5 shrink-0 rounded-full bg-blue-500"
                               />
                             )}
-                            <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">
+                            <span className="rounded-full bg-secondary px-2 py-0.5 text-chrome-xs text-muted-foreground">
                               {taskStatusLabels[task.status]}
                             </span>
                             {task.lastRun && !isRunning && (
                               <span
                                 className={cn(
-                                  'text-[11px] text-muted-foreground/75',
+                                  'text-chrome-xs text-muted-foreground/75',
                                   task.lastRun.status === 'failed' && 'text-destructive',
                                 )}
                               >
@@ -452,7 +458,7 @@ export function SchedulesPage({
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 truncate text-xs text-muted-foreground">
+                          <p className="mt-1 truncate text-chrome-sm text-muted-foreground">
                             {isRunning
                               ? '正在运行'
                               : task.status === 'paused'
@@ -514,12 +520,12 @@ export function SchedulesPage({
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon-sm" aria-label={`管理「${task.name}」`}>
-                              <MoreHorizontal className="size-4" />
+                              <MoreHorizontal className="size-3.5" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem disabled={disabled} onSelect={() => setDialog({ task })}>
-                              <Settings2 className="size-4" />
+                              <Settings2 className="size-[13px]" />
                               编辑任务
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
@@ -528,7 +534,7 @@ export function SchedulesPage({
                               onSelect={() => setDeleting(task)}
                               className="text-destructive"
                             >
-                              <Trash2 className="size-4" />
+                              <Trash2 className="size-[13px]" />
                               删除任务
                             </DropdownMenuItem>
                           </DropdownMenuContent>
@@ -539,7 +545,7 @@ export function SchedulesPage({
                     {isSelected && (
                       <div className="flex flex-col gap-4 border-t border-border/50 bg-secondary/15 p-4">
                         {task.error && (
-                          <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm">
+                          <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-chrome-base">
                             <p>{task.error}</p>
                             <Button
                               variant="outline"
@@ -553,11 +559,11 @@ export function SchedulesPage({
                           </div>
                         )}
                         <div className="rounded-xl border border-border/60 bg-background/60 p-4">
-                          <h2 className="text-xs font-medium text-muted-foreground">执行说明</h2>
-                          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 select-text">
+                          <h2 className="text-chrome-xs font-medium text-muted-foreground">执行说明</h2>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-chrome-base leading-6 select-text">
                             {task.prompt}
                           </p>
-                          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/50 pt-3 text-xs text-muted-foreground">
+                          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-border/50 pt-3 text-chrome-sm text-muted-foreground">
                             <span>
                               {task.project
                                 ? (projects.find((project) => project.projectId === task.project?.projectId)?.name ??
@@ -610,11 +616,13 @@ export function SchedulesPage({
                                 >
                                   <RunIcon run={run} />
                                   <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-2 text-sm">
-                                      <span>{formatScheduleTime(run.startedAt, task.rule.timeZone)}</span>
+                                    <div className="flex items-center gap-2 text-chrome-base">
+                                      <span className="tabular-nums">
+                                        {formatScheduleTime(run.startedAt, task.rule.timeZone)}
+                                      </span>
                                       {run.unread && <span className="size-1.5 rounded-full bg-blue-500" />}
                                     </div>
-                                    <p className="mt-1 text-xs text-muted-foreground">
+                                    <p className="mt-1 text-chrome-sm text-muted-foreground">
                                       {run.trigger === 'manual' ? '手动运行' : '定时运行'}
                                       {run.finishedAt &&
                                         ` · ${Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000))} 秒`}
@@ -625,7 +633,7 @@ export function SchedulesPage({
                                   </div>
                                   <span
                                     className={cn(
-                                      'shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground',
+                                      'shrink-0 rounded-full bg-secondary px-2 py-0.5 text-chrome-xs text-muted-foreground',
                                       run.status === 'failed' && 'bg-destructive/10 text-destructive',
                                     )}
                                   >
@@ -731,22 +739,20 @@ export function SchedulesPage({
           ) : (
             <div className="flex flex-col gap-8 py-4">
               {loading || search || filter !== 'all' ? (
-                <div className="rounded-2xl border border-dashed border-border/60 py-14 text-center text-sm text-muted-foreground">
+                <div className="mt-10 rounded-2xl border border-dashed border-border/60 py-14 text-center text-chrome-sm text-muted-foreground">
                   <CrossfadeText>{loading ? '正在读取任务…' : '没有匹配的定时任务'}</CrossfadeText>
                 </div>
               ) : (
                 <>
-                  <div className="rounded-2xl border border-border/60 bg-card/30 px-6 py-10 text-center">
-                    <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-secondary/80">
-                      <Clock className="size-6 text-foreground/80" strokeWidth={1.5} />
-                    </div>
-                    <h2 className="text-base font-medium">还没有定时任务</h2>
-                    <p className="mx-auto mt-2 max-w-md text-xs leading-6 text-muted-foreground">
+                  <div className="mt-10 rounded-2xl border border-border/60 bg-card/30 px-6 py-8 text-center">
+                    <h2 className="text-chrome-title font-medium">还没有定时任务</h2>
+                    <p className="mx-auto mt-2 max-w-md text-chrome-sm leading-relaxed text-muted-foreground">
                       按固定频率或指定时间运行提示词，例如每天早间整理昨日代码变更或每周依赖审计。
                     </p>
                     <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                       <Button
                         size="sm"
+                        className="h-8 text-chrome-sm"
                         disabled={disabled}
                         onClick={() => {
                           setDraftError('')
@@ -756,7 +762,13 @@ export function SchedulesPage({
                         <Sparkles className="size-3.5" />
                         用对话创建
                       </Button>
-                      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setDialog({})}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-chrome-sm"
+                        disabled={disabled}
+                        onClick={() => setDialog({})}
+                      >
                         <Plus className="size-3.5" />
                         手动新建
                       </Button>
@@ -769,15 +781,17 @@ export function SchedulesPage({
                         key={template.name}
                         disabled={disabled}
                         onClick={() => setDialog({ template })}
-                        className="group flex items-start gap-3 rounded-2xl border border-border/60 bg-transparent p-4 text-left transition-colors hover:border-border hover:bg-secondary/30 disabled:opacity-40 md:last:odd:col-span-2"
+                        className="group flex items-start gap-3 rounded-xl border border-border/60 bg-transparent px-4 py-3 text-left transition-colors hover:border-border hover:bg-secondary/30 disabled:opacity-40 md:last:odd:col-span-2"
                       >
                         <template.icon
-                          className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
-                          strokeWidth={1.5}
+                          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                          strokeWidth={1.6}
                         />
                         <div>
-                          <h3 className="text-sm font-medium">{template.name}</h3>
-                          <p className="mt-1 text-xs leading-5 text-muted-foreground">{template.description}</p>
+                          <h3 className="text-chrome-base font-medium">{template.name}</h3>
+                          <p className="mt-1 text-chrome-sm leading-relaxed text-muted-foreground">
+                            {template.description}
+                          </p>
                         </div>
                       </button>
                     ))}
@@ -795,8 +809,8 @@ export function SchedulesPage({
           if (!open && !draftLoading) setPromptOpen(false)
         }}
       >
-        <DialogContent className="w-[calc(100vw-2rem)] max-w-lg rounded-2xl">
-          <DialogTitle className="flex items-center gap-2 text-lg">
+        <DialogContent size="lg" className="w-[calc(100vw-2rem)]">
+          <DialogTitle className="flex items-center gap-2">
             <Sparkles className="size-4 text-muted-foreground" />
             用对话创建定时任务
           </DialogTitle>
@@ -893,15 +907,21 @@ export function SchedulesPage({
             if (!open && !pending.has('delete')) setDeleting(undefined)
           }}
         >
-          <DialogContent className="rounded-2xl">
+          <DialogContent size="confirm">
             <DialogTitle>删除「{deleting.name}」？</DialogTitle>
             <DialogDescription>任务安排和运行记录将被删除，已生成的聊天会保留。</DialogDescription>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" disabled={pending.has('delete')} onClick={() => setDeleting(undefined)}>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                variant="outline"
+                className="px-3.5 text-chrome-sm"
+                disabled={pending.has('delete')}
+                onClick={() => setDeleting(undefined)}
+              >
                 取消
               </Button>
               <Button
                 variant="destructive"
+                className="px-3.5 text-chrome-sm"
                 disabled={pending.has('delete')}
                 onClick={() =>
                   void action('delete', async () => {
@@ -911,7 +931,7 @@ export function SchedulesPage({
                   })
                 }
               >
-                {pending.has('delete') && <Loader2 className="size-4 animate-spin" />}删除任务
+                {pending.has('delete') && <Loader2 className="size-3.5 animate-spin" />}删除任务
               </Button>
             </div>
           </DialogContent>

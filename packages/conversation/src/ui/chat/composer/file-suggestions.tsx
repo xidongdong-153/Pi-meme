@@ -60,9 +60,7 @@ export function FileSuggestions({
             aria-label="当前会话网页标签"
             className={cn(showFiles && 'mb-1 border-b border-border/50 pb-1')}
           >
-            <div className="px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground">
-              当前会话网页标签
-            </div>
+            <div className="px-2 py-1 text-chrome-xs font-medium text-muted-foreground">当前会话网页标签</div>
             {browserTabs.map((tab, index) => {
               let host = tab.url
               try {
@@ -83,18 +81,18 @@ export function FileSuggestions({
                     title={tab.url}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => onCompleteBrowserTab(tab)}
-                    className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary/60"
+                    className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary/60"
                   >
                     <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
                       {tab.favicon ? (
                         <img src={tab.favicon} alt="" className="size-3.5 rounded-sm object-contain" />
                       ) : (
-                        <Globe className="size-3.5 text-muted-foreground" />
+                        <Globe className="size-3 text-muted-foreground" />
                       )}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">
                       <span className="min-w-0 shrink truncate whitespace-nowrap">{tab.title || host}</span>
-                      <span className="min-w-0 truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                      <span className="min-w-0 truncate whitespace-nowrap text-chrome-xs text-muted-foreground">
                         {host}
                       </span>
                     </span>
@@ -106,7 +104,7 @@ export function FileSuggestions({
         ) : null}
         {showFiles ? (
           <div role="group" aria-label="文件与文件夹">
-            <div className="flex flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground">
+            <div className="flex flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1 text-chrome-xs font-medium text-muted-foreground">
               <span className="shrink-0 whitespace-nowrap">文件与文件夹</span>
               {directory && (
                 <nav
@@ -154,13 +152,13 @@ export function FileSuggestions({
                       title={file.path}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => onComplete(file)}
-                      className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary/60"
+                      className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary/60"
                     >
                       <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
                         {folder ? (
-                          <Folder className="size-3.5 text-muted-foreground" />
+                          <Folder className="size-3 text-muted-foreground" />
                         ) : (
-                          <File className="size-3.5 text-muted-foreground" />
+                          <File className="size-3 text-muted-foreground" />
                         )}
                       </span>
                       <span className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">
@@ -169,7 +167,7 @@ export function FileSuggestions({
                           {folder ? '/' : ''}
                         </span>
                         {!directory && parent && (
-                          <span className="min-w-0 truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                          <span className="min-w-0 truncate whitespace-nowrap text-chrome-xs text-muted-foreground">
                             {parent}
                           </span>
                         )}
@@ -182,7 +180,7 @@ export function FileSuggestions({
                         aria-label={`进入目录 ${file.path}`}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => onComplete(file, true)}
-                        className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[length:var(--text-chrome-xs)] text-muted-foreground hover:bg-secondary/60"
+                        className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-chrome-xs text-muted-foreground hover:bg-secondary/60"
                       >
                         <span
                           aria-hidden={optionIndex !== suggestionIndex}
@@ -193,14 +191,14 @@ export function FileSuggestions({
                         >
                           进入目录 Tab
                         </span>
-                        <ChevronRight className="size-3.5 shrink-0" />
+                        <ChevronRight className="size-3 shrink-0" />
                       </button>
                     )}
                   </div>
                 )
               })}
               {!matches.length && (
-                <div role="status" className="px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                <div role="status" className="px-2 py-1 text-chrome-xs text-muted-foreground">
                   {loading ? '正在查找文件…' : error || '没有匹配的文件'}
                 </div>
               )}

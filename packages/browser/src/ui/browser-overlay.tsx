@@ -308,7 +308,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
         <div className="flex h-full w-full items-end justify-center bg-transparent p-1 text-foreground">
           <div
             ref={toolbarContainerRef}
-            className="flex h-9 items-center gap-2 rounded-xl border border-border/70 bg-card/85 px-3 text-xs text-muted-foreground shadow-xl"
+            className="flex h-9 items-center gap-2 rounded-xl border border-border/70 bg-card/85 px-3 text-chrome-sm text-muted-foreground shadow-xl"
           >
             <Eye className="size-3.5 text-primary" />
             <span>正在查看原始页面，松开 Space 返回批注</span>
@@ -327,7 +327,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
               style={{ width: listWidth }}
               className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xl"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2 text-xs">
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2 text-chrome-sm">
                 {confirmDiscard ? (
                   <>
                     <span className="min-w-0 flex-1 truncate font-medium text-foreground">
@@ -356,7 +356,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                     <span className="font-medium text-foreground">已收集 {state.count} 条批注</span>
                     <button
                       type="button"
-                      className="cursor-pointer rounded px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-destructive"
+                      className="cursor-pointer rounded px-2 py-0.5 text-chrome-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-destructive"
                       onClick={() => setConfirmDiscard(true)}
                     >
                       清空全部
@@ -367,7 +367,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
               <div className="max-h-64 overflow-y-auto py-1">
                 {currentItems.length > 0 ? (
                   <div>
-                    <div className="px-3 py-1 text-[11px] font-medium text-muted-foreground">
+                    <div className="px-3 py-1 text-chrome-xs font-medium text-muted-foreground">
                       当前页面（{currentItems.length}）
                     </div>
                     <div className="divide-y divide-border/40">
@@ -388,7 +388,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                 ) : null}
                 {otherItems.length > 0 ? (
                   <div className={currentItems.length > 0 ? 'mt-1 border-t border-border/60 pt-1' : undefined}>
-                    <div className="px-3 py-1 text-[11px] font-medium text-muted-foreground">
+                    <div className="px-3 py-1 text-chrome-xs font-medium text-muted-foreground">
                       其他页面 / 标签（{otherItems.length}）
                     </div>
                     <div className="divide-y divide-border/40">
@@ -411,7 +411,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
             <div
               role="menu"
               aria-label="更多批注操作"
-              className="w-52 overflow-hidden rounded-xl border border-border/70 bg-card p-1 text-xs shadow-xl"
+              className="w-52 overflow-hidden rounded-xl border border-border/70 bg-card p-1 text-chrome-sm shadow-xl"
             >
               {compact ? (
                 <>
@@ -473,7 +473,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                   <Eye className="size-3.5 text-muted-foreground" />
                   <span>按住查看原页面</span>
                 </span>
-                <kbd className="rounded border border-border/70 bg-secondary px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                <kbd className="rounded border border-border/70 bg-secondary px-1 py-0.5 font-mono text-chrome-xs text-muted-foreground">
                   Space
                 </kbd>
               </button>
@@ -517,7 +517,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                 aria-label="点选元素"
                 aria-pressed={state.mode === 'element'}
                 className={cn(
-                  'flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors',
+                  'flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-chrome-sm font-medium transition-colors',
                   state.mode === 'element'
                     ? 'bg-primary/15 text-primary'
                     : 'text-muted-foreground hover:text-foreground',
@@ -532,7 +532,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                 aria-label="框选区域"
                 aria-pressed={state.mode === 'region'}
                 className={cn(
-                  'flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors',
+                  'flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-chrome-sm font-medium transition-colors',
                   state.mode === 'region'
                     ? 'bg-primary/15 text-primary'
                     : 'text-muted-foreground hover:text-foreground',
@@ -552,7 +552,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                 aria-expanded={panel === 'list'}
                 aria-label={`查看已收集的 ${state.count} 条批注`}
                 className={cn(
-                  'flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors tabular-nums',
+                  'flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-chrome-sm font-medium transition-colors tabular-nums',
                   panel === 'list' ? 'bg-primary/15 text-primary' : 'text-foreground hover:bg-secondary/80',
                 )}
                 onClick={() => togglePanel('list')}
@@ -561,7 +561,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                 {panel === 'list' ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
               </button>
             ) : (
-              <span className="min-w-0 truncate px-2 text-xs text-muted-foreground">
+              <span className="min-w-0 truncate px-2 text-chrome-sm text-muted-foreground">
                 {state.mode === 'region' ? '拖动框选区域' : '点击页面元素'}
               </span>
             )}
@@ -609,7 +609,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
               <Button
                 size="xs"
                 variant="ghost"
-                className="h-7 shrink-0 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground"
+                className="h-7 shrink-0 rounded-lg px-2 text-chrome-sm text-muted-foreground hover:text-foreground"
                 disabled={pending}
                 onClick={() => {
                   closePanel()
@@ -622,7 +622,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
 
             <Button
               size="xs"
-              className="h-7 shrink-0 rounded-lg px-2 text-xs"
+              className="h-7 shrink-0 rounded-lg px-2 text-chrome-sm"
               disabled={pending || (!state.count && !state.annotation)}
               onClick={() => {
                 closePanel()
@@ -647,7 +647,10 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
           </div>
 
           {error ? (
-            <p role="alert" className="max-w-full truncate rounded-lg bg-card px-2 py-0.5 text-xs text-destructive">
+            <p
+              role="alert"
+              className="max-w-full truncate rounded-lg bg-card px-2 py-0.5 text-chrome-sm text-destructive"
+            >
               {error}
             </p>
           ) : null}
@@ -681,12 +684,12 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
         className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xl"
       >
         <div className="flex items-center gap-1 border-b border-border/50 px-3 py-2">
-          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[11px] font-semibold tabular-nums text-primary">
+          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-chrome-xs font-semibold tabular-nums text-primary">
             {markerNumber}
           </span>
-          <span className="min-w-0 truncate font-mono text-xs text-foreground">{targetName}</span>
+          <span className="min-w-0 truncate font-mono text-chrome-sm text-foreground">{targetName}</span>
           {dimensions ? (
-            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{dimensions}</span>
+            <span className="shrink-0 text-chrome-xs tabular-nums text-muted-foreground">{dimensions}</span>
           ) : null}
           <span className="min-w-0 flex-1" />
           <button
@@ -694,7 +697,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
             aria-label="切换批注截图方式"
             aria-expanded={screenshotPickerOpen}
             className={cn(
-              'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] transition-colors',
+              'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-chrome-xs transition-colors',
               screenshotPickerOpen
                 ? 'bg-primary/15 text-primary'
                 : 'bg-secondary/75 text-muted-foreground hover:text-foreground',
@@ -728,7 +731,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
         </div>
 
         {screenshotPickerOpen ? (
-          <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-secondary/40 px-3 py-2 text-xs">
+          <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-secondary/40 px-3 py-2 text-chrome-sm">
             <span className="shrink-0 text-muted-foreground">附带截图</span>
             <div
               role="group"
@@ -741,7 +744,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                   type="button"
                   aria-pressed={screenshotMode === option}
                   className={cn(
-                    'cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                    'cursor-pointer rounded-md px-2 py-0.5 text-chrome-xs font-medium transition-colors',
                     screenshotMode === option
                       ? 'bg-primary/15 text-primary'
                       : 'text-muted-foreground hover:text-foreground',
@@ -767,7 +770,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
             rows={2}
             maxLength={16000}
             placeholder={state.editing ? '编辑批注说明…' : '补充说明（选填），或直接保存标记…'}
-            className="min-h-12 w-full resize-none overflow-y-auto bg-transparent text-[13px] leading-5 text-foreground outline-none placeholder:text-muted-foreground"
+            className="min-h-12 w-full resize-none overflow-y-auto bg-transparent text-chrome-base leading-5 text-foreground outline-none placeholder:text-muted-foreground"
             onChange={(event) => {
               setComment(event.target.value)
               void platform
@@ -788,7 +791,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
         </div>
 
         {state.expanded && annotation?.kind === 'element' ? (
-          <div className="max-h-48 overflow-y-auto border-t border-border/60 bg-secondary/30 px-3 py-2 text-xs">
+          <div className="max-h-48 overflow-y-auto border-t border-border/60 bg-secondary/30 px-3 py-2 text-chrome-sm">
             {Object.entries(propertyNames).map(([key, label]) => {
               const value = properties[key] || ''
               return (
@@ -801,7 +804,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
                     type="button"
                     disabled={!value}
                     onClick={() => copyProperty(key, value)}
-                    className="flex max-w-[58%] cursor-pointer items-center gap-1 truncate rounded-md border border-border/60 bg-card/70 px-1 py-0.5 font-mono text-[11px] text-foreground transition-colors hover:border-border disabled:cursor-default disabled:opacity-60"
+                    className="flex max-w-[58%] cursor-pointer items-center gap-1 truncate rounded-md border border-border/60 bg-card/70 px-1 py-0.5 font-mono text-chrome-xs text-foreground transition-colors hover:border-border disabled:cursor-default disabled:opacity-60"
                   >
                     {colorProperties.has(key) && value ? (
                       <span
@@ -818,7 +821,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
         ) : null}
 
         {activeError ? (
-          <p role="alert" className="border-t border-border/40 px-3 py-2 text-xs text-destructive">
+          <p role="alert" className="border-t border-border/40 px-3 py-2 text-chrome-sm text-destructive">
             {activeError}
           </p>
         ) : null}
@@ -828,7 +831,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
             <Button
               size="xs"
               variant="ghost"
-              className="h-7 gap-1 rounded-lg px-2 text-xs text-muted-foreground hover:text-destructive"
+              className="h-7 gap-1 rounded-lg px-2 text-chrome-sm text-muted-foreground hover:text-destructive"
               disabled={pending}
               onClick={() => void runAction({ type: 'remove' })}
             >
@@ -836,13 +839,13 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
               <span>删除</span>
             </Button>
           ) : (
-            <span className="text-[11px] text-muted-foreground">⌘↵ 保存 · Esc 取消</span>
+            <span className="text-chrome-xs text-muted-foreground">⌘↵ 保存 · Esc 取消</span>
           )}
           <div className="flex items-center gap-1">
             <Button
               size="xs"
               variant="ghost"
-              className="h-7 rounded-lg px-2 text-xs"
+              className="h-7 rounded-lg px-2 text-chrome-sm"
               disabled={pending}
               onClick={() => void runAction({ type: 'cancel' })}
             >
@@ -852,7 +855,7 @@ function BrowserOverlayContent({ platform }: { platform: BrowserOverlayPlatform 
               size="xs"
               variant={state.editing || hasComment ? 'default' : 'ghost'}
               className={cn(
-                'h-7 gap-1 rounded-lg px-2 text-xs',
+                'h-7 gap-1 rounded-lg px-2 text-chrome-sm',
                 !state.editing && !hasComment && 'bg-primary/15 text-primary hover:bg-primary/25',
               )}
               disabled={pending}
@@ -893,23 +896,23 @@ function ToolbarListItem({
         className={cn('min-w-0 flex-1 text-left', onFocus ? 'cursor-pointer' : 'cursor-default')}
       >
         <div className="flex items-center gap-1">
-          <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[11px] font-semibold tabular-nums text-primary">
+          <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-chrome-xs font-semibold tabular-nums text-primary">
             {item.markerNumber}
           </span>
-          <span className="truncate font-mono text-[11px] text-foreground">{target}</span>
-          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{size}</span>
+          <span className="truncate font-mono text-chrome-xs text-foreground">{target}</span>
+          <span className="shrink-0 text-chrome-xs tabular-nums text-muted-foreground">{size}</span>
           {item.hasImage ? <Camera className="size-3 shrink-0 text-muted-foreground" /> : null}
         </div>
         <p
           className={cn(
-            'mt-1 line-clamp-2 text-xs leading-4',
+            'mt-1 line-clamp-2 text-chrome-sm leading-4',
             commentText ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
           {commentText || emptyText}
         </p>
         {!item.isCurrentPage ? (
-          <p className="mt-1 truncate text-[11px] text-muted-foreground">{annotationSourceLabel(item)}</p>
+          <p className="mt-1 truncate text-chrome-xs text-muted-foreground">{annotationSourceLabel(item)}</p>
         ) : null}
       </button>
       <Button
@@ -1121,7 +1124,7 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
           {compact ? (
             <span
               className={cn(
-                'truncate text-xs font-medium whitespace-nowrap',
+                'truncate text-chrome-sm font-medium whitespace-nowrap',
                 isLight ? 'text-blue-600' : 'text-blue-400',
               )}
             >
@@ -1129,8 +1132,8 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
             </span>
           ) : (
             <div className="min-w-0 max-w-52 flex-1 leading-tight">
-              <p className="truncate text-[12px] font-medium">{agent?.taskTitle?.trim() || '浏览器任务'}</p>
-              <p className={cn('truncate text-[11px] font-medium', isLight ? 'text-blue-600' : 'text-blue-400')}>
+              <p className="truncate text-chrome-sm font-medium">{agent?.taskTitle?.trim() || '浏览器任务'}</p>
+              <p className={cn('truncate text-chrome-xs font-medium', isLight ? 'text-blue-600' : 'text-blue-400')}>
                 {agent?.label?.trim() || (isThinking ? '等待 Agent 下一步…' : 'Agent 正在控制')}
               </p>
             </div>
@@ -1142,7 +1145,7 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
               disabled={pending}
               onClick={() => void runOverlayAction('agent-takeover')}
               className={cn(
-                'cursor-pointer whitespace-nowrap rounded-lg px-2 py-1 text-[12px] font-medium transition-colors disabled:opacity-60',
+                'cursor-pointer whitespace-nowrap rounded-lg px-2 py-1 text-chrome-sm font-medium transition-colors disabled:opacity-60',
                 isLight
                   ? 'bg-slate-900/6 text-slate-900 hover:bg-slate-900/12'
                   : 'bg-white/10 text-slate-100 hover:bg-white/16',
@@ -1163,7 +1166,7 @@ function AgentOverlay({ platform, state }: { platform: BrowserOverlayPlatform; s
               disabled={pending}
               onClick={() => void runOverlayAction('agent-abort-task')}
               className={cn(
-                'cursor-pointer whitespace-nowrap rounded-lg px-2 py-1 text-[12px] font-medium transition-colors disabled:opacity-60',
+                'cursor-pointer whitespace-nowrap rounded-lg px-2 py-1 text-chrome-sm font-medium transition-colors disabled:opacity-60',
                 isLight
                   ? 'bg-red-500/10 text-red-600 hover:bg-red-500/16'
                   : 'bg-red-500/14 text-red-400 hover:bg-red-500/22',
@@ -1252,9 +1255,9 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
           {handoff ? (
             <>
               <div className="flex min-w-0 max-w-72 flex-1 flex-col gap-1 leading-snug">
-                <p className="truncate text-xs font-medium">{handoff.reason}</p>
+                <p className="truncate text-chrome-sm font-medium">{handoff.reason}</p>
                 {handoff.actionHint ? (
-                  <p className={cn('line-clamp-2 text-[11px]', isLight ? 'text-slate-600' : 'text-slate-400')}>
+                  <p className={cn('line-clamp-2 text-chrome-xs', isLight ? 'text-slate-600' : 'text-slate-400')}>
                     {handoff.actionHint}
                   </p>
                 ) : null}
@@ -1265,7 +1268,7 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
                   disabled={pending}
                   onClick={() => runAction('agent-handoff-dismiss')}
                   className={cn(
-                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors disabled:opacity-60',
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-chrome-sm font-medium transition-colors disabled:opacity-60',
                     isLight
                       ? 'bg-slate-900/6 text-slate-800 hover:bg-slate-900/12'
                       : 'bg-white/10 text-slate-200 hover:bg-white/16',
@@ -1278,7 +1281,7 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
                   disabled={pending}
                   onClick={() => runAction('agent-handoff-resolve')}
                   className={cn(
-                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium text-white transition-colors disabled:opacity-60',
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-chrome-sm font-medium text-white transition-colors disabled:opacity-60',
                     isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
                   )}
                 >
@@ -1288,14 +1291,14 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
             </>
           ) : (
             <>
-              <p className="min-w-0 flex-1 truncate text-xs font-medium">已由你接管 · 完成后可交还 Agent</p>
+              <p className="min-w-0 flex-1 truncate text-chrome-sm font-medium">已由你接管 · 完成后可交还 Agent</p>
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   disabled={pending}
                   onClick={() => runAction('agent-takeover-keep')}
                   className={cn(
-                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors disabled:opacity-60',
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-chrome-sm font-medium transition-colors disabled:opacity-60',
                     isLight
                       ? 'bg-slate-900/6 text-slate-800 hover:bg-slate-900/12'
                       : 'bg-white/10 text-slate-200 hover:bg-white/16',
@@ -1308,7 +1311,7 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
                   disabled={pending}
                   onClick={() => runAction('agent-takeover-resume')}
                   className={cn(
-                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium text-white transition-colors disabled:opacity-60',
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-2 text-chrome-sm font-medium text-white transition-colors disabled:opacity-60',
                     isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
                   )}
                 >
@@ -1319,7 +1322,7 @@ function HandoffOverlay({ platform, state }: { platform: BrowserOverlayPlatform;
           )}
         </div>
         {error ? (
-          <p role="alert" className={cn('truncate text-[11px]', isLight ? 'text-red-600' : 'text-red-400')}>
+          <p role="alert" className={cn('truncate text-chrome-xs', isLight ? 'text-red-600' : 'text-red-400')}>
             {error}
           </p>
         ) : null}
@@ -1409,8 +1412,10 @@ function PasswordPromptOverlay({ platform, state }: { platform: BrowserOverlayPl
               <KeyRound className="size-3.5" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-semibold">{isUpdate ? '更新此站点密码？' : '保存此站点密码？'}</p>
-              <p className={cn('truncate text-[11px]', isLight ? 'text-slate-600' : 'text-slate-400')}>
+              <p className="truncate text-chrome-sm font-semibold">
+                {isUpdate ? '更新此站点密码？' : '保存此站点密码？'}
+              </p>
+              <p className={cn('truncate text-chrome-xs', isLight ? 'text-slate-600' : 'text-slate-400')}>
                 {prompt.origin}
               </p>
             </div>
@@ -1429,17 +1434,17 @@ function PasswordPromptOverlay({ platform, state }: { platform: BrowserOverlayPl
 
         <div
           className={cn(
-            'flex flex-col gap-1 rounded-xl px-3 py-2 text-xs',
+            'flex flex-col gap-1 rounded-xl px-3 py-2 text-chrome-sm',
             isLight ? 'bg-slate-900/5 text-slate-800' : 'bg-white/6 text-slate-200',
           )}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className={cn('shrink-0 text-[11px]', isLight ? 'text-slate-500' : 'text-slate-400')}>账号</span>
-            <span className="truncate font-mono text-[11px]">{prompt.username || '未检测到用户名'}</span>
+            <span className={cn('shrink-0 text-chrome-xs', isLight ? 'text-slate-500' : 'text-slate-400')}>账号</span>
+            <span className="truncate font-mono text-chrome-xs">{prompt.username || '未检测到用户名'}</span>
           </div>
           <div
             className={cn(
-              'flex items-center gap-1 text-[11px] leading-snug',
+              'flex items-center gap-1 text-chrome-xs leading-snug',
               isLight ? 'text-slate-600' : 'text-slate-400',
             )}
           >
@@ -1449,7 +1454,7 @@ function PasswordPromptOverlay({ platform, state }: { platform: BrowserOverlayPl
         </div>
 
         {error ? (
-          <p role="alert" className={cn('break-words text-[11px]', isLight ? 'text-red-600' : 'text-red-400')}>
+          <p role="alert" className={cn('break-words text-chrome-xs', isLight ? 'text-red-600' : 'text-red-400')}>
             {error}
           </p>
         ) : null}
@@ -1460,7 +1465,7 @@ function PasswordPromptOverlay({ platform, state }: { platform: BrowserOverlayPl
             disabled={pending}
             onClick={() => runAction('password-prompt-never')}
             className={cn(
-              'shrink-0 cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-60',
+              'shrink-0 cursor-pointer rounded-lg px-2 py-1 text-chrome-xs font-medium transition-colors disabled:opacity-60',
               isLight
                 ? 'text-slate-600 hover:bg-slate-900/6 hover:text-slate-900'
                 : 'text-slate-400 hover:bg-white/8 hover:text-slate-100',
@@ -1474,7 +1479,7 @@ function PasswordPromptOverlay({ platform, state }: { platform: BrowserOverlayPl
               disabled={pending}
               onClick={() => runAction('password-prompt-dismiss')}
               className={cn(
-                'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition-colors disabled:opacity-60',
+                'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-1 text-chrome-sm font-medium transition-colors disabled:opacity-60',
                 isLight
                   ? 'bg-slate-900/6 text-slate-800 hover:bg-slate-900/12'
                   : 'bg-white/10 text-slate-200 hover:bg-white/16',
@@ -1487,7 +1492,7 @@ function PasswordPromptOverlay({ platform, state }: { platform: BrowserOverlayPl
               disabled={pending}
               onClick={() => runAction('password-prompt-save')}
               className={cn(
-                'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium text-white transition-colors disabled:opacity-60',
+                'shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 py-1 text-chrome-sm font-medium text-white transition-colors disabled:opacity-60',
                 isLight ? 'bg-blue-600 hover:bg-blue-700' : 'bg-blue-500 hover:bg-blue-400',
               )}
             >
@@ -1588,7 +1593,10 @@ function PasswordAutofillOverlay({
           )}
         >
           <span
-            className={cn('flex min-w-0 items-center gap-1 text-[11px]', isLight ? 'text-slate-600' : 'text-slate-400')}
+            className={cn(
+              'flex min-w-0 items-center gap-1 text-chrome-xs',
+              isLight ? 'text-slate-600' : 'text-slate-400',
+            )}
           >
             <KeyRound className="size-3 shrink-0" aria-hidden="true" />
             <span className="truncate font-medium">选择账号填充</span>
@@ -1628,15 +1636,15 @@ function PasswordAutofillOverlay({
                   aria-hidden="true"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium">{candidate.username || '未设置用户名'}</p>
-                  <p className={cn('truncate text-[11px]', isLight ? 'text-slate-500' : 'text-slate-400')}>
+                  <p className="truncate text-chrome-sm font-medium">{candidate.username || '未设置用户名'}</p>
+                  <p className={cn('truncate text-chrome-xs', isLight ? 'text-slate-500' : 'text-slate-400')}>
                     {candidate.origin}
                   </p>
                 </div>
               </button>
             ))
           ) : (
-            <p className={cn('px-2 py-2 text-center text-[11px]', isLight ? 'text-slate-500' : 'text-slate-400')}>
+            <p className={cn('px-2 py-2 text-center text-chrome-xs', isLight ? 'text-slate-500' : 'text-slate-400')}>
               暂无可填充账号
             </p>
           )}
@@ -1646,7 +1654,7 @@ function PasswordAutofillOverlay({
           <p
             role="alert"
             className={cn(
-              'border-t px-3 py-2 text-[11px]',
+              'border-t px-3 py-2 text-chrome-xs',
               isLight ? 'border-slate-900/10 text-red-600' : 'border-white/10 text-red-400',
             )}
           >
@@ -1870,7 +1878,7 @@ function FindOverlay({ platform, state }: { platform: BrowserOverlayPlatform; st
                 step(!event.shiftKey)
               }
             }}
-            className="h-[26px] min-w-0 flex-1 bg-transparent pr-7 pl-2 text-xs text-foreground placeholder:text-muted-foreground/75 focus:outline-none"
+            className="h-[26px] min-w-0 flex-1 bg-transparent pr-7 pl-2 text-chrome-sm text-foreground placeholder:text-muted-foreground/75 focus:outline-none"
           />
           <button
             type="button"
@@ -1893,7 +1901,7 @@ function FindOverlay({ platform, state }: { platform: BrowserOverlayPlatform; st
           role="status"
           aria-live="polite"
           className={cn(
-            'shrink-0 select-none whitespace-nowrap text-right text-[11px] tabular-nums',
+            'shrink-0 select-none whitespace-nowrap text-right text-chrome-xs tabular-nums',
             ultraCompact
               ? statusText
                 ? 'min-w-0 px-1'

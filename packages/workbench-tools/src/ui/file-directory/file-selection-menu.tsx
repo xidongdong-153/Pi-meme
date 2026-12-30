@@ -451,7 +451,7 @@ export function FileSelectionMenu({
     if (clearSelection) window.getSelection()?.removeAllRanges()
   }
 
-  const btnClass = mobile ? 'h-9 px-3 text-xs whitespace-nowrap' : 'h-7 px-2 text-[11px] whitespace-nowrap'
+  const btnClass = mobile ? 'h-9 px-3 text-xs whitespace-nowrap' : 'h-7 px-2 text-chrome-xs whitespace-nowrap'
   const quoteLabel = floating.lineBadge ? `引用 ${floating.lineBadge}` : '引用'
 
   return createPortal(

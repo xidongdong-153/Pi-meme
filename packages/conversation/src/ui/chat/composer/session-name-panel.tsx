@@ -51,10 +51,7 @@ export function SessionNamePanel({
         onClose()
       }}
     >
-      <label
-        className="mb-1 block text-[length:var(--text-chrome-xs)] text-muted-foreground"
-        htmlFor="session-name-input"
-      >
+      <label className="mb-1 block text-chrome-xs text-muted-foreground" htmlFor="session-name-input">
         重命名会话
       </label>
       <SessionNameInput
@@ -76,7 +73,7 @@ export function SessionNamePanel({
         }}
       />
       {error ? (
-        <p role="alert" className="mt-1 break-words text-[length:var(--text-chrome-xs)] text-destructive">
+        <p role="alert" className="mt-1 break-words text-chrome-xs text-destructive">
           {error}
         </p>
       ) : null}
@@ -85,7 +82,7 @@ export function SessionNamePanel({
           type="button"
           disabled={busy}
           onClick={onClose}
-          className="h-7 rounded-lg px-2 text-[length:var(--text-chrome-sm)] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
+          className="h-7 rounded-lg px-2 text-chrome-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
         >
           取消
         </button>
@@ -93,7 +90,7 @@ export function SessionNamePanel({
           type="button"
           disabled={busy}
           onClick={() => void confirm()}
-          className="h-7 rounded-lg bg-primary px-2 text-[length:var(--text-chrome-sm)] text-primary-foreground transition-colors disabled:opacity-50"
+          className="h-7 rounded-lg bg-primary px-2 text-chrome-sm text-primary-foreground transition-colors disabled:opacity-50"
         >
           确认
         </button>

@@ -62,7 +62,7 @@ export function SessionDetails({
   const timestamp = Date.parse(activity)
   const unread = session.unread && !(session.inputUnread ?? session.needsInput)
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm [&>dt]:text-muted-foreground [&>dd]:min-w-0 [&>dd]:break-words [&>dd]:select-text">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-chrome-base [&>dt]:text-chrome-sm [&>dt]:text-muted-foreground [&>dd]:min-w-0 [&>dd]:break-words [&>dd]:select-text">
       <dt>状态</dt>
       <dd>
         {source && !source.connected
@@ -77,7 +77,7 @@ export function SessionDetails({
         {unread && ' · 有未读回复'}
       </dd>
       <dt>最近活动</dt>
-      <dd>
+      <dd className="tabular-nums">
         <time dateTime={activity}>
           {Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString('zh-CN') : '时间不可用'}
           {activityTime(activity) && ` · ${activityTime(activity)}`}

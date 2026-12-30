@@ -99,8 +99,8 @@ export function FileToolDiff({ patch, path }: { patch: string; path?: string }) 
         </span>
         {lines.length > 0 && (
           <span className="inline-flex shrink-0 gap-1 tabular-nums">
-            <span className="text-emerald-600 dark:text-emerald-400">+{insertions}</span>
-            <span className="text-rose-600 dark:text-rose-400">−{deletions}</span>
+            <span className="text-[var(--color-success)]">+{insertions}</span>
+            <span className="text-destructive">−{deletions}</span>
           </span>
         )}
         <Button
@@ -132,8 +132,8 @@ export function FileToolDiff({ patch, path }: { patch: string; path?: string }) 
                 key={index}
                 className={cn(
                   'flex min-w-full',
-                  line.kind === 'add' && 'bg-emerald-500/10 dark:bg-emerald-500/12',
-                  line.kind === 'del' && 'bg-rose-500/10 dark:bg-rose-500/12',
+                  line.kind === 'add' && 'bg-[var(--color-success)]/12',
+                  line.kind === 'del' && 'bg-destructive/12',
                   line.kind === 'hunk' && 'bg-secondary/50 text-muted-foreground',
                 )}
               >
@@ -142,9 +142,9 @@ export function FileToolDiff({ patch, path }: { patch: string; path?: string }) 
                   className={cn(
                     'sticky left-0 w-14 shrink-0 border-r border-border/40 bg-card px-2 text-right tabular-nums select-none',
                     line.kind === 'add'
-                      ? 'text-emerald-600 dark:text-emerald-400'
+                      ? 'text-[var(--color-success)]'
                       : line.kind === 'del'
-                        ? 'text-rose-600 dark:text-rose-400'
+                        ? 'text-destructive'
                         : 'text-muted-foreground',
                   )}
                 >

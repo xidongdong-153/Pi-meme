@@ -241,7 +241,7 @@ export function ModelConfigSettings({
         <SettingsRow className="gap-y-2">
           <h3 className="whitespace-nowrap font-medium">思考强度默认值</h3>
           {thinkingLoading || thinkingError ? (
-            <span className="whitespace-nowrap text-[11px] text-muted-foreground">
+            <span className="whitespace-nowrap text-chrome-xs text-muted-foreground">
               {thinkingLoading ? '读取中…' : '读取失败'}
             </span>
           ) : (
@@ -261,7 +261,7 @@ export function ModelConfigSettings({
                     disabled={thinkingDisabled}
                     onClick={() => void selectThinking(level)}
                     className={cn(
-                      'whitespace-nowrap rounded-md px-2 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+                      'whitespace-nowrap rounded-md px-2 py-1 text-chrome-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
                       selected
                         ? 'bg-card font-medium text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',
@@ -369,7 +369,7 @@ export function ModelConfigSettings({
         aria-busy={loading}
       >
         {loading && !snapshot && (
-          <p role="status" className="px-1 text-[11px] text-muted-foreground">
+          <p role="status" className="px-1 text-chrome-xs text-muted-foreground">
             正在读取自定义服务商…
           </p>
         )}
@@ -379,7 +379,7 @@ export function ModelConfigSettings({
               <div className="space-y-3 px-4 py-8 text-center">
                 <div className="space-y-1">
                   <p className="font-medium">尚未配置自定义服务商</p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-chrome-xs text-muted-foreground">
                     接入 OpenAI 兼容中转、Anthropic、Gemini 或本地 Ollama 接口。
                   </p>
                 </div>
@@ -413,7 +413,7 @@ export function ModelConfigSettings({
                           <CrossfadeText>{provider.name}</CrossfadeText>
                         </h3>
                         {provider.id !== provider.name && (
-                          <span className="truncate font-mono text-[11px] text-muted-foreground">{provider.id}</span>
+                          <span className="truncate font-mono text-chrome-xs text-muted-foreground">{provider.id}</span>
                         )}
                         <Badge
                           variant="secondary"
@@ -428,21 +428,19 @@ export function ModelConfigSettings({
                           {provider.models.length} 个模型
                         </Badge>
                         {!provider.hasApiKey && (
-                          <span className="whitespace-nowrap text-[11px] text-amber-600 dark:text-amber-400">
-                            未配 Key
-                          </span>
+                          <span className="whitespace-nowrap text-chrome-xs text-[var(--warning)]">未配 Key</span>
                         )}
                       </div>
-                      <p className="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere] select-text">
+                      <p className="font-mono text-chrome-xs text-muted-foreground [overflow-wrap:anywhere] select-text">
                         {provider.baseUrl || '使用服务默认地址'}
                       </p>
                       {provider.credentialError && (
-                        <p role="alert" className="text-[11px] text-destructive">
+                        <p role="alert" className="text-chrome-xs text-destructive">
                           {provider.credentialError}
                         </p>
                       )}
                       {!editable && (
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-chrome-xs text-muted-foreground">
                           此配置使用继承协议或其他协议，请在配置文件中编辑。
                         </p>
                       )}
@@ -548,17 +546,17 @@ export function ModelConfigSettings({
             if (!open && !saving) setDeleting(null)
           }}
         >
-          <DialogContent aria-label="删除模型服务商">
+          <DialogContent size="confirm" aria-label="删除模型服务商">
             <div className="flex items-center gap-2">
-              <BrandMark size={28} />
+              <BrandMark size={24} />
               <DialogTitle>删除 {deleting.name}？</DialogTitle>
             </div>
             <DialogDescription>
               将删除此自定义配置及其专属凭据；内置服务商的独立登录不受影响。此操作不可恢复。
             </DialogDescription>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-1">
               <Button
-                className={settingsControlClassName}
+                className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
                 variant="outline"
                 disabled={saving}
                 onClick={() => setDeleting(null)}
@@ -566,7 +564,7 @@ export function ModelConfigSettings({
                 取消
               </Button>
               <Button
-                className={settingsControlClassName}
+                className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
                 variant="destructive"
                 disabled={busy || saving}
                 onClick={() => void remove()}

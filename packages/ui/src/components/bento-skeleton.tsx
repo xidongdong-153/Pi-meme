@@ -15,13 +15,13 @@ export function BentoSkeletonCard({ children, className, style, delay, testId }:
       data-testid={testId}
       style={style}
       className={cn(
-        'relative isolate overflow-hidden rounded-2xl border border-border/70 bg-card/60 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]',
+        'relative isolate overflow-hidden rounded-2xl border border-border/70 bg-card/60 p-5 shadow-[inset_0_1px_0_var(--popover-rim)]',
         className,
       )}
     >
       <div
         aria-hidden="true"
-        className="bento-shimmer pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/[0.04] to-transparent dark:via-white/[0.08]"
+        className="bento-shimmer pointer-events-none absolute inset-0 -translate-x-full bg-[linear-gradient(to_right,transparent,color-mix(in_srgb,var(--foreground)_6%,transparent),transparent)]"
         style={delay ? { animationDelay: `${delay}ms` } : undefined}
       />
       {children}

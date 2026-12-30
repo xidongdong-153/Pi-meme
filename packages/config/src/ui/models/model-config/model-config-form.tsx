@@ -51,7 +51,7 @@ const examples: Record<ModelApi, string> = {
   'google-generative-ai': 'https://generativelanguage.googleapis.com/v1beta',
 }
 const capabilityButtonClassName = cn(
-  'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
+  'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-chrome-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
   'border-border/70 bg-background/60 text-muted-foreground hover:text-foreground',
   'aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-foreground',
 )
@@ -429,7 +429,7 @@ export function ModelConfigForm({
           {compactLayout && <KeyRound aria-hidden="true" className="size-3.5 text-muted-foreground" />}
           API Key{provider?.hasApiKey && !clearKey ? '（已配置，留空保留）' : ''}
         </label>
-        {compactLayout && <span className="text-[11px] text-muted-foreground">独立安全保存，不写入明文 JSON</span>}
+        {compactLayout && <span className="text-chrome-xs text-muted-foreground">独立安全保存，不写入明文 JSON</span>}
       </div>
       <div className="flex gap-2">
         <Input
@@ -471,7 +471,7 @@ export function ModelConfigForm({
           </Button>
         )}
       </div>
-      {clearKey && <p className="text-[11px] text-amber-600 dark:text-amber-400">保存后将清除已保存的 API Key。</p>}
+      {clearKey && <p className="text-chrome-xs text-[var(--warning)]">保存后将清除已保存的 API Key。</p>}
     </div>
   )
 
@@ -502,12 +502,12 @@ export function ModelConfigForm({
             void save()
           }}
         >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4 pr-12">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 ui-clear-end-close">
             <div className="flex min-w-0 items-center gap-3">
               <BrandMark size={28} />
               <div className="min-w-0">
-                <DialogTitle className="text-base">{provider ? '编辑服务商' : '添加服务商'}</DialogTitle>
-                <DialogDescription className="mt-1 text-xs">
+                <DialogTitle>{provider ? '编辑服务商' : '添加服务商'}</DialogTitle>
+                <DialogDescription className="mt-1">
                   {mode === 'json' ? '直接编辑服务商完整 JSON，支持格式化与即时校验。' : '配置接口连接并勾选可用模型。'}
                 </DialogDescription>
               </div>
@@ -599,7 +599,7 @@ export function ModelConfigForm({
                     }}
                     resetLabel="还原为当前表单内容"
                     headerLeft={
-                      <span className="font-mono text-[11px] font-medium text-foreground">provider.json</span>
+                      <span className="font-mono text-chrome-xs font-medium text-foreground">provider.json</span>
                     }
                     footerHint={
                       <span>
@@ -670,7 +670,7 @@ export function ModelConfigForm({
                   <CollapsibleSection
                     title="高级配置"
                     description={`ID: ${id} · 请求头与协议兼容参数`}
-                    className="bg-card/40 [&>button]:text-xs [&>button>span>span+span]:text-[11px]"
+                    className="bg-card/40 [&>button]:text-xs [&>button>span>span+span]:text-chrome-xs"
                   >
                     <div className="flex flex-col gap-4">
                       <FormField label="服务商 ID">
@@ -684,7 +684,7 @@ export function ModelConfigForm({
                           onChange={(event) => setId(event.target.value)}
                           placeholder="例如：my-provider"
                         />
-                        <span className="text-[11px] text-muted-foreground">唯一标识，创建后不可修改。</span>
+                        <span className="text-chrome-xs text-muted-foreground">唯一标识，创建后不可修改。</span>
                       </FormField>
                       <div className="grid gap-4 lg:grid-cols-2">
                         <HeadersJsonField
@@ -798,7 +798,7 @@ export function ModelConfigForm({
                                   <span className="min-w-0 break-all text-xs">
                                     <span className="font-mono">{model.id}</span>
                                     {model.name && model.name !== model.id && (
-                                      <span className="block text-[11px] text-muted-foreground">{model.name}</span>
+                                      <span className="block text-chrome-xs text-muted-foreground">{model.name}</span>
                                     )}
                                   </span>
                                 </label>
@@ -806,7 +806,7 @@ export function ModelConfigForm({
                             })
                           ) : (
                             <div className="space-y-2 py-8 text-center">
-                              <p className="text-[11px] text-muted-foreground">
+                              <p className="text-chrome-xs text-muted-foreground">
                                 点击“获取模型列表”，或在下方手动输入 ID。
                               </p>
                             </div>
@@ -858,7 +858,7 @@ export function ModelConfigForm({
                       <ScrollArea aria-label="已选模型滚动列表" className="min-h-0 flex-1">
                         <div className="flex flex-col gap-2 pr-2">
                           {!models.length && (
-                            <p className="py-10 text-center text-[11px] text-muted-foreground">
+                            <p className="py-10 text-center text-chrome-xs text-muted-foreground">
                               从左侧勾选或手动添加模型。
                             </p>
                           )}
@@ -934,7 +934,9 @@ export function ModelConfigForm({
                                   )}
                                 </div>
                                 {canConfigureFastMode && !modelCompat && (
-                                  <p className="text-[11px] text-destructive">请先在高级模型参数中修正 compat JSON。</p>
+                                  <p className="text-chrome-xs text-destructive">
+                                    请先在高级模型参数中修正 compat JSON。
+                                  </p>
                                 )}
                                 <FormField label="显示名称">
                                   <Input
@@ -973,7 +975,7 @@ export function ModelConfigForm({
                                                   updateModel(model.id, { thinkingLevelMap: map })
                                                 }}
                                                 className={cn(
-                                                  'whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                                                  'whitespace-nowrap rounded-md border px-2 py-0.5 text-chrome-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                                                   enabled
                                                     ? 'border-primary/40 bg-primary/10 text-foreground'
                                                     : 'border-border/70 bg-background/50 text-muted-foreground hover:text-foreground',
@@ -1068,7 +1070,7 @@ export function ModelConfigForm({
               )}
 
               {busy && (
-                <p role="status" className="text-[11px] text-muted-foreground">
+                <p role="status" className="text-chrome-xs text-muted-foreground">
                   Pi 正在运行或连接，请等待完成后保存。
                 </p>
               )}

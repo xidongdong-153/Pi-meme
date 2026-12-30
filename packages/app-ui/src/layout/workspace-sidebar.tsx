@@ -104,7 +104,7 @@ export function SidebarToggle({
       onClick={sidebar.toggle}
       className="no-drag size-7 shrink-0 text-muted-foreground hover:text-foreground"
     >
-      <PanelLeft className="size-4" />
+      <PanelLeft className="size-3.5" />
     </Button>
   )
 }

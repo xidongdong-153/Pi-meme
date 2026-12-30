@@ -54,7 +54,7 @@ export function ComposerQueues({
     <div
       aria-label="待处理任务队列"
       style={{ backgroundColor: 'color-mix(in srgb, var(--composer-background), var(--foreground) 2%)' }}
-      className="relative mx-2 -mb-2 rounded-t-xl border border-b-0 border-border/80 pb-2 text-[length:var(--text-chrome-sm)]"
+      className="relative mx-2 -mb-2 rounded-t-xl border border-b-0 border-border/80 pb-2 text-chrome-sm"
     >
       {queuePaused && (
         <div className="flex min-h-8 min-w-0 items-center justify-end border-b border-border/70 px-3 text-muted-foreground">
@@ -155,10 +155,7 @@ export function ComposerQueues({
               </CollapsibleContent>
             )}
             {!input.submitted && guideReason && (
-              <p
-                id={reasonId}
-                className="pb-1 pl-6 text-[length:var(--text-chrome-xs)] text-muted-foreground [overflow-wrap:anywhere]"
-              >
+              <p id={reasonId} className="pb-1 pl-6 text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {guideReason}
               </p>
             )}

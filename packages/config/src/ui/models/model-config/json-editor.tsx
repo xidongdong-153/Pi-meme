@@ -247,7 +247,7 @@ export function JsonCodeEditor({
               {analysis.issue.line ? `第 ${analysis.issue.line} 行有误` : '格式错误'}
             </span>
           ) : !analysis.empty ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] px-2 py-0.5 text-chrome-xs font-medium text-[var(--color-success)]">
               <CheckCircle2 aria-hidden="true" className="size-3 shrink-0" />
               有效
             </span>
@@ -262,7 +262,7 @@ export function JsonCodeEditor({
             variant="ghost"
             size="xs"
             aria-keyshortcuts="Meta+Shift+F Control+Shift+F"
-            className="h-6 gap-1 rounded-md px-2 text-[11px]"
+            className="h-6 gap-1 rounded-md px-2 text-chrome-xs"
             disabled={disabled || !value.trim()}
             onClick={() => formatJson(2)}
           >
@@ -310,7 +310,9 @@ export function JsonCodeEditor({
         </div>
       </div>
 
-      <div className={cn('relative flex min-w-0 font-mono text-[11px] leading-[1.6]', minHeightClass, maxHeightClass)}>
+      <div
+        className={cn('relative flex min-w-0 font-mono text-chrome-xs leading-[1.6]', minHeightClass, maxHeightClass)}
+      >
         {showLineNumbers && (
           <div
             ref={gutterRef}
@@ -345,7 +347,7 @@ export function JsonCodeEditor({
             if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop
           }}
           className={cn(
-            'min-w-0 flex-1 resize-none overflow-auto bg-transparent px-3 py-2 font-mono text-[11px] leading-[1.6] text-foreground placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 select-text',
+            'min-w-0 flex-1 resize-none overflow-auto bg-transparent px-3 py-2 font-mono text-chrome-xs leading-[1.6] text-foreground placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 select-text',
             minHeightClass,
             maxHeightClass,
           )}
@@ -355,7 +357,7 @@ export function JsonCodeEditor({
       {!analysis.valid && (
         <div
           role="alert"
-          className="flex items-start gap-2 border-t border-destructive/25 bg-destructive/8 px-3 py-2 text-[11px] text-destructive"
+          className="flex items-start gap-2 border-t border-destructive/25 bg-destructive/8 px-3 py-2 text-chrome-xs text-destructive"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
           <p className="min-w-0 break-words">
@@ -368,7 +370,7 @@ export function JsonCodeEditor({
       )}
 
       {footerHint && (
-        <div className="border-t border-border/50 bg-secondary/20 px-3 py-2 text-[11px] text-muted-foreground">
+        <div className="border-t border-border/50 bg-secondary/20 px-3 py-2 text-chrome-xs text-muted-foreground">
           {footerHint}
         </div>
       )}
@@ -533,7 +535,7 @@ export function HeadersJsonField({
                       }
                       className={cn(
                         settingsControlClassName,
-                        'h-7 w-[40%] shrink-0 bg-background font-mono text-[11px]',
+                        'h-7 w-[40%] shrink-0 bg-background font-mono text-chrome-xs',
                       )}
                     />
                     <div className="relative min-w-0 flex-1">
@@ -551,7 +553,7 @@ export function HeadersJsonField({
                         }
                         className={cn(
                           settingsControlClassName,
-                          'h-7 w-full bg-background font-mono text-[11px]',
+                          'h-7 w-full bg-background font-mono text-chrome-xs',
                           isSensitive && 'pr-7',
                         )}
                       />
@@ -583,14 +585,14 @@ export function HeadersJsonField({
               })}
             </div>
           ) : (
-            <p className="px-1 py-1 text-[11px] text-muted-foreground">暂无自定义请求头</p>
+            <p className="px-1 py-1 text-chrome-xs text-muted-foreground">暂无自定义请求头</p>
           )}
           <Button
             type="button"
             variant="ghost"
             size="xs"
             disabled={disabled}
-            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            className="h-6 gap-1 px-2 text-chrome-xs text-muted-foreground hover:text-foreground"
             onClick={() => updateRows([...rows, { id: nextId(), key: '', value: '' }])}
           >
             <Plus className="size-3" />
@@ -622,7 +624,7 @@ export function HeadersJsonField({
       )}
 
       {switchError && (
-        <p role="alert" className="text-[11px] text-destructive">
+        <p role="alert" className="text-chrome-xs text-destructive">
           {switchError}
         </p>
       )}
@@ -832,7 +834,10 @@ export function CompatJsonField({
                     onChange={(event) =>
                       updateRows(rows.map((item) => (item.id === row.id ? { ...item, key: event.target.value } : item)))
                     }
-                    className={cn(settingsControlClassName, 'h-7 min-w-0 flex-1 bg-background font-mono text-[11px]')}
+                    className={cn(
+                      settingsControlClassName,
+                      'h-7 min-w-0 flex-1 bg-background font-mono text-chrome-xs',
+                    )}
                   />
                   <Select
                     value={row.type}
@@ -930,7 +935,10 @@ export function CompatJsonField({
                           rows.map((item) => (item.id === row.id ? { ...item, textValue: event.target.value } : item)),
                         )
                       }
-                      className={cn(settingsControlClassName, 'h-7 w-28 shrink-0 bg-background font-mono text-[11px]')}
+                      className={cn(
+                        settingsControlClassName,
+                        'h-7 w-28 shrink-0 bg-background font-mono text-chrome-xs',
+                      )}
                     />
                   )}
                   <Button
@@ -948,7 +956,7 @@ export function CompatJsonField({
               ))}
             </div>
           ) : (
-            <p className="px-1 py-1 text-[11px] text-muted-foreground">暂无兼容参数</p>
+            <p className="px-1 py-1 text-chrome-xs text-muted-foreground">暂无兼容参数</p>
           )}
           <div className="flex flex-wrap items-center gap-1">
             <Button
@@ -956,7 +964,7 @@ export function CompatJsonField({
               variant="ghost"
               size="xs"
               disabled={disabled}
-              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              className="h-6 gap-1 px-2 text-chrome-xs text-muted-foreground hover:text-foreground"
               onClick={() =>
                 updateRows([...rows, { id: nextId(), key: '', type: 'boolean', boolValue: false, textValue: '' }])
               }
@@ -1008,7 +1016,7 @@ export function CompatJsonField({
       )}
 
       {switchError && (
-        <p role="alert" className="text-[11px] text-destructive">
+        <p role="alert" className="text-chrome-xs text-destructive">
           {switchError}
         </p>
       )}

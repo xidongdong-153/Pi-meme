@@ -138,11 +138,12 @@ export function SettingsDirectory({
       <div className={cn('shrink-0', mobile ? 'px-3 pt-1 pb-2' : 'px-3 py-2')}>
         <div
           className={cn(
-            'flex h-9 items-center gap-2 rounded-full border border-foreground/15 bg-transparent transition-colors focus-within:border-foreground/35',
+            'flex items-center gap-2 rounded-full border border-foreground/15 bg-transparent transition-colors focus-within:border-foreground/35',
+            mobile ? 'h-9' : 'h-8',
             mobile && query ? 'pl-3 pr-1' : 'px-3',
           )}
         >
-          <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.8} />
+          <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.65} />
           <Input
             aria-label="搜索设置"
             placeholder="搜索设置"
@@ -151,7 +152,7 @@ export function SettingsDirectory({
             onChange={(event) => setQuery(event.target.value)}
             className={cn(
               'h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0',
-              mobile ? 'text-base' : 'text-xs',
+              mobile ? 'text-base' : 'text-chrome-base',
             )}
           />
           {mobile && query && (
@@ -175,7 +176,7 @@ export function SettingsDirectory({
       >
         {visibleGroups.map((group) => (
           <section key={group.label} aria-label={group.label}>
-            <h3 className={cn('mb-1 text-xs font-medium text-muted-foreground', mobile ? 'px-3' : 'px-2')}>
+            <h3 className={cn('mb-1 text-chrome-xs font-medium text-muted-foreground/80', mobile ? 'px-3' : 'px-2')}>
               {group.label}
             </h3>
             <div className="flex flex-col gap-0">
@@ -189,13 +190,13 @@ export function SettingsDirectory({
                   onClick={() => onNavigate(id)}
                   className={cn(
                     'settings-nav-item flex w-full items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50',
-                    mobile ? 'min-h-11 rounded-xl px-3 py-2 text-[14px]' : 'h-8 rounded-lg px-2 text-[13px]',
+                    mobile ? 'min-h-11 rounded-xl px-3 py-2 text-[14px]' : 'h-8 rounded-lg px-2 text-chrome-base',
                     sectionId === id
-                      ? 'bg-foreground/9 text-foreground'
-                      : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground active:bg-foreground/8',
+                      ? 'bg-foreground/9 font-medium text-foreground'
+                      : 'font-normal text-foreground/80 hover:bg-foreground/5 hover:text-foreground active:bg-foreground/8',
                   )}
                 >
-                  <Icon aria-hidden="true" className="settings-nav-icon size-4 shrink-0" strokeWidth={1.65} />
+                  <Icon aria-hidden="true" className="settings-nav-icon size-3.5 shrink-0" strokeWidth={1.65} />
                   <span className="truncate">{label}</span>
                 </button>
               ))}
@@ -216,7 +217,7 @@ function SettingsNavigation({ sectionId, saving, onNavigate }: SettingsNavigatio
   return (
     <aside className="flex min-h-0 shrink-0 flex-col border-b border-border/70 bg-secondary/45 pt-[env(safe-area-inset-top)] sm:pt-0 @min-[660px]/settings:w-[clamp(11.5rem,22cqw,14.5rem)] @min-[660px]/settings:border-r @min-[660px]/settings:border-b-0">
       <div className="flex shrink-0 items-center gap-4 px-4 py-3 ui-clear-end-fullscreen @min-[660px]/settings:block @min-[660px]/settings:px-3 @min-[660px]/settings:pt-4 @min-[660px]/settings:pb-1">
-        <DialogTitle className="shrink-0 whitespace-nowrap text-base font-semibold @min-[660px]/settings:px-2">
+        <DialogTitle className="shrink-0 whitespace-nowrap text-chrome-title font-semibold @min-[660px]/settings:px-2">
           设置
         </DialogTitle>
         <div className="min-w-0 flex-1 @min-[660px]/settings:hidden">
@@ -262,10 +263,13 @@ function SettingsPanel({
       className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] outline-none [scrollbar-gutter:stable] @min-[660px]/settings:p-6"
     >
       <div className="mx-auto flex max-w-[44rem] flex-col gap-6">
-        <h2 id="settings-section-title" className="ui-clear-end-tab text-xl font-semibold tracking-tight sm:text-2xl">
-          {section.label}
-        </h2>
-        <div className="flex min-w-0 flex-col gap-6 text-xs">{renderContent(sectionId)}</div>
+        <div className="space-y-1">
+          <h2 id="settings-section-title" className="ui-clear-end-tab text-chrome-page font-semibold tracking-tight">
+            {section.label}
+          </h2>
+          <p className="text-chrome-sm text-muted-foreground">{section.description}</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-6 text-chrome-sm">{renderContent(sectionId)}</div>
       </div>
     </section>
   )

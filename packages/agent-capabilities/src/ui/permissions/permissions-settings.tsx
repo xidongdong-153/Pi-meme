@@ -115,7 +115,7 @@ function PresetSelect({
             >
               <span className="flex min-w-0 flex-col">
                 <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-                  <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                  <span className="truncate whitespace-nowrap text-chrome-base leading-snug text-foreground">
                     {choice.label}
                   </span>
                   {exceedsMax && (
@@ -131,7 +131,7 @@ function PresetSelect({
                 </span>
                 <span
                   title={choice.description}
-                  className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground"
+                  className="truncate whitespace-nowrap text-chrome-xs leading-snug text-muted-foreground"
                 >
                   {choice.description}
                 </span>
@@ -339,7 +339,9 @@ export function PermissionsSettings({
               <SettingsRow className="flex-nowrap">
                 <div className="min-w-0 flex-1 basis-52">
                   <p className="font-medium text-foreground">此计算机</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">控制智能体可以执行的操作。</p>
+                  <p className="mt-1 text-chrome-xs leading-relaxed text-muted-foreground">
+                    控制智能体可以执行的操作。
+                  </p>
                 </div>
                 <PresetSelect
                   ariaLabel="此计算机默认权限"
@@ -355,7 +357,7 @@ export function PermissionsSettings({
               <SettingsRow className="flex-nowrap">
                 <div className="min-w-0 flex-1 basis-52">
                   <p className="font-medium text-foreground">远程</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">控制 远程 对话的权限。</p>
+                  <p className="mt-1 text-chrome-xs leading-relaxed text-muted-foreground">控制 远程 对话的权限。</p>
                 </div>
                 <PresetSelect
                   ariaLabel="远程默认权限"
@@ -372,7 +374,7 @@ export function PermissionsSettings({
               <SettingsRow className="flex-nowrap">
                 <div className="min-w-0 flex-1 basis-52">
                   <p className="font-medium text-foreground">此主机默认权限</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="mt-1 text-chrome-xs leading-relaxed text-muted-foreground">
                     控制此主机上新建会话默认可以执行的操作。
                   </p>
                 </div>
@@ -390,7 +392,7 @@ export function PermissionsSettings({
               <SettingsRow className="flex-nowrap">
                 <div className="min-w-0 flex-1 basis-52">
                   <p className="font-medium text-foreground">允许最高权限上限</p>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="mt-1 text-chrome-xs leading-relaxed text-muted-foreground">
                     限制任何客户端或远程请求在此主机上可获得的最高权限。
                   </p>
                 </div>
@@ -434,12 +436,12 @@ export function PermissionsSettings({
                         )}
                       >
                         <span className="flex min-w-0 flex-col">
-                          <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                          <span className="truncate whitespace-nowrap text-chrome-base leading-snug text-foreground">
                             {choice.label}
                           </span>
                           <span
                             title={choice.description}
-                            className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground"
+                            className="truncate whitespace-nowrap text-chrome-xs leading-snug text-muted-foreground"
                           >
                             {choice.description}
                           </span>
@@ -465,11 +467,11 @@ export function PermissionsSettings({
                 <div className="min-w-0 flex-1 basis-52">
                   <div className="flex min-w-0 items-center gap-2">
                     <p className="font-medium text-foreground">工具权限</p>
-                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-secondary px-2 text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-secondary px-2 text-chrome-xs font-medium text-muted-foreground tabular-nums">
                       {rules.length}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="mt-1 text-chrome-xs leading-relaxed text-muted-foreground">
                     修改文件、终端和 MCP 工具的权限。
                   </p>
                 </div>
@@ -487,11 +489,11 @@ export function PermissionsSettings({
                 <div className="min-w-0 flex-1 basis-52">
                   <div className="flex min-w-0 items-center gap-2">
                     <p className="font-medium text-foreground">网络访问规则</p>
-                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-secondary px-2 text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-secondary px-2 text-chrome-xs font-medium text-muted-foreground tabular-nums">
                       {networkRules.length}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="mt-1 text-chrome-xs leading-relaxed text-muted-foreground">
                     配置内置网页读取与浏览器访问的 URL 规则。
                   </p>
                 </div>
@@ -548,7 +550,7 @@ export function PermissionsSettings({
                     <p className="truncate font-medium text-foreground">
                       {projectDisplayName(project.cwd, project.name)}
                     </p>
-                    <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                    <p className="mt-1 break-all font-mono text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {project.cwd}
                     </p>
                   </div>
@@ -616,10 +618,10 @@ export function PermissionsSettings({
                           )}
                         >
                           <span className="flex min-w-0 flex-col">
-                            <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                            <span className="truncate whitespace-nowrap text-chrome-base leading-snug text-foreground">
                               继承全局
                             </span>
-                            <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground">
+                            <span className="truncate whitespace-nowrap text-chrome-xs leading-snug text-muted-foreground">
                               跟随主机默认。
                             </span>
                           </span>
@@ -642,7 +644,7 @@ export function PermissionsSettings({
                             >
                               <span className="flex min-w-0 flex-col">
                                 <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-                                  <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                                  <span className="truncate whitespace-nowrap text-chrome-base leading-snug text-foreground">
                                     {choice.label}
                                   </span>
                                   {exceedsMax && (
@@ -658,7 +660,7 @@ export function PermissionsSettings({
                                 </span>
                                 <span
                                   title={choice.description}
-                                  className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground"
+                                  className="truncate whitespace-nowrap text-chrome-xs leading-snug text-muted-foreground"
                                 >
                                   {choice.description}
                                 </span>

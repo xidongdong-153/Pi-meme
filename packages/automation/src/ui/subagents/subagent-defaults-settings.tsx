@@ -121,7 +121,7 @@ export function SubagentDefaultsSettings({
               </Select>
             </SettingsRow>
             <RevealContent ready={field === 'model' && ready && Boolean(unavailable || !models.length)}>
-              <div className="px-4 pb-3 text-[11px] text-muted-foreground">
+              <div className="px-4 pb-3 text-chrome-xs text-muted-foreground">
                 {unavailable ? '已保存的模型当前不可用，请重新选择或恢复继承。' : '暂无可用模型。'}
                 <Button className={settingsControlClassName} variant="link" size="sm" onClick={onModels}>
                   前往模型设置
@@ -129,7 +129,7 @@ export function SubagentDefaultsSettings({
               </div>
             </RevealContent>
             <RevealContent ready={Boolean(status[field])}>
-              <p role="status" className="px-4 pb-3 text-[11px] text-muted-foreground">
+              <p role="status" className="px-4 pb-3 text-chrome-xs text-muted-foreground">
                 <CrossfadeText>{status[field] ?? ''}</CrossfadeText>
                 {field in failed && (
                   <Button

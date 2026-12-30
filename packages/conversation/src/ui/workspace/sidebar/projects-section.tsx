@@ -87,9 +87,9 @@ export function ProjectsSection({
             onClick={onDirectory}
             disabled={!ready}
             aria-label="添加项目"
-            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground/80 hover:bg-secondary hover:text-foreground transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            <FolderPlus className="size-3.5" />
+            <FolderPlus className="size-3" />
           </button>
         </>
       }
@@ -125,7 +125,7 @@ export function ProjectsSection({
             <button
               type="button"
               onClick={onToggleAllProjects}
-              className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
+              className="flex items-center gap-1 rounded px-2 py-1 text-chrome-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors duration-150 ease-out motion-reduce:transition-none w-full text-left"
             >
               <span>{showAllProjects ? '收起' : `再显示 ${hiddenProjectsCount} 项`}</span>
             </button>

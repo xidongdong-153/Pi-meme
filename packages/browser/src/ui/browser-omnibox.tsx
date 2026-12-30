@@ -520,12 +520,15 @@ export function BrowserOmnibox({
             }}
             className={cn(
               'w-full bg-transparent outline-none',
-              variant === 'hero' ? 'text-sm' : 'text-xs',
+              variant === 'hero' ? 'text-chrome-base' : 'text-chrome-sm',
               showOverlayText ? 'text-transparent caret-transparent selection:bg-transparent' : 'text-foreground',
             )}
           />
           {showOverlayText ? (
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center truncate text-xs">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center truncate text-chrome-sm"
+            >
               {hoverUrl ? (
                 <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
                   <ArrowUpRight className="size-3 shrink-0" />
@@ -562,7 +565,7 @@ export function BrowserOmnibox({
             aria-label={`当前缩放 ${zoomPercent}%，点击重置`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={onResetZoom}
-            className="shrink-0 rounded-full bg-background/70 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground hover:bg-background hover:text-foreground"
+            className="shrink-0 rounded-full bg-background/70 px-2 py-0.5 text-chrome-xs font-medium tabular-nums text-muted-foreground hover:bg-background hover:text-foreground"
           >
             {zoomPercent}%
           </button>
@@ -608,7 +611,7 @@ export function BrowserOmnibox({
                 }}
                 className={cn(
                   'group/item relative mr-2 flex cursor-pointer items-center gap-2 rounded-r-full transition-colors',
-                  variant === 'hero' ? 'py-2 pl-4 pr-4 text-[13px]' : 'py-2 pl-3 pr-3 text-xs',
+                  variant === 'hero' ? 'py-2 pl-4 pr-4 text-chrome-base' : 'py-2 pl-3 pr-3 text-chrome-sm',
                   active ? 'bg-foreground/[0.08] text-foreground' : 'text-foreground/90 hover:bg-foreground/[0.05]',
                 )}
               >
@@ -647,7 +650,7 @@ export function BrowserOmnibox({
                     <span className="min-w-0 flex-1 truncate">
                       {renderMatchedText(candidate.tool.title, trimmed, 'match')}
                     </span>
-                    <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-chrome-xs text-muted-foreground">
                       工具
                     </span>
                   </>
@@ -659,7 +662,7 @@ export function BrowserOmnibox({
                       <span className="text-muted-foreground"> - </span>
                       <span className="text-primary/80">{shortDisplayUrl(candidate.tab.url)}</span>
                     </span>
-                    <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-chrome-xs text-muted-foreground">
                       切换到标签页
                     </span>
                   </>
@@ -675,7 +678,7 @@ export function BrowserOmnibox({
                       <span className="text-muted-foreground"> - </span>
                       <span className="text-primary/80">{shortDisplayUrl(candidate.entry.url)}</span>
                     </span>
-                    <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5 text-chrome-xs text-muted-foreground">
                       {candidate.entry.pinned ? '已固定' : '书签'}
                     </span>
                   </>

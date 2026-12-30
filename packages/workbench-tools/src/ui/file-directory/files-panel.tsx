@@ -97,7 +97,7 @@ export function FilesPanel({
     () => (sessionId ? { hostId, sessionId } : projectId ? { hostId, projectId } : undefined),
     [hostId, sessionId, projectId],
   )
-  if (!root) return <p className="p-4 text-sm text-muted-foreground">请选择项目或会话。</p>
+  if (!root) return <p className="p-4 text-chrome-base text-muted-foreground">请选择项目或会话。</p>
   return (
     <Browser
       key={workspaceRootKey(root)}
@@ -1054,7 +1054,9 @@ function Browser({
               <PanelLeft className="size-3.5" />
             </Button>
           )}
-          <span className={cn('min-w-0 truncate text-xs font-medium text-muted-foreground', narrowTree && 'pl-1')}>
+          <span
+            className={cn('min-w-0 truncate text-chrome-sm font-medium text-muted-foreground', narrowTree && 'pl-1')}
+          >
             目录
           </span>
         </div>
@@ -1074,11 +1076,11 @@ function Browser({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="bottom">
                 <DropdownMenuItem onSelect={() => openCreateDialog('file', '')}>
-                  <FilePlus className="size-3.5" />
+                  <FilePlus className="size-[13px]" />
                   新建文件
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => openCreateDialog('directory', '')}>
-                  <FolderPlus className="size-3.5" />
+                  <FolderPlus className="size-[13px]" />
                   新建文件夹
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -1093,21 +1095,21 @@ function Browser({
                 title="更多目录操作"
                 className={cn('text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
               >
-                <MoreHorizontal className="size-3.5" />
+                <MoreHorizontal className="size-[13px]" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="bottom">
               <DropdownMenuItem disabled={!state.activePath} onSelect={() => handleRevealInTree(state.activePath)}>
-                <LocateFixed className="size-3.5" />
+                <LocateFixed className="size-[13px]" />
                 在目录中定位当前文件
               </DropdownMenuItem>
               <DropdownMenuItem disabled={!state.expanded.length} onSelect={() => store.collapseAllDirectories(root)}>
-                <ChevronsDownUp className="size-3.5" />
+                <ChevronsDownUp className="size-[13px]" />
                 折叠全部目录
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => void store.refresh(root)}>
-                <RefreshCw className="size-3.5" />
+                <RefreshCw className="size-[13px]" />
                 刷新文件目录
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -1121,14 +1123,14 @@ function Browser({
               onClick={() => setDrawerOpen(false)}
               className={cn('text-muted-foreground hover:text-foreground', mobile ? 'size-9' : 'size-7')}
             >
-              <X className="size-4" />
+              <X className="size-3.5" />
             </Button>
           )}
         </div>
       </div>
       <div className="shrink-0 px-2 pb-2">
         <div className="relative min-w-0">
-          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={treeSearchInputRef}
             aria-label="搜索文件名"
@@ -1139,7 +1141,7 @@ function Browser({
             onChange={(event) => store.update(root, { query: event.target.value })}
             className={cn(
               'w-full rounded-md border-transparent bg-secondary/45 pl-7 shadow-none enabled:hover:border-transparent enabled:hover:bg-secondary/65 focus-visible:border-ring focus-visible:bg-background focus-visible:ring-1 focus-visible:ring-ring/60',
-              mobile ? 'h-10 text-base' : 'h-7 text-xs',
+              mobile ? 'h-10 text-base' : 'h-7 text-chrome-sm',
             )}
           />
         </div>
@@ -1207,8 +1209,10 @@ function Browser({
                 >
                   <FileIcon path={entry.name} className="shrink-0" />
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                    <span className={cn('block', isDeleted && 'line-through text-muted-foreground')}>{entry.name}</span>
-                    <span className="block text-[10px] text-muted-foreground">{entry.relativePath}</span>
+                    <span className={cn('block text-chrome-base', isDeleted && 'line-through text-muted-foreground')}>
+                      {entry.name}
+                    </span>
+                    <span className="block text-chrome-xs text-muted-foreground">{entry.relativePath}</span>
                   </span>
                   <FileTreeStatusIndicator
                     isConflict={isConflict}
@@ -1297,7 +1301,7 @@ function Browser({
       aria-label="文件工作台"
       tabIndex={-1}
       onKeyDown={handlePanelKeyDown}
-      className="files-workbench relative flex min-h-0 flex-1 flex-col text-xs focus:outline-none"
+      className="files-workbench relative flex min-h-0 flex-1 flex-col text-chrome-sm focus:outline-none"
     >
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Wide-mode docked directory tree */}
@@ -1410,7 +1414,7 @@ function Browser({
           {actionError && (
             <div
               role="alert"
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-destructive/10 px-3 py-2 text-chrome-sm text-destructive"
             >
               <span className="min-w-0 flex-1 break-words">{actionError}</span>
               <Button
@@ -1429,7 +1433,7 @@ function Browser({
             <div
               role="status"
               aria-live="polite"
-              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-secondary/70 px-3 py-2 text-xs text-foreground"
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--surface-hairline)] bg-secondary/70 px-3 py-2 text-chrome-sm text-foreground"
             >
               <span className="min-w-0 flex-1 break-words">{notice}</span>
               <Button
@@ -1486,7 +1490,7 @@ function Browser({
           if (!open && !crudBusy) setCrudDialog(undefined)
         }}
       >
-        <DialogContent>
+        <DialogContent size={crudDialog?.kind === 'delete' ? 'confirm' : 'default'}>
           {crudDialog?.kind === 'create' && (
             <>
               <DialogTitle>{crudDialog.entryKind === 'file' ? '新建文件' : '新建文件夹'}</DialogTitle>
@@ -1507,7 +1511,7 @@ function Browser({
                   className={cn(mobile && 'h-10 text-base')}
                 />
                 {crudError && (
-                  <p role="alert" className="text-xs text-destructive">
+                  <p role="alert" className="text-chrome-sm text-destructive">
                     {crudError}
                   </p>
                 )}
@@ -1541,7 +1545,7 @@ function Browser({
                   className={cn(mobile && 'h-10 text-base')}
                 />
                 {crudError && (
-                  <p role="alert" className="text-xs text-destructive">
+                  <p role="alert" className="text-chrome-sm text-destructive">
                     {crudError}
                   </p>
                 )}
@@ -1563,11 +1567,11 @@ function Browser({
             <>
               <DialogTitle>确认删除{crudDialog.entryKind === 'directory' ? '文件夹' : '文件'}</DialogTitle>
               <DialogDescription>此操作将从磁盘永久删除以下路径，且无法撤销：</DialogDescription>
-              <p className="rounded-md border border-border/70 bg-secondary/40 px-3 py-2 font-mono text-xs text-foreground [overflow-wrap:anywhere]">
+              <p className="rounded-md border border-border/70 bg-secondary/40 px-3 py-2 font-mono text-chrome-base text-foreground [overflow-wrap:anywhere]">
                 {crudDialog.path}
               </p>
               {crudError && (
-                <p role="alert" className="text-xs text-destructive">
+                <p role="alert" className="text-chrome-sm text-destructive">
                   {crudError}
                 </p>
               )}
@@ -1591,7 +1595,7 @@ function Browser({
           if (!open && !closingSaveBusy) setPendingClose(undefined)
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>
             {pendingDirtyTabs.length <= 1
               ? `是否保存对 ${baseName(pendingDirtyTabs[0]?.path ?? '')} 的修改？`
@@ -1605,7 +1609,7 @@ function Browser({
                 : '关闭这些标签前可全部保存，或丢弃未保存内容。'}
           </DialogDescription>
           {pendingDirtyTabs.length > 1 && (
-            <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto rounded-md border border-border/60 bg-secondary/20 p-2 text-xs text-muted-foreground">
+            <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto rounded-md border border-border/60 bg-secondary/20 p-2 text-chrome-sm text-muted-foreground">
               {pendingDirtyTabs.map((tab) => (
                 <li key={tab.path} className="truncate">
                   {tab.path}
@@ -1743,7 +1747,7 @@ const Entry = memo(
           }}
           style={{ paddingLeft: 8 + depth * 12 }}
           className={cn(
-            'file-tree-row relative flex w-full items-center gap-1 rounded-md pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+            'file-tree-row relative flex w-full items-center gap-1 rounded-md pr-2 text-left text-chrome-base transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
             mobile ? 'min-h-11 py-2' : 'h-8',
             isActive ? 'bg-secondary/80 text-foreground' : 'text-foreground/85 hover:bg-secondary/45',
           )}

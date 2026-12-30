@@ -114,7 +114,7 @@ export function FileBreadcrumb({
   const isPreviewMode = effectiveMode === 'preview'
   const showOutlineControl = Boolean(tab && isText && markdown && isPreviewMode && headings.length > 0)
   const iconBtnClass = mobile ? 'size-9' : 'size-6'
-  const textBtnClass = mobile ? 'h-9 px-3 text-xs' : 'h-6 px-2 text-xs'
+  const textBtnClass = mobile ? 'h-9 px-3 text-xs' : 'h-6 px-2 text-chrome-sm'
 
   return (
     <div className={cn('flex shrink-0 items-center gap-1 bg-background px-3', mobile ? 'min-h-10 py-1' : 'h-7')}>
@@ -145,7 +145,7 @@ export function FileBreadcrumb({
 
       <nav
         aria-label="文件路径"
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs text-muted-foreground/80"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-chrome-sm text-muted-foreground/80"
       >
         {segments.length ? (
           <ol className="flex min-w-0 items-center gap-1 overflow-hidden" title={path}>
@@ -177,7 +177,7 @@ export function FileBreadcrumb({
               aria-pressed={effectiveMode === 'preview'}
               onClick={() => onToggleMode('preview')}
               className={cn(
-                'h-6 rounded-md px-2 text-xs',
+                'h-6 rounded-md px-2 text-chrome-sm',
                 effectiveMode === 'preview'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -191,7 +191,7 @@ export function FileBreadcrumb({
               aria-pressed={effectiveMode === 'split'}
               onClick={() => onToggleMode('split')}
               className={cn(
-                'h-6 gap-1 rounded-md px-2 text-xs',
+                'h-6 gap-1 rounded-md px-2 text-chrome-sm',
                 effectiveMode === 'split'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -205,7 +205,7 @@ export function FileBreadcrumb({
               aria-pressed={effectiveMode === 'edit'}
               onClick={() => onToggleMode('edit')}
               className={cn(
-                'h-6 rounded-md px-2 text-xs',
+                'h-6 rounded-md px-2 text-chrome-sm',
                 effectiveMode === 'edit'
                   ? 'bg-background text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -322,7 +322,7 @@ export function FileBreadcrumb({
               side="bottom"
               className="max-w-[min(20rem,var(--radix-dropdown-menu-content-available-width))]"
             >
-              <p className="px-2 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
+              <p className="px-2 py-2 text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">{path}</p>
               {!mobile &&
               ((splitActive && groupSide === 'right' && onMergeIntoLeft) ||
                 (!splitActive && canSplitRight && onSplitRight) ||
@@ -332,25 +332,25 @@ export function FileBreadcrumb({
                   <DropdownMenuSeparator />
                   {splitActive && groupSide === 'right' && onMergeIntoLeft && (
                     <DropdownMenuItem onSelect={onMergeIntoLeft}>
-                      <SquareSplitHorizontal className="size-4" />
+                      <SquareSplitHorizontal className="size-[13px]" />
                       合并到左侧
                     </DropdownMenuItem>
                   )}
                   {!splitActive && canSplitRight && onSplitRight && (
                     <DropdownMenuItem onSelect={onSplitRight}>
-                      <SquareSplitHorizontal className="size-4" />
+                      <SquareSplitHorizontal className="size-[13px]" />
                       向右拆分
                     </DropdownMenuItem>
                   )}
                   {splitActive && onMoveToOtherGroup && (
                     <DropdownMenuItem onSelect={() => onMoveToOtherGroup(path)}>
-                      <SquareSplitHorizontal className="size-4" />
+                      <SquareSplitHorizontal className="size-[13px]" />
                       移至{groupSide === 'left' ? '右侧' : '左侧'}组
                     </DropdownMenuItem>
                   )}
                   {onCopyToOtherGroup && (
                     <DropdownMenuItem onSelect={() => onCopyToOtherGroup(path)}>
-                      <FolderInput className="size-4" />在{groupSide === 'left' ? '右侧' : '左侧'}组打开副本
+                      <FolderInput className="size-[13px]" />在{groupSide === 'left' ? '右侧' : '左侧'}组打开副本
                     </DropdownMenuItem>
                   )}
                 </>
@@ -360,13 +360,13 @@ export function FileBreadcrumb({
                   <DropdownMenuSeparator />
                   {onQuoteDocument && (
                     <DropdownMenuItem onSelect={onQuoteDocument}>
-                      <Quote className="size-3.5" />
+                      <Quote className="size-[13px]" />
                       在聊天中引用此文档
                     </DropdownMenuItem>
                   )}
                   {onAskSideChatDocument && (
                     <DropdownMenuItem onSelect={onAskSideChatDocument}>
-                      <MessagesSquare className="size-3.5" />
+                      <MessagesSquare className="size-[13px]" />
                       在侧边聊天中导读
                     </DropdownMenuItem>
                   )}
@@ -374,11 +374,11 @@ export function FileBreadcrumb({
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={!hasAbsolutePath} onSelect={() => onCopyPath(path, 'absolute')}>
-                <Copy className="size-3.5" />
+                <Copy className="size-[13px]" />
                 复制绝对路径
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onCopyPath(path, 'relative')}>
-                <Copy className="size-3.5" />
+                <Copy className="size-[13px]" />
                 复制相对路径
               </DropdownMenuItem>
               {!mobile && splitActive && groupSide === 'right' && onCloseGroup && (
@@ -391,7 +391,7 @@ export function FileBreadcrumb({
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => onOpenExternalFile(path)}>
-                    <ExternalLink className="size-3.5" />
+                    <ExternalLink className="size-[13px]" />
                     在外部应用打开
                   </DropdownMenuItem>
                 </>

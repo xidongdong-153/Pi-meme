@@ -235,13 +235,13 @@ export const VisualizationFrame = forwardRef<
         style={{ height }}
       />
       {starting && (
-        <p role="status" className="ui-loading-delayed text-sm text-muted-foreground">
+        <p role="status" className="ui-loading-delayed text-chrome-sm text-muted-foreground">
           正在加载可视化…
         </p>
       )}
       {error && (
         <div className="flex min-w-0 items-start gap-2">
-          <p role="alert" className="min-w-0 flex-1 break-words text-sm text-destructive">
+          <p role="alert" className="min-w-0 flex-1 break-words text-chrome-sm text-destructive">
             {error}
           </p>
           <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>

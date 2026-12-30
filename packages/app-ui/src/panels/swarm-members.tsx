@@ -180,7 +180,7 @@ function MemberRow({
               <SwarmTextButton
                 aria-label={`查看 ${member.name} 的对话`}
                 title="查看成员对话"
-                className="min-w-0 text-[13px] font-semibold text-foreground hover:text-primary"
+                className="min-w-0 text-chrome-base font-semibold text-foreground hover:text-primary"
                 onClick={() => onOpenConversation(member)}
               >
                 <span className="truncate">@{member.name}</span>
@@ -193,7 +193,7 @@ function MemberRow({
             {showInlineLabel && (
               <span
                 className={cn(
-                  'swarm-member-status shrink-0 text-[11px] font-medium',
+                  'swarm-member-status shrink-0 text-chrome-xs font-medium',
                   member.status === 'removed' && 'text-muted-foreground',
                 )}
                 style={member.status === 'removed' ? undefined : { color: statusColor }}
@@ -208,7 +208,7 @@ function MemberRow({
             )}
           </div>
           {(model || lastPost) && (
-            <div className="swarm-member-meta flex min-w-0 items-baseline gap-1 font-mono text-[11px] text-muted-foreground">
+            <div className="swarm-member-meta flex min-w-0 items-baseline gap-1 font-mono text-chrome-xs text-muted-foreground">
               {model && (
                 <span className="min-w-0 truncate" title={modelTitle}>
                   {model}
@@ -221,7 +221,7 @@ function MemberRow({
               )}
               {lastPost && (
                 <SwarmTextButton
-                  className="shrink-0 font-mono text-[11px] text-muted-foreground hover:text-primary"
+                  className="shrink-0 font-mono text-chrome-xs text-muted-foreground hover:text-primary"
                   aria-label={`查看 ${member.name} 最后发的帖子 #${lastPost.seq}`}
                   onClick={() => onOpenPost(lastPost.seq)}
                 >
@@ -232,19 +232,19 @@ function MemberRow({
           )}
         </div>
         {group && (
-          <p className="truncate text-[11px] text-muted-foreground" title={group}>
+          <p className="truncate text-chrome-xs text-muted-foreground" title={group}>
             {group}
           </p>
         )}
         {workspaceNotice && (
-          <p className="truncate text-[11px] leading-snug text-muted-foreground" title={workspaceNotice}>
+          <p className="truncate text-chrome-xs leading-snug text-muted-foreground" title={workspaceNotice}>
             {workspaceNotice}
           </p>
         )}
         {lastPost && (
           <p
             className={cn(
-              'text-[13px] leading-relaxed text-muted-foreground select-text',
+              'text-chrome-base leading-relaxed text-muted-foreground select-text',
               coordinator ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate',
             )}
           >
@@ -400,7 +400,7 @@ export function SwarmMembers({
       aria-label="Swarm 成员列表"
       className="min-h-0 flex-1 overflow-auto overscroll-contain"
     >
-      <div className="swarm-column flex flex-col gap-3 py-3 text-[13px]">
+      <div className="swarm-column flex flex-col gap-3 py-3 text-chrome-base">
         <div className="flex flex-wrap items-center gap-2">
           <SwarmSearch
             label="搜索 Swarm 成员"

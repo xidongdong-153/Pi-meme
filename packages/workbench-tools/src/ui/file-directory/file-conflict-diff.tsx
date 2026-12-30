@@ -216,20 +216,20 @@ export function FileConflictDiffDialog({
         <div>
           <DialogTitle>外部修改差异对比</DialogTitle>
           <DialogDescription className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs text-foreground [overflow-wrap:anywhere]">{path}</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="font-mono text-chrome-sm text-foreground [overflow-wrap:anywhere]">{path}</span>
+            <span className="text-chrome-sm tabular-nums text-muted-foreground">
               （<span className="text-destructive">-{diff.removed} 磁盘</span> /{' '}
-              <span className="text-emerald-600 dark:text-emerald-400">+{diff.added} 本地</span>）
+              <span className="text-[var(--color-success)]">+{diff.added} 本地</span>）
             </span>
           </DialogDescription>
         </div>
 
         <div
-          className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-background font-mono text-xs"
+          className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-background font-mono text-chrome-sm"
           style={crossSurfaceVars}
         >
           <table className="w-full border-collapse">
-            <thead className="sticky top-0 z-10 border-b border-border bg-card text-[10px] text-muted-foreground">
+            <thead className="sticky top-0 z-10 border-b border-border bg-card text-chrome-xs text-muted-foreground">
               <tr>
                 <th className="w-10 border-r border-border/60 px-2 py-1 text-right font-normal">磁盘</th>
                 <th className="w-10 border-r border-border/60 px-2 py-1 text-right font-normal">本地</th>
@@ -253,22 +253,22 @@ export function FileConflictDiffDialog({
                     key={index}
                     className={cn(
                       row.kind === 'removed' && 'bg-destructive/10',
-                      row.kind === 'added' && 'bg-emerald-500/12',
+                      row.kind === 'added' && 'bg-[var(--color-success)]/12',
                       !lineTokens && row.kind === 'removed' && 'text-destructive',
-                      !lineTokens && row.kind === 'added' && 'text-emerald-700 dark:text-emerald-300',
+                      !lineTokens && row.kind === 'added' && 'text-[var(--color-success)]',
                     )}
                   >
-                    <td className="select-none border-r border-border/40 px-2 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
+                    <td className="select-none border-r border-border/40 px-2 py-0.5 text-right text-chrome-xs tabular-nums text-muted-foreground">
                       {row.diskLine ?? ''}
                     </td>
-                    <td className="select-none border-r border-border/40 px-2 py-0.5 text-right text-[10px] tabular-nums text-muted-foreground">
+                    <td className="select-none border-r border-border/40 px-2 py-0.5 text-right text-chrome-xs tabular-nums text-muted-foreground">
                       {row.localLine ?? ''}
                     </td>
                     <td
                       className={cn(
                         'select-none px-1 py-0.5 text-center font-semibold',
                         row.kind === 'removed' && 'text-destructive',
-                        row.kind === 'added' && 'text-emerald-600 dark:text-emerald-400',
+                        row.kind === 'added' && 'text-[var(--color-success)]',
                       )}
                     >
                       {row.kind === 'removed' ? '-' : row.kind === 'added' ? '+' : ' '}

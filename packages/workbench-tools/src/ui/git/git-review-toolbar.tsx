@@ -49,7 +49,7 @@ export function ReviewTool({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'size-7 rounded-full text-muted-foreground [&_svg]:size-3.5',
+        'size-7 rounded-full text-muted-foreground [&_svg]:size-[13px]',
         active && 'bg-background text-foreground shadow-xs',
       )}
     >
@@ -93,7 +93,7 @@ export function GitReviewToolbar({
             <button
               type="button"
               aria-label={`变更范围：${scopeLabels[scope]}`}
-              className="flex h-8 items-center gap-1 rounded-full px-3 text-xs font-medium hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex h-8 items-center gap-1 rounded-full px-3 text-chrome-sm font-medium hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
             >
               {scopeLabels[scope]}
               <ChevronDown className="size-3" />
@@ -101,14 +101,14 @@ export function GitReviewToolbar({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="bottom">
             <DropdownMenuRadioGroup value={scope} onValueChange={(value) => onScope(value as ReviewScope)}>
-              <div className="px-2 py-2 text-[10px] text-muted-foreground">Agent 修改</div>
+              <div className="px-2 py-1 text-chrome-xs font-medium text-muted-foreground">Agent 修改</div>
               {(['turn', 'previous-turn'] as const).map((value) => (
                 <DropdownMenuRadioItem key={value} value={value}>
                   {scopeLabels[value]}
                 </DropdownMenuRadioItem>
               ))}
               <DropdownMenuSeparator />
-              <div className="px-2 py-2 text-[10px] text-muted-foreground">Git 变更</div>
+              <div className="px-2 py-1 text-chrome-xs font-medium text-muted-foreground">Git 变更</div>
               {(['uncommitted', 'unstaged', 'staged', 'commit', 'branch'] as const).map((value) => (
                 <DropdownMenuRadioItem key={value} value={value}>
                   {scopeLabels[value]}
@@ -117,8 +117,8 @@ export function GitReviewToolbar({
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <span className="font-mono text-xs tabular-nums text-emerald-600 dark:text-emerald-400">+{insertions}</span>
-        <span className="font-mono text-xs tabular-nums text-rose-600 dark:text-rose-400">−{deletions}</span>
+        <span className="font-mono text-chrome-sm tabular-nums text-[var(--color-success)]">+{insertions}</span>
+        <span className="font-mono text-chrome-sm tabular-nums text-destructive">−{deletions}</span>
       </div>
       {children}
       <div className="ml-auto flex items-center gap-1 rounded-full bg-secondary/60 p-1">
@@ -139,7 +139,7 @@ export function GitReviewToolbar({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="size-7 rounded-full" aria-label="差异布局">
-                <Columns2 className="size-3.5" />
+                <Columns2 className="size-[13px]" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="bottom">
@@ -157,7 +157,7 @@ export function GitReviewToolbar({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" className="size-7 rounded-full" aria-label="更多阅读操作">
-              <MoreHorizontal className="size-3.5" />
+              <MoreHorizontal className="size-[13px]" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="bottom">
@@ -243,13 +243,13 @@ export function ReviewTargetPicker({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex h-8 min-w-0 max-w-full items-center gap-2 rounded-full bg-secondary/70 px-3 text-xs hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex h-8 min-w-0 max-w-full items-center gap-2 rounded-full bg-secondary/70 px-3 text-chrome-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
           aria-label={kind === 'branch' ? '选择比较分支' : '选择提交'}
         >
           {kind === 'branch' ? (
-            <GitBranch className="size-3.5 shrink-0" />
+            <GitBranch className="size-[13px] shrink-0" />
           ) : (
-            <GitCommitHorizontal className="size-3.5 shrink-0" />
+            <GitCommitHorizontal className="size-[13px] shrink-0" />
           )}
           <span className="truncate">
             {kind === 'branch' && branch ? `${branch} → ` : ''}
@@ -258,23 +258,23 @@ export function ReviewTargetPicker({
           <ChevronDown className="size-3 shrink-0" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="bottom" className="w-60 max-w-[calc(100vw-2rem)] rounded-xl p-1">
+      <PopoverContent variant="menu" align="start" side="bottom" className="w-60 max-w-[calc(100vw-2rem)]">
         {value && (
           <p
             title={value}
-            className="mb-1 truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground select-text"
+            className="mb-1 truncate whitespace-nowrap px-2 py-1 text-chrome-xs text-muted-foreground select-text"
           >
             {value}
           </p>
         )}
         <div className="relative px-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label={kind === 'branch' ? '搜索分支' : '搜索提交'}
             placeholder={kind === 'branch' ? '搜索分支' : '搜索提交摘要'}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="h-7 pl-7 text-[length:var(--text-chrome-sm)]"
+            className="h-7 pl-7 text-chrome-sm"
           />
         </div>
         <div className="mt-1 max-h-72 overflow-y-auto" aria-busy={busy}>
@@ -287,27 +287,27 @@ export function ReviewTargetPicker({
                 onSelect(item.id)
                 setOpen(false)
               }}
-              className="flex min-h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex min-h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-chrome-sm hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="min-w-0 flex-1 truncate whitespace-nowrap">{item.title}</span>
-              <span className="shrink-0 whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+              <span className="shrink-0 whitespace-nowrap text-chrome-xs tabular-nums text-muted-foreground">
                 {item.detail}
               </span>
-              {value === item.id && <Check className="size-3.5 shrink-0" />}
+              {value === item.id && <Check className="size-3 shrink-0" />}
             </button>
           ))}
           {options?.error && (
-            <p className="truncate whitespace-nowrap px-2 py-2 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+            <p className="truncate whitespace-nowrap px-2 py-2 text-chrome-xs text-muted-foreground">
               {options.error === 'not-repository' ? '非 Git 仓库。' : '未安装 Git。'}
             </p>
           )}
           {!busy && !items?.length && !error && !options?.error && (
-            <p className="px-2 py-2 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+            <p className="px-2 py-2 text-chrome-xs text-muted-foreground">
               没有匹配的{kind === 'branch' ? '分支' : '提交'}
             </p>
           )}
           {busy && (
-            <p role="status" className="px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+            <p role="status" className="px-2 py-1 text-chrome-xs text-muted-foreground">
               正在读取…
             </p>
           )}
@@ -315,7 +315,7 @@ export function ReviewTargetPicker({
             <p
               role="alert"
               title={error}
-              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-destructive"
+              className="truncate whitespace-nowrap px-2 py-1 text-chrome-xs text-destructive"
             >
               {error}
             </p>
@@ -326,7 +326,7 @@ export function ReviewTargetPicker({
               size="sm"
               disabled={busy}
               onClick={() => void more()}
-              className="h-7 w-full text-[length:var(--text-chrome-sm)]"
+              className="h-7 w-full text-chrome-sm"
             >
               加载更多提交
             </Button>

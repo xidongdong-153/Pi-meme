@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useReducedMotion } from '@pi-meme/ui/lib/use-reduced-motion'
 
 const FALL_BAND_HEIGHT = 76
 const BIN_WIDTH = 3
@@ -988,6 +989,7 @@ function renderComposerFrost(canvas: HTMLCanvasElement, metrics: FrostMetrics, l
 export function ComposerSnowfallCap() {
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
   const lightRef = useLightAppearanceRef()
+  const reducedMotion = useReducedMotion()
 
   React.useEffect(() => {
     const canvas = canvasRef.current
@@ -995,6 +997,13 @@ export function ComposerSnowfallCap() {
     if (!canvas || !parent) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+
+    if (reducedMotion) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      canvas.width = 0
+      canvas.height = 0
+      return
+    }
 
     let width = 0
     let canvasHeight = FALL_BAND_HEIGHT + 16
@@ -1340,7 +1349,7 @@ export function ComposerSnowfallCap() {
       canvas.width = 0
       canvas.height = 0
     }
-  }, [lightRef])
+  }, [lightRef, reducedMotion])
 
   return (
     <canvas
@@ -1372,6 +1381,7 @@ export function ComposerSnowfallFrost() {
   }, [])
 
   const lightRef = useLightAppearanceRef((light) => redraw(light, true))
+  const reducedMotion = useReducedMotion()
 
   React.useEffect(() => {
     const container = containerRef.current
@@ -1387,6 +1397,16 @@ export function ComposerSnowfallFrost() {
         redraw(lightRef.current, false)
       })
       resizeObserver.observe(parent)
+    }
+
+    if (reducedMotion) {
+      container.style.opacity = '1'
+      return () => {
+        resizeObserver?.disconnect()
+        lastKeyRef.current = ''
+        canvas.width = 0
+        canvas.height = 0
+      }
     }
 
     const startedAt = performance.now()
@@ -1407,7 +1427,7 @@ export function ComposerSnowfallFrost() {
       canvas.width = 0
       canvas.height = 0
     }
-  }, [lightRef, redraw])
+  }, [lightRef, redraw, reducedMotion])
 
   return (
     <div

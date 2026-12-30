@@ -151,7 +151,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
   return (
     <div className="flex flex-col gap-6" aria-busy={loading || Boolean(pending)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="whitespace-nowrap text-[11px] text-muted-foreground">
+        <p className="whitespace-nowrap text-chrome-xs text-muted-foreground">
           配置保存至：<CrossfadeText>{hostLabel}</CrossfadeText>
         </p>
         <div className="flex shrink-0 items-center gap-2">
@@ -217,7 +217,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
             <div className="flex flex-col gap-3 px-4 py-8 text-center">
               <div className="flex flex-col gap-1">
                 <p className="font-medium">尚未配置图片模型</p>
-                <p className="text-[11px] text-muted-foreground">添加图片服务后即可在对话中生成与编辑图片。</p>
+                <p className="text-chrome-xs text-muted-foreground">添加图片服务后即可在对话中生成与编辑图片。</p>
               </div>
               <Button
                 className={cn(settingsControlClassName, 'whitespace-nowrap')}
@@ -260,12 +260,12 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                         {sizeLabels[model.size]} · 质量{qualityLabels[model.quality]}
                       </Badge>
                       {!model.hasApiKey && (
-                        <span className="whitespace-nowrap text-[11px] text-amber-600 dark:text-amber-400">
+                        <span className="whitespace-nowrap text-chrome-xs text-[var(--warning)]">
                           {model.credentialError ?? '未配 Key'}
                         </span>
                       )}
                     </div>
-                    <p className="font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere] select-text">
+                    <p className="font-mono text-chrome-xs text-muted-foreground [overflow-wrap:anywhere] select-text">
                       {model.model}{' '}
                       <span aria-hidden="true" className="opacity-40">
                         ·
@@ -349,7 +349,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
               </div>
               <div className="flex min-w-0 flex-col gap-1">
                 <p className="font-medium">正在生成测试图片…</p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-chrome-xs text-muted-foreground">
                   正在调用 {testingName || '图片服务'}，通常需要数秒，请稍候。
                 </p>
               </div>
@@ -379,7 +379,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 flex-col gap-1">
                       <p className="truncate font-medium">测试结果 · {testRecord.modelName}</p>
-                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                      <p className="text-chrome-xs text-muted-foreground tabular-nums">
                         {testRecord.modelId} · 耗时 {(testRecord.elapsedMs / 1000).toFixed(1)} 秒
                       </p>
                     </div>
@@ -553,7 +553,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                         <div className="grid h-5 place-items-center">
                           <SizeGlyph size={size} active={active} />
                         </div>
-                        <span className="whitespace-nowrap text-[11px] font-medium leading-none">
+                        <span className="whitespace-nowrap text-chrome-xs font-medium leading-none">
                           {sizeLabels[size]}
                         </span>
                         <span className="whitespace-nowrap text-[10px] leading-none opacity-70">
@@ -627,17 +627,21 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
             if (!open && !pending.startsWith('delete:')) setDeleting(undefined)
           }}
         >
-          <DialogContent>
+          <DialogContent size="confirm">
             <DialogTitle>删除 {deleting.name}？</DialogTitle>
             <DialogDescription>
               删除此图片模型配置及安全凭据。若为默认模型，需要重新选择默认图片模型。
             </DialogDescription>
-            <div className="flex justify-end gap-2">
-              <Button className={settingsControlClassName} variant="outline" onClick={() => setDeleting(undefined)}>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
+                variant="outline"
+                onClick={() => setDeleting(undefined)}
+              >
                 取消
               </Button>
               <Button
-                className={settingsControlClassName}
+                className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
                 variant="destructive"
                 disabled={pending === `delete:${deleting.id}`}
                 onClick={() =>
@@ -657,17 +661,21 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
 
       {testing && (
         <Dialog open onOpenChange={() => setTesting(undefined)}>
-          <DialogContent>
+          <DialogContent size="confirm">
             <DialogTitle>生成测试图片</DialogTitle>
             <DialogDescription>
               将使用 {testing.name}（{testing.model}）生成一张测试图片，可能产生接口费用。
             </DialogDescription>
-            <div className="flex justify-end gap-2">
-              <Button className={settingsControlClassName} variant="outline" onClick={() => setTesting(undefined)}>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
+                variant="outline"
+                onClick={() => setTesting(undefined)}
+              >
                 取消
               </Button>
               <Button
-                className={settingsControlClassName}
+                className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
                 onClick={() => {
                   const selected = testing
                   setTesting(undefined)

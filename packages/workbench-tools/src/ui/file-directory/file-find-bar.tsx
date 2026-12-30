@@ -370,7 +370,7 @@ export function FileFindBar({
             }}
             className={cn(
               'min-w-0 flex-1 bg-transparent pl-2 text-foreground placeholder:text-muted-foreground/75 focus:outline-none',
-              mobile ? 'h-8 text-base' : 'h-[26px] text-xs',
+              mobile ? 'h-8 text-base' : 'h-[26px] text-chrome-sm',
             )}
           />
           <div className="flex shrink-0 items-center gap-1 pr-1">
@@ -412,7 +412,7 @@ export function FileFindBar({
           role="status"
           aria-live="polite"
           className={cn(
-            'shrink-0 select-none px-1 text-right text-[11px] tabular-nums',
+            'shrink-0 select-none px-1 text-right text-chrome-xs tabular-nums',
             docked ? 'min-w-[4.5rem]' : 'min-w-[5.5rem]',
             noResults ? 'font-medium text-destructive' : 'text-muted-foreground',
           )}
@@ -472,7 +472,7 @@ export function FileFindBar({
       </div>
 
       {hasError && (
-        <p role="alert" className="mt-1 px-1 text-[11px] leading-snug text-destructive">
+        <p role="alert" className="mt-1 px-1 text-chrome-xs leading-snug text-destructive">
           {snapshot.error}
         </p>
       )}

@@ -164,7 +164,7 @@ export function PlanDecision({
                 type="button"
                 variant="outline"
                 size="xs"
-                className="h-7 shrink-0 rounded-full border-foreground/10 px-3 text-[length:var(--text-chrome-sm)] font-normal shadow-none hover:bg-foreground/5"
+                className="h-7 shrink-0 rounded-full border-foreground/10 px-3 text-chrome-sm font-normal shadow-none hover:bg-foreground/5"
                 disabled={submitting}
                 onClick={skip}
               >
@@ -174,7 +174,7 @@ export function PlanDecision({
           </div>
         </form>
         {readOnly && (
-          <div className="mt-1 flex items-center gap-2 px-2 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+          <div className="mt-1 flex items-center gap-2 px-2 text-chrome-xs text-muted-foreground">
             <span className="truncate">需修改权限</span>
             {access}
           </div>

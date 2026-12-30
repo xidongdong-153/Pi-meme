@@ -79,24 +79,24 @@ export function CustomizationPage({
 
   return (
     <div className="theme-workspace flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-background">
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 pt-8 pb-8">
         <header className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold tracking-tight">插件</h1>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <h1 className="text-chrome-page font-semibold tracking-tight">插件</h1>
+              <p className="mt-1 text-chrome-sm text-muted-foreground">
                 统一管理已安装插件、技能、用户与系统指令，以及 MCP 服务。
               </p>
             </div>
           </div>
-          <div className="flex h-10 items-center gap-2 rounded-xl border border-border/60 bg-secondary/35 px-3 transition-colors focus-within:bg-secondary/50">
-            <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex h-8 items-center gap-2 rounded-lg border border-border/60 bg-secondary/35 px-3 transition-colors focus-within:bg-secondary/50">
+            <Search aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <Input
               aria-label="搜索插件、技能与规则、MCP 服务"
               placeholder="搜索插件、技能与规则、MCP 服务…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
+              className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-chrome-base shadow-none focus-visible:ring-0"
             />
             {query && (
               <button
@@ -105,7 +105,7 @@ export function CustomizationPage({
                 onClick={() => setQuery('')}
                 className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground"
               >
-                <X className="size-3.5" />
+                <X className="size-3" />
               </button>
             )}
           </div>
@@ -136,18 +136,18 @@ export function CustomizationPage({
                   )}
                 >
                   <span className="flex items-center gap-2">
-                    <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
-                    <span className="text-sm font-semibold">{title}</span>
+                    <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                    <span className="text-chrome-title font-semibold">{title}</span>
                     {count !== undefined && (
-                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-normal text-muted-foreground tabular-nums">
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-chrome-xs font-normal text-muted-foreground tabular-nums">
                         {count}
                       </span>
                     )}
                   </span>
                   {open ? (
-                    <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+                    <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
                   ) : (
-                    <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+                    <ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
                   )}
                 </button>
                 <RevealContent id={panelId} ready={open}>

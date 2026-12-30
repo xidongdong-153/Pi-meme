@@ -46,7 +46,7 @@ function SkillBadges({ item, itemsById }: { item: ResourceItem; itemsById: Reado
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <SkillOriginBadge origin={item.origin} symlink={item.symlink} />
-      {item.loadError && <span className="text-[11px] text-destructive">无法加载</span>}
+      {item.loadError && <span className="text-chrome-xs text-destructive">无法加载</span>}
       {item.conflict && (
         <span className={cn(badgeVariants({ variant: 'warning' }), 'px-1.5 py-0 text-[10px]')}>同名冲突</span>
       )}
@@ -287,8 +287,8 @@ export function SkillPage({
           <div className="flex min-w-0 items-center gap-3">
             <SkillIcon item={current} compact={view === 'settings'} />
             <div className="min-w-0">
-              <h3 className="break-words text-base font-semibold">{current.displayName ?? current.name}</h3>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <h3 className="break-words text-chrome-title font-semibold">{current.displayName ?? current.name}</h3>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-chrome-xs text-muted-foreground">
                 <SkillBadges item={current} itemsById={itemsById} />
                 {!current.editable && <span>只读</span>}
                 {!current.loadError && !current.conflict && !current.shadowedBy && (
@@ -495,7 +495,7 @@ export function SkillPage({
                   <DropdownMenuTrigger asChild>
                     <Button aria-label="添加技能" disabled={busy || creating} className={settingsControlClassName}>
                       添加
-                      <ChevronDown className="size-4" />
+                      <ChevronDown className="size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent side="bottom" align="end">
@@ -624,10 +624,10 @@ export function SkillPage({
                           >
                             <SkillIcon item={item} compact />
                             <span className="min-w-0">
-                              <span className="block truncate text-xs font-medium">
+                              <span className="block truncate text-chrome-sm font-medium">
                                 {item.displayName ?? item.name}
                               </span>
-                              <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                              <span className="mt-1 block truncate text-chrome-xs text-muted-foreground">
                                 {item.shortDescription ?? item.description ?? '未提供说明'}
                               </span>
                             </span>
@@ -793,17 +793,19 @@ export function SkillPage({
           if (!open) setRemoving(undefined)
         }}
       >
-        <DialogContent>
+        <DialogContent size="confirm">
           <DialogTitle>卸载「{removing?.displayName ?? removing?.name}」？</DialogTitle>
           <DialogDescription>
             {removing?.symlink?.isSymlink
               ? '仅移除软链接，不会删除源目录内容。'
               : '将删除此设备上的技能文件。已有聊天记录和正在使用的版本会保留。'}
           </DialogDescription>
-          {removing && <p className="break-all text-xs text-muted-foreground">技能入口：{removing.sourcePath}</p>}
-          <div className="flex justify-end gap-2">
+          {removing && (
+            <p className="break-all text-chrome-xs text-muted-foreground">技能入口：{removing.sourcePath}</p>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
             <Button
-              className={settingsControlClassName}
+              className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
               variant="outline"
               disabled={busy}
               onClick={() => setRemoving(undefined)}
@@ -811,7 +813,7 @@ export function SkillPage({
               取消
             </Button>
             <Button
-              className={settingsControlClassName}
+              className={cn(settingsControlClassName, 'px-3.5 text-chrome-sm')}
               variant="destructive"
               disabled={busy}
               onClick={() =>
@@ -831,7 +833,7 @@ export function SkillPage({
             </Button>
           </div>
           {error && (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-chrome-xs text-destructive">
               {error}
             </p>
           )}
@@ -882,10 +884,10 @@ function SkillCatalogList({
             <SkillIcon item={item} />
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 truncate text-sm font-medium">{item.displayName ?? item.name}</span>
+                <span className="min-w-0 truncate text-chrome-base font-medium">{item.displayName ?? item.name}</span>
                 <SkillBadges item={item} itemsById={itemsById} />
               </span>
-              <span className="mt-1 block truncate text-sm text-muted-foreground">
+              <span className="mt-1 block truncate text-chrome-sm text-muted-foreground">
                 {item.shortDescription ?? item.description ?? '未提供说明'}
               </span>
             </span>

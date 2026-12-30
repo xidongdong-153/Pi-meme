@@ -152,7 +152,7 @@ function SshSettings({
   const sshServices = services.filter((service) => service.transport === 'ssh')
   return (
     <div className="min-w-0 space-y-6">
-      <p className="text-[11px] leading-relaxed text-muted-foreground">使用 SSH 连接远程设备。</p>
+      <p className="text-chrome-xs leading-relaxed text-muted-foreground">使用 SSH 连接远程设备。</p>
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-xs font-semibold text-muted-foreground">SSH 连接</h3>
         <Button
@@ -166,7 +166,7 @@ function SshSettings({
         </Button>
       </div>
       {capabilities && !capabilities.canManage && (
-        <p className={cn(settingsCardClassName, 'px-4 py-3 text-[11px] leading-relaxed text-muted-foreground')}>
+        <p className={cn(settingsCardClassName, 'px-4 py-3 text-chrome-xs leading-relaxed text-muted-foreground')}>
           {capabilities.reason || '请在本机应用中管理 SSH 连接。'}
         </p>
       )}
@@ -174,7 +174,7 @@ function SshSettings({
         {capabilities?.canManage && (
           <div className="min-w-0 space-y-3">
             {!capabilities.available && (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
+              <p className="text-chrome-xs leading-relaxed text-muted-foreground">
                 {capabilities.reason || '无法启动 SSH，请检查系统是否已安装 OpenSSH。'}
               </p>
             )}
@@ -182,7 +182,7 @@ function SshSettings({
               <p
                 className={cn(
                   settingsCardClassName,
-                  'border-dashed px-4 py-3 text-[11px] leading-relaxed text-muted-foreground',
+                  'border-dashed px-4 py-3 text-chrome-xs leading-relaxed text-muted-foreground',
                 )}
               >
                 还没有 SSH 连接。从 SSH 配置选择主机，或手动填写连接资料。
@@ -211,12 +211,12 @@ function SshSettings({
                         <Globe aria-hidden="true" className="size-4 shrink-0 text-primary" />
                         <span className="min-w-0 [overflow-wrap:anywhere]">{profile.name}</span>
                       </div>
-                      <p className="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                      <p className="text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]">
                         {profile.target}
                         {profile.port ? ` · SSH 端口 ${profile.port}` : ''}
                       </p>
                       <p
-                        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]"
+                        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-chrome-xs text-muted-foreground [overflow-wrap:anywhere]"
                         role="status"
                       >
                         {transitioning && <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />}
@@ -279,7 +279,7 @@ function SshSettings({
           >
             <Globe aria-hidden="true" className="size-4 text-primary" />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{service.name || 'SSH 远程服务'}</span>
-            <CrossfadeText className="text-[11px] leading-relaxed text-muted-foreground">
+            <CrossfadeText className="text-chrome-xs leading-relaxed text-muted-foreground">
               {serviceStatus(service)}
             </CrossfadeText>
           </section>
@@ -309,8 +309,8 @@ function SshSettings({
         onOpenChange={(open) => !open && !pending.has(removing?.id ?? '') && setRemoving(undefined)}
       >
         <DialogContent>
-          <DialogTitle className="text-base">移除 SSH 连接？</DialogTitle>
-          <DialogDescription className="text-[11px] leading-relaxed [overflow-wrap:anywhere]">
+          <DialogTitle>移除 SSH 连接？</DialogTitle>
+          <DialogDescription className="text-chrome-xs leading-relaxed [overflow-wrap:anywhere]">
             删除“{removing?.name}”的连接记录？远程项目、会话和运行中的任务不受影响。
           </DialogDescription>
           {removing && errors[removing.id] && (
@@ -386,7 +386,7 @@ function HttpsSettings({
               <span className="min-w-0 flex-1 basis-48 break-all text-xs font-medium">
                 {serviceAddress(service.address)}
               </span>
-              <span className="text-[11px] leading-relaxed text-muted-foreground">
+              <span className="text-chrome-xs leading-relaxed text-muted-foreground">
                 <CrossfadeText reserve={['已连接', '连接中', '未连接']}>{serviceStatus(service)}</CrossfadeText>
               </span>
               <Button
@@ -436,8 +436,8 @@ function HttpsSettings({
         }}
       >
         <DialogContent>
-          <DialogTitle className="text-base">配置远程服务</DialogTitle>
-          <DialogDescription className="text-[11px] leading-relaxed [overflow-wrap:anywhere]">
+          <DialogTitle>配置远程服务</DialogTitle>
+          <DialogDescription className="text-chrome-xs leading-relaxed [overflow-wrap:anywhere]">
             填写服务地址和访问令牌，添加后可在工作位置中选择项目。
           </DialogDescription>
           <form

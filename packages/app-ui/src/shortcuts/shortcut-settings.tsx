@@ -212,9 +212,9 @@ export function ShortcutSettings() {
                   <SettingsRow key={shortcut.id}>
                     <div className="min-w-0 flex-1 basis-24 pr-2">
                       <div className="font-medium text-foreground">{meta.title}</div>
-                      <div className="mt-1 text-[11px] text-muted-foreground/75">{meta.scope}</div>
+                      <div className="mt-1 text-chrome-xs text-muted-foreground/75">{meta.scope}</div>
                       {error && (
-                        <div role="alert" className="text-[11px] text-destructive mt-1">
+                        <div role="alert" className="text-chrome-xs text-destructive mt-1">
                           {error}
                         </div>
                       )}
@@ -242,7 +242,7 @@ export function ShortcutSettings() {
                         )}
                       >
                         {isRecording ? (
-                          <span className="text-[11px] font-medium">请按下快捷键</span>
+                          <span className="text-chrome-xs font-medium">请按下快捷键</span>
                         ) : (
                           <ShortcutKeycap binding={bound} platform={platform} />
                         )}

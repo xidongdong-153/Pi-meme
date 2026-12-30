@@ -86,7 +86,7 @@ export function SourcesPanel({ sources }: { sources: SourceItem[] }) {
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="font-mono text-xs font-semibold text-foreground break-all select-text">{item.name}</span>
             {item.path && (
-              <span className="font-mono text-[11px] text-muted-foreground break-all select-text">{item.path}</span>
+              <span className="font-mono text-chrome-xs text-muted-foreground break-all select-text">{item.path}</span>
             )}
             <span className="text-xs text-muted-foreground">{item.statusText}</span>
           </div>

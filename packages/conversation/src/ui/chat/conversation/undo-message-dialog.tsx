@@ -118,8 +118,9 @@ export function UndoMessageDialog({
     <Dialog open={open && Boolean(message)} onOpenChange={handleOpenChange}>
       <DialogContent
         ref={contentRef}
+        size="confirm"
         tabIndex={-1}
-        className="max-w-md gap-4 p-6 focus:outline-none"
+        className="focus:outline-none"
         closeButtonProps={{ disabled: submitting }}
         onOpenAutoFocus={(event) => {
           event.preventDefault()
@@ -158,54 +159,46 @@ export function UndoMessageDialog({
           void handleConfirm()
         }}
       >
-        <DialogHeader className="flex flex-col gap-1 text-left">
-          <DialogTitle className="text-base font-semibold">确认撤销</DialogTitle>
+        <DialogHeader className="text-left">
+          <DialogTitle>确认撤销</DialogTitle>
           <DialogDescription className="sr-only">确认撤销此消息及后续对话，并决定是否回退文件更改</DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-24 min-w-0 flex-col gap-3">
+        <div className="flex min-h-20 min-w-0 flex-col gap-3">
           {previewLoading ? (
             <div
-              className="ui-loading-delayed flex items-center gap-2 py-2 text-sm text-muted-foreground"
+              className="ui-loading-delayed flex items-center gap-2 py-2 text-chrome-sm text-muted-foreground"
               role="status"
             >
-              <Loader2 className="size-4 shrink-0 animate-spin" />
+              <Loader2 className="size-3.5 shrink-0 animate-spin" />
               <span>正在检查受影响的文件更改…</span>
             </div>
           ) : previewError ? (
             <div
               role="alert"
-              className="flex items-start justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              className="flex items-start justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-chrome-xs text-destructive"
             >
               <span className="min-w-0 break-words leading-relaxed">{previewError}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 shrink-0 px-2 text-xs"
-                onClick={loadPreview}
-              >
+              <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={loadPreview}>
                 重试
               </Button>
             </div>
           ) : preview ? (
             <>
               {!preview.hasFileChanges ? (
-                <p className="text-sm leading-relaxed text-muted-foreground">此撤销不会更改任何代码或文件。</p>
+                <p className="text-chrome-sm leading-relaxed text-muted-foreground">此撤销不会更改任何代码或文件。</p>
               ) : effectiveRevertFiles ? (
                 <div className="flex min-w-0 flex-col gap-2">
-                  <p className="text-sm leading-relaxed text-muted-foreground">
+                  <p className="text-chrome-sm leading-relaxed text-muted-foreground">
                     将撤销此后对话，并回退以下 {preview.files.length} 个文件的更改：
                   </p>
                   <div className="max-h-48 overflow-y-auto rounded-lg border border-border/70 bg-muted/25 divide-y divide-border/50">
                     {preview.files.map((file) => (
-                      <div key={file.path} className="flex items-center gap-2 px-3 py-2 text-xs min-w-0">
+                      <div key={file.path} className="flex items-center gap-2 px-3 py-2 text-chrome-xs min-w-0">
                         <span
                           className={cn(
-                            'w-3.5 shrink-0 text-center font-mono text-[11px] font-semibold',
-                            file.status === 'A'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-amber-600 dark:text-amber-400',
+                            'w-3.5 shrink-0 text-center font-mono text-chrome-xs font-semibold',
+                            file.status === 'A' ? 'text-[var(--color-success)]' : 'text-warning',
                           )}
                           aria-label={file.status === 'A' ? '新增文件' : '修改文件'}
                         >
@@ -218,7 +211,7 @@ export function UndoMessageDialog({
                   </div>
                 </div>
               ) : (
-                <p className="text-sm leading-relaxed text-muted-foreground">
+                <p className="text-chrome-sm leading-relaxed text-muted-foreground">
                   仅撤销对话内容，保留工作区中的文件更改。
                 </p>
               )}
@@ -226,20 +219,22 @@ export function UndoMessageDialog({
               {revertUnavailable && preview.revertUnavailableReason ? (
                 <p
                   id={unavailableId}
-                  className="rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+                  className="rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-chrome-xs leading-relaxed text-muted-foreground"
                 >
                   {preview.revertUnavailableReason}
                 </p>
               ) : null}
 
               {running ? (
-                <p className="text-xs leading-relaxed text-muted-foreground">当前任务正在运行，确认后将先停止任务。</p>
+                <p className="text-chrome-xs leading-relaxed text-muted-foreground">
+                  当前任务正在运行，确认后将先停止任务。
+                </p>
               ) : null}
 
               <label
                 htmlFor={checkboxId}
                 className={cn(
-                  'inline-flex items-center gap-2 select-none text-sm text-foreground',
+                  'inline-flex items-center gap-2 select-none text-chrome-base text-foreground',
                   submitting || revertUnavailable ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
                 )}
               >
@@ -273,7 +268,7 @@ export function UndoMessageDialog({
               {submitError ? (
                 <div
                   role="alert"
-                  className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive break-words"
+                  className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-chrome-xs leading-relaxed text-destructive break-words"
                 >
                   {submitError}
                 </div>
@@ -286,7 +281,7 @@ export function UndoMessageDialog({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            className="px-3.5 text-chrome-sm"
             data-undo-cancel="true"
             disabled={submitting}
             onClick={() => handleOpenChange(false)}
@@ -296,20 +291,19 @@ export function UndoMessageDialog({
           <Button
             type="button"
             variant="default"
-            size="sm"
-            className="min-w-24"
+            className="min-w-24 px-3.5 text-chrome-sm"
             disabled={!canConfirm}
             onClick={() => void handleConfirm()}
           >
             {submitting ? (
               <>
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="animate-spin" />
                 <span>正在撤销…</span>
               </>
             ) : (
               <>
                 <span>确认</span>
-                <span aria-hidden="true" className="ml-1 text-[11px] opacity-75">
+                <span aria-hidden="true" className="ml-1 text-chrome-xs opacity-75">
                   ↵
                 </span>
               </>

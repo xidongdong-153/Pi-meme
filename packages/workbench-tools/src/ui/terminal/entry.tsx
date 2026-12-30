@@ -167,7 +167,7 @@ export async function activate(context: TerminalUiContext) {
     return (
       <section aria-label="终端工具" className="theme-workspace flex h-full min-h-0 flex-col bg-background p-3">
         {error && (
-          <p role="alert" className="break-words text-xs text-destructive">
+          <p role="alert" className="break-words text-chrome-sm text-destructive">
             {error}
           </p>
         )}
@@ -175,7 +175,7 @@ export async function activate(context: TerminalUiContext) {
           <div className="flex min-h-0 min-w-0 flex-1">
             <Suspense
               fallback={
-                <p role="status" className="text-xs text-muted-foreground">
+                <p role="status" className="text-chrome-sm text-muted-foreground">
                   正在加载终端…
                 </p>
               }
@@ -189,7 +189,7 @@ export async function activate(context: TerminalUiContext) {
             </Suspense>
           </div>
         ) : (
-          <div className="flex-1 text-xs text-muted-foreground">
+          <div className="flex-1 text-chrome-sm text-muted-foreground">
             {!supported ? (
               <p role="status">当前设备无法启动终端，请检查安装是否完整。</p>
             ) : !root ? (
