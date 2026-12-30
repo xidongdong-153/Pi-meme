@@ -52,11 +52,15 @@ export function ComposerAnnotationSummary({
           </Button>
         </div>
       ) : null}
-      <PopoverContent side="top" align="start" className="max-h-80 w-[min(360px,calc(100vw-32px))] overflow-y-auto p-1">
+      <PopoverContent
+        side="top"
+        align="start"
+        className="max-h-80 w-72 max-w-[calc(100vw-32px)] overflow-y-auto rounded-xl p-1"
+      >
         <div className="divide-y divide-border/70">
           {annotations.map(({ id, value }, index) => (
-            <div key={id} className="px-3 py-3">
-              <div className="flex items-center gap-2">
+            <div key={id} className="min-w-0 px-2 py-2">
+              <div className="flex min-w-0 items-center gap-2">
                 {value.image ? (
                   <img
                     src={`data:${value.image.mimeType};base64,${value.image.data}`}
@@ -68,17 +72,17 @@ export function ComposerAnnotationSummary({
                     <MessageSquare className="size-3.5" />
                   </div>
                 )}
-                <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[11px] font-semibold tabular-nums text-primary">
+                <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-medium tabular-nums text-primary">
                   {index + 1}
                 </span>
-                <span className="truncate rounded-md border border-border px-1 py-0.5 font-mono text-xs text-muted-foreground">
+                <span className="truncate whitespace-nowrap rounded-md border border-border px-1 py-0.5 font-mono text-[length:var(--text-chrome-xs)] text-muted-foreground">
                   {annotationTargetLabel(value)}
                 </span>
                 <span className="min-w-0 flex-1" />
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  className="size-6"
+                  className="size-6 shrink-0"
                   aria-label={`编辑第 ${index + 1} 条批注`}
                   disabled={disabled || !onChange}
                   onClick={() => {
@@ -91,7 +95,7 @@ export function ComposerAnnotationSummary({
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  className="size-6"
+                  className="size-6 shrink-0"
                   aria-label={`删除第 ${index + 1} 条批注`}
                   disabled={disabled}
                   onClick={() => {
@@ -102,12 +106,14 @@ export function ComposerAnnotationSummary({
                   <Trash2 className="size-3.5" />
                 </Button>
               </div>
-              <p className="mt-1 truncate text-[11px] text-muted-foreground">{annotationSourceLabel(value)}</p>
+              <p className="mt-1 truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                {annotationSourceLabel(value)}
+              </p>
               {editing === id ? (
                 <div className="mt-2 flex flex-col gap-2">
                   <textarea
                     aria-label="编辑批注说明"
-                    className="min-h-14 w-full resize-none rounded-md border border-border bg-background p-2 text-xs outline-none"
+                    className="min-h-14 w-full resize-none rounded-md border border-border bg-background p-2 text-[length:var(--text-chrome-sm)] outline-none"
                     value={comment}
                     maxLength={16000}
                     placeholder="补充说明（选填）…"
@@ -137,7 +143,8 @@ export function ComposerAnnotationSummary({
                 </div>
               ) : (
                 <p
-                  className={`mt-2 whitespace-pre-wrap break-words text-xs ${value.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
+                  title={value.comment.trim() || annotationEmptyComment(value)}
+                  className={`mt-1 truncate whitespace-nowrap text-[length:var(--text-chrome-sm)] ${value.comment.trim() ? 'text-foreground' : 'text-muted-foreground'}`}
                 >
                   {value.comment.trim() || annotationEmptyComment(value)}
                 </p>

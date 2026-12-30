@@ -29,6 +29,7 @@ import type {
   SaveMcpServer,
 } from '@pi-meme/contracts/mcp'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import {
   Dialog,
   DialogContent,
@@ -861,11 +862,13 @@ export function McpSettings({
                       <div className="flex min-w-0 flex-col gap-1">
                         <div
                           className={cn(
-                            'break-words font-medium',
+                            'min-h-5 break-words font-medium',
                             selected.check?.state === 'failed' ? 'text-destructive' : 'text-foreground',
                           )}
                         >
-                          {checking === selected.name ? '正在检查连接…' : checkSummary(selected)}
+                          <CrossfadeText>
+                            {checking === selected.name ? '正在检查连接…' : checkSummary(selected)}
+                          </CrossfadeText>
                         </div>
                         {selected.check && (
                           <time className="block text-[11px] text-muted-foreground">
@@ -886,7 +889,9 @@ export function McpSettings({
                           checking === selected.name && 'animate-spin motion-reduce:animate-none',
                         )}
                       />
-                      {selected.check ? '重新检查' : '检查连接'}
+                      <CrossfadeText reserve={['重新检查', '检查连接']}>
+                        {selected.check ? '重新检查' : '检查连接'}
+                      </CrossfadeText>
                     </Button>
                   </SettingsRow>
                 </SettingsCard>

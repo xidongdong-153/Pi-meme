@@ -92,32 +92,35 @@ export function CommandSuggestions({
           if (!disabled) onComplete(item)
         }}
         className={cn(
-          'flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm text-foreground transition-colors cursor-pointer select-none',
-          index === suggestionIndex ? 'bg-secondary font-medium' : 'hover:bg-secondary/60',
+          'flex min-h-7 w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] text-foreground transition-colors cursor-pointer select-none',
+          index === suggestionIndex ? 'bg-secondary' : 'hover:bg-secondary/60',
           disabled && 'opacity-50 cursor-not-allowed hover:bg-transparent',
         )}
       >
-        <div className="flex flex-1 items-center gap-2 min-w-0">
-          <span className="flex size-6 shrink-0 items-center justify-center">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="flex size-4 shrink-0 items-center justify-center">
             {commandIcon ? (
               <img
                 src={commandIcon}
                 alt=""
-                width={24}
-                height={24}
+                width={16}
+                height={16}
                 draggable={false}
-                className="size-6 object-contain"
+                className="size-4 object-contain"
               />
             ) : server ? (
-              <Network className="size-4 text-muted-foreground" />
+              <Network className="size-3.5 text-muted-foreground" />
             ) : plugin?.iconUrl ? (
               <img src={plugin.iconUrl} alt="" className="size-4 object-contain" />
             ) : resource ? (
-              <Box className="size-4 text-muted-foreground" />
+              <Box className="size-3.5 text-muted-foreground" />
             ) : null}
           </span>
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <span className={cn('min-w-0 font-medium [overflow-wrap:anywhere]', resource && 'max-w-[45%]')}>
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap">
+            <span
+              title={title}
+              className={cn('min-w-0 shrink-0 truncate whitespace-nowrap', resource && 'max-w-[45%]')}
+            >
               {queryMatchLength > 0 ? (
                 <>
                   <span className="text-sky-400">{title.slice(0, queryMatchLength)}</span>
@@ -127,21 +130,21 @@ export function CommandSuggestions({
                 title
               )}
             </span>
-            <span
-              className={cn(
-                'min-w-0 flex-1 text-muted-foreground',
-                serviceUnavailable ? '[overflow-wrap:anywhere]' : 'truncate',
-              )}
-            >
-              {description}
-            </span>
+            {description && (
+              <span
+                title={description}
+                className="min-w-0 flex-1 truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground"
+              >
+                {description}
+              </span>
+            )}
           </div>
         </div>
         {item.kind === 'skill' && command?.origin && (
           <SkillOriginBadge origin={command.origin} symlink={command.symlink} />
         )}
         {sourceLabel && (
-          <Badge variant="outline" className="shrink-0 px-1 py-0 text-[0.625rem] font-medium text-muted-foreground">
+          <Badge variant="outline" className="shrink-0 px-1 py-0 text-[10px] font-medium text-muted-foreground">
             {sourceLabel}
           </Badge>
         )}
@@ -162,14 +165,14 @@ export function CommandSuggestions({
       )}
       id="composer-suggestions"
       role="listbox"
-      style={{ maxHeight: maxHeight ?? 'min(22rem,50vh)' }}
+      style={{ maxHeight: maxHeight ? Math.min(maxHeight, 280) : 'min(280px,45vh)' }}
       aria-label={skillCompletion ? '技能选择' : '命令、技能、插件与 MCP 服务选择'}
     >
       {skillCompletion ? (
         skills.length ? (
           skills
         ) : (
-          <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+          <div role="status" className="px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
             没有匹配的技能
           </div>
         )
@@ -177,42 +180,54 @@ export function CommandSuggestions({
         <>
           {commands.length > 0 && (
             <div role="group" aria-label="命令">
-              <div className="px-3 pb-1 pt-2 text-xs text-muted-foreground">命令</div>
+              <div className="px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground">
+                命令
+              </div>
               {commands}
             </div>
           )}
           <div role="group" aria-label="技能">
-            <div className="px-3 pt-2 pb-1 text-xs text-muted-foreground">技能</div>
+            <div className="px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground">技能</div>
             {skills.length ? (
               skills
             ) : (
-              <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+              <div role="status" className="px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
                 没有匹配的技能
               </div>
             )}
           </div>
           {(services.length > 0 || mcpStatus) && (
             <div role="group" aria-label="MCP 服务">
-              <div className="px-3 pt-2 pb-1 text-xs text-muted-foreground">MCP 服务</div>
+              <div className="px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground">
+                MCP 服务
+              </div>
               {services}
               {mcpStatus && (
-                <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+                <p
+                  role="status"
+                  title={mcpStatus}
+                  className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+                >
                   {mcpStatus}
                 </p>
               )}
             </div>
           )}
           <div role="group" aria-label="插件">
-            <div className="px-3 pt-2 pb-1 text-xs text-muted-foreground">插件</div>
+            <div className="px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground">插件</div>
             {plugins.length > 0 && pluginDisabledReason && (
-              <p id={pluginReasonId} className="px-3 pb-1 text-xs text-muted-foreground">
+              <p
+                id={pluginReasonId}
+                title={pluginDisabledReason}
+                className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+              >
                 {pluginDisabledReason}
               </p>
             )}
             {plugins.length ? (
               plugins
             ) : (
-              <div role="status" className="px-3 py-2 text-xs text-muted-foreground">
+              <div role="status" className="px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
                 {agentPlugins?.loading ? '正在读取插件…' : '没有匹配的 Agent 插件'}
               </div>
             )}

@@ -77,9 +77,9 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
 
   return (
     <div aria-label="个人资料统计" aria-busy={loading} className="@container flex min-w-0 flex-col gap-6">
-      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+      <div className="flex min-h-8 items-center justify-between gap-3 text-xs text-muted-foreground">
         <p role="status" className="truncate whitespace-nowrap text-[11px]">
-          <CrossfadeText>
+          <CrossfadeText reserve={['正在更新统计…', '统计读取失败', '正在读取统计…', '更新于 00:00']}>
             {snapshot
               ? loading
                 ? '正在更新统计…'
@@ -105,7 +105,7 @@ export function ProfileSettings({ loadUsage }: { loadUsage: () => Promise<UsageS
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-destructive/10 p-4 text-xs text-destructive"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
           <p className="min-w-0 break-words">{error}</p>
           <Button

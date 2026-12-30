@@ -429,12 +429,15 @@ export function SwarmManagement({
                 <FormField
                   label="工作区"
                   description={
-                    !independentWorkspace &&
-                    (workspaceCheck
-                      ? gitSupport === undefined
-                        ? '正在检查 Git 工作区…'
-                        : '当前目录不支持创建 Git 工作副本。'
-                      : workspaceUnavailableReason)
+                    <span className="block min-h-4">
+                      {!independentWorkspace
+                        ? workspaceCheck
+                          ? gitSupport === undefined
+                            ? '正在检查 Git 工作区…'
+                            : '当前目录不支持创建 Git 工作副本。'
+                          : workspaceUnavailableReason
+                        : '\u00A0'}
+                    </span>
                   }
                 >
                   <SwarmSelect

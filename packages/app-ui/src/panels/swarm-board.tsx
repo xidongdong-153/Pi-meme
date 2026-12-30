@@ -554,7 +554,7 @@ export function SwarmBoard({
           }
         }}
       >
-        <div className="swarm-card swarm-composer-card flex flex-col gap-2 p-2">
+        <div className="swarm-card swarm-composer-card flex flex-col gap-2 rounded-xl p-2">
           {(quotedPost || mentions.length > 0) && (
             <div className="flex flex-wrap gap-1">
               {quotedPost && (
@@ -591,7 +591,7 @@ export function SwarmBoard({
               rows={2}
               maxLength={32000}
               aria-label="消息正文"
-              className="min-h-12 resize-none border-0 bg-transparent py-1 ui-clear-end-close pl-2 text-[13px] leading-relaxed shadow-none focus-visible:ring-0"
+              className="min-h-10 resize-none border-0 bg-transparent py-1 ui-clear-end-close pl-2 text-[length:var(--text-chrome-sm)] leading-relaxed shadow-none focus-visible:ring-0"
               placeholder="写一条团队消息…"
               disabled={disabled}
               onChange={(event) => setText(event.target.value)}
@@ -614,7 +614,7 @@ export function SwarmBoard({
           <div className="flex flex-wrap items-center gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="ghost" aria-label="点名成员或工作组" disabled={disabled}>
+                <Button size="xs" variant="ghost" aria-label="点名成员或工作组" disabled={disabled}>
                   <AtSign /> 点名
                 </Button>
               </DropdownMenuTrigger>
@@ -653,7 +653,7 @@ export function SwarmBoard({
                 onValueChange={setThreadId}
               />
             )}
-            <Button type="submit" className="ml-auto" size="sm" disabled={disabled || !text.trim()}>
+            <Button type="submit" className="ml-auto min-w-16" size="xs" disabled={disabled || !text.trim()}>
               <Send /> {mutation.busy ? '发布中…' : '发布'}
             </Button>
           </div>

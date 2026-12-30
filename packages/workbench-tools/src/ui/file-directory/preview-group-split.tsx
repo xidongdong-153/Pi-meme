@@ -227,7 +227,7 @@ function CollapsedGroupSwitcher({
         onClick={() => onSwitch('left')}
         className={cn(
           'rounded px-2 py-1 text-[11px]',
-          activeGroupId === 'left' ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground',
+          activeGroupId === 'left' ? 'bg-secondary text-foreground' : 'text-muted-foreground',
         )}
       >
         左侧组
@@ -237,7 +237,7 @@ function CollapsedGroupSwitcher({
         onClick={() => onSwitch('right')}
         className={cn(
           'rounded px-2 py-1 text-[11px]',
-          activeGroupId === 'right' ? 'bg-secondary font-medium text-foreground' : 'text-muted-foreground',
+          activeGroupId === 'right' ? 'bg-secondary text-foreground' : 'text-muted-foreground',
         )}
       >
         右侧组

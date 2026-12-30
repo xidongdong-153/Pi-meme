@@ -36,7 +36,7 @@ export function ScheduleLocationSelector({
           <ChevronDown className="size-3" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="bottom" align="start" className="w-64">
+      <DropdownMenuContent side="bottom" align="start" className="w-60 rounded-xl p-1">
         {services.length ? (
           services.map((service) => (
             <DropdownMenuItem

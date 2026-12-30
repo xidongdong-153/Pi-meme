@@ -165,7 +165,7 @@ export function ComposerAttachments({
                     </div>
                   ) : (
                     <div
-                      title={name}
+                      title={oversized ? `${name}：图片超过 8 MiB，发送后无法在会话中预览` : name}
                       className={cn(
                         'composer-attachment-file relative flex h-8 max-w-[164px] items-center gap-1 rounded-[7px] px-2',
                         oversized && 'composer-attachment-oversized',
@@ -296,9 +296,9 @@ export function ComposerAttachments({
         </div>
       )}
       {hasOversized && (
-        <p role="status" className="composer-attachment-oversized-text mb-2 text-xs">
+        <span role="status" className="sr-only">
           图片超过 8 MiB，发送后无法在会话中预览。
-        </p>
+        </span>
       )}
       <ImageViewer
         images={images}

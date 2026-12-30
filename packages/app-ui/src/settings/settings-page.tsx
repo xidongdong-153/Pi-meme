@@ -191,7 +191,7 @@ export function SettingsDirectory({
                     'settings-nav-item flex w-full items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50',
                     mobile ? 'min-h-11 rounded-xl px-3 py-2 text-[14px]' : 'h-8 rounded-lg px-2 text-[13px]',
                     sectionId === id
-                      ? 'bg-foreground/9 font-medium text-foreground'
+                      ? 'bg-foreground/9 text-foreground'
                       : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground active:bg-foreground/8',
                   )}
                 >

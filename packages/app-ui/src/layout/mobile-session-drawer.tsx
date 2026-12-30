@@ -24,6 +24,7 @@ import type { PiProjectGroup, PiSessionSummary } from '@pi-meme/contracts/sessio
 import type { UsageStatsSnapshot } from '@pi-meme/contracts/usage'
 import { BrandMark } from '@pi-meme/ui/components/brand-mark'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import {
   Dialog,
   DialogContent,
@@ -260,7 +261,7 @@ export function MobileSessionDrawer({
         className={cn(
           'flex min-h-[44px] w-full items-center rounded-xl transition-colors',
           indented && 'pl-6',
-          active ? 'bg-secondary font-medium text-foreground' : 'text-foreground/85 hover:bg-secondary/50',
+          active ? 'bg-secondary text-foreground' : 'text-foreground/85 hover:bg-secondary/50',
           offline && 'opacity-45',
         )}
       >
@@ -627,7 +628,7 @@ export function MobileSessionDrawer({
                         className={cn(
                           'flex min-h-[42px] w-full items-center gap-2 rounded-xl px-3 text-left text-[15px] transition-colors',
                           activeNav === 'schedules'
-                            ? 'bg-secondary font-medium text-foreground'
+                            ? 'bg-secondary text-foreground'
                             : 'text-muted-foreground active:bg-secondary/70 active:text-foreground',
                         )}
                       >
@@ -647,7 +648,7 @@ export function MobileSessionDrawer({
                         className={cn(
                           'flex min-h-[42px] w-full items-center gap-2 rounded-xl px-3 text-left text-[15px] transition-colors',
                           activeNav === 'customization'
-                            ? 'bg-secondary font-medium text-foreground'
+                            ? 'bg-secondary text-foreground'
                             : 'text-muted-foreground active:bg-secondary/70 active:text-foreground',
                         )}
                       >
@@ -794,7 +795,7 @@ export function MobileSessionDrawer({
                   取消
                 </Button>
                 <Button type="submit" disabled={dialogBusy || !dialogInput.trim()}>
-                  {dialogBusy ? '保存中…' : '保存'}
+                  <CrossfadeText reserve={['保存中…', '保存']}>{dialogBusy ? '保存中…' : '保存'}</CrossfadeText>
                 </Button>
               </DialogFooter>
             </form>
@@ -816,7 +817,7 @@ export function MobileSessionDrawer({
                   取消
                 </Button>
                 <Button type="button" variant="destructive" disabled={dialogBusy} onClick={() => void submitDialog()}>
-                  {dialogBusy ? '删除中…' : '确认删除'}
+                  <CrossfadeText reserve={['删除中…', '确认删除']}>{dialogBusy ? '删除中…' : '确认删除'}</CrossfadeText>
                 </Button>
               </DialogFooter>
             </div>

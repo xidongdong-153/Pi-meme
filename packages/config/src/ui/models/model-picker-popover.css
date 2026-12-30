@@ -154,7 +154,7 @@
 
 .model-picker-sparkle-layer {
   position: absolute;
-  inset: 0 24px 0 4px;
+  inset: 0 20px 0 4px;
   z-index: 2;
   overflow: hidden;
   border-radius: inherit;

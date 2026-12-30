@@ -5,8 +5,13 @@ import type { SelectWorkspace } from '@pi-meme/contracts/sessions'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { Input } from '@pi-meme/ui/components/ui/input'
+import { useDelayedFlag } from '@pi-meme/ui/lib/use-delayed-flag'
+import { cn } from '@pi-meme/ui/lib/utils'
 import { serviceLabel, serviceStatus } from './service-ui'
+
+const SWITCH_BTN_RESERVE = ['切换中', '确认切换'] as const
 
 export function LocationSelector({
   services,
@@ -29,6 +34,7 @@ export function LocationSelector({
   const [pending, setPending] = useState<{ service: ClientService; input: SelectWorkspace; name: string }>()
   const [busy, setBusy] = useState(false)
   const current = services.find((service) => service.id === serviceId)
+  const showDisabled = useDelayedFlag(Boolean(disabledReason))
   const label = current?.local
     ? '此计算机'
     : current
@@ -52,7 +58,10 @@ export function LocationSelector({
             aria-label={current ? `工作位置：${label}` : label}
             aria-description={disabledReason}
             disabled={Boolean(disabledReason)}
-            className="flex h-6 min-w-0 max-w-[180px] shrink items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
+            className={cn(
+              'flex h-6 min-w-0 max-w-[180px] shrink items-center gap-1 rounded-md px-2 text-[length:var(--text-chrome-sm)] text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
+              showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
+            )}
           >
             {current?.local ? (
               <Monitor className="size-3.5 shrink-0" />
@@ -66,21 +75,22 @@ export function LocationSelector({
           side="top"
           align="start"
           aria-label="选择工作位置"
-          className="w-80 max-w-[calc(100vw-24px)] space-y-2 rounded-2xl p-2"
+          className="w-60 max-w-[calc(100vw-24px)] space-y-1 rounded-xl p-1"
         >
           {targetService && (
             <button
               type="button"
               aria-label="返回工作位置服务列表"
+              title={serviceLabel(targetService)}
               onClick={() => {
                 setSelectedService(undefined)
                 setQuery('')
                 searchRef.current?.focus()
               }}
-              className="flex max-w-full items-center gap-1 rounded-lg px-2 py-1 text-left text-xs text-muted-foreground hover:bg-secondary"
+              className="flex h-7 max-w-full items-center gap-1 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] text-muted-foreground hover:bg-secondary"
             >
               <ArrowLeft className="size-3.5 shrink-0" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{serviceLabel(targetService)}</span>
+              <span className="min-w-0 truncate whitespace-nowrap">{serviceLabel(targetService)}</span>
             </button>
           )}
           <Input
@@ -89,7 +99,7 @@ export function LocationSelector({
             placeholder={targetService ? '搜索项目' : '搜索远程服务'}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="h-8 text-xs"
+            className="h-7 text-[length:var(--text-chrome-sm)]"
           />
           <div className="max-h-72 space-y-1 overflow-y-auto">
             {targetService
@@ -108,6 +118,7 @@ export function LocationSelector({
                     <button
                       key={project.kind === 'project' ? project.cwd : 'standalone'}
                       type="button"
+                      title={project.cwd || project.name}
                       disabled={targetService.clientStatus !== 'connected'}
                       onClick={() => {
                         setPending({
@@ -118,37 +129,42 @@ export function LocationSelector({
                         })
                         setOpen(false)
                       }}
-                      className="block w-full rounded-lg px-2 py-2 text-left text-xs [overflow-wrap:anywhere] hover:bg-secondary disabled:opacity-50"
+                      className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
                     >
-                      {project.name}
+                      <span className="min-w-0 truncate whitespace-nowrap">{project.name}</span>
                     </button>
                   ))
               : services
                   .filter((service) => serviceLabel(service).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-                  .map((service) => (
-                    <button
-                      key={service.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedService(service.id)
-                        setQuery('')
-                        searchRef.current?.focus()
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary"
-                    >
-                      {service.local ? (
-                        <Monitor className="size-3.5 shrink-0" />
-                      ) : (
-                        <Globe className="size-3.5 shrink-0 text-primary" />
-                      )}
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{serviceLabel(service)}</span>
-                      {service.clientStatus !== 'connected' && (
-                        <span className="max-w-[45%] shrink-0 text-right text-muted-foreground">
-                          {serviceStatus(service)}
-                        </span>
-                      )}
-                    </button>
-                  ))}
+                  .map((service) => {
+                    const name = serviceLabel(service)
+                    const status = service.clientStatus !== 'connected' ? serviceStatus(service) : undefined
+                    return (
+                      <button
+                        key={service.id}
+                        type="button"
+                        title={status ? `${name} · ${status}` : name}
+                        onClick={() => {
+                          setSelectedService(service.id)
+                          setQuery('')
+                          searchRef.current?.focus()
+                        }}
+                        className="flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary"
+                      >
+                        {service.local ? (
+                          <Monitor className="size-3.5 shrink-0" />
+                        ) : (
+                          <Globe className="size-3.5 shrink-0 text-primary" />
+                        )}
+                        <span className="min-w-0 flex-1 truncate whitespace-nowrap">{name}</span>
+                        {status && (
+                          <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap text-right text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                            {status}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
           </div>
         </PopoverContent>
       </Popover>
@@ -183,7 +199,9 @@ export function LocationSelector({
                   .finally(() => setBusy(false))
               }}
             >
-              {busy ? '切换中' : '确认切换'}
+              <CrossfadeText reserve={SWITCH_BTN_RESERVE} textClassName="whitespace-nowrap">
+                {busy ? '切换中' : '确认切换'}
+              </CrossfadeText>
             </Button>
           </div>
         </DialogContent>

@@ -3,6 +3,7 @@ import { Folder, Layers, PanelLeft, Pencil, Pin, PinOff, SquarePen } from 'lucid
 import type { AppearanceMode } from '@pi-meme/contracts/settings'
 import type { UsageStatsSnapshot } from '@pi-meme/contracts/usage'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
@@ -463,7 +464,7 @@ export function MobileChatShell({
                 取消
               </Button>
               <Button type="submit" disabled={renameBusy || !renameValue.trim()}>
-                {renameBusy ? '保存中…' : '保存'}
+                <CrossfadeText reserve={['保存中…', '保存']}>{renameBusy ? '保存中…' : '保存'}</CrossfadeText>
               </Button>
             </DialogFooter>
           </form>

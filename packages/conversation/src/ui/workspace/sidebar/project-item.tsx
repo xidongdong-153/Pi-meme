@@ -80,7 +80,7 @@ export function ProjectItem({
           className={cn(
             'group sidebar-row-fade relative flex min-h-7 w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
             isCurrentCwd
-              ? 'bg-secondary/50 font-semibold text-foreground'
+              ? 'bg-secondary/50 text-foreground'
               : 'text-foreground/90 hover:bg-secondary/45 hover:text-foreground',
             'has-[[data-state=open]]:bg-secondary/45 has-[[data-state=open]]:text-foreground',
             source && !source.connected && 'opacity-65',
@@ -109,7 +109,7 @@ export function ProjectItem({
           {source && (
             <span
               data-project-source-label
-              className="ml-2 inline-flex max-w-[96px] shrink-0 items-center justify-end gap-1 overflow-hidden text-[0.625rem] font-normal text-muted-foreground pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0"
+              className="ml-2 inline-flex max-w-24 shrink-0 items-center justify-end gap-1 overflow-hidden text-[0.625rem] font-normal text-muted-foreground pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 group-has-[[data-state=open]]:opacity-0"
             >
               <span className="truncate">{source.label}</span>
               <span

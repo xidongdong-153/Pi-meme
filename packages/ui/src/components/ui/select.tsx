@@ -29,7 +29,7 @@ export const SelectTrigger = React.forwardRef<
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', iconClassName)} />
+      <ChevronDown className={cn('size-3 shrink-0 text-muted-foreground', iconClassName)} />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ))
@@ -71,7 +71,7 @@ export const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       className={cn(
-        'relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[8rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl origin-[var(--radix-select-content-transform-origin)] duration-150 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:fill-mode-forwards data-[state=open]:data-[side=bottom]:slide-in-from-top-2 data-[state=open]:data-[side=left]:slide-in-from-right-2 data-[state=open]:data-[side=right]:slide-in-from-left-2 data-[state=open]:data-[side=top]:slide-in-from-bottom-2',
+        'relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[8rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border/80 bg-popover text-popover-foreground shadow-lg inset-shadow-[0_1px_0_var(--popover-rim)] origin-[var(--radix-select-content-transform-origin)] duration-150 ease-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:fill-mode-forwards data-[state=open]:data-[side=bottom]:slide-in-from-top-2 data-[state=open]:data-[side=left]:slide-in-from-right-2 data-[state=open]:data-[side=right]:slide-in-from-left-2 data-[state=open]:data-[side=top]:slide-in-from-bottom-2',
         className,
       )}
       position={position}
@@ -100,7 +100,7 @@ export const SelectLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Label
     ref={ref}
-    className={cn('px-2 py-1 text-xs font-semibold text-muted-foreground', className)}
+    className={cn('px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground', className)}
     {...props}
   />
 ))
@@ -113,15 +113,15 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex min-h-8 w-full cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2 py-2 text-sm outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:whitespace-normal [&>span:first-child]:leading-snug [&>span:first-child]:[overflow-wrap:anywhere]',
+      'relative flex min-h-7 w-full min-w-0 cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-2 py-1 text-[length:var(--text-chrome-sm)] outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:whitespace-nowrap',
       className,
     )}
     {...props}
   >
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    <span className="flex size-4 shrink-0 items-center justify-center">
+    <span className="flex size-3.5 shrink-0 items-center justify-center">
       <SelectPrimitive.ItemIndicator>
-        <Check className="size-4 text-primary" />
+        <Check className="size-3.5 text-primary" />
       </SelectPrimitive.ItemIndicator>
     </span>
   </SelectPrimitive.Item>

@@ -206,7 +206,7 @@ export function InstructionSettings({
                   disabled={!dirty || busy || saving}
                   onClick={() => void save()}
                 >
-                  {saving ? '正在保存…' : '保存'}
+                  <CrossfadeText reserve={['正在保存…', '保存']}>{saving ? '正在保存…' : '保存'}</CrossfadeText>
                 </Button>
               </div>
             )}
@@ -250,11 +250,13 @@ export function InstructionSettings({
               </Button>
             </div>
           )}
-          {busy && !selected.project && (
-            <p role="status" className="text-xs text-muted-foreground">
-              有会话正在运行，请等会话结束或停止后再保存。
-            </p>
-          )}
+          <div className="min-h-5">
+            {busy && !selected.project && (
+              <p role="status" className="text-xs text-muted-foreground">
+                有会话正在运行，请等会话结束或停止后再保存。
+              </p>
+            )}
+          </div>
           {mobile && dirty && !selected.project && (
             <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-2 border-t border-border/70 bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xs">
               <span className="text-xs text-muted-foreground">有未保存更改</span>
@@ -268,7 +270,7 @@ export function InstructionSettings({
                   放弃
                 </Button>
                 <Button className={settingsControlClassName} disabled={busy || saving} onClick={() => void save()}>
-                  {saving ? '保存中…' : '保存'}
+                  <CrossfadeText reserve={['保存中…', '保存']}>{saving ? '保存中…' : '保存'}</CrossfadeText>
                 </Button>
               </div>
             </div>

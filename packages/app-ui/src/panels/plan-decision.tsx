@@ -148,32 +148,34 @@ export function PlanDecision({
               }
             }}
           />
-          {text.trim() ? (
-            <Button
-              type="submit"
-              size="icon"
-              className="mb-1 size-7 shrink-0 self-end rounded-full"
-              disabled={submitting}
-              aria-label="发送计划调整要求"
-            >
-              <ArrowUp className="size-4" />
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="mb-1 h-7 shrink-0 self-end rounded-full border-foreground/10 px-3 text-sm font-normal shadow-none hover:bg-foreground/5"
-              disabled={submitting}
-              onClick={skip}
-            >
-              跳过
-            </Button>
-          )}
+          <div className="flex w-14 shrink-0 items-end justify-end self-end pb-1">
+            {text.trim() ? (
+              <Button
+                type="submit"
+                size="icon"
+                className="size-7 shrink-0 rounded-full"
+                disabled={submitting}
+                aria-label="发送计划调整要求"
+              >
+                <ArrowUp className="size-3.5" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                className="h-7 shrink-0 rounded-full border-foreground/10 px-3 text-[length:var(--text-chrome-sm)] font-normal shadow-none hover:bg-foreground/5"
+                disabled={submitting}
+                onClick={skip}
+              >
+                跳过
+              </Button>
+            )}
+          </div>
         </form>
         {readOnly && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 px-2 text-xs text-muted-foreground">
-            <span>实施前请选择修改权限</span>
+          <div className="mt-1 flex items-center gap-2 px-2 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+            <span className="truncate">需修改权限</span>
             {access}
           </div>
         )}

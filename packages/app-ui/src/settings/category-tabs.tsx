@@ -46,7 +46,7 @@ export function CategoryTabs<T extends string>({
           className={cn(
             'px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             compact ? 'h-8 rounded-lg text-xs' : 'rounded-xl py-2 text-sm',
-            value === entry.id ? 'bg-secondary font-medium' : 'text-muted-foreground hover:text-foreground',
+            value === entry.id ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {entry.label}

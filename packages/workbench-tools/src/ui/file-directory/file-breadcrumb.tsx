@@ -16,6 +16,7 @@ import {
   SquareSplitHorizontal,
 } from 'lucide-react'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -300,7 +301,7 @@ export function FileBreadcrumb({
             className={cn(textBtnClass, dirty && 'text-primary hover:text-primary')}
           >
             <Save className="size-3.5" />
-            {tab.saving ? '保存中' : '保存'}
+            <CrossfadeText reserve={['保存中', '保存']}>{tab.saving ? '保存中' : '保存'}</CrossfadeText>
           </Button>
         )}
 

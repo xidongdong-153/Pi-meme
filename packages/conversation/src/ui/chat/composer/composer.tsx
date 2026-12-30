@@ -14,6 +14,7 @@ import type { ChatBridge } from '@pi-meme/contracts/desktop'
 import type { PiSlashCommand } from '@pi-meme/contracts/pi'
 import type { ChatState } from '../model/types'
 import { cn } from '@pi-meme/ui/lib/utils'
+import { useDelayedFlag } from '@pi-meme/ui/lib/use-delayed-flag'
 import type { ComposerAttachment } from './image-attachment'
 import { useComposerFiles } from './use-composer-files'
 import { ComposerEditor } from './composer-editor'
@@ -220,12 +221,11 @@ export function Composer({
   const files = sharedFiles ?? ownedFiles
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const hasQueue = queues.steering.length > 0 || queues.followUp.length > 0
-  const canSubmit =
-    !disabled &&
-    !taskControl?.pending &&
-    !files.uploading &&
-    !agentPlugins?.saving &&
-    Boolean(draft.trim() || selectedSkills.length || fileReferences.length || attachments.length)
+  const hasContent = Boolean(draft.trim() || selectedSkills.length || fileReferences.length || attachments.length)
+  const submitBlocked = disabled || Boolean(taskControl?.pending) || files.uploading || Boolean(agentPlugins?.saving)
+  const canSubmit = !submitBlocked && hasContent
+  const showSubmitBlocked = useDelayedFlag(submitBlocked)
+  const canVisuallySubmit = hasContent && !showSubmitBlocked
 
   function cancelEdit() {
     files.cancel()
@@ -270,7 +270,7 @@ export function Composer({
           'composer @container relative flex flex-col',
           mobile
             ? 'composer-mobile rounded-[26px] border border-[var(--surface-hairline)] px-4 py-3 shadow-md'
-            : 'rounded-xl border border-border/75 p-3 shadow-xs',
+            : 'rounded-xl border border-border/75 p-2 shadow-xs',
           compact && !mobile && 'composer-compact',
           dragging && 'composer-dragging ring-2 ring-primary/40',
         )}
@@ -290,7 +290,7 @@ export function Composer({
         onDrop={drop}
       >
         {snowfall && snowfallCap && <ComposerSnowfallCap />}
-        {snowfall && <ComposerSnowfallFrost />}
+        {snowfall && snowfallCap && <ComposerSnowfallFrost />}
         {/* 隐藏的附件文件选择器 */}
         <input
           ref={fileInputRef}
@@ -310,17 +310,17 @@ export function Composer({
         {!mobile && statusBadges}
 
         {editingQueue && (
-          <div className="mb-2 flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 px-3 py-1 text-xs">
-            <span className="text-foreground">正在编辑排队消息</span>
+          <div className="mb-1 flex h-7 items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2 text-[length:var(--text-chrome-sm)]">
+            <span className="truncate text-foreground">正在编辑排队消息</span>
             <button
               type="button"
               disabled={disabled}
               onClick={cancelEdit}
               aria-label="取消编辑排队消息"
               title="取消编辑排队消息"
-              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
-              <X className="size-3.5" aria-hidden="true" />
+              <X className="size-3" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -465,12 +465,7 @@ export function Composer({
           uploads={files.uploads}
           onCancelUpload={files.cancelUpload}
         />
-        {files.uploading && (
-          <p role="status" className="mb-2 text-xs text-muted-foreground">
-            正在添加附件（剩余 {files.pending} 个）…
-          </p>
-        )}
-        <div className="composer-layout">
+        <div className={cn('composer-layout', !mobile && !compact && 'px-1 pb-1')}>
           <ComposerEditor
             mobile={mobile}
             placeholder={placeholder}
@@ -525,6 +520,7 @@ export function Composer({
             submission={editingQueue ? 'save' : queuesMessage ? 'queue' : 'send'}
             disabled={disabled}
             canSubmit={canSubmit}
+            canVisuallySubmit={canVisuallySubmit}
             onAddFiles={() => fileInputRef.current?.click()}
             model={model}
             access={access}

@@ -221,9 +221,19 @@ export function ThemeSettings({
   }
   return (
     <div className="flex flex-col gap-6" aria-busy={loadedSnapshot === null && status === 'loading'}>
-      <div className="flex min-h-5 flex-wrap items-center gap-2 text-xs">
+      <div className="flex min-h-8 flex-wrap items-center gap-2 text-xs">
         <p role="status" className="text-muted-foreground">
-          <CrossfadeText>
+          <CrossfadeText
+            reserve={[
+              '正在准备离开…',
+              '正在保存…',
+              '已保存',
+              '外观有冲突',
+              '外观尚未确认',
+              '外观暂不可写',
+              '正在读取外观设置…',
+            ]}
+          >
             {frozen
               ? '正在准备离开…'
               : status === 'pending'
@@ -235,7 +245,7 @@ export function ThemeSettings({
                     : status === 'failed'
                       ? '外观尚未确认'
                       : ready
-                        ? '外观设置已就绪'
+                        ? ''
                         : loadedSnapshot
                           ? '外观暂不可写'
                           : '正在读取外观设置…'}

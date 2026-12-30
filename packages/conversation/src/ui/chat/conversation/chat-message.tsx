@@ -180,7 +180,10 @@ function ChatMessageContent({
           </div>
         )}
         {pending && (
-          <span role="status" className="ui-loading-delayed mt-1 flex h-7 items-center text-xs text-muted-foreground">
+          <span
+            role="status"
+            className="ui-loading-delayed pointer-events-none absolute right-0 top-full mt-1 flex h-5 items-center text-[length:var(--text-chrome-xs)] text-muted-foreground"
+          >
             等待确认
           </span>
         )}

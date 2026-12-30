@@ -258,58 +258,76 @@ export function ReviewTargetPicker({
           <ChevronDown className="size-3 shrink-0" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="bottom" className="w-80 max-w-[calc(100vw-2rem)] rounded-xl p-2">
+      <PopoverContent align="start" side="bottom" className="w-60 max-w-[calc(100vw-2rem)] rounded-xl p-1">
         {value && (
-          <p className="mb-2 px-2 text-xs text-muted-foreground select-text [overflow-wrap:anywhere]">{value}</p>
+          <p
+            title={value}
+            className="mb-1 truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground select-text"
+          >
+            {value}
+          </p>
         )}
-        <div className="relative">
-          <Search className="absolute left-2 top-2.5 size-3.5 text-muted-foreground" />
+        <div className="relative px-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label={kind === 'branch' ? '搜索分支' : '搜索提交'}
             placeholder={kind === 'branch' ? '搜索分支' : '搜索提交摘要'}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="h-8 pl-7 text-xs"
+            className="h-7 pl-7 text-[length:var(--text-chrome-sm)]"
           />
         </div>
-        <div className="mt-2 max-h-72 overflow-y-auto" aria-busy={busy}>
+        <div className="mt-1 max-h-72 overflow-y-auto" aria-busy={busy}>
           {items?.map((item) => (
             <button
               type="button"
               key={item.id}
+              title={item.title}
               onClick={() => {
                 onSelect(item.id)
                 setOpen(false)
               }}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex min-h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{item.title}</span>
-              <span className="shrink-0 text-[10px] text-muted-foreground">{item.detail}</span>
+              <span className="min-w-0 flex-1 truncate whitespace-nowrap">{item.title}</span>
+              <span className="shrink-0 whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                {item.detail}
+              </span>
               {value === item.id && <Check className="size-3.5 shrink-0" />}
             </button>
           ))}
           {options?.error && (
-            <p className="px-2 py-4 text-xs text-muted-foreground">
-              {options.error === 'not-repository'
-                ? '当前项目未使用 Git，可切换到 Agent 修改。'
-                : '当前环境未安装 Git，可切换到 Agent 修改。'}
+            <p className="truncate whitespace-nowrap px-2 py-2 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+              {options.error === 'not-repository' ? '非 Git 仓库。' : '未安装 Git。'}
             </p>
           )}
           {!busy && !items?.length && !error && !options?.error && (
-            <p className="px-2 py-4 text-xs text-muted-foreground">没有匹配的{kind === 'branch' ? '分支' : '提交'}</p>
+            <p className="px-2 py-2 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+              没有匹配的{kind === 'branch' ? '分支' : '提交'}
+            </p>
           )}
           {busy && (
-            <p role="status" className="px-2 py-2 text-xs text-muted-foreground">
+            <p role="status" className="px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
               正在读取…
             </p>
           )}
           {error && (
-            <p role="alert" className="px-2 py-2 text-xs text-destructive">
+            <p
+              role="alert"
+              title={error}
+              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-destructive"
+            >
               {error}
             </p>
           )}
           {kind === 'commit' && options?.hasMore && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void more()} className="w-full">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void more()}
+              className="h-7 w-full text-[length:var(--text-chrome-sm)]"
+            >
               加载更多提交
             </Button>
           )}

@@ -160,6 +160,7 @@ export function useAppSession(
   const [extensionError, setExtensionError] = useState<DesktopError>()
   const dismissedExtensionError = useRef<DesktopError | undefined>(undefined)
   const [acting, setActing] = useState(false)
+  const [accessUpdating, setAccessUpdating] = useState(false)
   const [modelSaving, setModelSaving] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [previewing, setPreviewing] = useState(false)
@@ -2048,7 +2049,7 @@ export function useAppSession(
           : undefined,
     workspaceDisabledReason: chat.undoing
       ? '正在撤销消息，请稍后选择项目'
-      : acting || (switching && !newChat.current) || connection.accessChanging || loading
+      : acting || (switching && !newChat.current) || loading
         ? '正在切换会话或更新配置，请稍后选择项目'
         : undefined,
     mode: chat.mode,
@@ -2132,6 +2133,7 @@ export function useAppSession(
     accessBusy:
       loading ||
       acting ||
+      accessUpdating ||
       chat.modeChanging ||
       switching ||
       previewing ||
@@ -2140,13 +2142,15 @@ export function useAppSession(
       Boolean(connection.accessChanging),
     setAccessMode: (mode: PermissionPreset) =>
       action(async (key, owns) => {
+        setAccessUpdating(true)
         try {
           const policy = await bridge.setAccessMode(key, mode, connection.accessRevision)
           if (policy) receivePolicy(key, policy)
         } finally {
+          if (mounted.current) setAccessUpdating(false)
           if (owns()) await refresh()
         }
-      }),
+      }, false),
     busy: inputDisabled || chat.chat.running,
     modelPickerDisabled,
     modelSaving,

@@ -209,7 +209,7 @@ export function Sidebar({
               className={cn(
                 'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 activeNav === 'schedules'
-                  ? 'bg-secondary font-medium text-foreground'
+                  ? 'bg-secondary text-foreground'
                   : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
               )}
             >
@@ -228,7 +228,7 @@ export function Sidebar({
               className={cn(
                 'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 activeNav === 'customization'
-                  ? 'bg-secondary font-medium text-foreground'
+                  ? 'bg-secondary text-foreground'
                   : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
               )}
             >
@@ -247,7 +247,7 @@ export function Sidebar({
                 className={cn(
                   'flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                   current
-                    ? 'bg-secondary font-medium text-foreground'
+                    ? 'bg-secondary text-foreground'
                     : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
                 )}
               >

@@ -75,7 +75,7 @@ import { useSideChats } from './session/use-side-chats'
 import { SystemErrorStack, SystemErrorToast } from './layout/error-notice'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Composer } from '@pi-meme/conversation/ui/chat/composer/composer'
-import { ComposerSnowfallCap } from '@pi-meme/conversation/ui/chat/composer/composer-snowfall'
+import { ComposerSnowfallCap, ComposerSnowfallFrost } from '@pi-meme/conversation/ui/chat/composer/composer-snowfall'
 import { UndoMessageDialog } from '@pi-meme/conversation/ui/chat/conversation/undo-message-dialog'
 import { MessageImageLoaderContext, useMessageImageLoader } from '@pi-meme/conversation/ui/chat/content/message-image'
 import { Sidebar } from '@pi-meme/conversation/ui/workspace/sidebar/sidebar'
@@ -1296,7 +1296,6 @@ function AppContent({
       sandboxCapability={sandboxCapability}
       sessionRuleCount={chat.sessionRuleCount}
       onClearSessionRules={chat.clearSessionPermissionRules}
-      onResetPreset={chat.resetPermissionPreset}
       onChange={(preset) => void chat.setAccessMode(preset)}
     />
   ) : null
@@ -1326,10 +1325,7 @@ function AppContent({
               className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 text-left text-foreground transition-colors active:bg-secondary"
             >
               <Paperclip className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">添加图片和文件</span>
-                <span className="block text-xs text-muted-foreground">从相册或本地文件上传</span>
-              </span>
+              <span className="min-w-0 flex-1 font-medium">添加图片和文件</span>
             </button>
 
             <button
@@ -1513,7 +1509,6 @@ function AppContent({
         sandboxCapability={sandboxCapability}
         sessionRuleCount={chat.sessionRuleCount}
         onClearSessionRules={chat.clearSessionPermissionRules}
-        onResetPreset={chat.resetPermissionPreset}
         onChange={(preset) => void chat.setAccessMode(preset)}
         compact={hasDockedInteraction}
       />
@@ -1635,7 +1630,7 @@ function AppContent({
   const composer = (
     <div data-testid="composer-area">
       {modelFallback && (
-        <p role="status" className="break-words px-3 pb-2 text-xs text-muted-foreground">
+        <p role="status" className="break-words px-3 pb-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
           {modelFallback.previous.provider}/{modelFallback.previous.id} 已不可用。
           {modelFallback.replacement
             ? `当前使用 ${modelFallback.replacement.provider}/${modelFallback.replacement.id}。`
@@ -1644,28 +1639,24 @@ function AppContent({
       )}
       {!mobileWeb && chat.chat.running && liveChanges && <LiveTurnChanges changes={liveChanges} onView={viewChanges} />}
       {!mobileWeb && turnChanges.error && (
-        <p role="status" className="px-3 pb-2 text-xs text-destructive">
+        <p role="status" className="px-3 pb-1 text-[length:var(--text-chrome-xs)] text-destructive">
           {turnChanges.error}
         </p>
       )}
       {showWorkspaceSlot && chat.workspaceDisabledReason && (
-        <p role="status" className="px-3 pb-2 text-xs text-muted-foreground">
+        <span role="status" className="sr-only">
           {chat.workspaceDisabledReason}
-        </p>
+        </span>
       )}
       <div
         className={
           showDesktopWorkspaceShell
-            ? 'composer-workspace-shell relative rounded-[14px] border border-border/70 shadow-xs'
-            : undefined
-        }
-        style={
-          showDesktopWorkspaceShell
-            ? { backgroundColor: 'color-mix(in srgb, var(--background), var(--foreground) 2.5%)' }
+            ? 'composer-workspace-shell relative rounded-xl border border-border/75 shadow-xs'
             : undefined
         }
       >
         {showDesktopWorkspaceShell && snowfallEnabled && <ComposerSnowfallCap />}
+        {showDesktopWorkspaceShell && snowfallEnabled && <ComposerSnowfallFrost />}
         <div
           data-testid="workspace-card"
           style={
@@ -1677,7 +1668,7 @@ function AppContent({
             showWorkspaceSlot
               ? mobileWeb
                 ? 'no-scrollbar relative mx-2 -mb-2 flex h-11 min-w-0 items-center justify-between gap-1 overflow-x-auto rounded-t-[18px] border border-b-0 border-[var(--surface-hairline)] px-2 pb-2'
-                : 'flex h-8 min-w-0 items-center justify-between gap-1 px-2'
+                : 'flex h-7 min-w-0 items-center justify-between gap-1 border-b border-[var(--surface-hairline)] px-2'
               : 'hidden'
           }
         >
@@ -1704,8 +1695,8 @@ function AppContent({
                     <PopoverContent
                       side="top"
                       align="end"
-                      sideOffset={8}
-                      className="w-[min(calc(100vw-32px),260px)] max-h-60 overflow-y-auto rounded-2xl border-border/80 bg-popover p-1 shadow-xl"
+                      sideOffset={6}
+                      className="w-[min(calc(100vw-32px),260px)] max-h-60 overflow-y-auto rounded-xl border-border/80 bg-popover p-1 shadow-lg"
                     >
                       <div className="flex flex-col gap-0">
                         {mobileSkillCommands.map((skill) => {
@@ -1721,7 +1712,7 @@ function AppContent({
                                     : [...chat.selectedSkills, skill],
                                 )
                               }
-                              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-2 text-left text-sm text-foreground/90 active:bg-secondary"
+                              className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-sm text-foreground/90 active:bg-secondary"
                             >
                               <span className="truncate">/{skill.name}</span>
                               {selected && <Check className="size-4 shrink-0 text-primary" />}
@@ -1742,11 +1733,6 @@ function AppContent({
               >
                 重试准备项目
               </button>
-            )}
-            {chat.isNewChat && chat.synchronizing && !chat.workspaceDisabledReason && (
-              <span role="status" className="ui-loading-delayed truncate text-xs text-muted-foreground">
-                正在准备项目…
-              </span>
             )}
             {!mobileWeb && serviceUI && (
               <LocationSelector
@@ -1775,20 +1761,15 @@ function AppContent({
               />
             )}
         </div>
-        <div className="relative z-10">
+        <div className={showDesktopWorkspaceShell ? undefined : 'relative z-10'}>
           {permissionApproval ? (
-            <>
-              <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">
-                正在等待权限确认…
-              </p>
-              <PermissionApprovalPanel
-                request={{ ...permissionApproval, sourceName: permissionApprovalSourceName }}
-                queueIndex={0}
-                queueTotal={permissionApprovals.length}
-                mobile={mobileWeb}
-                onRespond={chat.answerExtensionDialog}
-              />
-            </>
+            <PermissionApprovalPanel
+              request={{ ...permissionApproval, sourceName: permissionApprovalSourceName }}
+              queueIndex={0}
+              queueTotal={permissionApprovals.length}
+              mobile={mobileWeb}
+              onRespond={chat.answerExtensionDialog}
+            />
           ) : (
             interaction?.method === 'questions' && (
               <UserInputPanel
@@ -1828,9 +1809,9 @@ function AppContent({
         </div>
       </div>
       {chat.workspaceNotice && (
-        <p role="status" className="px-3 text-xs text-muted-foreground">
+        <span role="status" className="sr-only">
           {chat.workspaceNotice}
-        </p>
+        </span>
       )}
     </div>
   )
@@ -4306,7 +4287,11 @@ function AppContent({
               <Button variant="destructive" disabled={Boolean(closeFilesGuard?.saving)} onClick={discardAndCloseFiles}>
                 丢弃并关闭
               </Button>
-              <Button disabled={Boolean(closeFilesGuard?.saving)} onClick={() => void saveAllAndCloseFiles()}>
+              <Button
+                className="min-w-28"
+                disabled={Boolean(closeFilesGuard?.saving)}
+                onClick={() => void saveAllAndCloseFiles()}
+              >
                 {closeFilesGuard?.saving ? '正在保存…' : '全部保存并关闭'}
               </Button>
             </div>

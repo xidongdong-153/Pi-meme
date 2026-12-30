@@ -47,11 +47,20 @@ export function ModelSelect({
             />
           )}
         </SelectTrigger>
-        <SelectContent className="max-h-72">
+        <SelectContent className="max-h-72 rounded-xl p-1">
           {choices.map((model) => (
-            <SelectItem key={key(model)} value={key(model)} className="text-xs">
-              <span className="font-medium text-foreground">{model.provider}</span>
-              <span className="text-muted-foreground ml-1">/ {model.name ?? model.id}</span>
+            <SelectItem
+              key={key(model)}
+              value={key(model)}
+              className="min-h-7 min-w-0 rounded-lg px-2 py-1 text-[length:var(--text-chrome-sm)] [&>span:first-child]:block [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1 [&>span:first-child]:overflow-hidden"
+            >
+              <span
+                title={`${model.provider} / ${model.name ?? model.id}`}
+                className="block truncate whitespace-nowrap"
+              >
+                <span className="text-foreground">{model.provider}</span>
+                <span className="ml-1 text-muted-foreground">/ {model.name ?? model.id}</span>
+              </span>
             </SelectItem>
           ))}
         </SelectContent>

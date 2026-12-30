@@ -377,16 +377,16 @@ button {
 
 /* 绝对定位避让槽与负边距联动：置于 p 和 px 工具类之后，确保避让值不受 --theme-space-scale 缩放覆盖。 */
 @utility ui-clear-end-close {
-  padding-inline-end: 2rem;
+  padding-inline-end: 32px;
 }
 @utility ui-clear-end-indicator {
-  padding-inline-end: 2rem;
+  padding-inline-end: 28px;
 }
 @utility ui-clear-end-tab {
-  padding-inline-end: 2.5rem;
+  padding-inline-end: 40px;
 }
 @utility ui-clear-end-fullscreen {
-  padding-inline-end: 3.5rem;
+  padding-inline-end: 56px;
 }
 @utility ui-bleed-x-1 {
   margin-inline: calc(var(--space-1) * -1);

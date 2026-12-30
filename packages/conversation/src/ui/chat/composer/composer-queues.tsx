@@ -54,7 +54,7 @@ export function ComposerQueues({
     <div
       aria-label="待处理任务队列"
       style={{ backgroundColor: 'color-mix(in srgb, var(--composer-background), var(--foreground) 2%)' }}
-      className="relative mx-2 -mb-2 rounded-t-[10px] border border-b-0 border-border/80 pb-2 text-xs"
+      className="relative mx-2 -mb-2 rounded-t-xl border border-b-0 border-border/80 pb-2 text-[length:var(--text-chrome-sm)]"
     >
       {queuePaused && (
         <div className="flex min-h-8 min-w-0 items-center justify-end border-b border-border/70 px-3 text-muted-foreground">
@@ -155,7 +155,10 @@ export function ComposerQueues({
               </CollapsibleContent>
             )}
             {!input.submitted && guideReason && (
-              <p id={reasonId} className="pb-2 pl-6 text-muted-foreground [overflow-wrap:anywhere]">
+              <p
+                id={reasonId}
+                className="pb-1 pl-6 text-[length:var(--text-chrome-xs)] text-muted-foreground [overflow-wrap:anywhere]"
+              >
                 {guideReason}
               </p>
             )}
@@ -163,10 +166,10 @@ export function ComposerQueues({
         )
       })}
       {showGuideDescription && (
-        <p id={guideDescriptionId} className="px-3 pb-1 text-muted-foreground">
+        <span id={guideDescriptionId} className="sr-only">
           {running ? '引导会将此消息提交给当前任务。其他消息继续排队。' : '引导会将此消息移到队列最前面。'}
           {queuePaused && '引导后会继续队列。'}
-        </p>
+        </span>
       )}
     </div>
   )

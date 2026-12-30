@@ -26,6 +26,7 @@ import {
 import type { FileEntry, ProjectRef, SessionRef, WorkspaceRef } from '@pi-meme/contracts/app-host'
 import type { FileCodeReference, FileSelectionInput } from '@pi-meme/contracts/file-references'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1201,9 +1202,7 @@ function Browser({
                   className={cn(
                     'file-tree-row relative flex w-full items-center gap-2 rounded-md px-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                     mobile ? 'min-h-11 py-2' : 'py-2',
-                    isActive
-                      ? 'bg-secondary/80 font-medium text-foreground'
-                      : 'text-foreground/85 hover:bg-secondary/45',
+                    isActive ? 'bg-secondary/80 text-foreground' : 'text-foreground/85 hover:bg-secondary/45',
                   )}
                 >
                   <FileIcon path={entry.name} className="shrink-0" />
@@ -1647,7 +1646,9 @@ function Browser({
                 }
               }}
             >
-              {closingSaveBusy ? '保存中…' : '保存并关闭'}
+              <CrossfadeText reserve={['保存中…', '保存并关闭']}>
+                {closingSaveBusy ? '保存中…' : '保存并关闭'}
+              </CrossfadeText>
             </Button>
           </div>
         </DialogContent>
@@ -1744,7 +1745,7 @@ const Entry = memo(
           className={cn(
             'file-tree-row relative flex w-full items-center gap-1 rounded-md pr-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
             mobile ? 'min-h-11 py-2' : 'h-8',
-            isActive ? 'bg-secondary/80 font-medium text-foreground' : 'text-foreground/85 hover:bg-secondary/45',
+            isActive ? 'bg-secondary/80 text-foreground' : 'text-foreground/85 hover:bg-secondary/45',
           )}
         >
           {directory ? (

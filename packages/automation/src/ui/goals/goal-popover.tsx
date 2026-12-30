@@ -80,10 +80,10 @@ export function GoalPopover({
         collisionPadding={12}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
-        className="w-[min(28rem,calc(100vw-2rem))] space-y-3"
+        className="w-80 max-w-[calc(100vw-2rem)] space-y-2 rounded-xl p-2"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium">目标 · {labels[goal.status]}</span>
+          <span className="text-[length:var(--text-chrome-base)] font-medium">目标 · {labels[goal.status]}</span>
         </div>
         {editing ? (
           <GoalEditor
@@ -94,9 +94,11 @@ export function GoalPopover({
             onSave={(input) => apply('save', () => onSave(input))}
           />
         ) : (
-          <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words text-sm">{goal.objective}</p>
+          <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words text-[length:var(--text-chrome-sm)]">
+            {goal.objective}
+          </p>
         )}
-        <p className="text-xs text-muted-foreground tabular-nums">
+        <p className="text-[length:var(--text-chrome-xs)] text-muted-foreground tabular-nums">
           已用 {goal.tokensUsed.toLocaleString()} Token · 累计执行{' '}
           <GoalTime
             key={`${goal.goalId}:${goal.elapsedMs}:${running}`}
@@ -105,14 +107,18 @@ export function GoalPopover({
           />
           {goal.usageIncomplete ? ' · 用量统计不完整' : ''}
         </p>
-        {goal.progress ? <p className="whitespace-pre-wrap break-words text-xs">最近进展：{goal.progress}</p> : null}
+        {goal.progress ? (
+          <p className="whitespace-pre-wrap break-words text-[length:var(--text-chrome-xs)]">
+            最近进展：{goal.progress}
+          </p>
+        ) : null}
         {goal.reason ? (
-          <p role="status" className="break-words text-xs text-muted-foreground">
+          <p role="status" className="break-words text-[length:var(--text-chrome-xs)] text-muted-foreground">
             {goal.reason}
           </p>
         ) : null}
         {goal.evidence.length ? (
-          <ul className="max-h-40 list-disc space-y-1 overflow-auto pl-4 text-xs">
+          <ul className="max-h-40 list-disc space-y-1 overflow-auto pl-4 text-[length:var(--text-chrome-xs)]">
             {goal.evidence.map((evidence, index) => (
               <li key={index}>{evidence}</li>
             ))}

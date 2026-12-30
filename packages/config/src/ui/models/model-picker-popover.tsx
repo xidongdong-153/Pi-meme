@@ -12,6 +12,7 @@ import {
 } from '@pi-meme/contracts/pi'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { Input } from '@pi-meme/ui/components/ui/input'
+import { useDelayedFlag } from '@pi-meme/ui/lib/use-delayed-flag'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { THINKING_LEVEL_LABELS } from './thinking-config'
 import './model-picker-popover.css'
@@ -146,6 +147,7 @@ export function ModelPickerPopover({
 
   const [dragRatio, setDragRatio] = React.useState<number | null>(null)
   const isDragging = dragRatio !== null
+  const showDisabled = useDelayedFlag(Boolean(disabled))
 
   const modelKey = (m: PiModel) => `${m.provider}:${m.id}`
 
@@ -272,12 +274,14 @@ export function ModelPickerPopover({
     if (disabled || busy || activeLevels.length <= 1 || event.button !== 0 || gestureRef.current) return
     const track = trackRef.current?.getBoundingClientRect()
     const thumb = thumbRef.current?.getBoundingClientRect()
-    if (!track || !thumb || track.width <= 28) return
+    const thumbInset = mobile ? 14 : 12
+    const minTrackWidth = thumbInset * 2
+    if (!track || !thumb || track.width <= minTrackWidth) return
     const onThumb = event.clientX >= thumb.left && event.clientX <= thumb.right
     const gesture: SliderGesture = {
       pointerId: event.pointerId,
-      left: track.left + 14,
-      width: track.width - 28,
+      left: track.left + thumbInset,
+      width: track.width - minTrackWidth,
       offset: onThumb ? event.clientX - (thumb.left + thumb.width / 2) : 0,
       startX: event.clientX,
       dragging: onThumb,
@@ -469,8 +473,9 @@ export function ModelPickerPopover({
             'model-picker-trigger inline-flex min-w-0 max-w-full whitespace-nowrap items-center justify-center select-none cursor-pointer transition-colors',
             mobile
               ? 'h-9 w-auto gap-1 rounded-full bg-transparent px-3 text-[13px] font-normal text-foreground/85 hover:bg-secondary/60 active:bg-secondary/75'
-              : 'size-6 rounded-md bg-transparent p-0 text-muted-foreground hover:bg-secondary/60 hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground @min-[500px]:h-6 @min-[500px]:w-auto @min-[500px]:gap-1 @min-[500px]:px-2 @min-[500px]:text-xs @min-[500px]:font-normal',
-            disabled && 'cursor-not-allowed opacity-60',
+              : 'size-6 rounded-md bg-transparent p-0 text-muted-foreground hover:bg-secondary/60 hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground @min-[500px]:h-6 @min-[500px]:w-auto @min-[500px]:gap-1 @min-[500px]:px-2 @min-[500px]:text-[length:var(--text-chrome-sm)] @min-[500px]:font-normal',
+            disabled && 'cursor-pointer',
+            showDisabled && 'cursor-not-allowed opacity-60',
             open && mobile && 'bg-secondary text-foreground',
           )}
         >
@@ -479,12 +484,7 @@ export function ModelPickerPopover({
               {showFast && <Zap aria-hidden className="size-3.5 shrink-0 fill-current text-foreground" />}
               <span className="min-w-0 truncate">{displayName}</span>
               {activeLevels.length > 1 && (
-                <span
-                  className={cn(
-                    'model-picker-trigger-accent shrink-0 text-xs text-muted-foreground',
-                    isUltra && 'font-medium',
-                  )}
-                >
+                <span className="model-picker-trigger-accent shrink-0 text-xs text-muted-foreground/80">
                   {currentLevelLabel}
                 </span>
               )}
@@ -499,12 +499,7 @@ export function ModelPickerPopover({
                 {showFast && <Zap aria-hidden className="size-3 shrink-0 fill-current text-foreground" />}
                 <span className="min-w-0 truncate">{displayName}</span>
                 {activeLevels.length > 1 && (
-                  <span
-                    className={cn(
-                      'model-picker-trigger-accent shrink-0 text-xs text-muted-foreground',
-                      isUltra && 'font-medium',
-                    )}
-                  >
+                  <span className="model-picker-trigger-accent shrink-0 text-[length:var(--text-chrome-xs)] text-muted-foreground/80">
                     {currentLevelLabel}
                   </span>
                 )}
@@ -525,13 +520,13 @@ export function ModelPickerPopover({
         collisionPadding={12}
         avoidCollisions={true}
         className={cn(
-          'flex max-w-[calc(100vw-24px)] flex-col rounded-2xl border-border/80 bg-popover p-3 shadow-xl select-none',
-          mobile ? 'w-[min(calc(100vw-28px),340px)]' : 'w-64',
+          'flex max-w-[calc(100vw-24px)] flex-col rounded-xl border-border/80 bg-popover p-2 shadow-xl select-none',
+          mobile ? 'w-[min(calc(100vw-28px),340px)]' : 'w-[264px]',
         )}
       >
         {view === 'thinking' ? (
           <div
-            className="model-picker-panel flex flex-col gap-3 select-none"
+            className="model-picker-panel flex flex-col gap-2 select-none"
             data-thinking-level={activeLevel}
             data-fast-mode={showFast ? 'on' : 'off'}
           >
@@ -547,20 +542,20 @@ export function ModelPickerPopover({
                   onClick={handleToggleFastMode}
                   data-fast-active={showFast ? 'true' : 'false'}
                   className={cn(
-                    'model-picker-fast-btn inline-flex shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors cursor-pointer enabled:hover:bg-secondary/70 enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
-                    mobile ? 'size-9' : 'size-8',
+                    'model-picker-fast-btn inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors cursor-pointer enabled:hover:bg-secondary/70 enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
+                    mobile ? 'size-9' : 'size-7',
                   )}
                 >
-                  <Zap aria-hidden className={cn('size-4', showFast && 'fill-current')} />
+                  <Zap aria-hidden className={cn('size-3.5', showFast && 'fill-current')} />
                 </button>
               ) : (
-                <span aria-hidden className={mobile ? 'size-9 shrink-0' : 'size-8 shrink-0'} />
+                <span aria-hidden className={mobile ? 'size-9 shrink-0' : 'size-7 shrink-0'} />
               )}
 
               <div className="flex min-w-0 flex-col items-center justify-center text-center">
                 {activeLevels.length > 1 ? (
                   <>
-                    <span className="model-picker-level-label text-sm font-semibold leading-tight">
+                    <span className="model-picker-level-label text-[length:var(--text-chrome-base)] font-medium leading-tight">
                       {currentLevelLabel}
                     </span>
                     <button
@@ -569,7 +564,7 @@ export function ModelPickerPopover({
                       onClick={() => setView('models')}
                       aria-label={modelName ? `${modelName}，切换模型` : '选择模型'}
                       className={cn(
-                        'mt-1 inline-flex max-w-full items-center justify-center gap-1 rounded-md px-2 py-0.5 text-xs leading-tight text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'inline-flex max-w-full items-center justify-center gap-1 rounded-md px-2 py-0.5 text-[length:var(--text-chrome-sm)] leading-tight text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         mobile && 'min-h-8 text-[13px]',
                       )}
                     >
@@ -584,12 +579,12 @@ export function ModelPickerPopover({
                     onClick={() => setView('models')}
                     aria-label={modelName ? `${modelName}，切换模型` : '选择模型'}
                     className={cn(
-                      'inline-flex max-w-full items-center justify-center gap-1 rounded-lg px-2 py-1 text-sm font-medium leading-tight text-foreground transition-colors hover:bg-secondary/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'inline-flex max-w-full items-center justify-center gap-1 rounded-lg px-2 py-1 text-[length:var(--text-chrome-sm)] leading-tight text-foreground transition-colors hover:bg-secondary/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       mobile && 'min-h-9',
                     )}
                   >
                     <span className="min-w-0 truncate">{displayName}</span>
-                    <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                    <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
                   </button>
                 )}
               </div>
@@ -601,22 +596,22 @@ export function ModelPickerPopover({
                   disabled={disabled || busy || isAtDefault}
                   aria-label="重置为默认"
                   className={cn(
-                    'model-picker-reset-btn inline-flex items-center justify-center rounded-xl text-muted-foreground transition-colors cursor-pointer enabled:hover:bg-secondary/70 enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
-                    mobile ? 'size-9' : 'size-8',
+                    'model-picker-reset-btn inline-flex items-center justify-center rounded-lg text-muted-foreground transition-colors cursor-pointer enabled:hover:bg-secondary/70 enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35',
+                    mobile ? 'size-9' : 'size-7',
                   )}
                 >
                   <RotateCcw aria-hidden className="size-3.5" />
                 </button>
                 <span
                   aria-hidden="true"
-                  className="model-picker-reset-hint pointer-events-none absolute right-0 bottom-full z-30 mb-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium shadow-md"
+                  className="model-picker-reset-hint pointer-events-none absolute right-0 bottom-full z-30 mb-1 whitespace-nowrap rounded-lg px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium shadow-md"
                 >
                   重置为默认
                 </span>
               </div>
             </div>
 
-            {/* 步进滑块：蓝色全圆角胶囊轨道 + 内嵌白球 Thumb */}
+            {/* 步进滑块：全圆角胶囊轨道 + 内嵌白球 Thumb */}
             {activeLevels.length > 1 && (
               <div>
                 <div
@@ -644,9 +639,14 @@ export function ModelPickerPopover({
                     mobile ? 'py-2' : 'py-1',
                   )}
                 >
-                  {/* 轨道层：高 28px，圆球停靠中心距两侧各 14px */}
-                  <div className="model-picker-track relative flex h-7 w-full items-center rounded-full">
-                    {/* 蓝色填充胶囊包裹内嵌白球 */}
+                  {/* 轨道层：桌面高 24px（中心距边 12px），移动高 28px（中心距边 14px） */}
+                  <div
+                    className={cn(
+                      'model-picker-track relative flex w-full items-center rounded-full',
+                      mobile ? 'h-7' : 'h-6',
+                    )}
+                  >
+                    {/* 填充胶囊包裹内嵌白球 */}
                     <div
                       className={cn(
                         'model-picker-track-fill absolute left-0 top-0 bottom-0 rounded-full',
@@ -655,7 +655,9 @@ export function ModelPickerPopover({
                           : 'transition-[width] duration-150 ease-out motion-reduce:transition-none',
                       )}
                       style={{
-                        width: `calc(28px + ${activeRatio} * (100% - 28px))`,
+                        width: mobile
+                          ? `calc(28px + ${activeRatio} * (100% - 28px))`
+                          : `calc(24px + ${activeRatio} * (100% - 24px))`,
                       }}
                     >
                       {isUltra && <span aria-hidden="true" className="model-picker-ultra-fill" />}
@@ -694,7 +696,10 @@ export function ModelPickerPopover({
                       )}
                       <div
                         ref={thumbRef}
-                        className="pointer-events-none absolute right-1 top-1 z-20 size-5 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.12)]"
+                        className={cn(
+                          'pointer-events-none absolute right-1 top-1 z-20 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.28),0_0_1px_rgba(0,0,0,0.12)]',
+                          mobile ? 'size-5' : 'size-4',
+                        )}
                       />
                     </div>
 
@@ -707,10 +712,10 @@ export function ModelPickerPopover({
                         <div
                           key={lvl}
                           style={{
-                            left: `calc(14px + ${r} * (100% - 28px))`,
+                            left: mobile ? `calc(14px + ${r} * (100% - 28px))` : `calc(12px + ${r} * (100% - 24px))`,
                           }}
                           className={cn(
-                            'pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 size-1.5 rounded-full transition-colors duration-150',
+                            'pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 size-1 rounded-full transition-colors duration-150',
                             isCurrent || (isPassed && showSparkles)
                               ? 'opacity-0'
                               : isPassed
@@ -727,8 +732,8 @@ export function ModelPickerPopover({
           </div>
         ) : (
           /* 选择模型面板 */
-          <div className="flex min-h-0 flex-col gap-2 select-none">
-            <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex min-h-0 flex-col gap-1 select-none">
+            <div className="flex min-h-6 items-center justify-between gap-2 px-1">
               <div className="flex min-w-0 flex-1 items-center gap-1">
                 {!openMobileModelList && (
                   <button
@@ -741,7 +746,9 @@ export function ModelPickerPopover({
                     <ChevronLeft className="size-3.5" />
                   </button>
                 )}
-                <span className="min-w-0 text-xs font-medium leading-tight text-muted-foreground">选择模型</span>
+                <span className="min-w-0 truncate text-[length:var(--text-chrome-xs)] font-medium leading-tight text-muted-foreground">
+                  选择模型
+                </span>
               </div>
               {choices.length > 6 && (
                 <button
@@ -768,7 +775,7 @@ export function ModelPickerPopover({
                   onChange={(event) => setQuery(event.target.value)}
                   className={cn(
                     'rounded-lg bg-secondary/30 pr-7 pl-7 focus-visible:ring-1 focus-visible:ring-ring',
-                    mobile ? 'h-9 text-base' : 'h-7 text-xs',
+                    mobile ? 'h-9 text-base' : 'h-7 text-[length:var(--text-chrome-sm)]',
                   )}
                   autoFocus={!mobile}
                 />
@@ -801,13 +808,18 @@ export function ModelPickerPopover({
                       onSelectModel(resolvedDefaultModel)
                     }}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-xl px-2 text-left transition-colors cursor-pointer text-foreground hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                      mobile ? 'min-h-[44px] py-2' : 'min-h-8 py-2',
+                      'flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition-colors cursor-pointer text-foreground hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      mobile ? 'min-h-11' : 'min-h-7',
                     )}
                   >
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium leading-snug text-foreground">默认</span>
-                      <span className="block truncate text-xs leading-snug text-muted-foreground">
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="shrink-0 whitespace-nowrap text-[length:var(--text-chrome-sm)] text-foreground">
+                        默认
+                      </span>
+                      <span
+                        title={resolvedDefaultModel.name || resolvedDefaultModel.id}
+                        className="min-w-0 truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground"
+                      >
                         {resolvedDefaultModel.name || resolvedDefaultModel.id}
                       </span>
                     </span>
@@ -818,40 +830,44 @@ export function ModelPickerPopover({
               {groups.map((group, groupIndex) => (
                 <React.Fragment key={group.provider}>
                   {groups.length > 1 && (
-                    <div
-                      className={cn(
-                        'px-2 pb-1 text-[11px] font-medium text-muted-foreground/80 select-none',
-                        groupIndex === 0 ? 'pt-1' : 'pt-4',
-                      )}
-                    >
-                      {group.name}
-                    </div>
+                    <>
+                      {groupIndex > 0 && <div className="my-1 h-px bg-border/50" />}
+                      <div className="px-2 py-1 text-[length:var(--text-chrome-xs)] font-medium text-muted-foreground/80 select-none">
+                        {group.name}
+                      </div>
+                    </>
                   )}
                   {group.models.map((model) => {
                     const isSelected = Boolean(currentModel && modelKey(model) === modelKey(currentModel))
                     const label = model.name || model.id
                     const showId = label !== model.id && (group.labelCounts.get(label) ?? 0) > 1
+                    const display = showId ? `${label} · ${model.id}` : label
                     return (
                       <button
                         key={modelKey(model)}
                         type="button"
                         disabled={disabled || busy}
                         aria-current={isSelected || undefined}
+                        title={display}
                         onClick={() => {
                           setOpen(false)
                           onSelectModel(model)
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between gap-2 rounded-xl px-2 text-left text-sm leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                          mobile ? 'min-h-[44px] py-2' : 'min-h-8 py-2',
+                          'flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] leading-snug transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                          mobile ? 'min-h-11' : 'min-h-7',
                           isSelected
-                            ? 'bg-secondary text-foreground font-medium'
+                            ? 'bg-secondary text-foreground'
                             : 'text-foreground/90 hover:bg-secondary/60 hover:text-foreground',
                         )}
                       >
-                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                        <span className="min-w-0 flex-1 truncate whitespace-nowrap">
                           {label}
-                          {showId && <span className="block text-xs text-muted-foreground">{model.id}</span>}
+                          {showId && (
+                            <span className="ml-1 text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                              · {model.id}
+                            </span>
+                          )}
                         </span>
                         {isSelected && <Check aria-hidden className="size-3.5 shrink-0 text-foreground" />}
                       </button>
@@ -860,7 +876,10 @@ export function ModelPickerPopover({
                 </React.Fragment>
               ))}
               {!groups.length && (
-                <p role="status" className="px-3 py-6 text-center text-xs text-muted-foreground">
+                <p
+                  role="status"
+                  className="px-2 py-4 text-center text-[length:var(--text-chrome-xs)] text-muted-foreground"
+                >
                   {search ? '没有匹配的模型' : '暂无可用模型'}
                 </p>
               )}

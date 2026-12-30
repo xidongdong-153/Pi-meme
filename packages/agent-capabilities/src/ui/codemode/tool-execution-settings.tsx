@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ToolExecutionSettings } from '@pi-meme/contracts/settings'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 
 export function ToolExecutionSettingsPanel({
   value,
@@ -38,7 +39,9 @@ export function ToolExecutionSettingsPanel({
         disabled={busy || saving}
         onClick={() => onSave({ codemodeEnabled: enabled, mcpEnabled: enabled && value.mcpEnabled })}
       >
-        {saving ? '正在保存…' : '保存工具执行设置'}
+        <CrossfadeText reserve={['正在保存…', '保存工具执行设置']}>
+          {saving ? '正在保存…' : '保存工具执行设置'}
+        </CrossfadeText>
       </Button>
     </div>
   )

@@ -47,6 +47,7 @@
     "./lib/syntax-themes": "./src/lib/syntax-themes.ts",
     "./lib/shiki-worker-client": "./src/lib/shiki-worker-client.ts",
     "./lib/use-highlighter": "./src/lib/use-highlighter.ts",
+    "./lib/use-delayed-flag": "./src/lib/use-delayed-flag.ts",
     "./lib/use-reduced-motion": "./src/lib/use-reduced-motion.ts",
     "./lib/use-reorderable-tabs": "./src/lib/use-reorderable-tabs.ts",
     "./lib/use-reorderable-list": "./src/lib/use-reorderable-list.ts",

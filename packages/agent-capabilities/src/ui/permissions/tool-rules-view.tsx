@@ -10,6 +10,7 @@ import {
   type PermissionRuleMatchMode,
 } from '@pi-meme/contracts/permissions'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
 import { ErrorLine } from '@pi-meme/ui/components/error-line'
@@ -354,7 +355,7 @@ export function ToolRulesView({
               disabled={busy || Boolean(draftError) || !target.trim()}
               className={cn('rounded-full', mobile ? 'min-h-9 px-4' : 'h-8 px-4')}
             >
-              {submitting ? '保存中…' : '保存规则'}
+              <CrossfadeText reserve={['保存中…', '保存规则']}>{submitting ? '保存中…' : '保存规则'}</CrossfadeText>
             </Button>
           </div>
         </form>
@@ -374,7 +375,7 @@ export function ToolRulesView({
                   'cursor-pointer rounded-full px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   mobile ? 'min-h-9' : 'h-7',
                   active
-                    ? 'bg-foreground/10 font-medium text-foreground'
+                    ? 'bg-foreground/10 text-foreground'
                     : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
                 )}
               >

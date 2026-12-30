@@ -525,6 +525,23 @@ export const Conversation = React.memo(
         { value: loadImage },
         <div className="chat-surface relative flex flex-1 min-h-0 min-w-0">
           {!mobile && <ConversationOutline entries={outline} activeKey={activeKey} onSelect={handleSelectTurn} />}
+          {(historyLoading || historyError) && (
+            <div
+              className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3"
+              aria-busy={historyLoading}
+            >
+              <div className="pointer-events-auto flex min-h-7 items-center gap-2 rounded-xl border border-border/80 bg-popover/95 px-3 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground shadow-sm backdrop-blur-xs">
+                <span role="status" className={historyLoading ? 'ui-loading-delayed' : undefined}>
+                  {historyLoading ? '正在加载更早记录…' : historyError}
+                </span>
+                {historyError && !historyLoading && (
+                  <Button type="button" variant="ghost" size="xs" onClick={loadHistory}>
+                    重试
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
           <div
             ref={containerRef}
             onScroll={handleScroll}
@@ -538,22 +555,6 @@ export const Conversation = React.memo(
             tabIndex={0}
           >
             <div className="flex flex-col gap-4 [overflow-wrap:anywhere] chat-content-column">
-              {(historyLoading || historyError) && (
-                <div
-                  className="flex min-h-11 items-center justify-center gap-2 py-2 text-xs text-muted-foreground"
-                  aria-busy={historyLoading}
-                >
-                  <span role="status" className={historyLoading ? 'ui-loading-delayed' : undefined}>
-                    {historyLoading ? '正在加载更早记录…' : historyError}
-                  </span>
-                  {historyError && !historyLoading && (
-                    <Button type="button" variant="ghost" size="sm" onClick={loadHistory}>
-                      重试
-                    </Button>
-                  )}
-                </div>
-              )}
-
               {visibleTurns.map((turn, turnIndex) => {
                 const renderTurn = () => {
                   if (turn.type === 'model_change')

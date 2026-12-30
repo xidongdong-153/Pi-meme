@@ -21,16 +21,15 @@ import { ErrorLine } from '@pi-meme/ui/components/error-line'
 import { SettingsCard, SettingsGroup, SettingsRow, settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { cn } from '@pi-meme/ui/lib/utils'
 
-import { FullAccessConfirmation } from './full-access-confirmation'
 import { NetworkRulesView, type NetworkRuleDraft } from './network-rules-view'
 import { ToolRulesView, type ToolRuleDraft } from './tool-rules-view'
 
 const labels = permissionPresetChoices.map((choice) => choice.label)
 
 const MAX_PRESET_CHOICES: readonly { value: PermissionPreset; label: string; description: string }[] = [
-  { value: 'turbo', label: '不限（完全权限）', description: '允许请求或切换至任意权限档位。' },
-  { value: 'auto', label: '自动', description: '禁止任何远程或会话请求升级至完全权限。' },
-  { value: 'review', label: '请求审查', description: '强制所有会话保持请求审查模式。' },
+  { value: 'turbo', label: '不限（完全权限）', description: '允许切换至任意档位。' },
+  { value: 'auto', label: '自动', description: '禁止升级至完全权限。' },
+  { value: 'review', label: '请求审查', description: '强制保持请求审查。' },
 ]
 
 const MAX_PRESET_LABELS = MAX_PRESET_CHOICES.map((choice) => choice.label)
@@ -42,8 +41,6 @@ export type ProjectPermissionItem = {
 }
 
 type SubView = 'main' | 'tool-rules' | 'network-rules'
-
-type ConfirmState = { kind: 'host'; field: 'localPreset' | 'remotePreset' } | { kind: 'project'; cwd: string } | null
 
 function projectDisplayName(cwd: string, explicitName?: string): string {
   if (explicitName?.trim()) return explicitName.trim()
@@ -97,8 +94,8 @@ function PresetSelect({
         side="bottom"
         align="end"
         className={cn(
-          'rounded-2xl border-border/80 shadow-xl',
-          mobile ? 'w-[min(calc(100vw-32px),320px)]' : 'w-[320px]',
+          'rounded-xl border-border/80 p-1 shadow-xl',
+          mobile ? 'w-[min(calc(100vw-32px),320px)]' : 'w-[280px]',
         )}
       >
         {permissionPresetChoices.map((choice) => {
@@ -111,17 +108,33 @@ function PresetSelect({
               value={choice.preset}
               textValue={choice.label}
               disabled={exceedsMax || autoUnavailable}
-              className={cn('rounded-xl py-2', mobile && 'min-h-11')}
+              className={cn(
+                'min-w-0 rounded-lg px-2 py-1 [&>span:first-child]:block [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1 [&>span:first-child]:overflow-hidden',
+                mobile && 'min-h-11',
+              )}
             >
-              <span className="flex flex-col gap-1">
-                <span className="font-medium text-foreground">
-                  {choice.label}
-                  {exceedsMax && <span className="ml-2 text-[11px] font-normal text-muted-foreground">超出上限</span>}
+              <span className="flex min-w-0 flex-col">
+                <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+                  <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                    {choice.label}
+                  </span>
+                  {exceedsMax && (
+                    <span className="shrink-0 whitespace-nowrap rounded bg-secondary px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
+                      超出上限
+                    </span>
+                  )}
                   {!exceedsMax && autoUnavailable && (
-                    <span className="ml-2 text-[11px] font-normal text-muted-foreground">需要可用的 OS 沙箱</span>
+                    <span className="shrink-0 whitespace-nowrap rounded bg-secondary px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
+                      需可用沙箱
+                    </span>
                   )}
                 </span>
-                <span className="text-xs text-muted-foreground">{choice.description}</span>
+                <span
+                  title={choice.description}
+                  className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground"
+                >
+                  {choice.description}
+                </span>
               </span>
             </SelectItem>
           )
@@ -190,7 +203,6 @@ export function PermissionsSettings({
 }) {
   const [subView, setSubView] = useState<SubView>('main')
   const [advancedOpen, setAdvancedOpen] = useState(true)
-  const [confirmState, setConfirmState] = useState<ConfirmState>(null)
   const [updatingProjectCwd, setUpdatingProjectCwd] = useState<string | null>(null)
   const [projectActionError, setProjectActionError] = useState('')
 
@@ -302,7 +314,7 @@ export function PermissionsSettings({
         )}
       </div>
 
-      {sandboxUnavailable && (
+      {!loading && sandboxUnavailable && (
         <div
           role="status"
           className="flex min-w-0 items-start gap-2 rounded-xl border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-4 py-3 text-xs leading-relaxed"
@@ -337,10 +349,7 @@ export function PermissionsSettings({
                   loading={loading}
                   disabled={disabled}
                   mobile={mobile}
-                  onSelect={(next) => {
-                    if (next === 'turbo') setConfirmState({ kind: 'host', field: 'localPreset' })
-                    else commitHost('localPreset', next)
-                  }}
+                  onSelect={(next) => commitHost('localPreset', next)}
                 />
               </SettingsRow>
               <SettingsRow className="flex-nowrap">
@@ -354,10 +363,7 @@ export function PermissionsSettings({
                   loading={loading}
                   disabled={disabled}
                   mobile={mobile}
-                  onSelect={(next) => {
-                    if (next === 'turbo') setConfirmState({ kind: 'host', field: 'remotePreset' })
-                    else commitHost('remotePreset', next)
-                  }}
+                  onSelect={(next) => commitHost('remotePreset', next)}
                 />
               </SettingsRow>
             </>
@@ -378,10 +384,7 @@ export function PermissionsSettings({
                   loading={loading}
                   disabled={disabled}
                   mobile={mobile}
-                  onSelect={(next) => {
-                    if (next === 'turbo') setConfirmState({ kind: 'host', field: 'localPreset' })
-                    else commitHost('localPreset', next)
-                  }}
+                  onSelect={(next) => commitHost('localPreset', next)}
                 />
               </SettingsRow>
               <SettingsRow className="flex-nowrap">
@@ -416,8 +419,8 @@ export function PermissionsSettings({
                     side="bottom"
                     align="end"
                     className={cn(
-                      'rounded-2xl border-border/80 shadow-xl',
-                      mobile ? 'w-[min(calc(100vw-32px),320px)]' : 'w-[300px]',
+                      'rounded-xl border-border/80 p-1 shadow-xl',
+                      mobile ? 'w-[min(calc(100vw-32px),320px)]' : 'w-[264px]',
                     )}
                   >
                     {MAX_PRESET_CHOICES.map((choice) => (
@@ -425,11 +428,21 @@ export function PermissionsSettings({
                         key={choice.value}
                         value={choice.value}
                         textValue={choice.label}
-                        className={cn('rounded-xl py-2', mobile && 'min-h-11')}
+                        className={cn(
+                          'min-w-0 rounded-lg px-2 py-1 [&>span:first-child]:block [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1 [&>span:first-child]:overflow-hidden',
+                          mobile && 'min-h-11',
+                        )}
                       >
-                        <span className="flex flex-col gap-1">
-                          <span className="font-medium text-foreground">{choice.label}</span>
-                          <span className="text-xs text-muted-foreground">{choice.description}</span>
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                            {choice.label}
+                          </span>
+                          <span
+                            title={choice.description}
+                            className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground"
+                          >
+                            {choice.description}
+                          </span>
                         </span>
                       </SelectItem>
                     ))}
@@ -568,8 +581,7 @@ export function PermissionsSettings({
                         }
                         if (!isPermissionPreset(next)) return
                         if (next === 'auto' && sandboxUnavailable) return
-                        if (next === 'turbo') setConfirmState({ kind: 'project', cwd: project.cwd })
-                        else void commitProjectOverride(project.cwd, next)
+                        void commitProjectOverride(project.cwd, next)
                       }}
                     >
                       <SelectTrigger
@@ -591,18 +603,25 @@ export function PermissionsSettings({
                         side="bottom"
                         align="end"
                         className={cn(
-                          'rounded-2xl border-border/80 shadow-xl',
+                          'rounded-xl border-border/80 p-1 shadow-xl',
                           mobile ? 'w-[min(calc(100vw-32px),300px)]' : 'w-[280px]',
                         )}
                       >
                         <SelectItem
                           value="inherit"
                           textValue="继承全局"
-                          className={cn('rounded-xl py-2', mobile && 'min-h-11')}
+                          className={cn(
+                            'min-w-0 rounded-lg px-2 py-1 [&>span:first-child]:block [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1 [&>span:first-child]:overflow-hidden',
+                            mobile && 'min-h-11',
+                          )}
                         >
-                          <span className="flex flex-col gap-1">
-                            <span className="font-medium text-foreground">继承全局</span>
-                            <span className="text-xs text-muted-foreground">跟随当前主机的默认权限档位。</span>
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                              继承全局
+                            </span>
+                            <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground">
+                              跟随主机默认。
+                            </span>
                           </span>
                         </SelectItem>
                         {permissionPresetChoices.map((choice) => {
@@ -616,21 +635,33 @@ export function PermissionsSettings({
                               value={choice.preset}
                               textValue={choice.label}
                               disabled={exceedsMax || autoUnavailable}
-                              className={cn('rounded-xl py-2', mobile && 'min-h-11')}
+                              className={cn(
+                                'min-w-0 rounded-lg px-2 py-1 [&>span:first-child]:block [&>span:first-child]:min-w-0 [&>span:first-child]:flex-1 [&>span:first-child]:overflow-hidden',
+                                mobile && 'min-h-11',
+                              )}
                             >
-                              <span className="flex flex-col gap-1">
-                                <span className="font-medium text-foreground">
-                                  {choice.label}
+                              <span className="flex min-w-0 flex-col">
+                                <span className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+                                  <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-base)] leading-snug text-foreground">
+                                    {choice.label}
+                                  </span>
                                   {exceedsMax && (
-                                    <span className="ml-2 text-[11px] font-normal text-muted-foreground">超出上限</span>
+                                    <span className="shrink-0 whitespace-nowrap rounded bg-secondary px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
+                                      超出上限
+                                    </span>
                                   )}
                                   {!exceedsMax && autoUnavailable && (
-                                    <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-                                      需要可用的 OS 沙箱
+                                    <span className="shrink-0 whitespace-nowrap rounded bg-secondary px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
+                                      需可用沙箱
                                     </span>
                                   )}
                                 </span>
-                                <span className="text-xs text-muted-foreground">{choice.description}</span>
+                                <span
+                                  title={choice.description}
+                                  className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] leading-snug text-muted-foreground"
+                                >
+                                  {choice.description}
+                                </span>
                               </span>
                             </SelectItem>
                           )
@@ -644,19 +675,6 @@ export function PermissionsSettings({
           )}
         </SettingsCard>
       </SettingsGroup>
-
-      <FullAccessConfirmation
-        open={confirmState !== null && !disabled}
-        onOpenChange={(open) => {
-          if (!open) setConfirmState(null)
-        }}
-        onConfirm={() => {
-          if (!confirmState) return
-          if (confirmState.kind === 'host' && !disabled) commitHost(confirmState.field, 'turbo')
-          else if (confirmState.kind === 'project') void commitProjectOverride(confirmState.cwd, 'turbo')
-          setConfirmState(null)
-        }}
-      />
     </div>
   )
 }

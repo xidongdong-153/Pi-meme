@@ -37,7 +37,7 @@ function OutlineList({
               className={cn(
                 'file-outline-item relative block w-full truncate rounded-sm py-1 pr-2 text-left text-xs transition-colors duration-120 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 active
-                  ? 'bg-primary/10 font-medium text-primary'
+                  ? 'bg-primary/10 text-primary'
                   : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
               )}
               title={heading.text}

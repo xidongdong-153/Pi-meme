@@ -323,7 +323,7 @@ export function FileTabBar({
                     'file-tab group relative flex shrink-0 cursor-pointer select-none items-center gap-1 rounded-md px-2 text-xs transition-colors duration-120 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                     mobile ? 'min-h-9 py-1' : 'h-7',
                     active
-                      ? 'bg-secondary/80 font-medium text-foreground'
+                      ? 'bg-secondary/80 text-foreground'
                       : 'text-muted-foreground hover:bg-secondary/45 hover:text-foreground',
                   )}
                 >
@@ -352,16 +352,13 @@ export function FileTabBar({
                     {dirty && (
                       <span
                         aria-label="未保存"
-                        className={cn(
-                          'size-2 rounded-full bg-primary transition-opacity',
-                          mobile ? 'mr-1' : 'group-hover:opacity-0 group-focus-within:opacity-0',
-                        )}
+                        className="size-2 rounded-full bg-primary transition-opacity group-hover:opacity-0 group-focus-within:opacity-0"
                       />
                     )}
                     <X
                       className={cn(
                         'size-3 transition-opacity',
-                        !mobile && dirty && 'absolute opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                        dirty && 'absolute opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
                         !mobile &&
                           !dirty &&
                           !active &&

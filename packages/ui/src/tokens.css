@@ -39,6 +39,7 @@
   --composer-focus-border: var(--border);
   --composer-focus-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent);
   --composer-shell-focus-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent);
+  --popover-rim: color-mix(in srgb, var(--foreground) 6%, transparent);
   --conversation-user-background: color-mix(in srgb, var(--background), var(--foreground) 10%);
   --conversation-user-foreground: var(--foreground);
   --conversation-user-border: transparent;
@@ -60,9 +61,13 @@
   --radius-small: calc(var(--radius) * 0.875);
   --radius-large: calc(var(--radius) * 1.5);
   --text-small: 12px;
-  --text-ui: 13px;
+  --text-ui: 14px;
   --text-body: 14px;
   --text-heading: 28px;
+  /* 独立于 .composer-dock / rem 的桌面控件字阶，Portal 浮层同样生效并带上限阻尼。 */
+  --text-chrome-base: clamp(11.5px, calc(var(--text-ui) - 1.5px), 15.5px);
+  --text-chrome-sm: clamp(11px, calc(var(--text-ui) - 2px), 15px);
+  --text-chrome-xs: clamp(10.5px, calc(var(--text-ui) - 3px), 13.5px);
   font-family: var(--font-ui);
   color: var(--color-text);
   background: var(--color-background);
@@ -84,6 +89,7 @@
     inset 0 1px 0 color-mix(in srgb, var(--background) 85%, transparent),
     0 1px 2px color-mix(in srgb, var(--foreground) 5%, transparent);
   --composer-shell-focus-shadow: inset 0 1px 0 color-mix(in srgb, var(--background) 85%, transparent);
+  --popover-rim: color-mix(in srgb, var(--background) 85%, transparent);
   --conversation-user-background: color-mix(in srgb, var(--background), var(--foreground) 7%);
   --conversation-user-foreground: var(--foreground);
   --conversation-user-border: transparent;

@@ -11,6 +11,7 @@ import { isConfigurableFastModeApi, isOfficialFastModel, modelApis } from '@pi-m
 import { thinkingLevels, type ThinkingLevel } from '@pi-meme/contracts/pi'
 import { THINKING_LEVEL_LABELS } from '../thinking-config'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { settingsControlClassName } from '@pi-meme/ui/components/settings'
 import { BrandMark } from '@pi-meme/ui/components/brand-mark'
 import { Input } from '@pi-meme/ui/components/ui/input'
@@ -52,7 +53,7 @@ const examples: Record<ModelApi, string> = {
 const capabilityButtonClassName = cn(
   'inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
   'border-border/70 bg-background/60 text-muted-foreground hover:text-foreground',
-  'aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:font-medium aria-pressed:text-foreground',
+  'aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-foreground',
 )
 const jsonText = (value: unknown) => (value ? JSON.stringify(value, null, 2) : '')
 
@@ -525,7 +526,7 @@ export function ModelConfigForm({
                   className={cn(
                     'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
                     mode === 'form'
-                      ? 'bg-background font-medium text-foreground shadow-xs'
+                      ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -540,7 +541,7 @@ export function ModelConfigForm({
                   className={cn(
                     'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50',
                     mode === 'json'
-                      ? 'bg-background font-medium text-foreground shadow-xs'
+                      ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -562,7 +563,7 @@ export function ModelConfigForm({
                 type="submit"
                 disabled={locked || busy}
               >
-                {saving ? '保存中…' : '保存服务商'}
+                <CrossfadeText reserve={['保存中…', '保存服务商']}>{saving ? '保存中…' : '保存服务商'}</CrossfadeText>
               </Button>
             </div>
           </div>
@@ -974,7 +975,7 @@ export function ModelConfigForm({
                                                 className={cn(
                                                   'whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                                                   enabled
-                                                    ? 'border-primary/40 bg-primary/10 font-medium text-foreground'
+                                                    ? 'border-primary/40 bg-primary/10 text-foreground'
                                                     : 'border-border/70 bg-background/50 text-muted-foreground hover:text-foreground',
                                                 )}
                                               >

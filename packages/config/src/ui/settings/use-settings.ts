@@ -68,7 +68,7 @@ export function useSettings(
     subagentLocks.current.add(field)
     const targetBridge = bridgeRef.current
     setSubagentPending((previous) => ({ ...previous, ...patch }))
-    setSubagentStatus((previous) => ({ ...previous, [field]: '正在保存…' }))
+    setSubagentStatus((previous) => (previous[field] ? { ...previous, [field]: '' } : previous))
     subagentWrites.current = subagentWrites.current.then(async () => {
       try {
         const defaults = await targetBridge.saveSubagentDefaults(patch)

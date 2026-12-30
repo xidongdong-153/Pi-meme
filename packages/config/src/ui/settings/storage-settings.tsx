@@ -169,7 +169,9 @@ export function StorageSettings({
                   disabled={disabled}
                   onClick={() => void choose()}
                 >
-                  {action === 'choose' ? '正在检查…' : '更改目录'}
+                  <CrossfadeText reserve={['正在检查…', '更改目录']}>
+                    {action === 'choose' ? '正在检查…' : '更改目录'}
+                  </CrossfadeText>
                 </Button>
               </div>
             )}
@@ -320,7 +322,9 @@ export function StorageSettings({
               取消
             </Button>
             <Button className={settingsControlClassName} disabled={disabled} onClick={() => void confirm()}>
-              {action === 'restart' ? '正在准备重启…' : confirmation === 'migrate' ? '迁移并重启' : '清理并重启'}
+              <CrossfadeText reserve={['正在准备重启…', '迁移并重启', '清理并重启']}>
+                {action === 'restart' ? '正在准备重启…' : confirmation === 'migrate' ? '迁移并重启' : '清理并重启'}
+              </CrossfadeText>
             </Button>
           </div>
         </DialogContent>

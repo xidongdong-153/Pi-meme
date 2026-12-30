@@ -230,33 +230,33 @@ export type PiQueuedMessages = { steering: QueuedInput[]; followUp: QueuedInput[
 export const builtinCommands: PiSlashCommand[] = [
   {
     name: 'plan',
-    description: '切换规划模式；可在命令后填写任务',
+    description: '切换规划模式',
     source: 'builtin',
     sourceInfo: { path: '', source: 'desktop', scope: 'temporary', origin: 'top-level' },
   },
   {
     name: 'goal',
     displayName: '目标',
-    description: '设置要持续推进的目标',
+    description: '设置持续目标',
     source: 'builtin',
     sourceInfo: { path: '', source: 'desktop', scope: 'temporary', origin: 'top-level' },
   },
   {
     name: 'swarm',
     displayName: 'Swarm',
-    description: '发起 Swarm 并输入协作目标',
+    description: '发起 Swarm 协作',
     source: 'builtin',
     sourceInfo: { path: '', source: 'desktop', scope: 'temporary', origin: 'top-level' },
   },
   {
     name: 'compact',
-    description: '立即压缩当前会话上下文',
+    description: '压缩当前上下文',
     source: 'builtin',
     sourceInfo: { path: '', source: 'desktop', scope: 'temporary', origin: 'top-level' },
   },
   {
     name: 'name',
-    description: '重命名当前会话',
+    description: '重命名会话',
     source: 'builtin',
     sourceInfo: { path: '', source: 'desktop', scope: 'temporary', origin: 'top-level' },
   },

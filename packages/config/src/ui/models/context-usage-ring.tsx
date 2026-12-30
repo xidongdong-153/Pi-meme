@@ -82,8 +82,8 @@ export function ContextUsageRing({
           className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-secondary/60 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-secondary/60"
         >
           <svg
-            width="16"
-            height="16"
+            width="14"
+            height="14"
             viewBox="0 0 18 18"
             fill="none"
             strokeWidth="2.2"
@@ -121,18 +121,17 @@ export function ContextUsageRing({
         align="end"
         sideOffset={8}
         collisionPadding={12}
-        className="flex max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain p-3 select-none"
+        className="flex w-[288px] max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-xl border border-border/70 p-3 select-none"
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
-          <div>
-            <span className="text-muted-foreground">{metricLabels.context} </span>
-            <span className="font-semibold">{label}</span>
+        <div className="flex flex-col gap-1">
+          <div className="text-[length:var(--text-chrome-xs)] text-muted-foreground">{metricLabels.context}</div>
+          <div className="flex items-baseline justify-between gap-2 tabular-nums">
+            <span className="text-[length:var(--text-chrome-sm)] font-medium text-foreground">{label}</span>
+            <span className="font-mono text-[length:var(--text-chrome-xs)] text-muted-foreground">{tokenLabel}</span>
           </div>
-          <div className="text-muted-foreground/80 font-mono text-[0.6875rem]">{tokenLabel}</div>
         </div>
         {parts.length > 0 && (
-          <>
-            <div className="text-xs text-muted-foreground">分项估算</div>
+          <div className="flex flex-col gap-2">
             <div className="flex h-1 w-full overflow-hidden rounded-full bg-secondary">
               {parts.map((part) => (
                 <div
@@ -145,32 +144,34 @@ export function ContextUsageRing({
                 />
               ))}
             </div>
-            <div className="flex flex-col gap-1 pt-1 text-xs">
+            <div className="flex flex-col gap-1 text-[length:var(--text-chrome-xs)] tabular-nums">
               {parts.map((part) => (
-                <div key={part.kind} className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="size-2 shrink-0 rounded-[2px]" style={{ background: colors[part.kind] }} />
-                    {labels[part.kind]}
+                <div key={part.kind} className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                    <span className="size-1.5 shrink-0 rounded-full" style={{ background: colors[part.kind] }} />
+                    <span className="truncate whitespace-nowrap">{labels[part.kind]}</span>
                   </div>
-                  <span className="font-mono text-[0.6875rem] text-muted-foreground">
+                  <span className="shrink-0 font-mono text-[length:var(--text-chrome-xs)] text-foreground">
                     {formatTokenCount(part.tokens)}
                   </span>
                 </div>
               ))}
             </div>
-          </>
+          </div>
         )}
         {onOpenContext && (
-          <button
-            type="button"
-            className="w-full rounded-md px-2 py-2 text-left text-xs hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => {
-              setOpen(false)
-              onOpenContext()
-            }}
-          >
-            查看上下文窗口
-          </button>
+          <div className="border-t border-[var(--surface-hairline)] pt-1">
+            <button
+              type="button"
+              className="h-7 w-full rounded-lg px-2 text-left text-[length:var(--text-chrome-xs)] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => {
+                setOpen(false)
+                onOpenContext()
+              }}
+            >
+              查看上下文窗口
+            </button>
+          </div>
         )}
         {generationMetrics && <GenerationMetrics source={generationMetrics} />}
       </PopoverContent>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Copy, ExternalLink, MoreHorizontal, RefreshCw } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, ExternalLink, MoreHorizontal, RefreshCw, X } from 'lucide-react'
 import type {
   GitReviewFile,
   GitReviewFileContent,
@@ -379,63 +379,76 @@ export function GitPanel({
           </button>
         </div>
       )}
-      {feedback && (
-        <p role="status" className="px-3 pb-2 text-xs text-muted-foreground">
-          {feedback}
-        </p>
-      )}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" aria-busy={loading}>
-        {files.map((file) => (
-          <ReviewFile
-            key={`${queryKey}:${agentScope ? entryId : ''}:${file.path}`}
-            visible={visible}
-            file={file}
-            open={openPaths.has(file.path)}
-            onToggle={() => toggle(file.path)}
-            split={split}
-            wrap={reading.wrap}
-            generation={generation}
-            absolutePath={
-              agentScope
-                ? (changes?.files.find((item) => item.path === file.path)?.absolutePath ?? joinPath(cwd, file.path))
-                : joinPath(root, file.path)
-            }
-            onOpenFile={onOpenFile}
-            feedback={setFeedback}
-            load={() =>
-              agentScope
-                ? bridgeRef.current.turnFile(changes!.entryId, file.path)
-                : bridgeRef.current.file({ query: query!, path: file.path })
-            }
-            revision={agentScope ? changes?.revision : undefined}
-          />
-        ))}
-        {currentSnapshot?.error && (
-          <div className="px-4 py-8 text-center text-xs leading-6 text-muted-foreground">
-            <p>{currentSnapshot.error === 'not-repository' ? '当前项目未使用 Git。' : '当前环境未安装 Git。'}</p>
-            <p>Agent 的本轮和上一轮修改仍可查看。</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="mt-3"
-              onClick={() => select({ ...preferences, scope: 'turn' })}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" aria-busy={loading}>
+          {files.map((file) => (
+            <ReviewFile
+              key={`${queryKey}:${agentScope ? entryId : ''}:${file.path}`}
+              visible={visible}
+              file={file}
+              open={openPaths.has(file.path)}
+              onToggle={() => toggle(file.path)}
+              split={split}
+              wrap={reading.wrap}
+              generation={generation}
+              absolutePath={
+                agentScope
+                  ? (changes?.files.find((item) => item.path === file.path)?.absolutePath ?? joinPath(cwd, file.path))
+                  : joinPath(root, file.path)
+              }
+              onOpenFile={onOpenFile}
+              feedback={setFeedback}
+              load={() =>
+                agentScope
+                  ? bridgeRef.current.turnFile(changes!.entryId, file.path)
+                  : bridgeRef.current.file({ query: query!, path: file.path })
+              }
+              revision={agentScope ? changes?.revision : undefined}
+            />
+          ))}
+          {currentSnapshot?.error && (
+            <div className="px-4 py-8 text-center text-xs leading-6 text-muted-foreground">
+              <p>{currentSnapshot.error === 'not-repository' ? '当前项目未使用 Git。' : '当前环境未安装 Git。'}</p>
+              <p>Agent 的本轮和上一轮修改仍可查看。</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-3"
+                onClick={() => select({ ...preferences, scope: 'turn' })}
+              >
+                查看 Agent 本轮修改
+              </Button>
+            </div>
+          )}
+          {!files.length && !error && !currentSnapshot?.error && (
+            <p className="px-4 py-10 text-center text-xs leading-6 text-muted-foreground">
+              {loading
+                ? '正在读取变更…'
+                : (scope === 'branch' || scope === 'commit') && !ref
+                  ? `请选择${scope === 'branch' ? '比较分支' : '提交'}`
+                  : agentScope
+                    ? `${scope === 'turn' ? '本轮' : '上一轮'}没有 Agent 文件修改记录。`
+                    : scope === 'uncommitted'
+                      ? '工作区干净'
+                      : '此范围没有文件变更'}
+            </p>
+          )}
+        </div>
+        {feedback && (
+          <div
+            role="status"
+            className="absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border/80 bg-popover/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-xs"
+          >
+            <span className="min-w-0 truncate">{feedback}</span>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => setFeedback('')}
+              className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              查看 Agent 本轮修改
-            </Button>
+              <X className="size-3" />
+            </button>
           </div>
-        )}
-        {!files.length && !error && !currentSnapshot?.error && (
-          <p className="px-4 py-10 text-center text-xs leading-6 text-muted-foreground">
-            {loading
-              ? '正在读取变更…'
-              : (scope === 'branch' || scope === 'commit') && !ref
-                ? `请选择${scope === 'branch' ? '比较分支' : '提交'}`
-                : agentScope
-                  ? `${scope === 'turn' ? '本轮' : '上一轮'}没有 Agent 文件修改记录。`
-                  : scope === 'uncommitted'
-                    ? '工作区干净'
-                    : '此范围没有文件变更'}
-          </p>
         )}
       </div>
     </div>

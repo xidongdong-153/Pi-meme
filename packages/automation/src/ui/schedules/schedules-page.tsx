@@ -581,7 +581,9 @@ export function SchedulesPage({
                           <div className="mb-3 flex items-center justify-between">
                             <h2 className="text-xs font-medium text-muted-foreground">运行记录</h2>
                             <span className="text-xs text-muted-foreground">
-                              {recordsLoading ? '正在更新…' : '按运行时间排序'}
+                              <CrossfadeText reserve={['正在更新…', '按运行时间排序']}>
+                                {recordsLoading ? '正在更新…' : '按运行时间排序'}
+                              </CrossfadeText>
                             </span>
                           </div>
                           <div className="flex flex-col gap-2">

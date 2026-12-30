@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, Globe, Laptop, RefreshCw } from 'lucide-react'
 import type { SshCandidate, SshConnection, SshConnectionInput } from '@pi-meme/contracts/ssh-connections'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
 import { Input } from '@pi-meme/ui/components/ui/input'
 import { FormField } from '@pi-meme/ui/components/ui/form-field'
@@ -399,7 +400,9 @@ function SshConnectionForm({
             取消
           </Button>
           <Button className={settingsControlClassName} type="submit" disabled={saving}>
-            {saving ? (connection ? '保存中…' : '添加中…') : connection ? '保存' : '添加'}
+            <CrossfadeText reserve={connection ? ['保存中…', '保存'] : ['添加中…', '添加']}>
+              {saving ? (connection ? '保存中…' : '添加中…') : connection ? '保存' : '添加'}
+            </CrossfadeText>
           </Button>
         </div>
       </div>

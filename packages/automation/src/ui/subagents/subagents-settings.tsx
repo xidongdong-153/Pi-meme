@@ -1,5 +1,6 @@
 import type { SubagentCatalogSnapshot } from '@pi-meme/contracts/settings'
 import { Button } from '@pi-meme/ui/components/ui/button'
+import { CrossfadeText } from '@pi-meme/ui/components/crossfade-text'
 import { useState } from 'react'
 
 export function SubagentsSettings({
@@ -89,7 +90,7 @@ export function SubagentsSettings({
       ) : null}
       <div className="flex justify-end">
         <Button disabled={disabled} onClick={() => onSave(enabled, enabledAgentIds)}>
-          {saving ? '正在保存…' : '保存成员设置'}
+          <CrossfadeText reserve={['正在保存…', '保存成员设置']}>{saving ? '正在保存…' : '保存成员设置'}</CrossfadeText>
         </Button>
       </div>
     </div>

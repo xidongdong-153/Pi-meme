@@ -163,7 +163,7 @@ export function UndoMessageDialog({
           <DialogDescription className="sr-only">确认撤销此消息及后续对话，并决定是否回退文件更改</DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-h-24 min-w-0 flex-col gap-3">
           {previewLoading ? (
             <div
               className="ui-loading-delayed flex items-center gap-2 py-2 text-sm text-muted-foreground"
@@ -293,7 +293,14 @@ export function UndoMessageDialog({
           >
             取消
           </Button>
-          <Button type="button" variant="default" size="sm" disabled={!canConfirm} onClick={() => void handleConfirm()}>
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            className="min-w-24"
+            disabled={!canConfirm}
+            onClick={() => void handleConfirm()}
+          >
             {submitting ? (
               <>
                 <Loader2 className="size-4 animate-spin" />

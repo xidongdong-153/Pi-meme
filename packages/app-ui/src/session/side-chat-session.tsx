@@ -202,7 +202,6 @@ export function SideChatSession({
       compact={hasDockedInteraction}
       sessionRuleCount={chat.sessionRuleCount}
       onClearSessionRules={chat.clearSessionPermissionRules}
-      onResetPreset={chat.resetPermissionPreset}
       onChange={(value) => void chat.setAccessMode(value)}
     />
   )
@@ -335,17 +334,12 @@ export function SideChatSession({
   const input = (
     <>
       {permissionApproval ? (
-        <>
-          <p role="status" className="mb-1 px-1 text-xs text-muted-foreground">
-            正在等待权限确认…
-          </p>
-          <PermissionApprovalPanel
-            request={{ ...permissionApproval, sourceName: permissionApproval.source?.name }}
-            queueIndex={0}
-            queueTotal={permissionApprovals.length}
-            onRespond={chat.answerExtensionDialog}
-          />
-        </>
+        <PermissionApprovalPanel
+          request={{ ...permissionApproval, sourceName: permissionApproval.source?.name }}
+          queueIndex={0}
+          queueTotal={permissionApprovals.length}
+          onRespond={chat.answerExtensionDialog}
+        />
       ) : (
         interaction?.method === 'questions' && (
           <UserInputPanel

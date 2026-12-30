@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, FileDiff, Settings } from 'lucide-react'
+import { Check, ChevronDown, FileDiff, GitBranch, Settings } from 'lucide-react'
 import type { GitBridge, GitEnvironment } from '@pi-meme/contracts/desktop'
 import { Popover, PopoverContent, PopoverTrigger } from '@pi-meme/ui/components/ui/popover'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@pi-meme/ui/components/ui/dialog'
@@ -7,6 +7,8 @@ import { Input } from '@pi-meme/ui/components/ui/input'
 import { FormField } from '@pi-meme/ui/components/ui/form-field'
 import { Button } from '@pi-meme/ui/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@pi-meme/ui/components/ui/select'
+import { useDelayedFlag } from '@pi-meme/ui/lib/use-delayed-flag'
+import { cn } from '@pi-meme/ui/lib/utils'
 
 export function GitMenu({
   bridge,
@@ -43,11 +45,16 @@ export function GitMenu({
   const searchRef = useRef<HTMLInputElement>(null)
   const reviewRef = useRef<HTMLButtonElement>(null)
   const previousKey = useRef(sessionKey)
+  const previousBridge = useRef(bridge)
+  const showDisabled = useDelayedFlag(busy || Boolean(disabledReason))
   useEffect(() => {
     let current = true
-    if (previousKey.current !== sessionKey) {
+    const keyChanged = previousKey.current !== sessionKey
+    const bridgeChanged = previousBridge.current !== bridge
+    if (keyChanged || bridgeChanged) {
       previousKey.current = sessionKey
-      setEnvironment(null)
+      previousBridge.current = bridge
+      if (bridgeChanged || !sessionKey) setEnvironment(null)
       setError('')
       setOperationError('')
       setNotRepository(false)
@@ -69,6 +76,7 @@ export function GitMenu({
         if (current) {
           const message = String(cause).replace(/^Error:\s*/, '')
           const outsideRepository = message.includes('当前目录不是 Git 仓库')
+          if (outsideRepository) setEnvironment(null)
           setNotRepository(outsideRepository)
           setError(
             outsideRepository
@@ -85,8 +93,23 @@ export function GitMenu({
   }, [bridge, sessionKey, refreshToken, open, busy])
   const branches =
     environment?.branches.filter((branch) => branch.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? []
+  const currentBranch = environment?.root
+    ? environment.branch || environment.branches.find((branch) => branch.current)?.name
+    : undefined
+  const occupiedBasename = (path: string) =>
+    path
+      .replace(/[\\/]+$/, '')
+      .split(/[\\/]/)
+      .at(-1) || path
   const unavailable =
-    disabledReason || (notRepository ? '当前项目未使用 Git' : !environment ? error || '正在读取 Git 状态' : '')
+    disabledReason || (notRepository ? '当前目录非 Git 仓库。' : !environment ? error || '正在读取 Git 状态…' : '')
+  const statusHint = !environment?.headSha
+    ? '暂无提交，无法创建分支。'
+    : environment.dirty
+      ? '有未提交改动，暂不可切分支。'
+      : !environment.branch
+        ? '分离 HEAD。'
+        : '工作区干净。'
   async function run(action: () => Promise<GitEnvironment | boolean>, closeImmediately = false) {
     if (busyRef.current) return
     const owns = () => targetRef.current.bridge === bridge && targetRef.current.sessionKey === sessionKey
@@ -124,21 +147,42 @@ export function GitMenu({
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label="Git 分支与工作树"
-            aria-busy={busy || undefined}
-            disabled={busy || Boolean(disabledReason)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-50"
-          >
-            <Settings className="size-3.5" />
-          </button>
+          {currentBranch ? (
+            <button
+              type="button"
+              aria-label={`Git 分支：${currentBranch}`}
+              aria-busy={busy || undefined}
+              title={currentBranch}
+              disabled={busy || Boolean(disabledReason)}
+              className={cn(
+                'flex h-6 max-w-[140px] min-w-0 shrink items-center gap-1 rounded-md px-2 text-[length:var(--text-chrome-sm)] text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
+                showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
+              )}
+            >
+              <GitBranch className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{currentBranch}</span>
+              <ChevronDown className="size-3 shrink-0" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label="Git 分支与工作树"
+              aria-busy={busy || undefined}
+              disabled={busy || Boolean(disabledReason)}
+              className={cn(
+                'flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors enabled:hover:bg-secondary/60 enabled:hover:text-foreground data-[state=open]:bg-secondary/60 data-[state=open]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset enabled:cursor-pointer disabled:opacity-100',
+                showDisabled && 'cursor-not-allowed opacity-50 disabled:cursor-not-allowed disabled:opacity-50',
+              )}
+            >
+              <Settings className="size-3.5" />
+            </button>
+          )}
         </PopoverTrigger>
         <PopoverContent
           side="top"
           align="end"
           aria-label="Git 工作位置"
-          className="flex w-72 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-2xl p-2"
+          className="flex w-60 max-w-[calc(100vw-24px)] flex-col gap-1 rounded-xl p-1"
           onOpenAutoFocus={(event) => {
             event.preventDefault()
             ;(searchRef.current ?? reviewRef.current)?.focus()
@@ -153,29 +197,35 @@ export function GitMenu({
                 setOpen(false)
                 onReview()
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary disabled:opacity-50"
+              className="flex h-7 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
             >
-              <FileDiff className="size-3.5" />
+              <FileDiff className="size-3.5 shrink-0" />
               查看变更
             </button>
           )}
           {notRepository ? (
-            <div role="status" className="flex flex-col gap-1 px-2 py-1">
-              <p className="text-xs text-foreground/85">当前项目未使用 Git</p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                可以正常对话。分支和 Worktree 功能需要 Git 仓库。
-              </p>
-            </div>
+            <p
+              role="status"
+              title="当前目录非 Git 仓库。"
+              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+            >
+              当前目录非 Git 仓库。
+            </p>
           ) : unavailable ? (
-            <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
+            <p
+              role="status"
+              title={unavailable}
+              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+            >
               {unavailable}
             </p>
           ) : (
             <>
-              <p className="px-2 text-xs text-muted-foreground">
-                {!environment?.branch && environment?.headSha && '分离 HEAD。'}
-                {environment?.dirty ? '工作区有未提交改动，切分支前需处理这些改动。' : '工作区干净。'}
-                {!environment?.headSha && ' 仓库还没有提交，暂时不能创建分支或工作树。'}
+              <p
+                title={statusHint}
+                className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-muted-foreground"
+              >
+                {statusHint}
               </p>
               <Input
                 ref={searchRef}
@@ -183,42 +233,54 @@ export function GitMenu({
                 placeholder="搜索分支"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                className="h-8 text-xs"
+                className="h-7 text-[length:var(--text-chrome-sm)]"
               />
-              <div className="flex max-h-52 flex-col gap-1 overflow-y-auto" role="listbox" aria-label="Git 分支">
-                {branches.map((branch) => (
-                  <button
-                    key={branch.ref}
-                    type="button"
-                    role="option"
-                    aria-selected={branch.current}
-                    disabled={
-                      busy ||
-                      (!branch.current && (Boolean(branch.occupiedBy) || environment?.dirty || !environment?.headSha))
-                    }
-                    onClick={() => {
-                      if (branch.current) setOpen(false)
-                      else void run(() => onSwitch(branch.ref), true)
-                    }}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary disabled:opacity-50"
-                  >
-                    <span className="min-w-0 [overflow-wrap:anywhere]">
-                      {branch.name}
-                      {branch.kind === 'remote' ? ' · 远程' : ''}
-                      {branch.occupiedBy && (
-                        <span className="block text-[10px]">已被工作树占用：{branch.occupiedBy}</span>
-                      )}
-                    </span>
-                    {branch.current && <Check className="size-3.5 shrink-0" />}
-                  </button>
-                ))}
+              <div
+                className="flex min-h-[72px] max-h-52 flex-col gap-1 overflow-y-auto py-1"
+                role="listbox"
+                aria-label="Git 分支"
+              >
+                {branches.map((branch) => {
+                  const branchLabel = branch.kind === 'remote' ? `${branch.name} · 远程` : branch.name
+                  const occupiedLabel = branch.occupiedBy
+                    ? `已占用 · ${occupiedBasename(branch.occupiedBy)}`
+                    : undefined
+                  return (
+                    <button
+                      key={branch.ref}
+                      type="button"
+                      role="option"
+                      aria-selected={branch.current}
+                      title={branch.occupiedBy ? `${branchLabel}（${branch.occupiedBy}）` : branchLabel}
+                      disabled={
+                        busy ||
+                        (!branch.current && (Boolean(branch.occupiedBy) || environment?.dirty || !environment?.headSha))
+                      }
+                      onClick={() => {
+                        if (branch.current) setOpen(false)
+                        else void run(() => onSwitch(branch.ref), true)
+                      }}
+                      className="flex min-h-7 w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
+                    >
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate whitespace-nowrap">{branchLabel}</span>
+                        {occupiedLabel && (
+                          <span className="truncate whitespace-nowrap text-[length:var(--text-chrome-xs)] text-muted-foreground">
+                            {occupiedLabel}
+                          </span>
+                        )}
+                      </span>
+                      {branch.current && <Check className="size-3.5 shrink-0" />}
+                    </button>
+                  )
+                })}
               </div>
               <div className="border-t border-border pt-1">
                 <button
                   type="button"
                   disabled={busy || !environment?.headSha || environment?.dirty}
                   onClick={() => startCreate('branch')}
-                  className="block w-full rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary disabled:opacity-50"
+                  className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
                 >
                   新建分支…
                 </button>
@@ -226,7 +288,7 @@ export function GitMenu({
                   type="button"
                   disabled={busy || !environment?.headSha}
                   onClick={() => startCreate('worktree')}
-                  className="block w-full rounded-lg px-2 py-2 text-left text-xs hover:bg-secondary disabled:opacity-50"
+                  className="flex h-7 w-full items-center rounded-lg px-2 py-1 text-left text-[length:var(--text-chrome-sm)] hover:bg-secondary disabled:opacity-50"
                 >
                   新建 Worktree…
                 </button>
@@ -234,7 +296,11 @@ export function GitMenu({
             </>
           )}
           {(operationError || error) && environment && (
-            <p role="alert" className="break-words px-2 text-xs text-destructive">
+            <p
+              role="alert"
+              title={operationError || error}
+              className="truncate whitespace-nowrap px-2 py-1 text-[length:var(--text-chrome-xs)] text-destructive"
+            >
               {operationError || error}
             </p>
           )}

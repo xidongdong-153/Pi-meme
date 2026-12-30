@@ -161,7 +161,7 @@ export function SessionItem({
         className={cn(
           'group sidebar-row-fade relative flex min-h-7 w-full min-w-0 items-center rounded-lg px-2 py-1 text-xs transition-colors duration-150 ease-out motion-reduce:transition-none cursor-pointer',
           isActive
-            ? 'bg-secondary/60 font-medium text-foreground'
+            ? 'bg-secondary/60 text-foreground'
             : variant === 'project'
               ? 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground'
               : 'text-foreground/85 hover:bg-secondary/45 hover:text-foreground',
@@ -190,7 +190,7 @@ export function SessionItem({
         </button>
 
         {hasRightMeta && (
-          <div className="ml-2 flex max-w-36 shrink-0 items-center justify-end gap-1 overflow-hidden pointer-events-none transition-[max-width,opacity,margin] duration-150 ease-out motion-reduce:transition-none group-hover:ml-0 group-hover:max-w-0 group-hover:opacity-0 group-has-[:focus-visible]:ml-0 group-has-[:focus-visible]:max-w-0 group-has-[:focus-visible]:opacity-0 group-data-[state=open]:ml-0 group-data-[state=open]:max-w-0 group-data-[state=open]:opacity-0 group-has-[[data-state=open]]:ml-0 group-has-[[data-state=open]]:max-w-0 group-has-[[data-state=open]]:opacity-0">
+          <div className="ml-2 flex shrink-0 items-center justify-end gap-1 overflow-hidden pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none group-hover:opacity-0 group-has-[:focus-visible]:opacity-0 group-data-[state=open]:opacity-0 group-has-[[data-state=open]]:opacity-0">
             {needsInput ? (
               <span role="status" className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">
                 需要用户输入

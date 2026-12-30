@@ -236,7 +236,11 @@ function MemberRow({
             {group}
           </p>
         )}
-        {workspaceNotice && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{workspaceNotice}</p>}
+        {workspaceNotice && (
+          <p className="truncate text-[11px] leading-snug text-muted-foreground" title={workspaceNotice}>
+            {workspaceNotice}
+          </p>
+        )}
         {lastPost && (
           <p
             className={cn(

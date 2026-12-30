@@ -655,7 +655,7 @@ export function ComposerEditor({
   const activePreviewRef = previewRef ? (fileRefsById.get(previewRef.id) ?? previewRef) : null
 
   return (
-    <div className="composer-editor relative w-full">
+    <div className="composer-editor w-full">
       {fileCompletion && (browserTabMatches.length > 0 || showFiles) && (
         <FileSuggestions
           matches={fileMatches}
@@ -692,167 +692,169 @@ export function ComposerEditor({
           onComplete={completeItem}
         />
       )}
-      <div
-        key={sessionKey}
-        ref={editor}
-        contentEditable={!disabled}
-        suppressContentEditableWarning
-        role="combobox"
-        aria-label="消息"
-        aria-multiline="true"
-        aria-autocomplete="list"
-        aria-expanded={fileCompletion || commandCompletion}
-        aria-controls={fileCompletion || commandCompletion ? 'composer-suggestions' : undefined}
-        aria-activedescendant={
-          suggestionIndex >= 0 && (browserTabMatches.length || fileMatches.length || matches.length)
-            ? `composer-option-${suggestionIndex}`
-            : undefined
-        }
-        data-placeholder={(!mobile && hint) || placeholder || '说说你的想法'}
-        aria-describedby={!mobile && hint ? 'composer-next-step' : undefined}
-        onInput={acceptInput}
-        onCompositionStart={() => {
-          composing.current = true
-          setSuggestionsOpen(false)
-          composerStore?.setComposing(true)
-        }}
-        onCompositionEnd={() => {
-          composing.current = false
-          composerStore?.setComposing(false)
-          acceptInput()
-          composerStore?.flushPendingFileReferences()
-        }}
-        onKeyUp={updateSelection}
-        onMouseUp={updateSelection}
-        onBlur={() => setSuggestionsOpen(false)}
-        onClick={handleEditorClick}
-        onPointerOver={handleEditorPointerOver}
-        onPointerOut={handleEditorPointerOut}
-        onKeyDown={(event) => {
-          if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-          const caret = editor.current ? editorCaret(editor.current) : 0
-          if (editor.current && (event.key === 'Backspace' || event.key === 'Delete')) {
-            const atomic = adjacentAtomicToken(editor.current, event.key === 'Backspace')
-            if (atomic?.kind === 'plan') {
-              event.preventDefault()
-              if (!disabled) planToken?.onDismissDraft?.()
-              return
-            }
-            if (atomic?.kind === 'goal') {
-              event.preventDefault()
-              if (!disabled) {
-                if (atomic.element.dataset.goalToken === 'draft' || goalToken?.status === 'draft') {
-                  goalToken?.onDismissDraft?.()
-                } else {
-                  goalAnchorRect.current = atomic.element.getBoundingClientRect()
-                  goalToken?.onTogglePopover?.(true)
-                }
-              }
-              return
-            }
-            if (atomic?.kind === 'file-ref') {
-              event.preventDefault()
-              const id = atomic.element.dataset.fileRefId
-              if (id && !disabled) {
-                if (previewRef?.id === id) setPreviewOpen(false)
-                if (composerStore) composerStore.removeFileReference(id)
-                else onRemoveFileReference?.(id)
-              }
-              return
-            }
-            if (atomic?.kind === 'plugin') {
-              event.preventDefault()
-              if (!disabled && agentPlugins && !agentPlugins.disabledReason)
-                void agentPlugins.change(
-                  agentPlugins.selected
-                    .filter((entry) => entry.id !== atomic.element.dataset.pluginToken)
-                    .map((entry) => entry.id),
-                )
-              return
-            }
+      <div className="relative w-full">
+        <div
+          key={sessionKey}
+          ref={editor}
+          contentEditable={!disabled}
+          suppressContentEditableWarning
+          role="combobox"
+          aria-label="消息"
+          aria-multiline="true"
+          aria-autocomplete="list"
+          aria-expanded={fileCompletion || commandCompletion}
+          aria-controls={fileCompletion || commandCompletion ? 'composer-suggestions' : undefined}
+          aria-activedescendant={
+            suggestionIndex >= 0 && (browserTabMatches.length || fileMatches.length || matches.length)
+              ? `composer-option-${suggestionIndex}`
+              : undefined
           }
-          const swarm = swarmEnabled
-            ? swarmCommandTokens(draft).find((token) =>
-                event.key === 'Backspace' ? token.end === caret : event.key === 'Delete' && token.start === caret,
-              )
-            : undefined
-          if (window.getSelection()?.isCollapsed && swarm) {
-            event.preventDefault()
-            onDraft(draft.slice(0, swarm.start) + draft.slice(swarm.end))
-            setDraftCaret(swarm.start)
-            requestAnimationFrame(() => {
-              if (editor.current) setEditorCaret(editor.current, swarm.start)
-            })
-            return
-          }
-          const tokenIndex = event.key === 'Backspace' ? caret - 1 : event.key === 'Delete' ? caret : -1
-          const file = composerReferences(draft).find((reference) =>
-            event.key === 'Backspace' ? reference.end === caret : event.key === 'Delete' && reference.start === caret,
-          )
-          if (window.getSelection()?.isCollapsed && file) {
-            event.preventDefault()
-            onDraft(draft.slice(0, file.start) + draft.slice(file.end))
-            setDraftCaret(file.start)
-            requestAnimationFrame(() => {
-              if (editor.current) setEditorCaret(editor.current, file.start)
-            })
-            return
-          }
-          if (window.getSelection()?.isCollapsed && tokenIndex >= 0 && draft[tokenIndex] === skillMarker) {
-            event.preventDefault()
-            const index = draft.slice(0, tokenIndex).split(skillMarker).length - 1
-            const skills = selectedSkills.filter((_, skillIndex) => skillIndex !== index)
-            const text = draft.slice(0, tokenIndex) + draft.slice(tokenIndex + 1)
-            if (composerStore) composerStore.patch({ selectedSkills: skills, draft: text })
-            else {
-              onSkills(skills)
-              onDraft(text)
-            }
-            setDraftCaret(tokenIndex)
-            requestAnimationFrame(() => {
-              if (editor.current) setEditorCaret(editor.current, tokenIndex)
-            })
-            return
-          }
-          if (event.key === 'Enter' && (event.shiftKey || mobile)) {
-            event.preventDefault()
-            document.execCommand('insertLineBreak')
+          data-placeholder={(!mobile && hint) || placeholder || '说说你的想法'}
+          aria-describedby={!mobile && hint ? 'composer-next-step' : undefined}
+          onInput={acceptInput}
+          onCompositionStart={() => {
+            composing.current = true
+            setSuggestionsOpen(false)
+            composerStore?.setComposing(true)
+          }}
+          onCompositionEnd={() => {
+            composing.current = false
+            composerStore?.setComposing(false)
             acceptInput()
-            return
-          }
-          keyDown(event)
-          if (!disabled && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing)
-            onEscape?.()
-        }}
-        onPaste={(event) => {
-          paste(event)
-          if (event.defaultPrevented) return
-          event.preventDefault()
-          insertText(event.clipboardData.getData('text/plain'))
-        }}
-        onCopy={copyFileReferences}
-        onCut={copyFileReferences}
-        className={cn(
-          'composer-draft w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none empty:before:content-[attr(data-placeholder)]',
-          mobile
-            ? 'min-h-[30px] max-h-[min(180px,28dvh)] px-0 py-0 text-base leading-6 empty:before:text-muted-foreground/70'
-            : 'min-h-7 max-h-[200px] px-0 py-0 text-sm leading-[1.45] tracking-normal empty:before:text-muted-foreground/65',
-          !mobile && hint && 'ui-clear-end-tab',
+            composerStore?.flushPendingFileReferences()
+          }}
+          onKeyUp={updateSelection}
+          onMouseUp={updateSelection}
+          onBlur={() => setSuggestionsOpen(false)}
+          onClick={handleEditorClick}
+          onPointerOver={handleEditorPointerOver}
+          onPointerOut={handleEditorPointerOut}
+          onKeyDown={(event) => {
+            if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return
+            const caret = editor.current ? editorCaret(editor.current) : 0
+            if (editor.current && (event.key === 'Backspace' || event.key === 'Delete')) {
+              const atomic = adjacentAtomicToken(editor.current, event.key === 'Backspace')
+              if (atomic?.kind === 'plan') {
+                event.preventDefault()
+                if (!disabled) planToken?.onDismissDraft?.()
+                return
+              }
+              if (atomic?.kind === 'goal') {
+                event.preventDefault()
+                if (!disabled) {
+                  if (atomic.element.dataset.goalToken === 'draft' || goalToken?.status === 'draft') {
+                    goalToken?.onDismissDraft?.()
+                  } else {
+                    goalAnchorRect.current = atomic.element.getBoundingClientRect()
+                    goalToken?.onTogglePopover?.(true)
+                  }
+                }
+                return
+              }
+              if (atomic?.kind === 'file-ref') {
+                event.preventDefault()
+                const id = atomic.element.dataset.fileRefId
+                if (id && !disabled) {
+                  if (previewRef?.id === id) setPreviewOpen(false)
+                  if (composerStore) composerStore.removeFileReference(id)
+                  else onRemoveFileReference?.(id)
+                }
+                return
+              }
+              if (atomic?.kind === 'plugin') {
+                event.preventDefault()
+                if (!disabled && agentPlugins && !agentPlugins.disabledReason)
+                  void agentPlugins.change(
+                    agentPlugins.selected
+                      .filter((entry) => entry.id !== atomic.element.dataset.pluginToken)
+                      .map((entry) => entry.id),
+                  )
+                return
+              }
+            }
+            const swarm = swarmEnabled
+              ? swarmCommandTokens(draft).find((token) =>
+                  event.key === 'Backspace' ? token.end === caret : event.key === 'Delete' && token.start === caret,
+                )
+              : undefined
+            if (window.getSelection()?.isCollapsed && swarm) {
+              event.preventDefault()
+              onDraft(draft.slice(0, swarm.start) + draft.slice(swarm.end))
+              setDraftCaret(swarm.start)
+              requestAnimationFrame(() => {
+                if (editor.current) setEditorCaret(editor.current, swarm.start)
+              })
+              return
+            }
+            const tokenIndex = event.key === 'Backspace' ? caret - 1 : event.key === 'Delete' ? caret : -1
+            const file = composerReferences(draft).find((reference) =>
+              event.key === 'Backspace' ? reference.end === caret : event.key === 'Delete' && reference.start === caret,
+            )
+            if (window.getSelection()?.isCollapsed && file) {
+              event.preventDefault()
+              onDraft(draft.slice(0, file.start) + draft.slice(file.end))
+              setDraftCaret(file.start)
+              requestAnimationFrame(() => {
+                if (editor.current) setEditorCaret(editor.current, file.start)
+              })
+              return
+            }
+            if (window.getSelection()?.isCollapsed && tokenIndex >= 0 && draft[tokenIndex] === skillMarker) {
+              event.preventDefault()
+              const index = draft.slice(0, tokenIndex).split(skillMarker).length - 1
+              const skills = selectedSkills.filter((_, skillIndex) => skillIndex !== index)
+              const text = draft.slice(0, tokenIndex) + draft.slice(tokenIndex + 1)
+              if (composerStore) composerStore.patch({ selectedSkills: skills, draft: text })
+              else {
+                onSkills(skills)
+                onDraft(text)
+              }
+              setDraftCaret(tokenIndex)
+              requestAnimationFrame(() => {
+                if (editor.current) setEditorCaret(editor.current, tokenIndex)
+              })
+              return
+            }
+            if (event.key === 'Enter' && (event.shiftKey || mobile)) {
+              event.preventDefault()
+              document.execCommand('insertLineBreak')
+              acceptInput()
+              return
+            }
+            keyDown(event)
+            if (!disabled && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing)
+              onEscape?.()
+          }}
+          onPaste={(event) => {
+            paste(event)
+            if (event.defaultPrevented) return
+            event.preventDefault()
+            insertText(event.clipboardData.getData('text/plain'))
+          }}
+          onCopy={copyFileReferences}
+          onCut={copyFileReferences}
+          className={cn(
+            'composer-draft w-full overflow-y-auto whitespace-pre-wrap break-words text-foreground outline-none empty:before:content-[attr(data-placeholder)]',
+            mobile
+              ? 'min-h-[30px] max-h-[min(180px,28dvh)] px-0 py-0 text-base leading-6 empty:before:text-muted-foreground/70'
+              : 'min-h-6 max-h-[180px] px-0 py-0 text-sm leading-[1.5] tracking-normal empty:before:text-muted-foreground/55',
+            !mobile && hint && 'ui-clear-end-tab',
+          )}
+        />
+        {!mobile && hint && (
+          <>
+            <span id="composer-next-step" className="sr-only">
+              按 Tab 填入：{hint}
+            </span>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-1 right-1 rounded border border-border/70 px-1 text-[10px] leading-4 text-muted-foreground/70"
+            >
+              Tab
+            </span>
+          </>
         )}
-      />
-      {!mobile && hint && (
-        <>
-          <span id="composer-next-step" className="sr-only">
-            按 Tab 填入：{hint}
-          </span>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute top-1 right-1 rounded border border-border/70 px-1 text-[10px] leading-4 text-muted-foreground/70"
-          >
-            Tab
-          </span>
-        </>
-      )}
+      </div>
       {fileRefNotice && (
         <span role="status" className="sr-only">
           {fileRefNotice}
@@ -875,7 +877,7 @@ export function ComposerEditor({
               }
             }}
             onPointerLeave={schedulePreviewClose}
-            className="w-[min(360px,calc(100vw-32px))] p-3 text-xs"
+            className="w-80 max-w-[calc(100vw-32px)] rounded-xl p-2.5 text-[length:var(--text-chrome-sm)]"
           >
             {activePreviewRef && (
               <div className="flex flex-col gap-2">

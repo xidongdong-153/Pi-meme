@@ -583,9 +583,7 @@ export function ImageGenerationSettings({ api, hostLabel }: { api?: ImageGenerat
                         onClick={() => setDraft((prev) => (prev ? { ...prev, quality } : prev))}
                         className={cn(
                           'whitespace-nowrap rounded-md py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                          active
-                            ? 'bg-card font-medium text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground',
+                          active ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
                         )}
                       >
                         {qualityLabels[quality]}
