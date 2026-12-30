@@ -49,9 +49,34 @@ typography:
     lineHeight: 1.4
   heading:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
-    fontSize: 28px
+    fontSize: 18px
     fontWeight: 600
-    lineHeight: 1.25
+    lineHeight: 1.3
+  chrome-page:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+    fontSize: 18px
+    fontWeight: 600
+    lineHeight: 1.3
+  chrome-title:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+    fontSize: 14.5px
+    fontWeight: 600
+    lineHeight: 1.35
+  chrome-base:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 1.45
+  chrome-sm:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+    fontSize: 12px
+    fontWeight: 400
+    lineHeight: 1.45
+  chrome-xs:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+    fontSize: 11px
+    fontWeight: 500
+    lineHeight: 1.35
   markdown-h1:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
     fontSize: 1.45em
@@ -82,32 +107,33 @@ components:
   button-primary:
     backgroundColor: '{colors.teal-accent}'
     textColor: '{colors.obsidian-canvas}'
-    typography: '{typography.sans}'
+    typography: '{typography.chrome-base}'
     rounded: '{rounded.md}'
-    height: 36px
-    padding: '8px 16px'
+    height: 32px
+    padding: '6px 12px'
+    description: '桌面默认目标尺寸 h-8（32px）；sm 为 28px，xs 为 24px；移动端 [data-mobile-web] 保持 >= 36px 触控热区'
   button-secondary:
     backgroundColor: '{colors.slate-elevated}'
     textColor: '{colors.mist-ink}'
-    typography: '{typography.sans}'
+    typography: '{typography.chrome-base}'
     rounded: '{rounded.md}'
-    height: 36px
-    padding: '8px 16px'
+    height: 32px
+    padding: '6px 12px'
   button-ghost:
     backgroundColor: transparent
     textColor: '{colors.muted-slate}'
-    typography: '{typography.sans}'
+    typography: '{typography.chrome-base}'
     rounded: '{rounded.md}'
-    height: 36px
-    padding: '8px 16px'
-    description: '默认 size=default（h-9 px-4 py-2）；紧凑工具按钮显式使用 size=xs（h-7 px-2）'
+    height: 32px
+    padding: '6px 12px'
+    description: '桌面默认目标尺寸 h-8（32px）；紧凑工具按钮显式使用 sm（h-7 / 28px）或 xs（h-6 / 24px）；移动端保持 >= 36px 触控热区'
   button-destructive:
     backgroundColor: '{colors.rose-error}'
     textColor: '{colors.obsidian-canvas}'
-    typography: '{typography.sans}'
+    typography: '{typography.chrome-base}'
     rounded: '{rounded.md}'
-    height: 36px
-    padding: '8px 16px'
+    height: 32px
+    padding: '6px 12px'
   composer-shell:
     backgroundColor: '{colors.ink-surface}'
     textColor: '{colors.mist-ink}'
@@ -116,20 +142,37 @@ components:
   badge-default:
     backgroundColor: '{colors.teal-accent}'
     textColor: '{colors.obsidian-canvas}'
-    typography: '{typography.small}'
+    typography: '{typography.chrome-xs}'
     rounded: '{rounded.pill}'
     padding: '2px 8px'
+  dialog-confirm:
+    backgroundColor: '{colors.ink-surface}'
+    textColor: '{colors.mist-ink}'
+    typography: '{typography.chrome-sm}'
+    rounded: '{rounded.large}'
+    padding: 20px
+    width: 400px
+    description: '确认型小弹窗（删除会话、移除项目、撤回消息等）：max-w-[400px] p-5 gap-3，标题使用 L3（14.5px），说明使用 L1（12px），目标对象使用 L2（13px）'
+  dialog-form:
+    backgroundColor: '{colors.ink-surface}'
+    textColor: '{colors.mist-ink}'
+    typography: '{typography.chrome-sm}'
+    rounded: '{rounded.large}'
+    padding: 20px
+    width: 480px
+    description: '表单与详情弹窗：max-w-md（448px）至 max-w-lg（512px），p-5，复用 L3 标题、L1 标签与 h-8 控件'
   popover-surface:
     backgroundColor: '{colors.ink-surface}'
     textColor: '{colors.mist-ink}'
-    typography: '{typography.sans}'
+    typography: '{typography.chrome-sm}'
     rounded: '{rounded.popover}'
     padding: 16px
     width: 288px
+    description: '标准信息/表单 Popover 内边距 12–16px；菜单型 Popover（Dropdown/Context/Select）收敛为 p-1（4px）'
   tab-item:
     backgroundColor: transparent
     textColor: '{colors.muted-slate}'
-    typography: '{typography.small}'
+    typography: '{typography.chrome-sm}'
     rounded: '{rounded.md}'
     padding: '0 8px'
 ---
@@ -149,6 +192,16 @@ Pi meme 的界面面向长时间沉浸在聊天、项目与工具面板中的本
 - **字阶随设置等比缩放**：界面字号 `uiSize`（默认 `14px`，范围 `12–20`）与代码字号 `codeSize`（默认 `13px`，范围 `10–24`）独立调节；`.chat-surface` 正文默认比界面字号收敛 `1px`。
 - **细线分层而非重阴影**：暗色 `.content-frame` 边框透明，浅色启用 `1px` `--surface-hairline`；侧栏默认不透明无模糊。
 - **克制且响应快的动效**：统一 `cubic-bezier(0.22, 1, 0.36, 1)`，优先 `opacity` 与 `transform`，完整接入双层 `reduced-motion` 守卫。
+
+### 统一视觉思想（Desktop Craft Principles）
+
+本节定义全仓各表面（侧栏、对话区、弹窗与浮层、一级功能页、设置弹框、右侧工作台）共同遵循的目标设计原则。尚未落地的存量代码差异见文末 [已知代码偏差与待收敛项](#已知代码偏差与待收敛项)。
+
+1. **内容为主、容器退后**：分组容器与元数据主动退让（字号降一档、常规字重 `400`、柔和次要灰），把高对比度与主字阶留给用户真正扫读与点击的内容实体（典型例子：侧栏会话名 > 项目名 = 相对时间）。
+2. **窄而稳的 5 档桌面字阶**：桌面端全部控件、菜单、弹窗与页面标题收敛在 `11px–18px` 窄区间内，杜绝 `24–28px` 网页巨型标题和 `18px` 压迫式弹窗标题。
+3. **亮度、对齐与留白优先于粗体和边框**：全屏大面积保持 `400` 常规字重，仅标题与主 CTA 使用 `500–600`；通过三阶亮度（主前景 / 柔灰 / 弱灰）与清晰缩进建立层次，避免无意义的卡片嵌套边框。
+4. **小字配足留白与收敛列宽**：小字号不等于挤压。通过充裕的单行高度、清晰的分组呼吸距和居中收敛的内容列宽（一级功能页约 `max-w-3xl` / `768px`），在桌面宽屏上留出通透画布。
+5. **图文同重（Icon–Text Optical Parity）**：同行图标与文字保持一致的视觉重量、比例与亮度阶梯（约 `1.0x–1.1x` 字身比例、收敛描边重量、同步 hover/选中态亮度），避免图标比字大或线比字粗导致头重脚轻。
 
 ## Colors
 
@@ -183,20 +236,46 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
 
 ## Typography
 
+桌面端通过 **三条互不打架的字阶线** 保持全局比例一致：**桌面控件线（Chrome）**、**阅读正文线（Content）** 与 **代码线（Code）**。
+
+### 三条字阶线与 5 档桌面控件字阶（目标契约）
+
+**桌面控件线（Chrome）**：覆盖侧栏、顶栏、菜单、弹窗、Popover、表单控件、按钮、一级功能页与右侧工作台标题/列表。所有 Token 声明在 `:root` 并使用 `clamp(...)` 上限阻尼，确保在调节 `uiSize`（`12–20`）时保持桌面精致比例且**免疫 Radix Portal 逃逸**（`uiSize = 14` 为默认值）。
+
+| 档位             | Token                 | 默认值（`uiSize=14`） | 阻尼公式                                            | 字重 / 行高                 | 亮度层级                             | 适用场景                                                                                                                |
+| ---------------- | --------------------- | --------------------- | --------------------------------------------------- | --------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| **L4 页面标题**  | `--text-chrome-page`  | `18px`                | `clamp(16px, calc(var(--text-ui) + 4px), 20px)`     | `600` / `1.3`               | `foreground`                         | 一级页面顶标题（定时任务、插件、资料空间）、设置大标题                                                                  |
+| **L3 弹框/区块** | `--text-chrome-title` | `14.5px`              | `clamp(13.5px, calc(var(--text-ui) + 0.5px), 17px)` | `600` / `1.35`              | `foreground`                         | `DialogTitle`（确认/表单/详情弹窗）、空态标题（如“暂无定时任务”）、`SettingsGroup` 标题、卡片主标题                     |
+| **L2 主体交互**  | `--text-chrome-base`  | `13px`                | `clamp(12px, calc(var(--text-ui) - 1px), 16px)`     | `400`（激活 `500`）/ `1.45` | `foreground`                         | 侧栏会话名、侧栏主导航、输入框、提示条主文、表单输入值、确认弹窗目标对象、`SettingsRow` 主标题、主要按钮                |
+| **L1 容器/副文** | `--text-chrome-sm`    | `12px`                | `clamp(11px, calc(var(--text-ui) - 2px), 14.5px)`   | `400` / `1.45`              | `muted-foreground` / `foreground/75` | 侧栏项目名 & 相对时间、`DialogDescription`、卡片副说明、菜单项（Dropdown/Context/Select）、紧凑按钮、空态说明、表单标签 |
+| **L0 分组微标**  | `--text-chrome-xs`    | `11px`                | `clamp(10.5px, calc(var(--text-ui) - 3px), 13px)`   | `500` / `1.35`              | `muted-foreground/80`                | 侧栏分组头（已固定/项目/最近）、设置目录分组头、`再显示 N 项`、Badge 徽章、快捷键键帽、次级角标                         |
+
+> **短语义工具类约定**：后续样式收敛时应在 `packages/app-ui/src/global.css` 的 `@theme` 中暴露 `text-chrome-page`、`text-chrome-title`、`text-chrome-base`、`text-chrome-sm`、`text-chrome-xs`，替代冗长的 `text-[length:var(--text-chrome-*)]`。
+
+**阅读正文线（Content）**：桌面聊天区 `.chat-surface` 与 `.composer-dock` 使用 `--chat-body-size: max(12px, calc(var(--text-ui) - 1px))`（默认 `14px` UI 下正文为 `13px`，与 `L2` 自然齐平）、`--conversation-line-height: 1.62`、`--conversation-block-gap: 0.85em`，允许随 `uiSize` 正常缩放以保障长文阅读舒适度。
+
+**代码线（Code）**：全局代码 `--code-size` 默认 `13px`（允许整数 `10–24`）；`.chat-surface` 内代码收敛为 `max(11.5px, calc(var(--code-size) - 1px))`。
+
+### Portal 免疫与 `rem` 治理契约
+
+- 运行时 `applyAppearance`（`packages/config/src/ui/settings/theme/apply.ts`）将 `root.style.fontSize` 设为 `(16 * uiSize) / 14 + 'px'` 并写入 `--text-ui`。`packages/app-ui/src/global.css` 仅在 `.chat-surface` / `.composer-dock` 作用域内覆写了 `--text-sm` 与 `--text-xs`。
+- 所有 Radix Portal 浮层（Dialog、Popover、DropdownMenu、ContextMenu、Select）均挂载在 `document.body` 下，脱离了 `.chat-surface`，直接吃到未阻尼的全局 `rem`（例如 `uiSize=16` 时 `text-lg` 会线性膨胀到 `~20.6px`）。
+- **硬规则**：
+  - 全部 `packages/ui/src/components/ui/` 基础原语与 Portal 浮层必须消费 Chrome 字阶（`--text-chrome-*`），不得依赖未阻尼的全局 `text-lg` / `text-sm` / `text-xs`。
+  - 业务层禁止在常规桌面 UI 中裸写 `text-[11px]`–`text-[15px]`，也不得在 `DialogTitle` 上使用 `text-lg` / `text-xl`。仅微尺寸徽章（如 `8.5px` 附件扩展名徽章、`0.625rem` 来源微标）保留豁免。
+
+### 字体族、Markdown 与数字排版
+
 - **默认字体族**（`packages/ui/src/tokens.css` 与 `packages/config/src/shared/settings/themes.ts`）：
   - UI / 正文（`--font-ui`、`--font-sans`、`--font-content`）：`-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif`（由操作系统回退 CJK 字形）。
   - 等宽 / 代码（`--font-code`、`--font-mono`）：`ui-monospace, SFMono-Regular, Menlo, monospace`。用户可在外观设置中自行选择已安装字体（`packages/config/src/ui/settings/browser-fonts.ts` 收录了 `JetBrains Mono` 等浏览器候选名）。
   - 根渲染设置：`font-synthesis: none`、`-webkit-font-smoothing: antialiased`。`fontStyles` 按 `ui` / `content` / `code` 三个角色映射到 `weight: 400 | 700` 与 `style: normal | italic`。
-- **动态缩放与 `.chat-surface` 阶梯**（`packages/config/src/ui/settings/theme/apply.ts`、`packages/app-ui/src/global.css`）：
-  - 默认 `uiSize: 14`（允许整数 `12–20`），运行时设 `root.style.fontSize = (16 * uiSize) / 14 + 'px'` 并写入 `--text-ui`。
-  - 默认 `codeSize: 13`（允许整数 `10–24`），`.chat-surface` 内代码收敛为 `max(11.5px, calc(var(--code-size) - 1px))`。
-  - 桌面聊天区 `.chat-surface` 与 `.composer-dock` 使用 `--chat-body-size: max(12px, calc(var(--text-ui) - 1px))`（14px UI 下正文为 `13px`）、`--text-xs: max(11px, 0.75rem)`、`--conversation-line-height: 1.62`、`--conversation-block-gap: 0.85em`。
 - **Markdown 排版**：
   - 对话区（`packages/conversation/src/ui/chat/content/markdown.css`）：h1 `1.45em / 650 / -0.02em / 1.3`，h2 `1.22em / 620 / -0.015em / 1.35`，h3 `1.08em / 600 / -0.01em / 1.4`，h4 `1em / 600 / 1.45`，h5–h6 `0.92em / 550 / 1.45`；段落开启 `hanging-punctuation: first allow-end last`。
   - 文件预览（`packages/workbench-tools/src/ui/file-directory/files.css`）：`max-width: 72ch`、`line-height: 1.75`；h1 `1.65em`、h2 `1.35em`、h3 `1.15em`。
   - Swarm 消息板（`packages/app-ui/src/panels/swarm-panel.css`）：`13px / 1.6`、`--conversation-block-gap: 0.45em`、h1 `1.18em`。
   - CJK 强调修复：`packages/conversation/src/ui/chat/content/markdown-cjk.ts` 使用私有区哨兵 `\uE000` 修正 CommonMark 在中文紧邻标点时 `**` / `*` / `~` 侧翼失效，并将单软换行转为 `<br>`。
-- **数字与移动端输入**：编辑器行号、查找计数、上传进度、文件引用行号、上下文窗口指标与分页计数统一使用 `font-variant-numeric: tabular-nums`。独立 Web 移动端 `[data-mobile-web]` 下设置页与文件工作台输入控件强制 `font-size: 16px` 防止 iOS 自动缩放。
+- **数字与移动端输入**：编辑器行号、查找计数、上传进度、文件引用行号、侧栏相对时间、上下文窗口指标与分页计数统一使用 `font-variant-numeric: tabular-nums`。独立 Web 移动端 `[data-mobile-web]` 下设置页与文件工作台输入控件强制 `font-size: 16px` 防止 iOS 自动缩放。
 
 ## Layout
 
@@ -221,21 +300,51 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
 | **L0 宏观隔离**      | `--space-6` | `32px`  | `8`       | 宽屏页面上下首尾留白、欢迎态/空态大区块断开、桌面对话跨轮次上限                                                           |
 
 - **硬规则**：禁用 Tailwind 分数档（`0.5/1.5/2.5/3.5` = `2/6/10/14px`）与裸值（`5/7/10/14/18px`）用于常规布局；阶梯外 4px 倍数（`20px`/`5`、`28px`/`7`）按所属层级归并至 `16`/`24`/`32`；严格遵守 `页/弹框外边距 ≥ 大分区 ≥ 卡片间/常规组间 ≥ 卡片内边距 ≥ 组内 > 微元素`，同级容器须锁同一档位。
-- **五类豁免边界（不作机械替换）**：
-  1. **微尺寸只读徽章/药丸（高 `≤ 20px`）**：`Badge`、`skill-origin-badge`、附件扩展名徽章、行内 `@` 引用药丸允许 `py-0.5`（`2px`）垂直光学补偿，水平收敛至 `px-2`/`px-1`（`8/4px`）。
+- **特殊间距与不可压缩边界清单（7 类，不作机械替换）**：
+  1. **微尺寸只读徽章与药丸（高 `≤ 20px`）**：`Badge`、`skill-origin-badge`、附件扩展名徽章、行内 `@` 引用药丸允许 `py-0.5`（`2px`）垂直光学补偿，水平收敛至 `px-2`/`px-1`（`8/4px`）。
   2. **几何/物理必然微距**：`Switch` `p-0.5`（`h-6` 包 `size-5` 拇指）、`ScrollArea` `p-[1px]`、`Slider` 半径 `8px`、`1–2px` 分割线/描边/拖拽指示线。
   3. **行内光学基线对齐**：活动行等 `mt-[0.16em]`。
-  4. **数据密集图表与触控热区**：热力图/柱状图格子 `gap-[1px]`/`gap-[2px]`；移动端触控热区（`≥ 36px` 按钮、`≥ 44px` 列表行）用 `min-h` 保障，不靠 `py-3.5` 拼凑。
+  4. **数据密集图表与移动端触控热区**：热力图/柱状图格子 `gap-[1px]`/`gap-[2px]`；移动端触控热区（`≥ 36px` 按钮、`≥ 44px` 列表行）用 `min-h` 保障，不靠 `py-3.5` 拼凑。
   5. **会话末尾↔输入坞阅读缓冲带（脱离 `L0 = 32px` 上限与密度缩放）**：主聊天与侧聊（含配对输入框的 `Conversation`，不含只读 `agentOnly` 子 Agent 记录）的滚动容器底部使用固定 `px` 的 `--conversation-composer-gap`（桌面 `72px`、`[data-mobile-web]` `48px`），配合 `composer-dock` 顶部缝隙 `pt-1`，使阅读终点与输入锚点解耦；内容短于视口时由 `flex-1` 余高自然吸收，内容溢出后无论完成态或展开进行中均稳定落回同一底垫。
+  6. **绝对定位避让槽与浮层安全底垫（脱离 `--theme-space-scale`）**：`.ui-clear-end-close`（`32px`）、`.ui-clear-end-indicator`（`28px`）、`.ui-clear-end-tab`（`40px`）、`.ui-clear-end-fullscreen`（`56px`）、`.swarm-board-list-padded` 及移动端 `env(safe-area-inset-*)` 均使用固定值，禁止被密度缩放压缩导致文字与绝对定位按钮重叠。
+  7. **桌面呼吸留白与侧栏层级几何（目标契约，不随密度缩放压扁）**：一级功能页顶部起始留白 `28–32px`，空态上方留白 `40px`（`mt-10`）且说明限宽 `max-w-md`；侧栏分组标题上方留白 `16–20px`、与首项距 `4–6px`，会话相对项目名左缩进 `16–20px`，侧栏会话行高 `min-h-[30px]`、主导航行高 `min-h-8`，桌面标准控件固定 `h-8`（`32px`）。
 - **亲密性量化准则与 5 类界面配比**：核心不等式 **`组内间距 ≤ 组间间距 / 2`**（跨 1–2 档，严禁 `组内 ≥ 组间` 或 `> 0.75 × 组间`）。组标题须满足 `上距 ≥ 2 × 下距`（如 `16px / 4–8px`）。
 
-| 界面类型                             | 外边距                                          | 大分区                                      | 组间/卡片间              | 卡片/项内边距                        | 标题↔说明 / 标签↔控件                           | 图标↔文字             |
-| ------------------------------------ | ----------------------------------------------- | ------------------------------------------- | ------------------------ | ------------------------------------ | ----------------------------------------------- | --------------------- |
-| **设置页**（桌面 / 移动）            | 桌 `24` / 移 `16`                               | `24`                                        | `16`                     | 卡 `16`；`SettingsRow` `16/12`       | 组头↔卡 `8`；标签↔控件 `8`；行内标题↔副说明 `4` | 导航 `8` / 行内 `4`   |
-| **聊天页**（对话 + 输入）            | 桌 `.chat-content-column`（最小 `16`）/ 移 `16` | `24`（跨轮次）；底垫 `72` / 移 `48`（豁免） | `16`（过程→回复 / 块间） | 气泡 `8/16`；输入卡 `12`（紧凑 `8`） | `8`（卡片头↔正文）；过程内部 `4–8`              | `4`                   |
-| **独立卡片**（插件/定时/技能/MCP）   | 页管 `24` / 移 `16`                             | `24`                                        | `16`                     | `16`（紧凑 `12`）                    | 标题↔说明 `4`（行内）或 `8`（独立头）           | 徽章 `4` / 主图标 `8` |
-| **侧栏列表**（左栏/设置目录/文件树） | `8`（目录 `12`）                                | `16`                                        | `4` 或 `0`（`h-8` 行）   | 行 `px-2`（目录 `px-3`）             | 组头↔首项 `4–8`                                 | 导航 `8` / 树 `4`     |
-| **弹窗 & Popover**                   | `Dialog` `24`；`Popover` `16`（菜单 `4`）       | `24`                                        | `16`                     | 子卡 `12–16`；菜单项 `8`             | `Dialog` 头 `8`                                 | `4–8`                 |
+| 界面类型                             | 外边距                                                               | 大分区                                      | 组间/卡片间              | 卡片/项内边距                        | 标题↔说明 / 标签↔控件                           | 图标↔文字             |
+| ------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------- | ------------------------ | ------------------------------------ | ----------------------------------------------- | --------------------- |
+| **一级功能页**（定时/插件/资料）     | 居中 `max-w-3xl`（表格上限 `max-w-4xl`）；顶留白 `28–32`             | `24–32`                                     | `12–16`                  | 提示条 `16/12`；卡 `16`              | 标题↔副文 `4`；空态上距 `40`                    | `8` / 紧凑 `4`        |
+| **设置页**（桌面 / 移动）            | 桌 `24` / 移 `16`                                                    | `24`                                        | `16`                     | 卡 `16`；`SettingsRow` `16/12`       | 组头↔卡 `8`；标签↔控件 `8`；行内标题↔副说明 `4` | 导航 `8` / 行内 `4`   |
+| **聊天页**（对话 + 输入）            | 桌 `.chat-content-column`（最小 `16`）/ 移 `16`                      | `24`（跨轮次）；底垫 `72` / 移 `48`（豁免） | `16`（过程→回复 / 块间） | 气泡 `8/16`；输入卡 `12`（紧凑 `8`） | `8`（卡片头↔正文）；过程内部 `4–8`              | `4`                   |
+| **侧栏列表**（左栏/设置目录/文件树） | `8`（目录 `12`）                                                     | `16–20`（分组上距）                         | `0–2`（靠行高留白）      | 行 `px-2`；会话缩进 `16–20`          | 组头↔首项 `4–6`                                 | 导航 `8` / 项目 `6–8` |
+| **弹窗 & Popover**                   | 确认 `20`（`max-w-[400px]`）；表单 `20`；Popover `12–16`（菜单 `4`） | `12–16`（确认 `gap-3`）                     | `12–16`                  | 子卡 `12`；菜单项 `px-2 py-1`        | `Dialog` 头 `6–8`                               | `4–8`                 |
+
+### 当前字号体系下的五大界面布局分配指导
+
+1. **左侧栏（Sidebar）** — _内容为主、容器退后_
+   - **一级导航**（新聊天 / 定时任务 / 插件 / 设置）：`L2 (13px)`、`font-normal`、`foreground/90`（激活 `foreground` + `font-medium`），图标 `size-3.5`（`14px`），行高 `min-h-8`（`32px`），图标↔文字 `8px`。
+   - **分组标题**（已固定 / 项目 / 最近）：`L0 (11px)`、`font-medium`、`muted-foreground/80`，上方留白 `16–20px`、下距 `4–6px`；右侧操作图标（如 `⋮`、`筛选`）为 `12px`（`size-3`、`strokeWidth 1.5–1.6`），同色阶低对比度。
+   - **项目行（容器退后）**：文件夹图标 `12–13px`（`size-3` / `size-[13px]`、`strokeWidth 1.5–1.6`）+ 项目名 **`L1 (12px)`** + **`font-normal`**（禁止 `font-semibold` 压过会话）+ `muted-foreground`（hover 或当前项目时图标与文字同步提亮）；右侧 `+` / `⋮` 图标同为 `12–13px`、同描边阶梯。
+   - **会话行（主角突出）**：会话名 **`L2 (13px)`**、`font-normal`、`foreground`（非当前项可 `foreground/90`），相对项目名左缩进 `16–20px`，单行高度 `min-h-[30px]`，行间 `0–2px` 靠行高留白。
+   - **右侧相对时间（`6d`）与辅助元信息**：**`L1 (12px)`**、`tabular-nums`、`muted-foreground/75`，与项目名同属元数据层，字号与灰度保持一致。
+   - **展开更多（`再显示 N 项`）**：`L1 (12px)` 或 `L0 (11px)`、`muted-foreground`，与会话名左对齐。
+
+2. **聊天区与输入坞（Chat Workspace & Composer）**
+   - 阅读列与输入坞共用 `.chat-content-column`（最大 `48rem`），桌面正文 `13px / 1.62`（跟随 `uiSize`）。
+   - 新会话桌面端使用 `.composer-workspace-shell` 一体化圆角外框（`14px`）；工具栏触发器、模型/权限/命令/文件补全菜单统一使用 `L1/L2`（`12–13px`）、控件高 `h-7`/`h-8`；附件卡片保持单行 `h-8`。
+
+3. **弹窗与浮层（Dialogs, Popovers & Menus）** — _完整契约见 [overlays-dialogs.md](.impeccable/surfaces/overlays-dialogs.md)_
+   - **确认型小弹窗**（删除会话、移除项目、撤回消息、删除定时任务、清理存储等）：宽 `max-w-[400px]`、内边距 `p-5`（`20px`）、区块间距 `gap-3`（`12px`）；`DialogTitle` 使用 **`L3 (14.5px / 600)`**、`DialogDescription` 使用 **`L1 (12px / muted-foreground / leading-relaxed)`**；被操作目标对象（会话名/路径）用独立浅底块或清晰单行 **`L2 (13px / foreground)`** 展示；底部按钮统一 **`h-8`（`32px`）**、`px-3.5`、`L1–L2 (12–12.5px)`，不再使用 `h-9` 网页大按钮。
+   - **表单与配置弹窗**（新建任务、SSH、项目配置等）：宽 `max-w-md`（`448px`）至 `max-w-lg`（`512px`）、`p-5`、`L3` 标题 + `L1` 字段标签 + `h-8` 输入/选择控件 + `h-8` 底部按钮。
+   - **详情与快捷搜索弹窗**（会话/项目详情、会话搜索、文件快开）：宽 `max-w-md` 至 `max-w-xl`，只读键值行统一 `L1` 标签配 `L2` 值（`tabular-nums` 用于时间/计数/ID）。
+   - **Popover 与菜单**（Dropdown / ContextMenu / Select / 工具 Popover）：菜单类 `p-1`、行 `min-h-7` + `L1 (12px)` + 图标 `12–13px`（`size-3` / `size-[13px]`、`strokeWidth 1.5–1.6`）；信息/表单型 Popover `p-3`–`p-4`、标题 `L2 (13px / 500)`、正文与说明 `L1 (12px)`。
+
+4. **一级功能页与设置弹框（Schedules / Plugins / Assets / Settings）**
+   - **一级功能页**：内容列宽居中收敛在 `max-w-3xl`（`768px`；宽列表/表格页上限 `max-w-4xl`），顶部预留 `28–32px` 呼吸留白，不贴顶、不铺满整屏。页头左 **`L4 (18px / 600)`**、右 `h-8` + `L1 (12px)` 操作按钮；提示条与引导卡 `px-4 py-3`（卡片 `p-4`）、主文案 `L2 (13px)` + 副说明 `L1 (12px)`；空态轻量化（上距 `mt-10`、`L3 14.5px / 500` 标题 + `L1 12px` 限宽 `max-w-md` 说明，不堆大图标）。
+   - **设置弹框**：左目录分组头 `L0 (11px)` + 导航项 `L2 (13px)`；右主区页头 `L4 (18px)` + `L1 (12px)` 说明、`SettingsGroup` 标题 `L3 (14.5px)`、`SettingsRow` 主标题 `L2 (13px)` + 副说明 `L1 (12px)`，表单控件桌面默认 `h-8`。
+
+5. **右侧工作台面板与移动端隔离（Workbench Panels & Mobile Web）**
+   - **右侧工作台面板**：面板头 `h-10 px-3`、`L1` 标题与 Tab（`12px`），列表主项 `L2 (13px)`、元信息/次要操作 `L1 (12px)`、微标 `L0 (11px)`；侧边临时聊天沿用 `.chat-surface.composer-dock` 与主聊同宽约束。
+   - **独立 Web 移动端（`[data-mobile-web]`）**：全宽 `px-4`、可见输入控件强制 `font-size: 16px` 防 iOS 自动缩放、按钮 `>= 36px`、列表行 `>= 44px`；桌面 `h-8` 紧凑高度绝不得覆写移动端触控热区。
 
 - **真实视觉间距「单一责任人（Single-Owner）」法则**：
   - 边界实算 = `父单侧 padding + 子同侧 margin + 透明内壳 padding`；兄弟实算 = `前项下 margin/padding + 父 gap/space-y + 后项上 margin/padding + Half-Leading`。
@@ -274,18 +383,33 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
 
 所有基础交互优先复用 `@pi-meme/ui` 原语，图标统一遵循文件图标用 `FileIcon`（`packages/ui/src/components/file-icon.tsx`）、其余用 `lucide-react`。
 
+### 图文同重契约（Icon-Text Optical Parity）
+
+桌面端常规字重为 `400`，若同行图标继续沿用 `size-4`（`16px`）或 `lucide-react` 默认 `strokeWidth={2}`，会导致图标视觉高度和笔画重量明显压过同行文字，产生“头重脚轻”的割裂感。全仓图标必须按同行字阶联动：
+
+| 同行字阶                          | 图标目标尺寸                          | `lucide-react` 描边 (`strokeWidth`) | 典型场景                                      |
+| --------------------------------- | ------------------------------------- | ----------------------------------- | --------------------------------------------- |
+| **L0 (11px)** 分组头 / 微标       | `12px`（`size-3`）                    | `1.5–1.6`                           | 侧栏分组头右侧操作图标（`⋮`、筛选）、徽章内标 |
+| **L1 (12px)** 项目 / 菜单 / 紧凑  | `12–13px`（`size-3` / `size-[13px]`） | `1.5–1.6`                           | 项目行文件夹与右侧 `⋮`/`+`、菜单项、紧凑按钮  |
+| **L2 (13px)** 主导航 / 常规 / 项  | `14px`（`size-3.5`）                  | `1.75`                              | 一级导航、常规 `h-8` 按钮、列表主项           |
+| **L3 / L4 (14.5–18px)** 标题/大钮 | `15–16px`（`size-4`）                 | `1.75`                              | 弹窗标题图标、页面级标题或 `lg` 大操作钮      |
+
+- **亮度与交互态同步**：图标默认继承同行文字颜色（或至多再退 `10%` 亮度）；hover、选中、聚焦与禁用态必须随同行文字同步变化。
+- **首尾辅助图标同阶**：同一行左侧引导图标（如文件夹图标）与右侧辅助操作图标（如 `⋮`、`+`、筛选）保持相同的尺寸与描边阶梯，不在同一行混用一大一小两套图标。
+
 - **基础原语（`packages/ui/src/components/ui/`）**：
-  - `button.tsx`：6 变体（`default` / `destructive` / `outline` / `secondary` / `ghost` / `link`），6 尺寸（`default h-9` / `xs h-7` / `sm h-8` / `lg h-10` / `icon size-8` / `icon-sm size-7`），按压 `active:scale-[0.98]`。
-  - `input.tsx` / `textarea.tsx`：`h-9`（`textarea` `min-h-[60px] resize-none`），`rounded-lg border-border bg-background`，聚焦 `ring-2 ring-ring/20`，校验失败切 `destructive`。
-  - `card.tsx`：外框 `Card` 无内置内边距（`rounded-xl border-border bg-card shadow-sm`）；内边距 `p-4` 由 `CardHeader`（`gap-2 p-4`）、`CardContent` 与 `CardFooter` 各自承担，后两者通过 `data-slot` 相邻选择器仅在紧跟 `CardHeader`（或 `CardContent`）时 `pt-0`，独立渲染不塌陷。
-  - `badge.tsx`：`rounded-full px-2 py-0.5 text-xs font-semibold`（含 `success` / `warning` 变体；垂直 `2px` 属微尺寸徽章光学豁免）。
-  - `popover.tsx`：`rounded-2xl border-border/80 bg-popover p-4 shadow-xl`，`sideOffset=8`，`duration-150`。所有 Popover 显式指定展开方向，关闭动画结束前保留虚拟锚点。
-  - `dialog.tsx`：`rounded-xl border-border bg-card p-6 shadow-xl`，`max-w-lg max-h-[calc(100vh-4rem)]`，`duration-200`，内置嵌套弹窗焦点恢复；`DialogHeader` 用 `gap-2` 与固定 `.ui-clear-end-close` 避让右上角关闭钮，`DialogFooter` 用 `gap-2` 保障窄屏竖排间距。
-  - `dropdown-menu.tsx` / `context-menu.tsx`：`min-w-48 rounded-xl border-border bg-popover p-1 shadow-xl`，菜单项 `min-h-8 rounded-md px-2 py-2 text-xs`（`DropdownMenuRadioItem` 用固定 `.ui-clear-end-indicator` 与 `right-2` 指示器）。
-  - `select.tsx`：`h-9 rounded-lg`，弹层 `rounded-xl shadow-xl`，`SelectLabel` `px-2 py-1`、`SelectGroup` 相邻顶距 `mt-2`，`SelectItem` 用 Flex 尾置勾选槽与 `min-h-8 px-2 py-2`（与 `SelectLabel` 左缘对齐），`SelectSeparator` 用 `.ui-bleed-x-1` 随 `p-1` 等比贴合边缘。
+  以下列出目标桌面紧凑契约（`h-8` + Chrome 5 档字阶）；与当前源码尚存差距的项见 [已知代码偏差与待收敛项](#已知代码偏差与待收敛项)。
+  - `button.tsx`：6 变体（`default` / `destructive` / `outline` / `secondary` / `ghost` / `link`），目标桌面尺寸 `default h-8`（`px-3 text-chrome-base`，配 `size-3.5` 图标）/ `sm h-7`（`px-2.5 text-chrome-sm`，配 `size-3` 图标）/ `xs h-6`（`px-2 text-chrome-xs`，配 `size-3` 图标）/ `lg h-9`（配 `size-4` 图标）/ `icon size-7–8` / `icon-sm size-6–7`，不再全局写死 `[&_svg]:size-4`，按压 `active:scale-[0.98]`；移动端保持 `>= 36px` 热区。
+  - `input.tsx` / `textarea.tsx`：目标桌面 `input` `h-8` + `L2 (13px)`（`textarea` `min-h-[60px] resize-none` + `L2`），`rounded-lg border-border bg-background`，聚焦 `ring-2 ring-ring/20`，校验失败切 `destructive`；移动端强制 `16px`。
+  - `card.tsx`：外框 `Card` 无内置内边距（`rounded-xl border-border bg-card shadow-sm`）；内边距 `p-4` 由 `CardHeader`（`gap-2 p-4`）、`CardContent` 与 `CardFooter` 各自承担，后两者通过 `data-slot` 相邻选择器仅在紧跟 `CardHeader`（或 `CardContent`）时 `pt-0`，独立渲染不塌陷。`CardTitle` 对齐 `L3`/`L2`，`CardDescription` 对齐 `L1`。
+  - `badge.tsx`：`rounded-full px-2 py-0.5 text-chrome-xs font-semibold`（含 `success` / `warning` 变体；垂直 `2px` 属微尺寸徽章光学豁免）。
+  - `popover.tsx`：`rounded-xl`/`rounded-2xl border-border/80 bg-popover shadow-lg/xl`，内容型 `p-3–p-4`、菜单型 `p-1`，`sideOffset=6–8`，`duration-150`。所有 Popover 显式指定展开方向，关闭动画结束前保留虚拟锚点。
+  - `dialog.tsx`：`rounded-xl border-border bg-card shadow-xl`，目标默认 `p-5 gap-3 max-h-[calc(100vh-4rem)]`（确认型 `max-w-[400px]`、表单/详情型 `max-w-md`–`max-w-lg`），`duration-200`，内置嵌套弹窗焦点恢复；`DialogHeader` 用 `gap-1.5–2` 与固定 `.ui-clear-end-close` 避让右上角关闭钮，`DialogTitle` 目标 `L3 (14.5px / 600)`、`DialogDescription` 目标 `L1 (12px)`，`DialogFooter` 用 `gap-2` 配 `h-8` 按钮。
+  - `dropdown-menu.tsx` / `context-menu.tsx`：`min-w-48 rounded-xl border-border bg-popover p-1 shadow-xl`，菜单项 `min-h-7 rounded-lg px-2 py-1 text-chrome-sm`（`DropdownMenuRadioItem` 用固定 `.ui-clear-end-indicator` 与 `right-2` 指示器），图标 `12–13px`（`size-3` / `size-[13px]`、`strokeWidth 1.5–1.6`）。
+  - `select.tsx`：目标触发器 `h-8 rounded-lg text-chrome-base`，弹层 `rounded-xl p-1 shadow-xl`，`SelectLabel` `px-2 py-1 text-chrome-xs`、`SelectGroup` 相邻顶距 `mt-2`，`SelectItem` 用 Flex 尾置勾选槽与 `min-h-7 px-2 py-1 text-chrome-sm`（与 `SelectLabel` 左缘对齐），`SelectSeparator` 用 `.ui-bleed-x-1` 随 `p-1` 等比贴合边缘。
   - `switch.tsx`：`h-6 w-11 rounded-full`，白色圆形拇指 `size-5`。
   - `slider.tsx`：透明原生 `<input type="range">` 承载键盘/无障碍/命中，视觉层渲染 `8px` 凹槽、`primary` 渐变填充与 `16px` 滑块（Swarm 时间线收紧为 `4px / 12px`）。
-  - `scroll-area.tsx`、`separator.tsx`、`collapsible.tsx`（`CollapsibleSection` 支持 `panel` / `inline`，含 `onInvalidCapture` 自动展开校验错误项）、`form-field.tsx`。
+  - `scroll-area.tsx`、`separator.tsx`、`collapsible.tsx`（`CollapsibleSection` 支持 `panel` / `inline`，含 `onInvalidCapture` 自动展开校验错误项，标题 `L2` / 说明 `L1`）、`form-field.tsx`（标签 `L1`、间距 `gap-1.5–2`）。
 - **动效与状态组件（`packages/ui/src/components/`）**：
   - `fade-content.tsx`（`.ui-content-enter`，`180ms` `opacity 0.65 → 1`，不平移）
   - `crossfade-text.tsx`（`180ms` 同格交叉淡入，`reserve` 预留宽度）
@@ -315,10 +439,18 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
 - **Do** 为所有 Popover 显式指定展开方向，并在关闭动画结束前保留虚拟 Anchor；为图标按钮提供明确 `aria-label`。
 - **Do** 在正文图片、图像链接与用户/助手附件中只渲染纯圆角缩略图，仅对 Agent 过程图保留折叠入口。
 - **Do** 将独立 Web 移动端样式严格收口在 `[data-mobile-web]` 与 `!nativeWindow` 下，防止影响 Electron 桌面端。
+- **Do** 在桌面端遵循「内容为主、容器退后」：侧栏保持会话名（`L2 13px / foreground`）> 项目名（`L1 12px / regular / muted`）= 右侧相对时间（`L1 12px / tabular-nums / muted`）。
+- **Do** 为所有 Portal 浮层与基础原语消费带上限阻尼的 `--text-chrome-*` 字阶；确认弹窗保持紧凑宽度（`max-w-[400px]`）与 `L3/L1/L2` 字阶及 `h-8` 底部按钮。
+- **Do** 在桌面端遵循「图文同重」：图标尺寸按同行字阶联动（`L0 → 12px`、`L1 → 12–13px`、`L2 → 14px`、`L3/L4 → 15–16px`），描边收敛至 `strokeWidth 1.5–1.75`，并与同行文字保持颜色与 hover/选中态同步。
+- **Do** 将一级功能页内容居中收束至 `max-w-3xl`（宽表上限 `max-w-4xl`），顶部预留 `28–32px` 呼吸留白，靠留白和亮度分层而非粗体边框。
 - **Do** 复用 `cubic-bezier(0.22, 1, 0.36, 1)`、`opacity` 与 `transform`，并同步验证 `data-reduced-motion` 与浅/深双主题。
 
 ### Don't:
 
+- **Don't** 在侧栏给项目名加 `font-semibold` 或高对比前景压过会话列表，或在确认弹窗中使用 `text-lg` 标题与 `h-9` 网页大按钮。
+- **Don't** 在 `12–13px` 按钮、菜单项或列表行内沿用通用 `[&_svg]:size-4`（`16px`），或放任图标视觉高度超出同行字身、描边过粗抢戏造成头重脚轻。
+- **Don't** 在常规桌面 UI 中裸写 `text-[11px]`–`text-[15px]`，或依赖挂载于 `body` 下未阻尼的全局 `rem` 缩放。
+- **Don't** 把一级功能页（定时任务、插件、资料空间）的提示条与卡片横向拉满整块宽屏，或在空态堆砌巨型图标。
 - **Don't** 在平级菜单切换时使用左右滑动暗示前进/后退，或在父子层同时叠加入场动画。
 - **Don't** 为重播动画给整个业务树或输入框更换 `key` 导致重新挂载。
 - **Don't** 对整页使用 `transition: all`、模糊或大幅缩放，也不要添加弹跳、连环错峰入场或无意义的循环装饰动画。
@@ -329,7 +461,7 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
 
 ## Where it lives
 
-本文件仅维护视觉设计系统与 Token 契约；产品事实见 [PRODUCT.md](PRODUCT.md)，交互状态与动效接入规范见 [docs/ui-experience.md](docs/ui-experience.md)，移动端细节见 [docs/mobile-web.md](docs/mobile-web.md)，外观配置与主题导入见 [docs/configuration.md](docs/configuration.md)，包边界与开发约定见 [docs/development.md](docs/development.md)。页面级设计简报位于 `.impeccable/surfaces/`。
+本文件仅维护视觉设计系统与 Token 契约；产品事实见 [PRODUCT.md](PRODUCT.md)，交互状态与动效接入规范见 [docs/ui-experience.md](docs/ui-experience.md)，移动端细节见 [docs/mobile-web.md](docs/mobile-web.md)，外观配置与主题导入见 [docs/configuration.md](docs/configuration.md)，包边界与开发约定见 [docs/development.md](docs/development.md)。页面级设计简报位于 `.impeccable/surfaces/`（含 [chat-workspace.md](.impeccable/surfaces/chat-workspace.md)、[overlays-dialogs.md](.impeccable/surfaces/overlays-dialogs.md)、[settings-dialog.md](.impeccable/surfaces/settings-dialog.md)、[workbench-panels.md](.impeccable/surfaces/workbench-panels.md)、[mobile-web.md](.impeccable/surfaces/mobile-web.md)）。
 
 ### 规范源码入口
 
@@ -341,11 +473,18 @@ Frontmatter 中的 `colors` 采用扁平命名列出默认暗色（`obsidian-can
 - 对话、输入框与图像：`packages/conversation/src/ui/chat/composer/composer.css`、`packages/conversation/src/ui/chat/composer/composer-attachments.tsx`、`packages/conversation/src/ui/chat/composer/attachment-display.ts`、`packages/conversation/src/ui/chat/composer/composer-snowfall.tsx`、`packages/conversation/src/ui/chat/content/markdown.css`、`packages/conversation/src/ui/chat/content/markdown-cjk.ts`、`packages/conversation/src/ui/chat/content/message-image.tsx`、`packages/conversation/src/ui/chat/content/attachment-preview.tsx`、`packages/conversation/src/ui/interaction/user-input-panel.css`
 - 工作台与 Swarm：`packages/workbench-tools/src/ui/file-directory/files.css`、`packages/workbench-tools/src/ui/file-directory/file-tab-bar.tsx`、`packages/workbench-tools/src/ui/file-directory/file-selection-menu.tsx`、`packages/workbench-tools/src/ui/file-directory/file-find-bar.tsx`、`packages/app-ui/src/panels/swarm-panel.css`、`packages/app-ui/src/panels/swarm-graphs.css`、`packages/app-ui/src/panels/swarm-members.tsx`、`packages/config/src/ui/models/model-picker-popover.css`、`packages/config/src/ui/context-window/context-window.css`
 
-### 已知代码偏差（待后续修复）
+### 已知代码偏差与待收敛项
 
-以下问题为编写本规范时实查到的存量代码差异，尚未改动业务代码：
+以下问题为核对源码后记录的存量偏差与本轮新规范待落地项，本轮仅修订设计文档，尚未改动业务代码：
 
-1. **遗留 `transition-all`（3 处）**：`packages/app-ui/src/shortcuts/shortcut-settings.tsx`（L238）、`packages/conversation/src/ui/chat/composer/composer-toolbar.tsx`（L213）、`packages/conversation/src/ui/chat/conversation/chat-message.tsx`（L125）。
-2. **`.dark` / Tailwind `dark:` 变体与 `data-appearance` 漂移**：应用只写入 `:root[data-appearance='dark'|'light']`，不挂 `.dark` class 且未在样式中声明 `@custom-variant dark`；但 `packages/workbench-tools/src/ui/file-directory/files.css`（L1136-1141）使用 `.dark` 覆写 `--file-find-*`，`packages/ui/src/components/ui/badge.tsx`（L15-16）、`packages/ui/src/components/bento-skeleton.tsx`（L24）与 `packages/app-ui/src/settings/plugin-page.tsx`（L379）等处使用 Tailwind `dark:` 变体。
-3. **局部交互例外**：`packages/conversation/src/ui/chat/composer/composer-snowfall.tsx` 尚未联动 `data-reduced-motion`（仅按开关与可见性启停）；`packages/conversation/src/ui/interaction/user-input-panel.css`（L188-191）输入框聚焦仍使用 `--ring` 而非柔和 `--composer-focus-*`。
-4. **静态回退差值**：`packages/ui/src/tokens.css`（L63）静态回退 `--text-ui: 13px`，而 `packages/config/src/shared/settings/appearance.ts`（L22）默认 `uiSize: 14` 会在运行时覆盖为 `14px`。
+#### 存量偏差（待顺带修复）
+
+1. **`.dark` / Tailwind `dark:` 变体与 `data-appearance` 漂移**：应用只写入 `:root[data-appearance='dark'|'light']`，不挂 `.dark` class 且未声明 `@custom-variant dark`；但 `packages/workbench-tools/src/ui/file-directory/files.css`（L1132）使用 `.dark` 覆写变量，`packages/ui/src/components/ui/badge.tsx`（L15-16）、`packages/ui/src/components/bento-skeleton.tsx`（L24）与 `packages/app-ui/src/settings/plugin-page.tsx`（L379、L703）使用 Tailwind `dark:` 变体。
+2. **雪花装饰动效未联动减少动态效果**：`packages/conversation/src/ui/chat/composer/composer-snowfall.tsx` 尚未接入 `data-reduced-motion`（仅按开关与可见性启停）。
+
+#### 新字阶与布局契约待收敛清单
+
+1. **Token 与 `@theme` 补齐**：`packages/ui/src/tokens.css` 与 `packages/app-ui/src/global.css` 需补齐 `--text-chrome-page` / `--text-chrome-title`，将 `--text-chrome-base` 默认对齐 `13px`，并暴露短语义工具类（`text-chrome-*`）。
+2. **`packages/ui/src/components/ui/` 原语收口**：`dialog.tsx`（当前默认 `text-lg` / `text-sm` / `p-6` / `max-w-lg`）、`button.tsx`（当前默认 `h-9 text-sm` 且写死 `[&_svg]:size-4`）、`input.tsx` / `textarea.tsx`（当前 `h-9 text-sm`）、`select.tsx` 触发器（当前 `h-9 text-sm`）、`dropdown-menu.tsx` / `context-menu.tsx`（当前图标 `size-3.5`）、`popover.tsx`、`card.tsx`、`form-field.tsx`、`collapsible.tsx` 需按本规范收敛到 Chrome 5 档字阶、图文同重图标阶梯（含 `lucide-react` `strokeWidth 1.5–1.75`）与桌面 `h-8` 控件高度。
+3. **侧栏层级反转与图文同重收敛**：`packages/conversation/src/ui/workspace/sidebar/project-item.tsx`（当前 `font-semibold text-foreground/90`、图标 `size-3.5`）需去掉加粗、降为 `L1 (12px)` 柔灰，并将文件夹与右侧操作图标收敛为 `12–13px`（同步 hover）；分组头右侧图标收敛为 `12px`；`packages/conversation/src/ui/workspace/sidebar/session-item.tsx` 需升为 `L2 (13px)` 主前景色 + 左缩进 + `min-h-[30px]`，右侧相对时间对齐 `L1 (12px)`。
+4. **全仓业务表面收敛**：44 个使用 `DialogContent` 的文件（含 `packages/conversation/src/ui/workspace/sidebar/sidebar-menus.tsx` 的「永久删除会话」等确认弹窗与 `packages/app-ui/src/layout/confirm-dialog.tsx`）、22 个 `PopoverContent`、一级功能页（如 `packages/automation/src/ui/schedules/schedules-page.tsx`、`packages/app-ui/src/settings/plugin-page.tsx`、设置弹框）以及全仓 408 处裸写 `text-[...]` 待分批盘点收敛。

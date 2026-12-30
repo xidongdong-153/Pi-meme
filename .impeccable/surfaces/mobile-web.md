@@ -21,7 +21,7 @@ related_targets: ["packages/app-ui/src/layout/use-mobile-web.ts", "packages/app-
 
 - **严格桌面隔离**：共享业务组件仅通过可选 `mobile?: boolean` 分支切换行为，严禁底层组件读取 `window.innerWidth` 或 `matchMedia`；移动端 CSS 覆写必须收口于 `[data-mobile-web]` 作用域下，不污染桌面 `sidebarLayout` / `workspaceView` 偏好。
 - **无 Hover 与触控友好**：用户与 AI 消息渲染常驻触控操作栏，不得仅依赖 Hover 显隐；保持可触控热区（按钮 `>= 36×36px`，列表行 `>= 44px`）。
-- **输入法与 iOS 防缩放**：移动端可见 `<input>`、`textarea` 与 `contenteditable` 编辑区字号必须 `>= 16px`；抽屉/弹层搜索框必须 `autoFocus={false}` 防止软键盘遮挡列表；`ComposerEditor` 在移动端保持 `Enter` 换行而非提交。
+- **输入法与 iOS 防缩放**：移动端可见 `<input>`、`textarea` 与 `contenteditable` 编辑区字号必须 `>= 16px`；抽屉/弹层搜索框必须 `autoFocus={false}` 防止软键盘遮挡列表；`ComposerEditor` 在移动端保持 `Enter` 换行而非提交。桌面端新增的 Chrome 紧凑字阶（`L1/L2`）与 `h-8` 控件高度（详见 [DESIGN.md](../../DESIGN.md#typography)）不得覆写 `[data-mobile-web]` 的 `>= 16px` 输入字号及 `>= 36px` / `>= 44px` 触控热区。
 - **前后台与断点切换**：切回前台或网络恢复时静默刷新快照；宽度跨 `767px <-> 768px` 时无缝在全页设置与设置弹框间承接，会话状态与草稿不丢失；关闭抽屉立即设置 `inert` 与 `aria-hidden`。
 
 ## Source Authorities
