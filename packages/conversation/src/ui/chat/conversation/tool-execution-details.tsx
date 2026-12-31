@@ -10,6 +10,8 @@ function ToolExecutionDetailsContent({
   code,
   output,
   isScript = false,
+  headerMeta,
+  omitOutput = false,
   isRunning,
   isPaused,
   isError,
@@ -18,14 +20,20 @@ function ToolExecutionDetailsContent({
   code?: string
   output: string
   isScript?: boolean
+  headerMeta?: string
+  omitOutput?: boolean
   isRunning: boolean
   isPaused: boolean
   isError: boolean
   children?: React.ReactNode
 }) {
+  if (omitOutput && !code) return null
   const codeSection = code !== undefined && (
     <div key="code">
-      <div className="px-3 pt-2 font-sans text-xs">{isScript ? '执行脚本' : 'Shell'}</div>
+      <div className="flex items-center justify-between gap-2 px-3 pt-2 font-sans text-xs">
+        <span>{isScript ? '执行脚本' : 'Shell'}</span>
+        {headerMeta && <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">{headerMeta}</span>}
+      </div>
       {code && (
         <ExecutionSection
           text={code}
@@ -36,7 +44,7 @@ function ToolExecutionDetailsContent({
       )}
     </div>
   )
-  const outputSection = (
+  const outputSection = omitOutput ? null : (
     <div
       key="output"
       className={cn(codeSection && (isError ? 'border-b border-border/50' : 'border-t border-border/50'))}

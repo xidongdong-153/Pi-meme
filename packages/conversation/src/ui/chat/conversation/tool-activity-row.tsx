@@ -251,6 +251,23 @@ type ToolItem = Extract<ActivityItem, { type?: 'tool' }>
 
 const READ_SUMMARY_MAX_LINES = 12
 const READ_SUMMARY_MAX_CHARS = 1200
+const codemodeOutputHeaderPattern =
+  /^(?:Script completed|Script failed)\nWall time (\d+(?:\.\d+)?) seconds\nOutput:\n\n?/
+
+function executionCommand(item: ToolItem): string {
+  if (item.command) return item.command
+  const args = item.args as Record<string, unknown> | undefined
+  if (typeof args?.command === 'string') return args.command
+  if (typeof args?.CommandLine === 'string') return args.CommandLine
+  if (typeof args?.cmd === 'string') return args.cmd
+  return ''
+}
+
+function parseCodemodeOutput(text: string): { output: string; wallTime?: string } {
+  const match = codemodeOutputHeaderPattern.exec(text)
+  if (!match) return { output: text }
+  return { output: text.slice(match[0].length), wallTime: `${match[1]}s` }
+}
 
 function summarizeReadText(text: string): string {
   if (!text) return ''
@@ -290,6 +307,8 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
       ? item.args.code
       : undefined
   const isExecution = meta.kind === 'command' || script !== undefined
+  const executionCode = isExecution ? (script ?? executionCommand(item)) : undefined
+  const outputOmitted = isExecution && !isError && !isRunning && item.output === undefined && item.result === undefined
   const detailValue = isExecution || isImage || isError ? item.result : (item.result ?? item.args)
   const readOutput = () => {
     const output = item.output ?? formatDetailValue(detailValue)
@@ -319,7 +338,7 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
     (isFileMutation
       ? Boolean(filePatch)
       : Boolean(
-          isExecution ||
+          (isExecution && (!outputOmitted || Boolean(executionCode))) ||
           item.children?.length ||
           item.source ||
           hasDetailValue(item.output ?? detailValue) ||
@@ -329,6 +348,8 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
   return {
     meta,
     script,
+    executionCode,
+    outputOmitted,
     images,
     filePatch,
     isExecution,
@@ -365,6 +386,8 @@ function ToolActivityDetails({
     readRange,
     showFullPath,
     script,
+    executionCode,
+    outputOmitted,
     hasToolDetails,
   } = details
   const isError = item.status === 'error'
@@ -376,6 +399,10 @@ function ToolActivityDetails({
     () => (hasToolDetails && !filePatch ? details.readText() : ''),
     [details, hasToolDetails, filePatch],
   )
+  const codemodeOutput = React.useMemo(
+    () => (script !== undefined ? parseCodemodeOutput(rawText) : undefined),
+    [script, rawText],
+  )
   const displayText = React.useMemo(
     () => (isStandardFileRead && !isError ? summarizeReadText(rawText) : rawText),
     [isStandardFileRead, isError, rawText],
@@ -385,16 +412,6 @@ function ToolActivityDetails({
     [isExecution, filePatch, item.result],
   )
   const diffContent = React.useMemo(() => (diff ? <ToolDiff diff={diff} /> : undefined), [diff])
-  const args = item.args as Record<string, unknown> | undefined
-  const command =
-    item.command ||
-    (typeof args?.command === 'string'
-      ? args.command
-      : typeof args?.CommandLine === 'string'
-        ? args.CommandLine
-        : typeof args?.cmd === 'string'
-          ? args.cmd
-          : '')
   const imageOnly =
     isImageMedia &&
     hasImages &&
@@ -449,11 +466,13 @@ function ToolActivityDetails({
         <MemoFileToolDiff patch={filePatch} path={meta.fullPath} />
       ) : hasToolDetails ? (
         <div className="min-w-0">
-          {(!imageOnly || isError) && (
+          {(!imageOnly || isError) && (!outputOmitted || Boolean(executionCode)) && (
             <ToolExecutionDetails
-              code={isExecution ? (script ?? command) : undefined}
-              output={isExecution ? rawText : diff || displayText}
+              code={executionCode}
+              output={isExecution ? (codemodeOutput ? codemodeOutput.output : rawText) : diff || displayText}
               isScript={script !== undefined}
+              headerMeta={codemodeOutput?.wallTime}
+              omitOutput={outputOmitted}
               isRunning={isRunning}
               isPaused={isPaused}
               isError={isError}
@@ -461,9 +480,13 @@ function ToolActivityDetails({
               {diffContent}
             </ToolExecutionDetails>
           )}
-          {item.children?.map((child) => (
-            <NestedToolActivity key={child.id} tool={child} isLive={isLive} isPaused={isPaused} />
-          ))}
+          {Boolean(item.children?.length) && (
+            <div className="mt-1.5 mb-0.5 ml-2.5 flex flex-col gap-1 border-l border-border/60 pl-3">
+              {item.children!.map((child) => (
+                <NestedToolActivity key={child.id} tool={child} isLive={isLive} isPaused={isPaused} />
+              ))}
+            </div>
+          )}
           {!isError && <PluginToolCard tool={item} {...item.source} />}
         </div>
       ) : null}
@@ -483,7 +506,7 @@ function NestedToolActivityContent({
   const [open, setOpen] = React.useState(false)
   const toggle = React.useCallback(() => setOpen((previous) => !previous), [])
   return (
-    <div className="mt-1" data-parent-tool={tool.parentToolCallId}>
+    <div data-parent-tool={tool.parentToolCallId}>
       <ToolActivityRow item={tool} open={open} onToggle={toggle} isLive={isLive} isPaused={isPaused} />
     </div>
   )
