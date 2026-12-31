@@ -109,6 +109,7 @@ export type ActivityItem =
       result?: unknown
       startedAt?: number
       durationMs?: number
+      argsStreaming?: boolean
       permissionTrace?: ToolPermissionTrace
       status?: 'running' | 'success' | 'error'
     }

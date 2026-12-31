@@ -117,9 +117,10 @@ paths:
   - [activity-summary.ts](../packages/conversation/src/ui/chat/model/activity-summary.ts)
   - [tool-execution-details.tsx](../packages/conversation/src/ui/chat/conversation/tool-execution-details.tsx)（保持展示原始命令与输出，按需确认无需结构变更）
 - **拟议改动**：
-  - `parseToolMeta` 在命令类分支优先读取 `args?.toolSummary`（同时兼容字符串非空校验）。
-  - 对 `toolSummary` 做规范化清洗：去除首尾空白、折叠多余换行/空格、去掉末尾中英文句号、剥离冗余前缀（如「运行」「执行」）。
-  - 完成态收起行展示 `已运行 <toolSummary>`；运行态 `runningActivityLabel` 展示 `正在运行 <toolSummary>…`（或根据语境统一动词前缀，避免出现「正在运行 运行xxx」）。
+  - `parseToolMeta` 在命令类分支优先读取 `args?.toolSummary`（同时兼容字符串非空校验）；参数 schema 中 `toolSummary` 置于 `command` 之前，便于保留属性顺序的模型先吐出短摘要。
+  - 对 `toolSummary` 做规范化清洗：去除首尾空白、折叠多余换行/空格、去掉末尾中英文句号（含全角 `．`）、剥离冗余前缀（如「运行」「执行」）。
+  - 行内采用简洁稳态动作表达，去掉冗余「已」「了」前缀且不切换「正在 xxx…」进行时文案（如 `运行 <toolSummary>`、`读取 permission-guard.ts #L1–80`、`编辑 foo.ts`、`创建 bar.ts`）；外层收起态仅在无 `focus` 时使用 `runningActivityLabel`。
+  - **参数流延迟显示**：参数仍在流式生成（`argsStreaming: true`）且未进入执行时，隐藏 `update_focus` 切换；命令类仅在 `toolSummary` 清洗非空且 `command` 已开始出现时提前显示，否则等待参数流结束或进入执行后再呈现（避免先闪长命令再抖动）。
   - **历史记录 / 漏填兜底**：当不存在有效 `toolSummary` 时，对原始命令首行执行轻量清洗：
     - 反复剥离前导 `cd <path> &&` 或 `cd <path>;`（保留后续真实命令）；
     - 折叠连续空白；
@@ -132,10 +133,10 @@ paths:
   - [tool-activity-row.tsx](../packages/conversation/src/ui/chat/conversation/tool-activity-row.tsx)
 - **拟议改动**：
   - 在 `name.includes('read')` 兜底分支之前，显式识别内置特殊读取工具：
-    - `read_skill`：`已读取技能 ${args.name}`（无 `name` 时回退为 `已读取技能`）；
-    - `read_tool_output`：`已续读工具输出`（若存在 `offset` / `limit` 或短 `ref` 可作为轻量辅助信息展示）；
-    - `read_visualization`：`已读取可视化`（若参数含标识信息可附带简短对象名）。
-  - 对 `read` / `edit` / `write` 文件类工具，标题继续展示文件名（或当存在歧义/短路径更清晰时展示短相对路径），如 `已读取 router.go`；若 `read` 带有 `offset` / `limit`，可在标题或辅助元信息中弱化标出范围。
+    - `read_skill`：`读取技能 ${args.name}`（无 `name` 时回退为 `读取技能`）；
+    - `read_tool_output`：`续读工具输出`（若存在 `offset` / `limit` 或短 `ref` 可作为轻量辅助信息展示）；
+    - `read_visualization`：`读取可视化`（若参数含标识信息可附带简短对象名）。
+  - 对 `read` / `edit` / `write` 文件类工具，标题继续展示文件名（或当存在歧义/短路径更清晰时展示短相对路径），如 `读取 router.go`；若 `read` 带有 `offset` / `limit`，标题附带 `#L1–80` 形式的行范围。
   - 调整 `tool-activity-row.tsx` 中 `describeToolDetails` 对 `meta.kind === 'read'` 的一刀切屏蔽：
     - 对 `read_tool_output`、`read_skill`、`read_visualization` 等非纯路径读取工具允许展开查看参数/回执详情；
     - 对标准 `read` 工具，在展开态保留完整路径显示，并视实际需要提供参数范围或内容摘要，避免空 `fullPath` 时出现无箭头的「死行」。
@@ -220,10 +221,11 @@ paths:
    - 按 Antigravity 风格：改动 `+/-`（常显低饱和绿/红、悬停提亮）、耗时与 `>` 紧跟内容末尾并保持紧凑，耗时与箭头弱化，`0.0s` 不再刷屏；
    - 不含 `update_focus` 的旧会话平滑回退到带体量计数的组摘要与原有列表结构。
 2. **新会话路径（带 `toolSummary` 与 `update_focus`）**：发起会触发多阶段、多步工具调用的真实请求，核对：
-   - 新产生的 `bash` 调用收起态展示「已运行 <toolSummary>」，展开态展示原始命令与输出；在需要人工审批的权限模式下确认 `grants.consume` 校验正常放行，不因 `toolSummary` 误报参数篡改；
+   - 新产生的 `bash` 调用收起态展示「运行 <toolSummary>」（无冗余「已」「了」前缀，行内不切换「正在 xxx…」），展开态展示原始命令与输出；在需要人工审批的权限模式下确认 `grants.consume` 校验正常放行，不因 `toolSummary` 误报参数篡改；
+   - 参数流式生成中且尚未收到 `toolSummary` 与 `command` 时，命令行暂不提前渲染，避免先闪长命令再抖动；`update_focus` 参数流式生成中也暂不切换阶段标题；
    - 收起态实时显示最近一条 `update_focus` 的 `focus`，展开态按 `focus` 清晰分组，且成功的 `update_focus` 调用本身不作为杂乱工具行重复出现、也不触发审批弹窗。
 3. **反例构造**：
-   - 模型传入带句号或冗余前缀的 `toolSummary`（如 `运行检查目录。`）时，收起态不出现「已运行 运行检查目录。」；
+   - 模型传入带句号或冗余前缀的 `toolSummary`（如 `运行检查目录。`）时，收起态不出现「运行 运行检查目录。」；
    - 模型传入空字符串或漏填 `toolSummary` 时，回退到命令清洗兜底，不出现空白标题；
    - 模型连续调用两次相同 `focus` 时，展开态自动合并/去重，不出现重复的空阶段标题；
    - 模型传入超长、带句号或纯空白 `focus` 时，被 schema 拒绝或经规范化清洗截断，不破坏标题行布局；

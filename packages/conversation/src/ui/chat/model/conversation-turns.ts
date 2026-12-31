@@ -393,6 +393,7 @@ export function groupConversationTurns(
           const part = msg.content[pIdx]!
           if (part.type === 'toolCall' && part.id) {
             const toolRun = toolsMap[part.id]
+            const argsStreaming = msg === liveMessage && isAgentRunning && !completed[pIdx] && !toolRun
             turnItems.push({
               kind: 'activity',
               item: {
@@ -405,6 +406,7 @@ export function groupConversationTurns(
                 result: toolRun?.result,
                 startedAt: toolRun?.startedAt,
                 durationMs: toolRun?.durationMs,
+                ...(argsStreaming ? { argsStreaming: true } : {}),
                 ...(toolRun?.permissionTrace ? { permissionTrace: toolRun.permissionTrace } : {}),
                 children: nestedTools(part.id, toolsMap),
                 status: toolRun?.status || (isAgentRunning ? 'running' : 'success'),

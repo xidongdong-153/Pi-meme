@@ -22,12 +22,14 @@ export function groupMessageParts(
     const part = parts[i]!
     if (part.type === 'toolCall' && part.id) {
       const toolRun = toolsMap[part.id]
+      const argsStreaming = isLive && !completed[i] && !toolRun
       currentActivities.push({
         id: part.id,
         type: 'tool',
         name: part.name,
         args: part.arguments,
         result: toolRun?.result,
+        ...(argsStreaming ? { argsStreaming: true } : {}),
         ...(toolRun?.permissionTrace ? { permissionTrace: toolRun.permissionTrace } : {}),
         children: nestedTools(part.id, toolsMap),
         status: toolRun?.status || (isLive ? 'running' : 'success'),

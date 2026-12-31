@@ -257,16 +257,16 @@ export function createPermissionGuardExtension(options: PermissionGuardOptions):
       const baseShellTool =
         process.platform === 'win32' ? sdk.createPowerShellToolDefinition(cwd) : sdk.createBashToolDefinition(cwd)
       const shellToolParameters = Type.Object({
-        command: Type.String({
-          description: process.platform === 'win32' ? 'PowerShell command to execute' : 'Shell command to execute',
-        }),
-        timeout: Type.Optional(Type.Number({ description: 'Timeout in seconds (optional, no default timeout)' })),
         toolSummary: Type.Optional(
           Type.String({
             description:
               '简短动宾或名词短语概括命令目的（如「检查 Git 状态」「查看临时目录」「查询会话日志」），不加句号、不重复「运行/执行」前缀。',
           }),
         ),
+        command: Type.String({
+          description: process.platform === 'win32' ? 'PowerShell command to execute' : 'Shell command to execute',
+        }),
+        timeout: Type.Optional(Type.Number({ description: 'Timeout in seconds (optional, no default timeout)' })),
       })
       pi.registerTool({
         ...baseShellTool,

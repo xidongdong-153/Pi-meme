@@ -1,5 +1,11 @@
 import type { ActivityItem, RenderSegment } from './types'
-import { extractFocusLabel, isUpdateFocusTool, parseToolMeta, type ToolKind } from './tool-details'
+import {
+  extractFocusLabel,
+  isToolPendingDisplay,
+  isUpdateFocusTool,
+  parseToolMeta,
+  type ToolKind,
+} from './tool-details'
 import { getThinkingLabel } from './thinking-labels'
 
 export type FocusActivityGroup = { id: string; focus?: string; items: ActivityItem[] }
@@ -45,6 +51,7 @@ export function groupActivitiesByFocus(items: ActivityItem[]): GroupedActivities
   }
 
   for (const item of items) {
+    if (isToolPendingDisplay(item)) continue
     if (isUpdateFocusTool(item) && item.status !== 'error') {
       const focus = extractFocusLabel(item)
       if (!focus) continue
@@ -120,7 +127,7 @@ function activityAction(item: ActivityItem): string {
     if (name === 'update_focus') return '更新阶段'
   }
   if (meta.systemOperation) return meta.summary
-  if (meta.kind === 'image-generation' && meta.summary === '已编辑图片') return '编辑图片'
+  if (meta.kind === 'image-generation' && meta.summary === '编辑图片') return '编辑图片'
   return activityActions[meta.kind]
 }
 
@@ -167,6 +174,7 @@ function formatActionWithCount(action: string, count: number): string {
 function latestFocusLabel(items: ActivityItem[]): string | undefined {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
+    if (isToolPendingDisplay(item)) continue
     if (isUpdateFocusTool(item) && item.status !== 'error') {
       const focus = extractFocusLabel(item)
       if (focus) return focus
@@ -190,6 +198,7 @@ export function currentActivity(items: ActivityItem[]): ActivityItem | undefined
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.type === 'narration') continue
+    if (isToolPendingDisplay(item)) continue
     if (isUpdateFocusTool(item) && item.status !== 'error') continue
     if (item.type === 'thinking') {
       thinking ??= item
@@ -229,6 +238,7 @@ function completedActions(items: ActivityItem[]): CompletedActions {
   let failed: ActivityItem | undefined
   for (const item of items) {
     if (item.type === 'thinking' || item.type === 'narration') continue
+    if (isToolPendingDisplay(item)) continue
     if (isUpdateFocusTool(item) && item.status !== 'error') {
       if (extractFocusLabel(item)) hasFocus = true
       continue
@@ -336,23 +346,20 @@ export function runningActivityLabel(items: ActivityItem[]): string {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.type === 'narration') continue
+    if (isToolPendingDisplay(item)) continue
     if (isUpdateFocusTool(item) && item.status !== 'error') continue
     if (item.status === 'running') {
       if (item.type === 'thinking') return getThinkingLabel(item.id)
       if (item.name === 'request_user_input') return '等待你的回答…'
       const meta = parseToolMeta(item)
       if (meta.systemOperation) return `正在${meta.summary}…`
-      if (meta.kind === 'image-generation') return meta.summary === '已编辑图片' ? '正在编辑图片…' : '正在生成图片…'
+      if (meta.kind === 'image-generation') return meta.summary === '编辑图片' ? '正在编辑图片…' : '正在生成图片…'
       if (meta.kind === 'command')
-        return meta.summary.startsWith('已运行 ')
-          ? `正在运行 ${meta.summary.slice('已运行 '.length)}…`
-          : '正在运行命令…'
-      if (meta.kind === 'image')
-        return meta.summary.startsWith('已查看') ? `${meta.summary.replace(/^已查看/u, '正在查看')}…` : '正在查看图像…'
-      if (meta.kind === 'read') return `${meta.summary.replace(/^已/u, '正在')}…`
-      if (meta.kind === 'edit') return `${meta.summary.replace('已编辑', '正在编辑').replace('已修改', '正在修改')}…`
-      if (meta.kind === 'write') return `${meta.summary.replace('已创建', '正在创建')}…`
-      if (meta.kind === 'search') return `${meta.summary.replace(/^已在/u, '正在')}…`
+        return meta.summary.startsWith('运行 ') ? `正在运行 ${meta.summary.slice('运行 '.length)}…` : '正在运行命令…'
+      if (meta.kind === 'image') return meta.summary.startsWith('查看 ') ? `正在${meta.summary}…` : '正在查看图像…'
+      if (meta.kind === 'read' || meta.kind === 'edit' || meta.kind === 'write') return `正在${meta.summary}…`
+      if (meta.kind === 'search')
+        return meta.summary.startsWith('在 ') ? `正在${meta.summary.slice(1)}…` : `正在${meta.summary}…`
       return item.name ? `正在执行 ${item.name}…` : '正在执行工具…'
     }
   }

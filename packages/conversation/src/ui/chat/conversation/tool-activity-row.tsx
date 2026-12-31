@@ -27,7 +27,6 @@ import {
   parseToolMeta,
 } from '../model/tool-details'
 import { FileToolDiff } from './file-tool-diff'
-import { runningActivityLabel } from '../model/activity-summary'
 import { ToolDiff } from './tool-diff'
 import { ImageThumbnail } from '../content/message-image'
 import { MessageImageViewer } from '../content/message-image-viewer'
@@ -124,7 +123,7 @@ function ToolActivityRowContent({
         : undefined,
     [isRunning, isError, meta.kind, item.result],
   )
-  const summary = isRunning && !isPaused ? runningActivityLabel([item]).replace(/…$/, '') : meta.summary
+  const summary = meta.summary
   const IconComponent = {
     command: SquareTerminal,
     read: BookOpen,
@@ -176,7 +175,7 @@ function ToolActivityRowContent({
           </span>
 
           <span className="min-w-0 truncate">
-            {isError ? summary.replace(/^已/u, '') : summary}
+            {summary}
             {outcomeLabel ? ` · ${outcomeLabel}` : ''}
           </span>
 
@@ -190,7 +189,7 @@ function ToolActivityRowContent({
               </span>
             </span>
           )}
-          {fileChange?.created && !summary.startsWith('已创建 ') && (
+          {fileChange?.created && !summary.startsWith('创建 ') && (
             <span className="shrink-0 text-xs text-muted-foreground">新建</span>
           )}
 

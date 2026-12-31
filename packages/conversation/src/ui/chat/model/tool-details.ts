@@ -214,13 +214,13 @@ function normalizeSingleLine(value: unknown, maxLength?: number, preferWordBound
 function normalizeToolSummary(value: unknown): string | undefined {
   let summary = normalizeSingleLine(value)
   if (!summary) return undefined
-  summary = summary.replace(/[。.]+$/u, '').trim()
+  summary = summary.replace(/[。．.]+$/u, '').trim()
   for (let i = 0; i < 2; i++) {
     const next = summary.replace(redundantCommandPrefixPattern, '').trim()
     if (next === summary) break
     summary = next
   }
-  summary = summary.replace(/[。.]+$/u, '').trim()
+  summary = summary.replace(/[。．.]+$/u, '').trim()
   if (!summary) return undefined
   return truncateText(summary, maxToolSummaryLength)
 }
@@ -255,9 +255,19 @@ export function extractFocusLabel(item: ActivityItem): string | undefined {
         : undefined
   const normalized = normalizeSingleLine(raw)
   if (!normalized) return undefined
-  const cleaned = normalized.replace(/[。.]+$/u, '').trim()
+  const cleaned = normalized.replace(/[。．.]+$/u, '').trim()
   if (!cleaned) return undefined
   return truncateText(cleaned, maxFocusLabelLength)
+}
+
+export function isToolPendingDisplay(item: ActivityItem): boolean {
+  if (item.type === 'thinking' || item.type === 'narration' || item.argsStreaming !== true) return false
+  if (isUpdateFocusTool(item)) return true
+  if (isCommandExecution(item)) {
+    const args = objectRecord(item.args)
+    return !(normalizeToolSummary(args?.toolSummary) && args?.command !== undefined)
+  }
+  return false
 }
 
 export function isSpecialReadTool(item: ActivityItem): boolean {
@@ -370,17 +380,17 @@ function describeTool(item: ActivityItem): ToolMeta {
 
   if (name === 'update_focus') {
     const focus = extractFocusLabel(item)
-    return { kind: 'generic', summary: focus ? `已更新阶段：${focus}` : '已更新阶段' }
+    return { kind: 'generic', summary: focus ? `更新阶段：${focus}` : '更新阶段' }
   }
-  if (name === 'request_user_input') return { kind: 'generic', summary: '已向用户提问' }
-  if (name === 'read_model_guide') return { kind: 'read', summary: '已读取模型调用指南' }
+  if (name === 'request_user_input') return { kind: 'generic', summary: '向用户提问' }
+  if (name === 'read_model_guide') return { kind: 'read', summary: '读取模型调用指南' }
   if (name === 'read_skill') {
     const details = objectRecord(objectRecord(item.result)?.details)
     const skillName = normalizeSingleLine(args?.name, 48) ?? normalizeSingleLine(details?.name, 48)
     const skillPath = typeof details?.path === 'string' ? details.path : undefined
     return {
       kind: 'read',
-      summary: skillName ? `已读取技能 ${skillName}` : '已读取技能',
+      summary: skillName ? `读取技能 ${skillName}` : '读取技能',
       fullPath: skillPath,
       isSpecialRead: true,
     }
@@ -389,7 +399,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const hint = formatToolOutputHint(args)
     return {
       kind: 'read',
-      summary: hint ? `已续读工具输出（${hint}）` : '已续读工具输出',
+      summary: hint ? `续读工具输出（${hint}）` : '续读工具输出',
       isSpecialRead: true,
     }
   }
@@ -397,7 +407,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const label = extractVisualizationLabel(item, args)
     return {
       kind: 'read',
-      summary: label ? `已读取可视化 ${label}` : '已读取可视化',
+      summary: label ? `读取可视化 ${label}` : '读取可视化',
       isSpecialRead: true,
     }
   }
@@ -420,7 +430,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const result = item.result as { details?: { artifact?: { path?: string } } } | undefined
     return {
       kind: 'image-generation',
-      summary: editing ? '已编辑图片' : '已生成图片',
+      summary: editing ? '编辑图片' : '生成图片',
       fullPath: result?.details?.artifact?.path,
     }
   }
@@ -438,7 +448,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     if (toolSummary) {
       return {
         kind: 'command',
-        summary: `已运行 ${toolSummary}`,
+        summary: `运行 ${toolSummary}`,
       }
     }
     const rawCmd =
@@ -453,7 +463,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const cleaned = cleanCommandFirstLine(rawCmd)
     return {
       kind: 'command',
-      summary: cleaned ? `已运行 ${cleaned}` : '运行了命令',
+      summary: cleaned ? `运行 ${cleaned}` : '运行命令',
     }
   }
 
@@ -477,7 +487,7 @@ function describeTool(item: ActivityItem): ToolMeta {
             : '代码'
     return {
       kind: 'search',
-      summary: query ? `已在 ${target} 中搜索 “${query}”` : '已在代码中搜索',
+      summary: query ? `在 ${target} 中搜索 “${query}”` : '搜索代码',
     }
   }
 
@@ -498,7 +508,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const count = resultImages.length
     return {
       kind: 'image',
-      summary: count > 0 ? `已查看 ${count} 张图像` : '查看图像',
+      summary: count > 0 ? `查看 ${count} 张图像` : '查看图像',
       fullPath: readPathVal,
     }
   }
@@ -507,10 +517,10 @@ function describeTool(item: ActivityItem): ToolMeta {
   if (name.includes('read') || name.includes('view') || name.includes('cat')) {
     const filename = formatShortPath(readPathVal)
     const readRange = formatReadRange(args)
-    const rangeSuffix = readRange ? `（${readRange}）` : ''
+    const rangeSuffix = readRange ? ` #${readRange}` : ''
     return {
       kind: 'read',
-      summary: filename ? `已读取 ${filename}${rangeSuffix}` : `已读取文件${rangeSuffix}`,
+      summary: filename ? `读取 ${filename}${rangeSuffix}` : `读取文件${rangeSuffix}`,
       fullPath: readPathVal,
       ...(readRange ? { readRange } : {}),
     }
@@ -531,7 +541,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const filename = formatShortPath(pathVal)
     return {
       kind: 'edit',
-      summary: filename ? `已编辑 ${filename}` : '已编辑文件',
+      summary: filename ? `编辑 ${filename}` : '编辑文件',
       fullPath: pathVal,
     }
   }
@@ -552,7 +562,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const overwritten = fileChangeStats(item.result)?.created === false
     return {
       kind: overwritten ? 'edit' : 'write',
-      summary: filename ? `${overwritten ? '已编辑' : '已创建'} ${filename}` : '已写入文件',
+      summary: filename ? `${overwritten ? '编辑' : '创建'} ${filename}` : '写入文件',
       fullPath: pathVal,
     }
   }
@@ -560,6 +570,6 @@ function describeTool(item: ActivityItem): ToolMeta {
   // 6. 通用工具
   return {
     kind: 'generic',
-    summary: item.name ? `已执行 ${item.name}` : '执行了工具',
+    summary: item.name ? `执行 ${item.name}` : '执行工具',
   }
 }

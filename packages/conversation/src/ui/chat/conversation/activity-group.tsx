@@ -2,7 +2,7 @@ import * as React from 'react'
 import type { PiPauseInterval } from '@pi-meme/contracts/pi'
 import { activeDuration } from '../model/active-duration'
 import type { ActivityItem } from '../model/types'
-import { isCommandExecution } from '../model/tool-details'
+import { isCommandExecution, isToolPendingDisplay } from '../model/tool-details'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { BookOpen, ChevronDown, Images, Pencil, Search, Sparkles, SquareTerminal, Wrench } from 'lucide-react'
 import {
@@ -111,7 +111,10 @@ function ActivityDisclosureContent({
   const meta = React.useMemo(() => summarizeActivities(items, isLive, isPaused), [items, isLive, isPaused])
   const focusResult = React.useMemo(() => groupActivitiesByFocus(items), [items])
   const hasVisibleItems = React.useMemo(
-    () => focusResult.groups.some((group) => group.items.some((item) => item.type !== 'narration')),
+    () =>
+      focusResult.groups.some((group) =>
+        group.items.some((item) => item.type !== 'narration' && !isToolPendingDisplay(item)),
+      ),
     [focusResult],
   )
   const timedItem = React.useMemo(
@@ -221,7 +224,7 @@ function ActivityDisclosureContent({
                         <div className="truncate text-xs font-medium text-muted-foreground/80">{group.focus}</div>
                       )}
                       {group.items.map((item) =>
-                        item.type !== 'narration' ? (
+                        item.type !== 'narration' && !isToolPendingDisplay(item) ? (
                           <ActivityRow
                             key={item.id}
                             item={item}
@@ -236,7 +239,7 @@ function ActivityDisclosureContent({
                   ))
                 : focusResult.groups.flatMap((group) =>
                     group.items.map((item) =>
-                      item.type !== 'narration' ? (
+                      item.type !== 'narration' && !isToolPendingDisplay(item) ? (
                         <ActivityRow
                           key={item.id}
                           item={item}
