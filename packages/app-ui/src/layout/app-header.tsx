@@ -141,7 +141,6 @@ export function AppHeader({
           }
         }}
       >
-        {cwd && <p className="select-text px-2 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{cwd}</p>}
         {directoryDisabledReason && (
           <p className="px-2 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{directoryDisabledReason}</p>
         )}

@@ -51,7 +51,6 @@ export function ProjectSelector({
   const filtered = projects
     .filter((project) => [project.name, project.cwd].some((value) => value.toLocaleLowerCase().includes(search)))
     .sort((a, b) => (!search ? Number(b.cwd === cwd) - Number(a.cwd === cwd) : 0))
-  const showCurrentPath = Boolean(cwd && !standalone && (loadError || !projects.some((project) => project.cwd === cwd)))
 
   function changeOpen(next: boolean) {
     if (next && disabledReason) return
@@ -203,13 +202,10 @@ export function ProjectSelector({
               )}
             />
           </div>
-          <div className="min-h-[88px] max-h-60 overflow-y-auto">
-            {(standalone || showCurrentPath) && (
-              <p
-                title={standalone ? '独立会话目录' : cwd}
-                className="truncate whitespace-nowrap px-2 pt-1 text-chrome-xs text-muted-foreground"
-              >
-                {standalone ? '独立会话目录' : cwd}
+          <div className="min-h-[68px] max-h-60 overflow-y-auto">
+            {standalone && (
+              <p className="truncate whitespace-nowrap px-2 pt-1.5 text-chrome-xs text-muted-foreground">
+                独立会话目录
               </p>
             )}
             <div role="listbox" aria-label="项目列表" aria-busy={loading} className="flex flex-col gap-1 py-1">
@@ -230,20 +226,19 @@ export function ProjectSelector({
                     onClick={() => void choose(index)}
                     onMouseEnter={() => setActiveIndex(index)}
                     className={cn(
-                      'flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-secondary/60 disabled:opacity-50 cursor-pointer',
-                      mobile ? 'text-sm' : 'text-chrome-sm',
+                      'flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-secondary/60 disabled:opacity-50 cursor-pointer',
+                      mobile ? 'min-h-11 text-sm' : 'h-7 text-chrome-sm',
                       activeIndex === index && 'bg-secondary/70 text-foreground',
                     )}
                   >
                     <Folder className="size-3.5 shrink-0 text-muted-foreground/80" />
-                    <span className="flex min-w-0 flex-1 flex-col leading-snug">
-                      <span className="truncate whitespace-nowrap text-chrome-sm text-foreground">{project.name}</span>
-                      <span className="truncate whitespace-nowrap text-chrome-xs text-muted-foreground">
-                        {project.unavailable ? '目录不可用 · ' : ''}
-                        {project.cwd}
+                    <span className="min-w-0 flex-1 truncate whitespace-nowrap text-foreground">{project.name}</span>
+                    {project.unavailable && (
+                      <span className="shrink-0 whitespace-nowrap text-chrome-xs text-muted-foreground">
+                        目录不可用
                       </span>
-                    </span>
-                    {!standalone && cwd === project.cwd && <Check className="ml-1 size-3.5 shrink-0 text-foreground" />}
+                    )}
+                    {!standalone && cwd === project.cwd && <Check className="size-3.5 shrink-0 text-foreground" />}
                   </button>
                 ))
               )}
