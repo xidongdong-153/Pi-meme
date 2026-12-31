@@ -2,6 +2,7 @@ import type { InlineExtension } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import { validateUserInputQuestions, type UserInputQuestion, type UserInputResult } from '@pi-meme/contracts/user-input'
 import { taskProgressExtension } from './task-progress'
+import { workFocusExtension } from './work-focus'
 
 export type InteractionPluginContext = {
   registerInteractionPolicy: (enabled: boolean) => void
@@ -14,6 +15,7 @@ export function create(context: InteractionPluginContext): InlineExtension[] {
   const text = (description: string) => Type.String({ minLength: 1, description })
   return [
     taskProgressExtension(context.taskProgressEnabled),
+    workFocusExtension(),
     {
       name: 'pi-meme-user-input',
       factory: (pi) => {

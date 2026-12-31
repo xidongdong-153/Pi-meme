@@ -45,15 +45,15 @@ function ActivityDurationContent({
     : isRunning && hasStart
       ? Math.max(0, (ticking ? Math.max(now, Date.now()) : now) - startedAt)
       : undefined
-  if (elapsedMs === undefined) return null
+  if (elapsedMs === undefined || (!isRunning && elapsedMs < 100)) return null
   const time = formatActivityDuration(elapsedMs)
 
   return (
     <span
       aria-label={`${label} ${time}`}
       className={cn(
-        'shrink-0 font-mono tabular-nums',
-        isRunning && !isPaused ? 'text-primary font-medium' : 'text-muted-foreground',
+        'shrink-0 font-mono text-xs tabular-nums',
+        isRunning && !isPaused ? 'font-medium text-primary' : 'text-muted-foreground/60',
       )}
     >
       {time}

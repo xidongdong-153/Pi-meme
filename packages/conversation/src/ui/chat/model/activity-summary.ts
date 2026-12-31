@@ -1,6 +1,9 @@
 import type { ActivityItem, RenderSegment } from './types'
-import { parseToolMeta, type ToolKind } from './tool-details'
+import { extractFocusLabel, isUpdateFocusTool, parseToolMeta, type ToolKind } from './tool-details'
 import { getThinkingLabel } from './thinking-labels'
+
+export type FocusActivityGroup = { id: string; focus?: string; items: ActivityItem[] }
+export type GroupedActivitiesByFocus = { grouped: boolean; groups: FocusActivityGroup[] }
 
 export function groupAdjacentActivities(items: ActivityItem[], finalText = '', finalTextId?: string): RenderSegment[] {
   if (items.length && !finalText && !items.some((item) => item.type === 'narration')) {
@@ -24,6 +27,55 @@ export function groupAdjacentActivities(items: ActivityItem[], finalText = '', f
   }
   appendText(finalText, finalTextId)
   return groups
+}
+
+export function groupActivitiesByFocus(items: ActivityItem[]): GroupedActivitiesByFocus {
+  const groups: FocusActivityGroup[] = []
+  const fallbackItems: ActivityItem[] = []
+  let hasValidFocus = false
+  let current: FocusActivityGroup | undefined
+
+  const pushItem = (item: ActivityItem) => {
+    fallbackItems.push(item)
+    if (!current) {
+      current = { id: item.id, items: [] }
+      groups.push(current)
+    }
+    current.items.push(item)
+  }
+
+  for (const item of items) {
+    if (isUpdateFocusTool(item) && item.status !== 'error') {
+      const focus = extractFocusLabel(item)
+      if (!focus) continue
+      hasValidFocus = true
+      if (current?.focus === focus) continue
+      if (current && current.items.length === 0) {
+        groups.pop()
+        const previous = groups.at(-1)
+        if (previous?.focus === focus) {
+          current = previous
+          continue
+        }
+      }
+      current = { id: item.id, focus, items: [] }
+      groups.push(current)
+      continue
+    }
+    pushItem(item)
+  }
+
+  if (!hasValidFocus) {
+    return {
+      grouped: false,
+      groups: fallbackItems.length ? [{ id: fallbackItems[0]!.id, items: fallbackItems }] : [],
+    }
+  }
+
+  return {
+    grouped: true,
+    groups: groups.filter((group) => group.items.length > 0),
+  }
 }
 
 export function formatDurationChinese(durationMs: number): string {
@@ -59,12 +111,72 @@ const activityActions: Record<ToolKind | 'thinking', string> = {
 function activityAction(item: ActivityItem): string {
   const meta = parseToolMeta(item)
   if (item.type !== 'thinking' && item.type !== 'narration') {
-    if (item.name === 'request_user_input') return '向你提问'
-    if (item.name === 'codemode') return '执行脚本'
+    const name = (item.name ?? '').toLowerCase()
+    if (name === 'request_user_input') return '向你提问'
+    if (name === 'codemode') return '执行脚本'
+    if (name === 'read_skill') return '读取技能'
+    if (name === 'read_tool_output') return '续读输出'
+    if (name === 'read_visualization') return '读取可视化'
+    if (name === 'update_focus') return '更新阶段'
   }
   if (meta.systemOperation) return meta.summary
   if (meta.kind === 'image-generation' && meta.summary === '已编辑图片') return '编辑图片'
   return activityActions[meta.kind]
+}
+
+function formatActionWithCount(action: string, count: number): string {
+  if (count <= 1) return action
+  switch (action) {
+    case '运行命令':
+      return `运行 ${count} 条命令`
+    case '读取文件':
+      return `读取 ${count} 个文件`
+    case '创建文件':
+      return `创建 ${count} 个文件`
+    case '编辑文件':
+      return `编辑 ${count} 个文件`
+    case '查看图片':
+      return `查看 ${count} 张图片`
+    case '生成图片':
+      return `生成 ${count} 张图片`
+    case '编辑图片':
+      return `编辑 ${count} 张图片`
+    case '尝试生成图片':
+      return `尝试生成 ${count} 张图片`
+    case '尝试编辑图片':
+      return `尝试编辑 ${count} 张图片`
+    case '搜索内容':
+      return `搜索 ${count} 次`
+    case '执行脚本':
+      return `执行 ${count} 个脚本`
+    case '读取技能':
+      return `读取 ${count} 个技能`
+    case '续读输出':
+      return `续读 ${count} 次输出`
+    case '读取可视化':
+      return `读取 ${count} 个可视化`
+    case '使用工具':
+      return `使用 ${count} 次工具`
+    case '向你提问':
+      return `向你提问 ${count} 次`
+    default:
+      return `${action} ${count} 次`
+  }
+}
+
+function latestFocusLabel(items: ActivityItem[]): string | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (isUpdateFocusTool(item) && item.status !== 'error') {
+      const focus = extractFocusLabel(item)
+      if (focus) return focus
+    }
+    if (item.type !== 'thinking' && item.type !== 'narration' && item.children?.length) {
+      const nested = latestFocusLabel(item.children)
+      if (nested) return nested
+    }
+  }
+  return undefined
 }
 
 const currentByItems = new WeakMap<ActivityItem[], ActivityItem>()
@@ -78,6 +190,7 @@ export function currentActivity(items: ActivityItem[]): ActivityItem | undefined
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.type === 'narration') continue
+    if (isUpdateFocusTool(item) && item.status !== 'error') continue
     if (item.type === 'thinking') {
       thinking ??= item
     } else {
@@ -99,39 +212,46 @@ export function currentActivity(items: ActivityItem[]): ActivityItem | undefined
 }
 
 type CompletedActions = {
-  actions: Set<string>
+  counts: Map<string, number>
   kinds: Set<ToolKind | 'thinking'>
+  hasFocus: boolean
   failed?: ActivityItem
 }
 const completedByItems = new WeakMap<ActivityItem[], CompletedActions>()
 
-/** 复用不可变的子工具列表。摘要只展示前三种操作，第四种用于判断是否省略。 */
+/** 复用不可变的子工具列表，统计每类操作的体量计数并忽略未失败的 update_focus。 */
 function completedActions(items: ActivityItem[]): CompletedActions {
   const cached = completedByItems.get(items)
   if (cached) return cached
-  const actions = new Set<string>()
+  const counts = new Map<string, number>()
   const kinds = new Set<ToolKind | 'thinking'>()
+  let hasFocus = false
   let failed: ActivityItem | undefined
   for (const item of items) {
     if (item.type === 'thinking' || item.type === 'narration') continue
+    if (isUpdateFocusTool(item) && item.status !== 'error') {
+      if (extractFocusLabel(item)) hasFocus = true
+      continue
+    }
     if (item.status === 'error') failed = item
     if (item.children?.length) {
       const children = completedActions(item.children)
       failed = children.failed ?? failed
+      if (children.hasFocus) hasFocus = true
       for (const kind of children.kinds) kinds.add(kind)
-      for (const action of children.actions) {
-        if (actions.size === 4) break
-        actions.add(action)
+      for (const [action, count] of children.counts) {
+        counts.set(action, (counts.get(action) ?? 0) + count)
       }
       continue
     }
     const meta = parseToolMeta(item)
     kinds.add(meta.kind)
-    if (item.status === 'error' || actions.size === 4) continue
+    if (item.status === 'error') continue
     const action = activityAction(item)
-    actions.add(meta.kind === 'image-generation' && item.status !== 'success' ? `尝试${action}` : action)
+    const key = meta.kind === 'image-generation' && item.status !== 'success' ? `尝试${action}` : action
+    counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  const result = { actions, kinds, failed }
+  const result = { counts, kinds, hasFocus, failed }
   completedByItems.set(items, result)
   return result
 }
@@ -149,13 +269,24 @@ export function summarizeActivities(
     const item = currentActivity(items)
     const kind = item ? parseToolMeta(item).kind : 'thinking'
     if (isPaused) return { summary: '已暂停，等待继续', kind, status: 'paused' }
+    const waiting = item?.status === 'running' && item.type !== 'thinking' && item.name === 'request_user_input'
+    if (waiting) {
+      return { summary: runningActivityLabel([item]), kind, status: 'waiting' }
+    }
+    const focus = latestFocusLabel(items)
+    if (focus) {
+      return {
+        summary: focus,
+        kind,
+        status: item?.status === 'error' ? 'error' : item?.status === 'running' ? 'running' : 'complete',
+      }
+    }
     if (!item) return { summary: '正在处理…', kind, status: 'running' }
     if (item.status === 'running') {
-      const waiting = item.type !== 'thinking' && item.name === 'request_user_input'
       return {
         summary: item.type === 'thinking' ? '正在思考…' : runningActivityLabel([item]),
         kind,
-        status: waiting ? 'waiting' : 'running',
+        status: 'running',
       }
     }
     if (item.status === 'error') return { summary: `${activityAction(item)}失败`, kind, status: 'error' }
@@ -166,7 +297,7 @@ export function summarizeActivities(
     }
   }
 
-  const { actions, kinds, failed } = completedActions(items)
+  const { counts, kinds, hasFocus, failed } = completedActions(items)
 
   const kind =
     kinds.size === 0
@@ -176,15 +307,19 @@ export function summarizeActivities(
         : kinds.has('edit') || kinds.has('write')
           ? 'edit'
           : 'generic'
-  const parts = [...actions]
-  if (parts.length === 0) {
+  const entries = [...counts.entries()]
+  if (entries.length === 0) {
     return {
       summary: failed ? `${activityAction(failed)}失败` : '思考过程',
       kind,
       status: failed ? 'error' : 'complete',
     }
   }
-  const target = ['文件', '图片', '网页'].find((value) => parts.every((part) => part.endsWith(value)))
+  const parts = entries.map(([action, count]) => (hasFocus ? action : formatActionWithCount(action, count)))
+  const hasCount = parts.some((part) => /\d/u.test(part))
+  const target = hasCount
+    ? undefined
+    : ['文件', '图片', '网页'].find((value) => parts.every((part) => part.endsWith(value)))
   const phrases = target ? parts.map((part) => part.slice(0, -target.length)) : parts
   const summary =
     parts.length > 3
@@ -201,6 +336,7 @@ export function runningActivityLabel(items: ActivityItem[]): string {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
     if (item.type === 'narration') continue
+    if (isUpdateFocusTool(item) && item.status !== 'error') continue
     if (item.status === 'running') {
       if (item.type === 'thinking') return getThinkingLabel(item.id)
       if (item.name === 'request_user_input') return '等待你的回答…'
@@ -208,10 +344,12 @@ export function runningActivityLabel(items: ActivityItem[]): string {
       if (meta.systemOperation) return `正在${meta.summary}…`
       if (meta.kind === 'image-generation') return meta.summary === '已编辑图片' ? '正在编辑图片…' : '正在生成图片…'
       if (meta.kind === 'command')
-        return meta.summary.startsWith('已运行 ') ? `${meta.summary.replace(/^已运行/u, '正在运行')}…` : '正在运行命令…'
+        return meta.summary.startsWith('已运行 ')
+          ? `正在运行 ${meta.summary.slice('已运行 '.length)}…`
+          : '正在运行命令…'
       if (meta.kind === 'image')
         return meta.summary.startsWith('已查看') ? `${meta.summary.replace(/^已查看/u, '正在查看')}…` : '正在查看图像…'
-      if (meta.kind === 'read') return `${meta.summary.replace('已读取', '正在读取')}…`
+      if (meta.kind === 'read') return `${meta.summary.replace(/^已/u, '正在')}…`
       if (meta.kind === 'edit') return `${meta.summary.replace('已编辑', '正在编辑').replace('已修改', '正在修改')}…`
       if (meta.kind === 'write') return `${meta.summary.replace('已创建', '正在创建')}…`
       if (meta.kind === 'search') return `${meta.summary.replace(/^已在/u, '正在')}…`

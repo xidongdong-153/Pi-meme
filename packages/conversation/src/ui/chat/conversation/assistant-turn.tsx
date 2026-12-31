@@ -11,6 +11,7 @@ import { AttachmentPreview } from '../content/attachment-preview'
 import { MarkdownContent } from '../content/markdown-content'
 import { ActivityElapsedTime, ActivityGroup } from './activity-group'
 import { groupAgentActivities } from '../model/agent-collaboration'
+import { isUpdateFocusTool } from '../model/tool-details'
 import { hasTurnSwarmActivity, isSwarmSilentReplyPrefix } from '../model/swarm-turns'
 import { AgentCollaborationRow } from './agent-collaboration-row'
 import { AgentStatusRow } from './agent-status-row'
@@ -195,13 +196,18 @@ function AssistantTurnContent({
     const lastActivityIndex = segments.findLastIndex(
       (segment) => segment.type === 'activity' || segment.type === 'model_request_failure',
     )
+    const isOnlyHiddenFocus = (segment: (typeof segments)[number]) =>
+      !isLive &&
+      segment.type === 'activity' &&
+      segment.items.every((item) => isUpdateFocusTool(item) && item.status !== 'error')
     const hasHeader =
       segments.some(
         (segment) =>
           segment.type !== 'task_progress' &&
           segment.type !== 'visualization' &&
           segment.type !== 'reply' &&
-          segment.type !== 'question',
+          segment.type !== 'question' &&
+          !isOnlyHiddenFocus(segment),
       ) ||
       turn.isLive ||
       (turn.durationMs ?? 0) > 0
@@ -209,6 +215,7 @@ function AssistantTurnContent({
     let hasPrecedingVisible = hasHeader
     let hasOpenProcessBlock = false
     const blocks = segments.map((segment, index) => {
+      if (isOnlyHiddenFocus(segment)) return null
       if (segment.type === 'task_progress') {
         const marginClass = hasPrecedingVisible ? 'mt-4' : undefined
         hasPrecedingVisible = true

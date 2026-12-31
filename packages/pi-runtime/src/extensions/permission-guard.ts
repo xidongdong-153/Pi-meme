@@ -16,6 +16,7 @@ import {
   type PermissionRule,
 } from '@pi-meme/contracts/permissions'
 import type { InteractionMode, TaskMode } from '@pi-meme/contracts/plan'
+import { Type } from 'typebox'
 import { ExecutionGrantMap, computeInputDigest, type ExecutionGrant } from '../permissions/execution-grant'
 import {
   evaluatePermissionPolicy,
@@ -255,8 +256,21 @@ export function createPermissionGuardExtension(options: PermissionGuardOptions):
     factory: (pi: ExtensionAPI) => {
       const baseShellTool =
         process.platform === 'win32' ? sdk.createPowerShellToolDefinition(cwd) : sdk.createBashToolDefinition(cwd)
+      const shellToolParameters = Type.Object({
+        command: Type.String({
+          description: process.platform === 'win32' ? 'PowerShell command to execute' : 'Shell command to execute',
+        }),
+        timeout: Type.Optional(Type.Number({ description: 'Timeout in seconds (optional, no default timeout)' })),
+        toolSummary: Type.Optional(
+          Type.String({
+            description:
+              '简短动宾或名词短语概括命令目的（如「检查 Git 状态」「查看临时目录」「查询会话日志」），不加句号、不重复「运行/执行」前缀。',
+          }),
+        ),
+      })
       pi.registerTool({
         ...baseShellTool,
+        parameters: shellToolParameters,
         execute: async (id, params, signal, update, ctx) => {
           const grant = grants.consume(id, params)
           try {
@@ -265,7 +279,11 @@ export function createPermissionGuardExtension(options: PermissionGuardOptions):
               process.platform === 'win32'
                 ? sdk.createPowerShellToolDefinition(cwd, { operations })
                 : sdk.createBashToolDefinition(cwd, { operations })
-            return await tool.execute(id, params, signal, update, ctx)
+            const execParams = {
+              command: params.command,
+              ...(params.timeout !== undefined ? { timeout: params.timeout } : {}),
+            }
+            return await tool.execute(id, execParams, signal, update, ctx)
           } finally {
             grants.discard(id)
             approvedDigests.delete(id)

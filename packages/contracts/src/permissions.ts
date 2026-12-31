@@ -285,6 +285,7 @@ export const builtinAgentToolRequirements: Readonly<Record<string, PermissionPre
   read_visualization: 'review',
   save_plan: 'review',
   update_plan: 'review',
+  update_focus: 'review',
   get_goal: 'review',
   update_goal: 'review',
 }

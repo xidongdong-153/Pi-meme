@@ -7,6 +7,7 @@ import { cn } from '@pi-meme/ui/lib/utils'
 import { BookOpen, ChevronDown, Images, Pencil, Search, Sparkles, SquareTerminal, Wrench } from 'lucide-react'
 import {
   currentActivity,
+  groupActivitiesByFocus,
   groupAdjacentActivities,
   summarizeActivities,
   formatDurationChinese,
@@ -108,6 +109,11 @@ function ActivityDisclosureContent({
   const detailsId = React.useId()
 
   const meta = React.useMemo(() => summarizeActivities(items, isLive, isPaused), [items, isLive, isPaused])
+  const focusResult = React.useMemo(() => groupActivitiesByFocus(items), [items])
+  const hasVisibleItems = React.useMemo(
+    () => focusResult.groups.some((group) => group.items.some((item) => item.type !== 'narration')),
+    [focusResult],
+  )
   const timedItem = React.useMemo(
     () => (isLive ? currentActivity(items) : items.length === 1 ? items[0] : undefined),
     [items, isLive],
@@ -116,6 +122,9 @@ function ActivityDisclosureContent({
   const IconComponent = activityIcons[meta.kind]
   // 工具交接期间保持扫光连续，避免每次收到结果都停止并重启动画。
   const isWorking = isLive && !isPaused && (meta.status === 'running' || meta.status === 'complete')
+  const showCommandDuration = Boolean(
+    !open && timedItem && timedItem.type !== 'narration' && isCommandExecution(timedItem),
+  )
 
   const toggle = () => {
     onToggle?.()
@@ -126,6 +135,23 @@ function ActivityDisclosureContent({
     [],
   )
 
+  if (!hasVisibleItems) {
+    if (!isLive) return null
+    return (
+      <div className="conversation-event flex min-h-6 w-full min-w-0 items-center gap-2 pr-1 text-muted-foreground">
+        <span aria-hidden="true" className="inline-flex size-[1.4em] shrink-0 items-center justify-center">
+          <IconComponent className="size-[1.15em]" />
+        </span>
+        <span
+          role={waitingForInput ? 'status' : undefined}
+          className={cn('min-w-0 flex-1 truncate', isWorking && 'thought-shimmer')}
+        >
+          {meta.summary}
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-1">
@@ -135,12 +161,9 @@ function ActivityDisclosureContent({
           aria-expanded={open}
           aria-controls={detailsId}
           onClick={toggle}
-          className="conversation-activity-toggle group/activity-toggle flex min-h-6 min-w-0 w-fit max-w-full items-start gap-2 rounded-sm pr-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+          className="conversation-activity-toggle group/activity-toggle flex min-h-6 w-fit max-w-full min-w-0 items-center gap-2 rounded-sm pr-1 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
         >
-          <span
-            aria-hidden="true"
-            className="mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center"
-          >
+          <span aria-hidden="true" className="inline-flex size-[1.4em] shrink-0 items-center justify-center">
             <IconComponent className="size-[1.15em]" />
           </span>
           <span
@@ -149,7 +172,7 @@ function ActivityDisclosureContent({
           >
             {meta.summary}
           </span>
-          {!open && timedItem && timedItem.type !== 'narration' && isCommandExecution(timedItem) && (
+          {showCommandDuration && timedItem && timedItem.type !== 'narration' && (
             <ActivityDuration
               startedAt={timedItem.startedAt}
               durationMs={timedItem.durationMs}
@@ -161,7 +184,7 @@ function ActivityDisclosureContent({
           <span
             aria-hidden="true"
             className={cn(
-              'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center transition-[opacity,rotate] duration-200 ease-out motion-reduce:transition-none group-hover/activity-toggle:opacity-100 group-focus-visible/activity-toggle:opacity-100',
+              'inline-flex size-[1.4em] shrink-0 items-center justify-center text-xs text-muted-foreground/60 transition-[color,opacity,rotate] duration-200 ease-out motion-reduce:transition-none group-hover/activity-toggle:opacity-100 group-hover/activity-toggle:text-foreground group-focus-visible/activity-toggle:opacity-100 group-focus-visible/activity-toggle:text-foreground',
               !open && '-rotate-90 opacity-0',
             )}
           >
@@ -186,18 +209,45 @@ function ActivityDisclosureContent({
               aria-label="活动详情列表"
               className="mt-1 ml-[0.7em] space-y-1 border-l border-border/60 py-1 pl-3 [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]"
             >
-              {items.map((item) =>
-                item.type !== 'narration' ? (
-                  <ActivityRow
-                    key={item.id}
-                    item={item}
-                    open={Boolean(childOpenMap[item.id])}
-                    onToggle={toggleChild}
-                    isPaused={isPaused}
-                    isLive={isLive}
-                  />
-                ) : null,
-              )}
+              {focusResult.grouped
+                ? focusResult.groups.map((group) => (
+                    <div
+                      key={group.id}
+                      role={group.focus ? 'region' : undefined}
+                      aria-label={group.focus ? `阶段：${group.focus}` : undefined}
+                      className="space-y-1 pt-1.5 first:pt-0"
+                    >
+                      {group.focus && (
+                        <div className="truncate text-xs font-medium text-muted-foreground/80">{group.focus}</div>
+                      )}
+                      {group.items.map((item) =>
+                        item.type !== 'narration' ? (
+                          <ActivityRow
+                            key={item.id}
+                            item={item}
+                            open={Boolean(childOpenMap[item.id])}
+                            onToggle={toggleChild}
+                            isPaused={isPaused}
+                            isLive={isLive}
+                          />
+                        ) : null,
+                      )}
+                    </div>
+                  ))
+                : focusResult.groups.flatMap((group) =>
+                    group.items.map((item) =>
+                      item.type !== 'narration' ? (
+                        <ActivityRow
+                          key={item.id}
+                          item={item}
+                          open={Boolean(childOpenMap[item.id])}
+                          onToggle={toggleChild}
+                          isPaused={isPaused}
+                          isLive={isLive}
+                        />
+                      ) : null,
+                    ),
+                  )}
             </div>
           )}
         </DisclosureDetails>

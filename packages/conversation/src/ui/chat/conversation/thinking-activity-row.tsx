@@ -3,6 +3,7 @@ import type { ActivityItem } from '../model/types'
 import { cn } from '@pi-meme/ui/lib/utils'
 import { ChevronDown, Sparkles } from 'lucide-react'
 import { getThinkingLabel } from '../model/thinking-labels'
+import { ActivityDuration } from './activity-duration'
 import { DisclosureDetails, RetainedDisclosure } from './retained-disclosure'
 import { deferOffscreenLayout } from './offscreen-layout'
 
@@ -19,10 +20,11 @@ export function ThinkingActivityRow({
   isPaused?: boolean
   isLive?: boolean
 }) {
-  const labelKey = item.id || item.thinking
-  const label = React.useMemo(() => getThinkingLabel(labelKey), [labelKey])
   const isRunning = isLive && item.status === 'running'
   const isWorking = isRunning && !isPaused
+  const labelKey = item.id || item.thinking
+  const runningLabel = React.useMemo(() => getThinkingLabel(labelKey), [labelKey])
+  const label = isRunning ? runningLabel : '已思考'
   const detailsId = React.useId()
 
   return (
@@ -34,11 +36,11 @@ export function ThinkingActivityRow({
         aria-controls={detailsId}
         onClick={onToggle}
         className={cn(
-          'conversation-activity-toggle group/thinking-toggle flex min-h-6 w-fit max-w-full items-start gap-2 pr-1 rounded cursor-pointer text-left transition-colors',
+          'conversation-activity-toggle group/thinking-toggle flex min-h-6 w-fit max-w-full min-w-0 items-center gap-2 rounded pr-1 text-left cursor-pointer transition-colors',
           'text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         )}
       >
-        <span aria-hidden="true" className="mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center">
+        <span aria-hidden="true" className="inline-flex size-[1.4em] shrink-0 items-center justify-center">
           <Sparkles
             className={cn(
               'size-[1.15em] transition-colors',
@@ -49,10 +51,19 @@ export function ThinkingActivityRow({
           />
         </span>
         <span className={cn('min-w-0 truncate', isWorking && 'thought-shimmer')}>{label}</span>
+        {(item.durationMs !== undefined || (isRunning && item.startedAt !== undefined)) && (
+          <ActivityDuration
+            startedAt={item.startedAt}
+            durationMs={item.durationMs}
+            isRunning={isRunning}
+            isPaused={isPaused}
+            label="思考用时"
+          />
+        )}
         <span
           aria-hidden="true"
           className={cn(
-            'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center text-muted-foreground/70 transition-[rotate] duration-200 ease-out motion-reduce:transition-none',
+            'inline-flex size-[1.4em] shrink-0 items-center justify-center text-xs text-muted-foreground/60 transition-[color,rotate] duration-200 ease-out motion-reduce:transition-none group-hover/thinking-toggle:text-foreground group-focus-visible/thinking-toggle:text-foreground',
             !open && '-rotate-90',
           )}
         >

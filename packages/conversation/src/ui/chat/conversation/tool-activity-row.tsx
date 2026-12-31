@@ -40,7 +40,7 @@ const MemoFileToolDiff = React.memo(FileToolDiff)
 const NestedToolActivity = React.memo(NestedToolActivityContent)
 export const ToolActivityRow = React.memo(ToolActivityRowContent)
 
-const permissionShieldWrapperClassName = 'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center'
+const permissionShieldWrapperClassName = 'inline-flex size-[1.4em] shrink-0 items-center justify-center'
 
 function renderPermissionShield(trace: ToolPermissionTrace | undefined) {
   if (!trace) return null
@@ -137,12 +137,14 @@ function ToolActivityRowContent({
     thinking: Sparkles,
   }[meta.kind]
 
-  const hasDetail = hasToolDetails || details.showFullPath
+  const hasDetail = hasToolDetails || details.showFullPath || Boolean(details.readRange)
   const detailsId = React.useId()
   const detailLabel =
     meta.fullPath || meta.systemOperation || details.isImageMedia ? summary : (item.name ?? '未知工具')
   const outcomeLabel = isError ? '失败' : waitStatus
   const detailAriaLabel = `工具详情：${detailLabel}${outcomeLabel ? `，${outcomeLabel}` : ''}${fileChange?.created ? '，新建文件' : ''}`
+  const permissionShield = renderPermissionShield(item.permissionTrace)
+  const showCommandDuration = isCommandExecution(item)
 
   return (
     <div
@@ -164,15 +166,12 @@ function ToolActivityRowContent({
             }
           }}
           className={cn(
-            'conversation-activity-toggle group/tool-toggle flex min-h-6 w-fit max-w-full items-start gap-2 pr-1 rounded cursor-pointer transition-colors',
+            'conversation-activity-toggle group/tool-toggle flex min-h-6 w-fit max-w-full min-w-0 items-center gap-2 rounded pr-1 cursor-pointer transition-colors',
             'text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             !hasDetail && 'cursor-default',
           )}
         >
-          <span
-            aria-hidden="true"
-            className="mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center"
-          >
+          <span aria-hidden="true" className="inline-flex size-[1.4em] shrink-0 items-center justify-center">
             <IconComponent className="size-[1.15em] text-muted-foreground group-hover/tool-toggle:text-foreground" />
           </span>
 
@@ -182,11 +181,11 @@ function ToolActivityRowContent({
           </span>
 
           {fileChange && (
-            <span className="inline-flex shrink-0 gap-1 font-mono tabular-nums">
-              <span className="group-hover/tool-toggle:text-[var(--color-success)] group-focus-visible/tool-toggle:text-[var(--color-success)]">
+            <span className="inline-flex shrink-0 gap-1 font-mono text-xs tabular-nums">
+              <span className="text-[var(--color-success)]/85 group-hover/tool-toggle:text-[var(--color-success)] group-focus-visible/tool-toggle:text-[var(--color-success)]">
                 +{fileChange.insertions}
               </span>
-              <span className="group-hover/tool-toggle:text-destructive group-focus-visible/tool-toggle:text-destructive">
+              <span className="text-destructive/85 group-hover/tool-toggle:text-destructive group-focus-visible/tool-toggle:text-destructive">
                 −{fileChange.deletions}
               </span>
             </span>
@@ -195,9 +194,9 @@ function ToolActivityRowContent({
             <span className="shrink-0 text-xs text-muted-foreground">新建</span>
           )}
 
-          {renderPermissionShield(item.permissionTrace)}
+          {permissionShield}
 
-          {isCommandExecution(item) && (
+          {showCommandDuration && (
             <ActivityDuration
               startedAt={item.startedAt}
               durationMs={item.durationMs}
@@ -210,7 +209,7 @@ function ToolActivityRowContent({
             <span
               aria-hidden="true"
               className={cn(
-                'mt-[0.16em] inline-flex size-[1.4em] shrink-0 items-center justify-center text-muted-foreground/70 transition-[rotate] duration-200 ease-out motion-reduce:transition-none',
+                'inline-flex size-[1.4em] shrink-0 items-center justify-center text-xs text-muted-foreground/60 transition-[color,rotate] duration-200 ease-out motion-reduce:transition-none group-hover/tool-toggle:text-foreground group-focus-visible/tool-toggle:text-foreground',
                 open ? 'rotate-0 opacity-100' : '-rotate-90',
               )}
             >
@@ -251,6 +250,26 @@ function ToolActivityRowContent({
 
 type ToolItem = Extract<ActivityItem, { type?: 'tool' }>
 
+const READ_SUMMARY_MAX_LINES = 12
+const READ_SUMMARY_MAX_CHARS = 1200
+
+function summarizeReadText(text: string): string {
+  if (!text) return ''
+  const lines = text.split('\n')
+  const byLines = lines.length > READ_SUMMARY_MAX_LINES
+  let preview = byLines ? lines.slice(0, READ_SUMMARY_MAX_LINES).join('\n') : text
+  let truncated = byLines
+  if (preview.length > READ_SUMMARY_MAX_CHARS) {
+    preview = preview.slice(0, READ_SUMMARY_MAX_CHARS)
+    truncated = true
+  }
+  if (!truncated) return text
+  const omittedLines = Math.max(0, lines.length - preview.split('\n').length)
+  return omittedLines > 0
+    ? `${preview}\n…（内容摘要，已省略后续 ${omittedLines} 行）`
+    : `${preview}\n…（内容摘要，已截断，原文共 ${text.length} 字符）`
+}
+
 function describeToolDetails(item: ToolItem, isRunning: boolean) {
   const meta = parseToolMeta(item)
   const isError = item.status === 'error'
@@ -261,6 +280,8 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
   const isImage = meta.kind === 'image'
   const isImageMedia = isImage || meta.kind === 'image-generation'
   const showFullPath = !filePatch && Boolean(meta.fullPath) && !isImageMedia && !hasImages
+  const isStandardFileRead = meta.kind === 'read' && !meta.isSpecialRead && Boolean(meta.fullPath)
+  const readRange = meta.readRange
   const script =
     item.name === 'codemode' &&
     item.args &&
@@ -298,8 +319,7 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
     isError ||
     (isFileMutation
       ? Boolean(filePatch)
-      : meta.kind !== 'read' &&
-        Boolean(
+      : Boolean(
           isExecution ||
           item.children?.length ||
           item.source ||
@@ -314,6 +334,8 @@ function describeToolDetails(item: ToolItem, isRunning: boolean) {
     filePatch,
     isExecution,
     isImageMedia,
+    isStandardFileRead,
+    readRange,
     showFullPath,
     hasToolDetails,
     waitStatus: wait?.waitStatus,
@@ -334,7 +356,18 @@ function ToolActivityDetails({
   isRunning: boolean
   isPaused: boolean
 }) {
-  const { meta, filePatch, images, isExecution, isImageMedia, showFullPath, script, hasToolDetails } = details
+  const {
+    meta,
+    filePatch,
+    images,
+    isExecution,
+    isImageMedia,
+    isStandardFileRead,
+    readRange,
+    showFullPath,
+    script,
+    hasToolDetails,
+  } = details
   const isError = item.status === 'error'
   const hasImages = images.length > 0
   const [previewIndex, setPreviewIndex] = React.useState<number | null>()
@@ -343,6 +376,10 @@ function ToolActivityDetails({
   const rawText = React.useMemo(
     () => (hasToolDetails && !filePatch ? details.readText() : ''),
     [details, hasToolDetails, filePatch],
+  )
+  const displayText = React.useMemo(
+    () => (isStandardFileRead && !isError ? summarizeReadText(rawText) : rawText),
+    [isStandardFileRead, isError, rawText],
   )
   const diff = React.useMemo(
     () => (isExecution || filePatch ? null : extractDiff(item.result)),
@@ -405,6 +442,9 @@ function ToolActivityDetails({
           {meta.fullPath}
         </p>
       )}
+      {readRange && (
+        <p className="my-1 pl-6 font-mono text-xs text-muted-foreground/80 select-text">读取范围：{readRange}</p>
+      )}
       {imagePreviews}
       {filePatch ? (
         <MemoFileToolDiff patch={filePatch} path={meta.fullPath} />
@@ -413,7 +453,7 @@ function ToolActivityDetails({
           {(!imageOnly || isError) && (
             <ToolExecutionDetails
               code={isExecution ? (script ?? command) : undefined}
-              output={isExecution ? rawText : diff || rawText}
+              output={isExecution ? rawText : diff || displayText}
               isScript={script !== undefined}
               isRunning={isRunning}
               isPaused={isPaused}

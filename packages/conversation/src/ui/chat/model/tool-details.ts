@@ -179,11 +179,163 @@ const systemOperationLabels: Record<string, string> = {
   'browser.setViewport': '调整网页视口',
 }
 
-type ToolMeta = {
+const maxToolSummaryLength = 72
+const maxFocusLabelLength = 60
+const redundantCommandPrefixPattern =
+  /^(?:(?:正在|已)(?:运行|执行)了?\s*|(?:运行|执行)了?(?:\s+|(?![态中时期器]|环境|状态|计划|结果|日志)))/u
+const leadingCdPattern = /^cd(?:\s+(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|(?:\\.|[^\s;&])+))?\s*(?:&&|;)\s*/u
+const trailingHeredocPattern = /\s*<<-?\s*(?:"[^"]*"|'[^']*'|[\w.-]+)\s*$/u
+const specialReadNames = new Set(['read_skill', 'read_tool_output', 'read_visualization'])
+
+function truncateText(text: string, maxLength: number, preferWordBoundary = false): string {
+  const chars = Array.from(text)
+  if (chars.length <= maxLength) return text
+  const limit = maxLength - 1
+  if (preferWordBoundary) {
+    const minCut = Math.floor(limit * 0.75)
+    for (let i = limit; i >= minCut; i--) {
+      if (chars[i] === ' ') {
+        const sliced = chars.slice(0, i).join('').trimEnd()
+        if (sliced) return `${sliced}…`
+        break
+      }
+    }
+  }
+  return `${chars.slice(0, limit).join('').trimEnd()}…`
+}
+
+function normalizeSingleLine(value: unknown, maxLength?: number, preferWordBoundary = false): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const collapsed = value.replace(/\s+/gu, ' ').trim()
+  if (!collapsed) return undefined
+  return maxLength ? truncateText(collapsed, maxLength, preferWordBoundary) : collapsed
+}
+
+function normalizeToolSummary(value: unknown): string | undefined {
+  let summary = normalizeSingleLine(value)
+  if (!summary) return undefined
+  summary = summary.replace(/[。.]+$/u, '').trim()
+  for (let i = 0; i < 2; i++) {
+    const next = summary.replace(redundantCommandPrefixPattern, '').trim()
+    if (next === summary) break
+    summary = next
+  }
+  summary = summary.replace(/[。.]+$/u, '').trim()
+  if (!summary) return undefined
+  return truncateText(summary, maxToolSummaryLength)
+}
+
+function cleanCommandFirstLine(rawCmd: string): string {
+  let cmd = rawCmd.split(/\r?\n/, 1)[0]?.trim() || ''
+  if (!cmd) return ''
+  while (leadingCdPattern.test(cmd)) {
+    const next = cmd.replace(leadingCdPattern, '').trim()
+    if (!next) break
+    cmd = next
+  }
+  const withoutHeredoc = cmd.replace(trailingHeredocPattern, '').trim()
+  if (withoutHeredoc) cmd = withoutHeredoc
+  cmd = cmd.replace(/\s+/gu, ' ').trim()
+  return truncateText(cmd, maxToolSummaryLength, true)
+}
+
+export function isUpdateFocusTool(item: ActivityItem): boolean {
+  if (item.type === 'thinking' || item.type === 'narration') return false
+  return (item.name ?? '').toLowerCase() === 'update_focus'
+}
+
+export function extractFocusLabel(item: ActivityItem): string | undefined {
+  if (item.type === 'thinking' || item.type === 'narration' || !isUpdateFocusTool(item)) return undefined
+  const resultDetails = objectRecord(objectRecord(item.result)?.details)
+  const raw =
+    typeof resultDetails?.focus === 'string'
+      ? resultDetails.focus
+      : typeof objectRecord(item.args)?.focus === 'string'
+        ? objectRecord(item.args)!.focus
+        : undefined
+  const normalized = normalizeSingleLine(raw)
+  if (!normalized) return undefined
+  const cleaned = normalized.replace(/[。.]+$/u, '').trim()
+  if (!cleaned) return undefined
+  return truncateText(cleaned, maxFocusLabelLength)
+}
+
+export function isSpecialReadTool(item: ActivityItem): boolean {
+  if (item.type === 'thinking' || item.type === 'narration') return false
+  return specialReadNames.has((item.name ?? '').toLowerCase())
+}
+
+function formatShortPath(pathStr: string): string {
+  if (!pathStr) return ''
+  const normalized = pathStr.replace(/\\/g, '/')
+  const isRelative =
+    !normalized.startsWith('/') &&
+    !normalized.startsWith('~') &&
+    !/^[A-Za-z]:\//.test(normalized) &&
+    !normalized.startsWith('../')
+  if (isRelative && normalized.length <= 32 && normalized.split('/').length <= 3) return normalized
+  return getBasename(normalized)
+}
+
+function formatReadRange(args: Record<string, unknown> | undefined): string | undefined {
+  const offset =
+    typeof args?.offset === 'number' && Number.isFinite(args.offset) && args.offset >= 1
+      ? Math.floor(args.offset)
+      : undefined
+  const limit =
+    typeof args?.limit === 'number' && Number.isFinite(args.limit) && args.limit >= 1
+      ? Math.floor(args.limit)
+      : undefined
+  if (offset !== undefined && limit !== undefined) return `L${offset}–${offset + limit - 1}`
+  if (offset !== undefined) return `L${offset}+`
+  if (limit !== undefined) return `前 ${limit} 行`
+  return undefined
+}
+
+function formatToolOutputHint(args: Record<string, unknown> | undefined): string | undefined {
+  const offset =
+    typeof args?.offset === 'number' && Number.isFinite(args.offset) && args.offset >= 0
+      ? Math.floor(args.offset)
+      : undefined
+  const limit =
+    typeof args?.limit === 'number' && Number.isFinite(args.limit) && args.limit >= 1
+      ? Math.floor(args.limit)
+      : undefined
+  if (offset !== undefined && limit !== undefined) return `${offset}–${offset + limit}`
+  if (offset !== undefined) return `偏移 ${offset}`
+  if (limit !== undefined) return `限 ${limit}`
+  const ref = normalizeSingleLine(args?.ref)
+  if (ref) return ref.length > 8 ? `${ref.slice(0, 8)}…` : ref
+  return undefined
+}
+
+function extractVisualizationLabel(
+  item: Extract<ActivityItem, { type?: 'tool' }>,
+  args: Record<string, unknown> | undefined,
+): string | undefined {
+  const resultRec = objectRecord(item.result)
+  const structured = objectRecord(resultRec?.structuredContent)
+  const visualizationDetail = objectRecord(objectRecord(resultRec?.details)?.visualization)
+  const title =
+    normalizeSingleLine(structured?.title, 36) ??
+    normalizeSingleLine(visualizationDetail?.title, 36) ??
+    normalizeSingleLine(args?.title, 36)
+  if (title) return title
+  const ref = objectRecord(args?.reference)
+  const rawId = normalizeSingleLine(ref?.id) ?? normalizeSingleLine(args?.id)
+  if (!rawId) return undefined
+  return truncateText(rawId, 20)
+}
+
+export type ToolMeta = {
   kind: ToolKind | 'thinking'
   summary: string
   fullPath?: string
   systemOperation?: string
+  /** 非纯路径的内置读取工具（read_skill / read_tool_output / read_visualization）允许展开查看参数或回执 */
+  isSpecialRead?: boolean
+  /** read 工具带 offset/limit 时的轻量行范围元信息（如 "L1–80"） */
+  readRange?: string
 }
 
 const completedToolMeta = new WeakMap<ActivityItem, ToolMeta>()
@@ -214,10 +366,41 @@ function describeTool(item: ActivityItem): ToolMeta {
   }
 
   const name = (item.name || '').toLowerCase()
-  const args = item.args as Record<string, unknown> | undefined
+  const args = objectRecord(item.args)
 
+  if (name === 'update_focus') {
+    const focus = extractFocusLabel(item)
+    return { kind: 'generic', summary: focus ? `已更新阶段：${focus}` : '已更新阶段' }
+  }
   if (name === 'request_user_input') return { kind: 'generic', summary: '已向用户提问' }
   if (name === 'read_model_guide') return { kind: 'read', summary: '已读取模型调用指南' }
+  if (name === 'read_skill') {
+    const details = objectRecord(objectRecord(item.result)?.details)
+    const skillName = normalizeSingleLine(args?.name, 48) ?? normalizeSingleLine(details?.name, 48)
+    const skillPath = typeof details?.path === 'string' ? details.path : undefined
+    return {
+      kind: 'read',
+      summary: skillName ? `已读取技能 ${skillName}` : '已读取技能',
+      fullPath: skillPath,
+      isSpecialRead: true,
+    }
+  }
+  if (name === 'read_tool_output') {
+    const hint = formatToolOutputHint(args)
+    return {
+      kind: 'read',
+      summary: hint ? `已续读工具输出（${hint}）` : '已续读工具输出',
+      isSpecialRead: true,
+    }
+  }
+  if (name === 'read_visualization') {
+    const label = extractVisualizationLabel(item, args)
+    return {
+      kind: 'read',
+      summary: label ? `已读取可视化 ${label}` : '已读取可视化',
+      isSpecialRead: true,
+    }
+  }
   if ((name === 'system_read' || name === 'system_write') && typeof args?.operation === 'string') {
     const operation = args.operation
     const summary = Object.hasOwn(systemOperationLabels, operation)
@@ -251,6 +434,13 @@ function describeTool(item: ActivityItem): ToolMeta {
     name.includes('exec') ||
     name.includes('cmd')
   ) {
+    const toolSummary = normalizeToolSummary(args?.toolSummary)
+    if (toolSummary) {
+      return {
+        kind: 'command',
+        summary: `已运行 ${toolSummary}`,
+      }
+    }
     const rawCmd =
       item.command ||
       (typeof args?.command === 'string'
@@ -260,10 +450,10 @@ function describeTool(item: ActivityItem): ToolMeta {
           : typeof args?.cmd === 'string'
             ? args.cmd
             : '')
-    const firstLine = rawCmd.split('\n', 1)[0]?.trim() || ''
+    const cleaned = cleanCommandFirstLine(rawCmd)
     return {
       kind: 'command',
-      summary: firstLine ? `已运行 ${firstLine}` : '运行了命令',
+      summary: cleaned ? `已运行 ${cleaned}` : '运行了命令',
     }
   }
 
@@ -315,11 +505,14 @@ function describeTool(item: ActivityItem): ToolMeta {
 
   // 4. 读取文件
   if (name.includes('read') || name.includes('view') || name.includes('cat')) {
-    const filename = getBasename(readPathVal)
+    const filename = formatShortPath(readPathVal)
+    const readRange = formatReadRange(args)
+    const rangeSuffix = readRange ? `（${readRange}）` : ''
     return {
       kind: 'read',
-      summary: filename ? `已读取 ${filename}` : '已读取文件',
+      summary: filename ? `已读取 ${filename}${rangeSuffix}` : `已读取文件${rangeSuffix}`,
       fullPath: readPathVal,
+      ...(readRange ? { readRange } : {}),
     }
   }
 
@@ -335,7 +528,7 @@ function describeTool(item: ActivityItem): ToolMeta {
             : typeof args?.TargetFile === 'string'
               ? args.TargetFile
               : ''
-    const filename = getBasename(pathVal)
+    const filename = formatShortPath(pathVal)
     return {
       kind: 'edit',
       summary: filename ? `已编辑 ${filename}` : '已编辑文件',
@@ -355,7 +548,7 @@ function describeTool(item: ActivityItem): ToolMeta {
             : typeof args?.TargetFile === 'string'
               ? args.TargetFile
               : ''
-    const filename = getBasename(pathVal)
+    const filename = formatShortPath(pathVal)
     const overwritten = fileChangeStats(item.result)?.created === false
     return {
       kind: overwritten ? 'edit' : 'write',
