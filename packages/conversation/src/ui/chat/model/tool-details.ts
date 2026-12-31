@@ -156,10 +156,11 @@ function objectRecord(value: unknown): Record<string, unknown> | undefined {
 const systemOperationLabels: Record<string, string> = {
   capabilities: '查看工具目录',
   'capabilities.describe': '查看工具用法',
-  'results.read': '继续读取工具结果',
+  'results.read': '续读工具结果',
+  'browser.workspace': '查看浏览器工作区',
   'browser.list': '查看网页标签',
   'browser.open': '打开网页',
-  'browser.navigate': '导航到网页',
+  'browser.navigate': '访问网页',
   'browser.back': '返回上一页',
   'browser.forward': '前进到下一页',
   'browser.reload': '重新加载网页',
@@ -172,17 +173,48 @@ const systemOperationLabels: Record<string, string> = {
   'browser.hover': '悬停网页控件',
   'browser.click': '点击网页控件',
   'browser.dblclick': '双击网页控件',
+  'browser.drag': '拖拽网页控件',
   'browser.scroll': '滚动网页',
+  'browser.scrollIntoView': '滚动到目标控件',
   'browser.input': '填写网页内容',
-  'browser.press': '向网页发送按键',
+  'browser.paste': '粘贴网页内容',
+  'browser.select': '选择网页选项',
+  'browser.press': '发送按键',
+  'browser.closeOverlay': '关闭页面浮层',
+  'browser.dialog': '处理网页弹窗',
+  'browser.upload': '上传文件到网页',
+  'browser.evaluate': '执行页面脚本',
+  'browser.fetch': '请求网页接口',
   'browser.batch': '批量操作网页',
   'browser.setViewport': '调整网页视口',
+  'browser.handOff': '交还浏览器标签',
+  'browser.cleanup': '清理浏览器标签',
+}
+
+const systemOperationDomains: Record<string, string> = {
+  projects: '项目',
+  sessions: '会话',
+  schedules: '定时任务',
+  memories: '记忆',
+  settings: '设置',
+  plugins: '插件',
+  skills: '技能',
+  mcp: 'MCP',
+  files: '文件',
+  git: 'Git',
+}
+
+function formatSystemOperationSummary(name: string, operation: string): string {
+  if (Object.hasOwn(systemOperationLabels, operation)) return systemOperationLabels[operation]!
+  if (operation.startsWith('browser.')) return `操作网页 ${operation.slice('browser.'.length)}`
+  const domainKey = operation.split('.')[0] ?? ''
+  const domain = Object.hasOwn(systemOperationDomains, domainKey) ? systemOperationDomains[domainKey]! : '工作台'
+  return `${name === 'system_read' ? '读取' : '操作'}${domain}`
 }
 
 const maxToolSummaryLength = 72
 const maxFocusLabelLength = 60
-const redundantCommandPrefixPattern =
-  /^(?:(?:正在|已)(?:运行|执行)了?\s*|(?:运行|执行)了?(?:\s+|(?![态中时期器]|环境|状态|计划|结果|日志)))/u
+const redundantCommandPrefixPattern = /^(?:正在|已)\s*/u
 const leadingCdPattern = /^cd(?:\s+(?:"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|(?:\\.|[^\s;&])+))?\s*(?:&&|;)\s*/u
 const trailingHeredocPattern = /\s*<<-?\s*(?:"[^"]*"|'[^']*'|[\w.-]+)\s*$/u
 const specialReadNames = new Set(['read_skill', 'read_tool_output', 'read_visualization'])
@@ -263,8 +295,12 @@ export function extractFocusLabel(item: ActivityItem): string | undefined {
 export function isToolPendingDisplay(item: ActivityItem): boolean {
   if (item.type === 'thinking' || item.type === 'narration' || item.argsStreaming !== true) return false
   if (isUpdateFocusTool(item)) return true
+  const name = (item.name ?? '').toLowerCase()
+  const args = objectRecord(item.args)
+  if (name === 'codemode' || name === 'browser_run') {
+    return !(normalizeToolSummary(args?.toolSummary) && args?.code !== undefined)
+  }
   if (isCommandExecution(item)) {
-    const args = objectRecord(item.args)
     return !(normalizeToolSummary(args?.toolSummary) && args?.command !== undefined)
   }
   return false
@@ -342,6 +378,8 @@ export type ToolMeta = {
   summary: string
   fullPath?: string
   systemOperation?: string
+  /** 命令/脚本是否直接使用模型提供的 toolSummary（避免运行态重复拼「正在运行」） */
+  hasToolSummary?: boolean
   /** 非纯路径的内置读取工具（read_skill / read_tool_output / read_visualization）允许展开查看参数或回执 */
   isSpecialRead?: boolean
   /** read 工具带 offset/limit 时的轻量行范围元信息（如 "L1–80"） */
@@ -399,7 +437,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const hint = formatToolOutputHint(args)
     return {
       kind: 'read',
-      summary: hint ? `续读工具输出（${hint}）` : '续读工具输出',
+      summary: hint ? `续读工具结果（${hint}）` : '续读工具结果',
       isSpecialRead: true,
     }
   }
@@ -411,15 +449,129 @@ function describeTool(item: ActivityItem): ToolMeta {
       isSpecialRead: true,
     }
   }
-  if ((name === 'system_read' || name === 'system_write') && typeof args?.operation === 'string') {
-    const operation = args.operation
-    const summary = Object.hasOwn(systemOperationLabels, operation)
-      ? systemOperationLabels[operation]
-      : operation.startsWith('browser.')
-        ? `使用 ${operation}`
-        : undefined
-    if (summary) {
-      return { kind: extractImages(item.result).length ? 'image' : 'generic', summary, systemOperation: operation }
+  if (name === 'tool_search') {
+    const query =
+      normalizeSingleLine(args?.query, 36) ??
+      normalizeSingleLine(args?.pattern, 36) ??
+      normalizeSingleLine(args?.search, 36)
+    return {
+      kind: 'search',
+      summary: query ? `查找工具 “${query}”` : '查找工具',
+    }
+  }
+  if (name === 'find') {
+    const pattern =
+      normalizeSingleLine(args?.pattern, 36) ??
+      normalizeSingleLine(args?.query, 36) ??
+      normalizeSingleLine(args?.name, 36)
+    const rawPath =
+      typeof args?.path === 'string'
+        ? args.path
+        : typeof args?.AbsolutePath === 'string'
+          ? args.AbsolutePath
+          : undefined
+    const target = rawPath ? formatShortPath(rawPath) : '当前目录'
+    return {
+      kind: 'search',
+      summary: pattern ? `在 ${target} 中查找 “${pattern}”` : '查找文件',
+      ...(rawPath ? { fullPath: rawPath } : {}),
+    }
+  }
+  if (name === 'ls') {
+    const rawPath =
+      typeof args?.path === 'string'
+        ? args.path
+        : typeof args?.directory === 'string'
+          ? args.directory
+          : typeof args?.AbsolutePath === 'string'
+            ? args.AbsolutePath
+            : ''
+    const shortPath = formatShortPath(rawPath)
+    return {
+      kind: 'read',
+      summary: shortPath ? `查看目录 ${shortPath}` : '查看目录',
+      ...(rawPath ? { fullPath: rawPath } : {}),
+    }
+  }
+  if (name === 'codemode') {
+    const toolSummary = normalizeToolSummary(args?.toolSummary)
+    return toolSummary
+      ? { kind: 'generic', summary: toolSummary, hasToolSummary: true }
+      : { kind: 'generic', summary: '运行脚本' }
+  }
+  if (name === 'browser_run') {
+    const toolSummary = normalizeToolSummary(args?.toolSummary)
+    return toolSummary
+      ? { kind: 'generic', summary: toolSummary, hasToolSummary: true }
+      : { kind: 'generic', summary: '运行浏览器脚本' }
+  }
+  if (name === 'enable_browser') {
+    return {
+      kind: 'generic',
+      summary: args?.topic === 'script' ? '加载浏览器脚本指引' : '加载浏览器指引',
+    }
+  }
+  if (name === 'manage_service') {
+    const action = typeof args?.action === 'string' ? args.action : ''
+    const serviceName = normalizeSingleLine(args?.name ?? args?.service ?? args?.id, 36)
+    const summary =
+      action === 'list'
+        ? '查看项目服务'
+        : action === 'start'
+          ? serviceName
+            ? `启动服务 ${serviceName}`
+            : '启动项目服务'
+          : action === 'stop'
+            ? '停止项目服务'
+            : action === 'logs'
+              ? '查看服务日志'
+              : '管理项目服务'
+    return { kind: 'generic', summary }
+  }
+  if (name === 'save_visualization') {
+    const title = extractVisualizationLabel(item, args)
+    return {
+      kind: 'generic',
+      summary: title ? `保存可视化 ${title}` : '保存可视化',
+    }
+  }
+  if (name === 'save_plan') {
+    const resultDetails = objectRecord(objectRecord(item.result)?.details)
+    const title = normalizeSingleLine(args?.title, 36) ?? normalizeSingleLine(resultDetails?.title, 36)
+    return {
+      kind: 'generic',
+      summary: title ? `保存计划 ${title}` : '保存计划',
+    }
+  }
+  if (name === 'update_plan') {
+    return { kind: 'generic', summary: '更新任务进度' }
+  }
+  if (name === 'get_goal') {
+    return { kind: 'read', summary: '读取目标' }
+  }
+  if (name === 'update_goal') {
+    const status = typeof args?.status === 'string' ? args.status : ''
+    const summary =
+      status === 'complete'
+        ? '完成目标'
+        : status === 'paused'
+          ? '暂停目标'
+          : status === 'blocked'
+            ? '标记目标受阻'
+            : '更新目标进展'
+    return { kind: 'generic', summary }
+  }
+  if (name === 'system_read' || name === 'system_write') {
+    const operation = typeof args?.operation === 'string' ? args.operation : ''
+    const summary = operation
+      ? formatSystemOperationSummary(name, operation)
+      : name === 'system_read'
+        ? '读取工作台'
+        : '操作工作台'
+    return {
+      kind: extractImages(item.result).length ? 'image' : 'generic',
+      summary,
+      ...(operation ? { systemOperation: operation } : {}),
     }
   }
   if (name === 'image_gen') {
@@ -448,7 +600,8 @@ function describeTool(item: ActivityItem): ToolMeta {
     if (toolSummary) {
       return {
         kind: 'command',
-        summary: `运行 ${toolSummary}`,
+        summary: toolSummary,
+        hasToolSummary: true,
       }
     }
     const rawCmd =
@@ -508,7 +661,7 @@ function describeTool(item: ActivityItem): ToolMeta {
     const count = resultImages.length
     return {
       kind: 'image',
-      summary: count > 0 ? `查看 ${count} 张图像` : '查看图像',
+      summary: count > 0 ? `查看 ${count} 张图片` : '查看图片',
       fullPath: readPathVal,
     }
   }

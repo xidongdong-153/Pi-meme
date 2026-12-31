@@ -31,6 +31,7 @@ const activityIcons = {
 }
 
 const ActivityDisclosure = React.memo(ActivityDisclosureContent)
+const FocusPhaseSection = React.memo(FocusPhaseSectionContent)
 const ActivityRow = React.memo(ActivityRowContent)
 export const ActivityGroup = React.memo(ActivityGroupContent)
 
@@ -105,18 +106,31 @@ function ActivityDisclosureContent({
   onToggle?: () => void
 }) {
   const [open, setOpen] = React.useState(false)
+  const [phaseOpenMap, setPhaseOpenMap] = React.useState<Record<string, boolean>>({})
   const [childOpenMap, setChildOpenMap] = React.useState<Record<string, boolean>>({})
   const detailsId = React.useId()
 
   const meta = React.useMemo(() => summarizeActivities(items, isLive, isPaused), [items, isLive, isPaused])
   const focusResult = React.useMemo(() => groupActivitiesByFocus(items), [items])
-  const hasVisibleItems = React.useMemo(
+  const visibleGroups = React.useMemo(
     () =>
-      focusResult.groups.some((group) =>
-        group.items.some((item) => item.type !== 'narration' && !isToolPendingDisplay(item)),
-      ),
+      focusResult.groups
+        .map((group) => ({
+          id: group.id,
+          focus: group.focus,
+          items: group.items.filter(
+            (item): item is Exclude<ActivityItem, { type: 'narration' }> =>
+              item.type !== 'narration' && !isToolPendingDisplay(item),
+          ),
+        }))
+        .filter((group) => group.items.length > 0),
     [focusResult],
   )
+  const totalFocusGroups = React.useMemo(
+    () => visibleGroups.filter((group) => Boolean(group.focus)).length,
+    [visibleGroups],
+  )
+  const hasVisibleItems = visibleGroups.length > 0
   const timedItem = React.useMemo(
     () => (isLive ? currentActivity(items) : items.length === 1 ? items[0] : undefined),
     [items, isLive],
@@ -133,6 +147,13 @@ function ActivityDisclosureContent({
     onToggle?.()
     setOpen(!open)
   }
+  const togglePhase = React.useCallback(
+    (id: string, currentOpen: boolean) => {
+      onToggle?.()
+      setPhaseOpenMap((prev) => ({ ...prev, [id]: !currentOpen }))
+    },
+    [onToggle],
+  )
   const toggleChild = React.useCallback(
     (id: string) => setChildOpenMap((previous) => ({ ...previous, [id]: !previous[id] })),
     [],
@@ -213,44 +234,133 @@ function ActivityDisclosureContent({
               className="mt-1 ml-[0.7em] space-y-1 border-l border-border/60 py-1 pl-3 [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]"
             >
               {focusResult.grouped
-                ? focusResult.groups.map((group) => (
-                    <div
-                      key={group.id}
-                      role={group.focus ? 'region' : undefined}
-                      aria-label={group.focus ? `阶段：${group.focus}` : undefined}
-                      className="space-y-1 pt-1.5 first:pt-0"
-                    >
-                      {group.focus && (
-                        <div className="truncate text-xs font-medium text-muted-foreground/80">{group.focus}</div>
-                      )}
-                      {group.items.map((item) =>
-                        item.type !== 'narration' && !isToolPendingDisplay(item) ? (
-                          <ActivityRow
-                            key={item.id}
-                            item={item}
-                            open={Boolean(childOpenMap[item.id])}
-                            onToggle={toggleChild}
-                            isPaused={isPaused}
-                            isLive={isLive}
-                          />
-                        ) : null,
-                      )}
-                    </div>
-                  ))
-                : focusResult.groups.flatMap((group) =>
-                    group.items.map((item) =>
-                      item.type !== 'narration' && !isToolPendingDisplay(item) ? (
-                        <ActivityRow
-                          key={item.id}
-                          item={item}
-                          open={Boolean(childOpenMap[item.id])}
-                          onToggle={toggleChild}
-                          isPaused={isPaused}
-                          isLive={isLive}
-                        />
-                      ) : null,
-                    ),
+                ? visibleGroups.map((group, index) => {
+                    if (!group.focus) {
+                      return (
+                        <div key={group.id} className="space-y-1 pt-1.5 first:pt-0">
+                          {group.items.map((item) => (
+                            <ActivityRow
+                              key={item.id}
+                              item={item}
+                              open={Boolean(childOpenMap[item.id])}
+                              onToggle={toggleChild}
+                              isPaused={isPaused}
+                              isLive={isLive}
+                            />
+                          ))}
+                        </div>
+                      )
+                    }
+                    const hasError = group.items.some((item) => item.type !== 'thinking' && item.status === 'error')
+                    const isLastGroup = index === visibleGroups.length - 1
+                    const defaultOpen = hasError || totalFocusGroups === 1 || (isLive && isLastGroup)
+                    const phaseOpen = phaseOpenMap[group.id] ?? defaultOpen
+                    return (
+                      <FocusPhaseSection
+                        key={group.id}
+                        id={group.id}
+                        focus={group.focus}
+                        items={group.items}
+                        open={phaseOpen}
+                        onToggle={togglePhase}
+                        childOpenMap={childOpenMap}
+                        onToggleChild={toggleChild}
+                        isPaused={isPaused}
+                        isLive={isLive}
+                      />
+                    )
+                  })
+                : visibleGroups.flatMap((group) =>
+                    group.items.map((item) => (
+                      <ActivityRow
+                        key={item.id}
+                        item={item}
+                        open={Boolean(childOpenMap[item.id])}
+                        onToggle={toggleChild}
+                        isPaused={isPaused}
+                        isLive={isLive}
+                      />
+                    )),
                   )}
+            </div>
+          )}
+        </DisclosureDetails>
+      </RetainedDisclosure>
+    </div>
+  )
+}
+
+function FocusPhaseSectionContent({
+  id,
+  focus,
+  items,
+  open,
+  onToggle,
+  childOpenMap,
+  onToggleChild,
+  isPaused,
+  isLive,
+}: {
+  id: string
+  focus: string
+  items: Exclude<ActivityItem, { type: 'narration' }>[]
+  open: boolean
+  onToggle: (id: string, currentOpen: boolean) => void
+  childOpenMap: Record<string, boolean>
+  onToggleChild: (id: string) => void
+  isPaused: boolean
+  isLive: boolean
+}) {
+  const panelId = React.useId()
+
+  return (
+    <div className="min-w-0 pt-1.5 first:pt-0">
+      <button
+        type="button"
+        aria-label={`阶段：${focus}`}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => onToggle(id, open)}
+        className="group/phase-toggle flex min-h-6 w-fit max-w-full min-w-0 items-center gap-1.5 rounded-sm pr-1 text-left text-xs font-medium text-muted-foreground/85 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+      >
+        <span className="min-w-0 truncate">{focus}</span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            'inline-flex size-[1.25em] shrink-0 items-center justify-center text-muted-foreground/60 transition-[color,rotate] duration-200 ease-out motion-reduce:transition-none group-hover/phase-toggle:text-foreground group-focus-visible/phase-toggle:text-foreground',
+            !open && '-rotate-90',
+          )}
+        >
+          <ChevronDown className="size-3.5" />
+        </span>
+      </button>
+      <RetainedDisclosure
+        open={open}
+        id={panelId}
+        aria-hidden={!open}
+        inert={!open}
+        className={cn(
+          'grid transition-[grid-template-rows,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+          open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+        )}
+      >
+        <DisclosureDetails>
+          {() => (
+            <div
+              role="region"
+              aria-label={`阶段详情：${focus}`}
+              className="mt-1 ml-[0.45em] space-y-1 border-l border-border/50 py-0.5 pl-3"
+            >
+              {items.map((item) => (
+                <ActivityRow
+                  key={item.id}
+                  item={item}
+                  open={Boolean(childOpenMap[item.id])}
+                  onToggle={onToggleChild}
+                  isPaused={isPaused}
+                  isLive={isLive}
+                />
+              ))}
             </div>
           )}
         </DisclosureDetails>

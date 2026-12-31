@@ -260,7 +260,7 @@ export function createPermissionGuardExtension(options: PermissionGuardOptions):
         toolSummary: Type.Optional(
           Type.String({
             description:
-              '简短动宾或名词短语概括命令目的（如「检查 Git 状态」「查看临时目录」「查询会话日志」），不加句号、不重复「运行/执行」前缀。',
+              '简短动宾短语概括命令目的（如「检查 Git 状态」「查看临时目录」「运行单元测试」），不加句号、不加「正在/已」前缀。',
           }),
         ),
         command: Type.String({

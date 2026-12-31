@@ -126,7 +126,7 @@ export function createBrowserDisclosureExtension(options: {
     factory: (pi) => {
       pi.registerTool({
         name: browserEntryToolName,
-        label: '启用内置浏览器指引',
+        label: '加载浏览器指引',
         description: 'Load built-in Desktop browser instructions for the requested topic before operating the browser.',
         parameters: Type.Object(
           {

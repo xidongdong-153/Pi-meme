@@ -113,7 +113,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
 
         pi.registerTool({
           name: 'swarm',
-          label: 'Swarm',
+          label: '管理 Swarm',
           promptSnippet: 'Group work by deliverable, assign members, and settle reviewed tasks.',
           defaultActive: false,
           description: [
@@ -142,7 +142,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         pi.registerTool({
           name: 'post_message',
           defaultActive: false,
-          label: '发到消息板',
+          label: '发布消息',
           promptSnippet: 'Post a team message and mention members who should act.',
           description:
             'Post a checkpoint, blocker or handoff to the shared board. Use thread_id for the task, and @name, @{group name} or mentions for those who should act. Use @all for team-wide changes. Cite prior posts by #number or references. The Host numbers posts and handles delivery and wakeup.',
@@ -165,7 +165,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         pi.registerTool({
           name: 'read_board',
           defaultActive: false,
-          label: '阅读消息板',
+          label: '读取消息板',
           promptSnippet: 'Read Swarm posts by number or continue from an observed post.',
           description:
             'Use seqs to read cited posts or after_seq to catch up in board order. While hasMore is true, continue from the last post number returned on the page. latestSeq is the board head. Call directly, never inside codemode.',
@@ -189,7 +189,7 @@ export function create(context: SwarmExtensionContext): InlineExtension[] {
         pi.registerTool({
           name: 'swarm_wait',
           defaultActive: false,
-          label: '等待蜂群消息',
+          label: '等待 Swarm 消息',
           promptSnippet: 'Park until a message or another Swarm event wakes this session.',
           description:
             'Park after other tool work and any handoff. Set after_seq to the last post read in board order. Addressed posts wake you by default. Use mentions_only false for any new post and omit timeout_ms for event-driven waiting. On task_queued, report and settle your current run so the Host can dispatch the returned taskId. On stalled, the coordinator checks the unfinished taskIds and unblocks the next owner. Call directly, never inside codemode.',

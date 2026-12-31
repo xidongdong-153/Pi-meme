@@ -463,6 +463,11 @@ export function createBrowserRunTool(options: {
         parameters: {
           type: 'object',
           properties: {
+            toolSummary: {
+              type: 'string',
+              description:
+                '简短动宾短语概括浏览器操作目的（如「检索脚手架仓库」「填写登录表单」），不加句号、不加「正在/已」前缀。',
+            },
             code: {
               type: 'string',
               description: 'Async JavaScript body using browser/page globals, text(), image(), exit(), and return.',

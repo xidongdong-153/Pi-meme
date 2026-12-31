@@ -12,15 +12,15 @@ export type AgentOperationTarget = Pick<AgentSummary, 'name' | 'avatar'> & { age
 
 const swarmOperations = new Set<string>([swarmEntryToolName, ...swarmToolNames])
 const operationLabels = {
-  spawn_agent: { action: '创建成员', running: '正在创建成员…', complete: '已创建 1 个成员' },
-  send_message: { action: '发送消息', running: '正在向成员发送消息…', complete: '已向 1 个成员发送消息' },
-  followup_task: { action: '继续成员任务', running: '正在恢复成员…', complete: '已恢复 1 个成员' },
-  interrupt_agent: { action: '关闭成员', running: '正在关闭成员…', complete: '已关闭 1 个成员' },
-  [swarmEntryToolName]: { action: '启用 Swarm 工具', running: '正在启用 Swarm 工具…', complete: '已启用 Swarm 工具' },
-  swarm: { action: '更新 Swarm', running: '正在更新 Swarm…', complete: '已更新 Swarm' },
-  post_message: { action: '发布消息', running: '正在发布消息…', complete: '已发布消息' },
-  read_board: { action: '读取消息板', running: '正在读取消息板…', complete: '已读取消息板' },
-  swarm_wait: { action: '等待 Swarm 消息', running: '正在等待 Swarm 消息…', complete: '等待已结束' },
+  spawn_agent: '创建成员',
+  send_message: '发送消息',
+  followup_task: '继续成员任务',
+  interrupt_agent: '关闭成员',
+  [swarmEntryToolName]: '启用 Swarm',
+  swarm: '更新 Swarm',
+  post_message: '发布消息',
+  read_board: '读取消息板',
+  swarm_wait: '等待 Swarm 消息',
 } as const
 
 const swarmActions = {
@@ -85,8 +85,7 @@ export function agentOperation(
   const action =
     item.name === 'swarm' && typeof args.action === 'string' && Object.hasOwn(swarmActions, args.action)
       ? swarmActions[args.action as keyof typeof swarmActions]
-      : undefined
-  const labels = action ? { action, running: `正在${action}…`, complete: `已${action}` } : operationLabels[item.name]
+      : operationLabels[item.name]
   const result = object(item.result)
   const details = object(result.details ?? item.result)
   const swarmMember =
@@ -144,32 +143,24 @@ export function agentOperation(
   const postSeqs = newSwarmTool ? extractPostSeqs(args, details) : []
   const seqRange = formatSwarmSeqRange(postSeqs)
   const compactSeqRange = formatSwarmSeqRange(postSeqs, { showCount: false })
-  let summary: string = labels.complete
-  if (status === 'running') summary = labels.running
-  else if (status === 'error') summary = `${labels.action}失败`
-  else if (status === 'inactive') summary = `${labels.action}${running ? '已暂停' : '已中断'}`
-  else if (!hasResult)
-    summary =
-      item.name === 'send_message'
-        ? '消息操作已完成'
-        : item.name === 'followup_task'
-          ? '成员任务已提交'
-          : item.name === 'interrupt_agent'
-            ? '关闭操作已完成'
-            : labels.complete
-  else if (queued) summary = '已排队 1 个成员任务'
-  else if (historyOnly) summary = '已保存发往 1 个成员的消息'
-  else if (isRoot && item.name === 'send_message') summary = '已向协调者发送消息'
-  else if (item.name === 'post_message' && typeof details.seq === 'number') summary = `已发布消息 #${details.seq}`
+  let summary: string = action
+  if (status === 'error') summary = `${action} · 失败`
+  else if (status === 'inactive') summary = `${action} · ${running ? '已暂停' : '已中断'}`
+  else if (status === 'running') summary = action
+  else if (!hasResult) summary = action
+  else if (queued) summary = '排队成员任务'
+  else if (historyOnly) summary = '保存发往成员的消息'
+  else if (isRoot && item.name === 'send_message') summary = '向协调者发送消息'
+  else if (item.name === 'post_message' && typeof details.seq === 'number') summary = `发布消息 #${details.seq}`
   else if (item.name === 'read_board') {
     const postsCount = Array.isArray(details.posts) ? details.posts.length : postSeqs.length
-    if (postsCount > 0 && compactSeqRange) summary = `已读取 ${postsCount} 条消息（${compactSeqRange}）`
-    else if (postsCount > 0) summary = `已读取 ${postsCount} 条消息`
-    else if (Array.isArray(details.posts)) summary = '已读取消息板（无新消息）'
-    else if (typeof args.after_seq === 'number') summary = `已读取 #${args.after_seq} 之后的消息`
-    else summary = labels.complete
+    if (postsCount > 0 && compactSeqRange) summary = `读取 ${postsCount} 条消息（${compactSeqRange}）`
+    else if (postsCount > 0) summary = `读取 ${postsCount} 条消息`
+    else if (Array.isArray(details.posts)) summary = '读取消息板（无新消息）'
+    else if (typeof args.after_seq === 'number') summary = `读取 #${args.after_seq} 之后的消息`
+    else summary = action
   } else if (item.name === 'swarm_wait' && details.reason === 'message') {
-    summary = seqRange ? `已收到 Swarm 消息（${seqRange}）` : '已收到 Swarm 消息'
+    summary = seqRange ? `收到 Swarm 消息（${seqRange}）` : '收到 Swarm 消息'
   }
   const note =
     status === 'inactive'

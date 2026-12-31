@@ -120,9 +120,20 @@ function activityAction(item: ActivityItem): string {
   if (item.type !== 'thinking' && item.type !== 'narration') {
     const name = (item.name ?? '').toLowerCase()
     if (name === 'request_user_input') return '向你提问'
-    if (name === 'codemode') return '执行脚本'
+    if (name === 'tool_search') return '查找工具'
+    if (name === 'find') return '查找文件'
+    if (name === 'ls') return '查看目录'
+    if (name === 'codemode') return '运行脚本'
+    if (name === 'browser_run') return '运行浏览器脚本'
+    if (name === 'enable_browser') return '加载浏览器指引'
+    if (name === 'manage_service') return '管理项目服务'
+    if (name === 'save_visualization') return '保存可视化'
+    if (name === 'save_plan') return '保存计划'
+    if (name === 'update_plan') return '更新任务进度'
+    if (name === 'get_goal') return '读取目标'
+    if (name === 'update_goal') return '更新目标进展'
     if (name === 'read_skill') return '读取技能'
-    if (name === 'read_tool_output') return '续读输出'
+    if (name === 'read_tool_output') return '续读工具结果'
     if (name === 'read_visualization') return '读取可视化'
     if (name === 'update_focus') return '更新阶段'
   }
@@ -154,12 +165,34 @@ function formatActionWithCount(action: string, count: number): string {
       return `尝试编辑 ${count} 张图片`
     case '搜索内容':
       return `搜索 ${count} 次`
-    case '执行脚本':
-      return `执行 ${count} 个脚本`
+    case '查找工具':
+      return `查找 ${count} 次工具`
+    case '查找文件':
+      return `查找 ${count} 次文件`
+    case '查看目录':
+      return `查看 ${count} 个目录`
+    case '运行脚本':
+      return `运行 ${count} 个脚本`
+    case '运行浏览器脚本':
+      return `运行 ${count} 个浏览器脚本`
+    case '加载浏览器指引':
+      return `加载 ${count} 次浏览器指引`
+    case '管理项目服务':
+      return `管理 ${count} 次项目服务`
+    case '保存可视化':
+      return `保存 ${count} 个可视化`
+    case '保存计划':
+      return `保存 ${count} 份计划`
+    case '更新任务进度':
+      return `更新 ${count} 次任务进度`
+    case '读取目标':
+      return `读取 ${count} 次目标`
+    case '更新目标进展':
+      return `更新 ${count} 次目标进展`
     case '读取技能':
       return `读取 ${count} 个技能`
-    case '续读输出':
-      return `续读 ${count} 次输出`
+    case '续读工具结果':
+      return `续读 ${count} 次工具结果`
     case '读取可视化':
       return `读取 ${count} 个可视化`
     case '使用工具':
@@ -352,14 +385,28 @@ export function runningActivityLabel(items: ActivityItem[]): string {
       if (item.type === 'thinking') return getThinkingLabel(item.id)
       if (item.name === 'request_user_input') return '等待你的回答…'
       const meta = parseToolMeta(item)
+      if (meta.hasToolSummary) return `正在${meta.summary}…`
       if (meta.systemOperation) return `正在${meta.summary}…`
       if (meta.kind === 'image-generation') return meta.summary === '编辑图片' ? '正在编辑图片…' : '正在生成图片…'
       if (meta.kind === 'command')
         return meta.summary.startsWith('运行 ') ? `正在运行 ${meta.summary.slice('运行 '.length)}…` : '正在运行命令…'
-      if (meta.kind === 'image') return meta.summary.startsWith('查看 ') ? `正在${meta.summary}…` : '正在查看图像…'
+      if (meta.kind === 'image') return meta.summary.startsWith('查看 ') ? `正在${meta.summary}…` : '正在查看图片…'
       if (meta.kind === 'read' || meta.kind === 'edit' || meta.kind === 'write') return `正在${meta.summary}…`
       if (meta.kind === 'search')
         return meta.summary.startsWith('在 ') ? `正在${meta.summary.slice(1)}…` : `正在${meta.summary}…`
+      if (item.name === 'system_read' || item.name === 'system_write') return `正在${meta.summary}…`
+      if (
+        item.name === 'codemode' ||
+        item.name === 'browser_run' ||
+        item.name === 'enable_browser' ||
+        item.name === 'manage_service' ||
+        item.name === 'save_visualization' ||
+        item.name === 'save_plan' ||
+        item.name === 'update_plan' ||
+        item.name === 'update_goal'
+      ) {
+        return `正在${meta.summary}…`
+      }
       return item.name ? `正在执行 ${item.name}…` : '正在执行工具…'
     }
   }

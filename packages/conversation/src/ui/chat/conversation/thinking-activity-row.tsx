@@ -24,7 +24,7 @@ export function ThinkingActivityRow({
   const isWorking = isRunning && !isPaused
   const labelKey = item.id || item.thinking
   const runningLabel = React.useMemo(() => getThinkingLabel(labelKey), [labelKey])
-  const label = isRunning ? runningLabel : '已思考'
+  const label = isRunning ? runningLabel : '思考过程'
   const detailsId = React.useId()
 
   return (

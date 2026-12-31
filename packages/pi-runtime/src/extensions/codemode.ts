@@ -11,7 +11,7 @@ import {
   type CodemodeToolContext,
 } from '@earendil-works/pi-codemode'
 import { CODEMODE_DESCRIPTION } from '@earendil-works/pi-codemode/discovery'
-import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
+import type { ExtensionFactory, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import { findPiPackageRoot, type PiSdk } from '../sdk/load'
 import { modelGuide } from '../sdk/model-guide.mjs'
@@ -83,10 +83,40 @@ export function createRuntimeCodemode(sdk: PiSdk, models: boolean): ExtensionFac
       })
     }
 
+    const codemodeParameters = Type.Object({
+      toolSummary: Type.Optional(
+        Type.String({
+          description:
+            '简短动宾短语概括脚本目的（如「批量读取配置文件」「汇总检索结果」），不加句号、不加「正在/已」前缀。',
+        }),
+      ),
+      code: Type.String({ description: 'Raw JavaScript source.' }),
+    })
+
     return register({
       ...pi,
       registerTool(tool) {
-        pi.registerTool(tool.name === 'codemode' ? { ...tool, description } : tool)
+        if (tool.name !== 'codemode') {
+          pi.registerTool(tool)
+          return
+        }
+        const rawTool = tool as ToolDefinition
+        const wrapped: ToolDefinition<typeof codemodeParameters> = {
+          ...rawTool,
+          label: '运行脚本',
+          description,
+          parameters: codemodeParameters,
+          ...(rawTool.prepareArguments
+            ? {
+                prepareArguments: (args: unknown) =>
+                  rawTool.prepareArguments!(args) as { toolSummary?: string; code: string },
+              }
+            : { prepareArguments: undefined }),
+          execute: (toolCallId, params, signal, onUpdate, ctx) =>
+            rawTool.execute(toolCallId, { code: params.code }, signal, onUpdate, ctx),
+        }
+        delete wrapped.constrainedSampling
+        pi.registerTool(wrapped)
       },
     })
   }
